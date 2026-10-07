@@ -38,8 +38,8 @@ export function AssignmentNextAction({
                         {assignmentSaved
                             ? readyToActivate
                                 ? 'Resources are saved. Complete the server readiness review before field activation.'
-                                : 'Resources are saved. Resolve the recorded readiness or approval items before activation.'
-                            : 'Review the latest readiness and approval state before activation.'}
+                                : 'Resources are saved. Resolve the recorded readiness items before activation.'
+                            : 'Review the latest readiness state before activation.'}
                     </p>
                 </div>
                 {canActivate ? (

@@ -7,14 +7,11 @@ use App\Modules\Assignment\Actions\RespondToDispatchAssignment;
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Dispatch\Actions\ActivateDispatchJob;
 use App\Modules\Dispatch\Actions\ConvertServiceRequestToDispatch;
-use App\Modules\Dispatch\Actions\DecideApprovalRequest;
 use App\Modules\Dispatch\Actions\TransitionDispatchJob;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\BusinessLine;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Enums\ServiceRequestStatus;
-use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\Client;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\ServiceRequest;
@@ -48,7 +45,7 @@ use LogicException;
  *
  * Seven Core 1 service requests are driven through the real domain actions, each one stopped at a
  * different stage so the whole lifecycle can be shown live: intake → convert → link assets →
- * approval → activation → field execution (DVIR, HoS, fuel) → job report → supervisory close-out.
+ * activation → field execution (DVIR, HoS, fuel) → job report → supervisory close-out.
  *
  * See Docs/product/defense-demo.md for the walkthrough.
  */
@@ -98,7 +95,7 @@ final class DefenseDemoSeeder extends Seeder
                 $this->stage6AwaitingReportReview($anchor);
                 $this->stage5WorkingOnSite($anchor);
                 $this->stage4AwaitingOperatorAcceptance($anchor);
-                $this->stage3AwaitingManagerApproval($anchor);
+                $this->stage3ReadyToActivate($anchor);
                 $this->stage2ConvertedNeedsAssets($anchor);
                 $this->stage1FreshCore1Intake($anchor);
             });
@@ -276,8 +273,8 @@ final class DefenseDemoSeeder extends Seeder
         Carbon::setTestNow();
     }
 
-    /** Stage 3 — priority job with crew and crane linked; the manager must approve before it can go out. */
-    private function stage3AwaitingManagerApproval(Carbon $anchor): void
+    /** Stage 3 — priority job with crew and crane linked; the manager activates it live. */
+    private function stage3ReadyToActivate(Carbon $anchor): void
     {
         $start = $anchor->copy()->addDays(2)->setTime(6, 0);
 
@@ -363,20 +360,6 @@ final class DefenseDemoSeeder extends Seeder
             [['operational_asset_id' => $crane->id, 'assignment_type' => 'crane']],
             $job->version,
         );
-
-        if ($job->priority->requiresApproval()) {
-            $approval = ApprovalRequest::query()
-                ->where('subject_type', $job->getMorphClass())
-                ->where('subject_id', $job->id)
-                ->where('status', ApprovalStatus::Pending)
-                ->latest('id')
-                ->first();
-
-            // Stage 3 intentionally stops here with the approval still pending.
-            if ($approval !== null && $job->reference !== 'DSP-2026-0103') {
-                app(DecideApprovalRequest::class)->handle($this->approver, $approval, ApprovalStatus::Approved, 'Crew credentials and crane readiness verified.');
-            }
-        }
 
         return $job->refresh();
     }

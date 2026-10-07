@@ -2,10 +2,8 @@
 
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
-use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
@@ -129,7 +127,7 @@ it('assigns every supported personnel and asset type atomically and records the 
         ->and($audit->after['assets'])->toHaveCount(3);
 });
 
-it('creates an independent approval request for priority resource assignments', function () {
+it('saves priority resource assignments without requesting approval', function () {
     $dispatcher = operationsUser(RoleName::OperationsManager);
     $driver = operationsUser(RoleName::CraneOperator);
     addWorkflowCredential($driver, 'driver_license');
@@ -141,16 +139,11 @@ it('creates an independent approval request for priority resource assignments', 
         ])
         ->assertRedirect("/operations/dispatch-jobs/{$job->id}");
 
-    $approval = $job->approvals()->sole();
-    expect($approval->kind)->toBe('assignment_override')
-        ->and($approval->status)->toBe(ApprovalStatus::Pending)
-        ->and($approval->requested_by)->toBe($dispatcher->id)
-        ->and($approval->requested_changes['personnel'])->toBe([
-            ['user_id' => $driver->id, 'assignment_type' => 'driver'],
-        ]);
+    expect($job->approvals()->exists())->toBeFalse()
+        ->and($job->personnelAssignments()->where('user_id', $driver->id)->exists())->toBeTrue();
 });
 
-it('rolls back assignments and approval when audit persistence fails', function () {
+it('rolls back assignments when audit persistence fails', function () {
     $dispatcher = operationsUser(RoleName::OperationsManager);
     $driver = operationsUser(RoleName::CraneOperator);
     addWorkflowCredential($driver, 'driver_license');
@@ -394,9 +387,8 @@ it('revalidates a stale eligible resource snapshot and rolls back the whole assi
         ->and(AuditEvent::query()->where('subject_id', $targetJob->id)->where('action', 'dispatch.resources_assigned')->count())->toBe(0);
 });
 
-it('requires independent manager approval before a priority dispatch activates', function () {
+it('activates a priority dispatch without a manager approval', function () {
     $dispatcher = operationsUser(RoleName::OperationsManager);
-    $manager = operationsUser(RoleName::OperationsManager);
     $driver = operationsUser(RoleName::CraneOperator);
     addWorkflowCredential($driver, 'driver_license');
     $job = DispatchJob::query()->create(['reference' => 'CON-2001', 'client' => 'Northline', 'title' => 'Priority lift', 'site' => 'Marikina', 'scheduled_start' => now()->addDay(), 'scheduled_end' => now()->addDay()->addHours(2), 'priority' => DispatchPriority::Priority, 'status' => DispatchStatus::Draft, 'created_by' => $dispatcher->id]);
@@ -404,10 +396,7 @@ it('requires independent manager approval before a priority dispatch activates',
     clearDispatchAsset($asset);
     $job->personnelAssignments()->create(['user_id' => $driver->id, 'assignment_type' => 'driver', 'assigned_by' => $dispatcher->id, 'active_from' => $job->scheduled_start]);
     $job->assetAssignments()->create(['operational_asset_id' => $asset->id, 'assignment_type' => 'truck', 'assigned_by' => $dispatcher->id, 'active_from' => $job->scheduled_start]);
-    $approval = ApprovalRequest::query()->create(['subject_type' => (new DispatchJob)->getMorphClass(), 'subject_id' => $job->id, 'kind' => 'dispatch_activation', 'status' => ApprovalStatus::Pending, 'requested_by' => $dispatcher->id]);
-    $this->actingAs($dispatcher)->from("/operations/dispatch-jobs/{$job->id}")->post("/operations/dispatch-jobs/{$job->id}/activate", ['version' => 1])->assertSessionHasErrors('approval');
-    $this->actingAs($manager)->from("/operations/dispatch-jobs/{$job->id}")->post("/operations/approval-requests/{$approval->id}/decision", ['status' => 'approved', 'reason' => 'Resources and timing verified'])->assertRedirect("/operations/dispatch-jobs/{$job->id}");
-    $this->actingAs($dispatcher)->from("/operations/dispatch-jobs/{$job->id}")->post("/operations/dispatch-jobs/{$job->id}/activate", ['version' => 1])->assertRedirect("/operations/dispatch-jobs/{$job->id}");
+    $this->actingAs($dispatcher)->from("/operations/dispatch-jobs/{$job->id}")->post("/operations/dispatch-jobs/{$job->id}/activate", ['version' => 1])->assertRedirect("/operations/dispatch-jobs/{$job->id}")->assertSessionHasNoErrors();
     expect($job->refresh()->status)->toBe(DispatchStatus::Dispatched);
 });
 

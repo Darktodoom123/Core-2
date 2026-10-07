@@ -46,23 +46,11 @@ final class ApprovalRequestController extends Controller
             }
         }
 
-        $activateAfterApproval = (bool) $request->validated('activate_after_approval', false);
-        $action->handle($request->user(), $approvalRequest, $status, $reason, $activateAfterApproval);
-
-        $message = $status === ApprovalStatus::Approved && $activateAfterApproval
-            ? 'Approval request was approved and dispatch was activated.'
-            : "Approval request was {$status->value}.";
-
-        if ($request->header('X-Inertia')) {
-            return back()->with('flash', [
-                'tone' => 'success',
-                'message' => $message,
-            ]);
-        }
+        $action->handle($request->user(), $approvalRequest, $status, $reason);
 
         return back()->with('flash', [
             'tone' => 'success',
-            'message' => $message,
+            'message' => "Approval request was {$status->value}.",
         ]);
     }
 }

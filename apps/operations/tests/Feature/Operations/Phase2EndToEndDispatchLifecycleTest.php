@@ -3,7 +3,6 @@
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\ApprovalRequest;
@@ -52,7 +51,7 @@ function addPhase2Credential(User $user, string $kind): void
     ]);
 }
 
-it('executes full happy path: dispatcher intake -> staffing -> manager approval -> dispatcher activation -> mobile field worker response & step progression to completion', function () {
+it('executes full happy path: dispatcher intake -> staffing -> dispatcher activation -> mobile field worker response & step progression to completion', function () {
     $dispatcher = User::factory()->create(['name' => 'Lead Dispatcher', 'is_active' => true]);
     $dispatcher->givePermissionTo([
         PermissionName::DispatchCreate->value,
@@ -63,7 +62,6 @@ it('executes full happy path: dispatcher intake -> staffing -> manager approval 
         PermissionName::AssignmentsViewAll->value,
         PermissionName::AssignmentsReassign->value,
     ]);
-    $manager = createPhase2User(RoleName::OperationsManager, 'Ops Manager');
     $fieldDriver = createPhase2User(RoleName::CraneOperator, 'Field Driver A');
     $fieldOperator = createPhase2User(RoleName::CraneOperator, 'Field Operator A');
     $unassignedWorker = createPhase2User(RoleName::CraneOperator, 'Unassigned Worker');
@@ -124,7 +122,7 @@ it('executes full happy path: dispatcher intake -> staffing -> manager approval 
     expect($job->status)->toBe(DispatchStatus::Draft)
         ->and($job->version)->toBe(1);
 
-    // 2. Resource Assignment (Priority triggers approval request)
+    // 2. Resource Assignment (no approval step: the manager activates straight after saving)
     $this->actingAs($dispatcher)
         ->post("/operations/dispatch-jobs/{$job->id}/assignments", [
             'personnel' => [
@@ -139,33 +137,9 @@ it('executes full happy path: dispatcher intake -> staffing -> manager approval 
         ->assertRedirect("/operations/dispatch-jobs/{$job->id}")
         ->assertSessionDoesntHaveErrors();
 
-    $approval = ApprovalRequest::query()
-        ->where('subject_type', (new DispatchJob)->getMorphClass())
-        ->where('subject_id', $job->id)
-        ->sole();
+    expect(ApprovalRequest::query()->where('subject_id', $job->id)->exists())->toBeFalse();
 
-    expect($approval->status)->toBe(ApprovalStatus::Pending)
-        ->and($approval->kind)->toBe('assignment_override');
-
-    // Self-approval by requester is forbidden
-    $this->actingAs($dispatcher)
-        ->post("/operations/approval-requests/{$approval->id}/decision", [
-            'status' => ApprovalStatus::Approved->value,
-            'reason' => 'Self approval attempt',
-        ])
-        ->assertForbidden();
-
-    // 3. Manager Approval
-    $this->actingAs($manager)
-        ->post("/operations/approval-requests/{$approval->id}/decision", [
-            'status' => ApprovalStatus::Approved->value,
-            'reason' => 'Personnel credentials, asset readiness, and site plan approved.',
-        ])
-        ->assertRedirect('/');
-
-    expect($approval->refresh()->status)->toBe(ApprovalStatus::Approved);
-
-    // 4. Dispatcher Activation
+    // 3. Dispatcher Activation
     $this->actingAs($dispatcher)
         ->post("/operations/dispatch-jobs/{$job->id}/activate", ['version' => 2])
         ->assertRedirect("/operations/dispatch-jobs/{$job->id}");
@@ -175,7 +149,7 @@ it('executes full happy path: dispatcher intake -> staffing -> manager approval 
         ->and($job->version)->toBe(3)
         ->and($job->activated_by)->toBe($dispatcher->id);
 
-    // 5. Mobile Boundary (/api/v1) - Worker Isolation & Response
+    // 4. Mobile Boundary (/api/v1) - Worker Isolation & Response
     $this->flushSession();
     $this->app->make('auth')->forgetGuards();
     $driverToken = $fieldDriver->createToken('Mobile App')->plainTextToken;
@@ -241,13 +215,14 @@ it('executes full happy path: dispatcher intake -> staffing -> manager approval 
             ])->assertCreated();
     }
 
-    // 6. Step Progression via Mobile API
+    // 5. Step Progression via Mobile API
     $progressionSteps = [
-        ['status' => 'accepted', 'expectedVersion' => 5],
-        ['status' => 'en_route', 'expectedVersion' => 6],
-        ['status' => 'arrived', 'expectedVersion' => 7],
-        ['status' => 'working', 'expectedVersion' => 8],
-        ['status' => 'completed', 'expectedVersion' => 9],
+        // Mirrors the field app: accepting the assignment above is the accept
+        // step, so the job goes straight from dispatched to en route.
+        ['status' => 'en_route', 'expectedVersion' => 5],
+        ['status' => 'arrived', 'expectedVersion' => 6],
+        ['status' => 'working', 'expectedVersion' => 7],
+        ['status' => 'completed', 'expectedVersion' => 8],
     ];
 
     $currentVersion = 4;
@@ -268,16 +243,16 @@ it('executes full happy path: dispatcher intake -> staffing -> manager approval 
 
     $job->refresh();
     expect($job->status)->toBe(DispatchStatus::Completed)
-        ->and($job->version)->toBe(9);
+        ->and($job->version)->toBe(8);
 
-    // 7. Audit Trail Attributability Check
+    // 6. Audit Trail Attributability Check
     $statusAudits = AuditEvent::query()
         ->where('subject_type', (new DispatchJob)->getMorphClass())
         ->where('subject_id', $job->id)
         ->where('action', 'dispatch.status_updated')
         ->get();
 
-    expect($statusAudits->count())->toBe(5);
+    expect($statusAudits->count())->toBe(4);
     foreach ($statusAudits as $audit) {
         expect($audit->actor_id)->toBe($fieldDriver->id)
             ->and($audit->request_id)->not->toBeEmpty();
@@ -559,6 +534,7 @@ it('guarantees transactional rollback when audit event recording fails', functio
         'user_id' => $worker->id,
         'assignment_type' => 'driver',
         'assigned_by' => $dispatcher->id,
+        'response_status' => AssignmentResponse::Accepted,
     ]);
 
     // Add SQLite trigger to force audit insert failure
@@ -576,7 +552,7 @@ it('guarantees transactional rollback when audit event recording fails', functio
     expect(fn () => actingAsFieldApp($worker)
         ->withHeader('Idempotency-Key', (string) Str::uuid())
         ->postJson("/api/v1/dispatch-jobs/{$job->id}/status", [
-            'status' => DispatchStatus::Accepted->value,
+            'status' => DispatchStatus::EnRoute->value,
             'version' => 2,
         ]))->toThrow(QueryException::class);
 

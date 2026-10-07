@@ -12,7 +12,6 @@ import React, { useEffect, useState } from 'react';
 import {
     ActivationPanel,
     ActivationPrerequisiteChecklist,
-    ApprovalDecisionBanner,
     AssetCandidates,
     AssignmentFlowHeader,
     AssignmentNextAction,
@@ -85,11 +84,13 @@ export default function DispatchDetail({
     const candidateError =
         candidatePageError(personnelCandidatePage) ??
         candidatePageError(assetCandidatePage);
+    const hasCurrentAssignments =
+        job.personnel_assignments.length + job.asset_assignments.length > 0;
+    // Saved crew or equipment means the next step is activation.
     const initialStep: 1 | 2 | 3 =
         job.status.value === 'pending_approval' ||
         job.status.value === 'scheduled' ||
-        activation.approval_status === 'pending' ||
-        Boolean(activation.approval_request_id)
+        hasCurrentAssignments
             ? 3
             : 2;
 
@@ -124,8 +125,6 @@ export default function DispatchDetail({
     );
 
     const assignmentSaved = isAssignmentSuccessFlash(flash);
-    const hasCurrentAssignments =
-        job.personnel_assignments.length + job.asset_assignments.length > 0;
     const hasAssignmentNextAction = assignmentSaved || hasCurrentAssignments;
     const contextKey = `dispatch-project-return:${job.id}`;
     let storedContext: string | null = null;
@@ -797,7 +796,7 @@ export default function DispatchDetail({
                                         </div>
                                     )}
 
-                                    {/* STEP 3: ACTIVATION & APPROVALS */}
+                                    {/* STEP 3: ACTIVATION */}
                                     {activeStep === 3 && (
                                         <div className="animate-in fade-in space-y-5 duration-150">
                                             <div className="flex items-center justify-between border-b border-line pb-3">
@@ -808,18 +807,12 @@ export default function DispatchDetail({
                                                     </h2>
                                                     <p className="mt-0.5 text-xs text-ink-soft">
                                                         Verify all operational
-                                                        prerequisites, safety
-                                                        certifications, and
-                                                        manager approvals before
+                                                        prerequisites and safety
+                                                        certifications before
                                                         field dispatch.
                                                     </p>
                                                 </div>
                                             </div>
-
-                                            <ApprovalDecisionBanner
-                                                job={job}
-                                                activation={activation}
-                                            />
 
                                             <div className="space-y-4 rounded-xl border border-line bg-surface p-5 shadow-2xs">
                                                 <h3 className="text-base font-semibold text-ink">
@@ -827,7 +820,6 @@ export default function DispatchDetail({
                                                 </h3>
                                                 <ActivationPrerequisiteChecklist
                                                     job={job}
-                                                    activation={activation}
                                                 />
 
                                                 {activation.blockers.length >

@@ -1,6 +1,5 @@
 <?php
 
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Enums\ServiceRequestStatus;
 use App\Modules\Dispatch\Models\ApprovalRequest;
@@ -33,8 +32,11 @@ it('seeds every lifecycle stage from Core 1 intake to approved close-out', funct
         ->and($status('DSP-2026-0106'))->toBe(DispatchStatus::Working)
         ->and($status('DSP-2026-0107'))->toBe(DispatchStatus::Completed);
 
+    // Stage 3 has its crew and crane linked and waits only for the manager to activate it.
     $priorityJob = DispatchJob::query()->where('reference', 'DSP-2026-0103')->sole();
-    expect(ApprovalRequest::query()->where('subject_id', $priorityJob->id)->sole()->status)->toBe(ApprovalStatus::Pending);
+    expect($priorityJob->assetAssignments()->count())->toBe(1)
+        ->and($priorityJob->personnelAssignments()->count())->toBe(1)
+        ->and(ApprovalRequest::query()->exists())->toBeFalse();
 
     $working = DispatchJob::query()->where('reference', 'DSP-2026-0105')->sole();
     expect(FuelRequest::query()->where('dispatch_job_id', $working->id)->sole()->status)->toBe(FuelRequestStatus::Forwarded);

@@ -55,8 +55,8 @@ export function DispatchAlertBanners({
                         <p className="mt-1">{conflictMessage}</p>
                         <p className="mt-1 text-xs">
                             The server rechecked the current schedule, resource
-                            state, safety, and approval. Review the recorded
-                            blockers below before trying again.
+                            state, and safety. Review the recorded blockers
+                            below before trying again.
                         </p>
                     </div>
                 </div>

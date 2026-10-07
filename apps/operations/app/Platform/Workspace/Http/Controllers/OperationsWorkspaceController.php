@@ -734,11 +734,7 @@ final class OperationsWorkspaceController extends Controller
     /** @return Collection<int, ApprovalRequest> */
     private function fetchApprovals(User $user): Collection
     {
-        $approvalKinds = array_values(array_filter([
-            $user->can(PermissionName::AssignmentsApprove->value) ? 'assignment_override' : null,
-            $user->can(PermissionName::AssignmentsApprove->value) ? 'reassignment_override' : null,
-            $user->can(PermissionName::DispatchApprovePriority->value) ? 'dispatch_activation' : null,
-        ]));
+        $approvalKinds = ApprovalRequest::pendingDispatchKindsFor($user);
 
         if ($approvalKinds === []) {
             return collect();
@@ -809,11 +805,7 @@ final class OperationsWorkspaceController extends Controller
         $jobs = Gate::forUser($user)->allows('viewAny', DispatchJob::class)
             ? DispatchJob::query()->visibleTo($user)->count()
             : 0;
-        $approvalKinds = array_values(array_filter([
-            $user->can(PermissionName::AssignmentsApprove->value) ? 'assignment_override' : null,
-            $user->can(PermissionName::AssignmentsApprove->value) ? 'reassignment_override' : null,
-            $user->can(PermissionName::DispatchApprovePriority->value) ? 'dispatch_activation' : null,
-        ]));
+        $approvalKinds = ApprovalRequest::pendingDispatchKindsFor($user);
         $pendingApprovals = $approvalKinds === []
             ? 0
             : ApprovalRequest::query()

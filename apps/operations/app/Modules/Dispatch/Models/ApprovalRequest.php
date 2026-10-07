@@ -3,6 +3,7 @@
 namespace App\Modules\Dispatch\Models;
 
 use App\Modules\Dispatch\Enums\ApprovalStatus;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +23,18 @@ use Illuminate\Support\Carbon;
 class ApprovalRequest extends Model
 {
     protected $fillable = ['subject_type', 'subject_id', 'kind', 'requested_changes', 'status', 'requested_by', 'decided_by', 'reason', 'decided_at'];
+
+    /**
+     * Dispatch approval kinds that still wait for a decision. Saved assignments
+     * (`assignment_override`) and activations (`dispatch_activation`) no longer
+     * need approval; old rows of those kinds are kept for history only.
+     *
+     * @return list<string>
+     */
+    public static function pendingDispatchKindsFor(User $user): array
+    {
+        return $user->can(PermissionName::AssignmentsApprove->value) ? ['reassignment_override'] : [];
+    }
 
     protected function casts(): array
     {

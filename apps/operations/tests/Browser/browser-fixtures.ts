@@ -23,8 +23,6 @@ export type BrowserFixtures = {
     assignment_review_job_id: number;
     advisory_job_id: number;
     assigned_job_id: number;
-    approval_job_id?: number;
-    approval_request_id?: number;
     lifecycle_job_id?: number;
     truck_id?: number;
     crane_id?: number;

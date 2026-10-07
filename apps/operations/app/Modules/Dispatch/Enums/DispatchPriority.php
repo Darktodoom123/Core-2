@@ -8,11 +8,6 @@ enum DispatchPriority: string
     case Priority = 'priority';
     case Emergency = 'emergency';
 
-    public function requiresApproval(): bool
-    {
-        return true;
-    }
-
     public function label(): string
     {
         return match ($this) {

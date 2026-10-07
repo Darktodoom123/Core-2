@@ -5,10 +5,8 @@ namespace Database\Seeders\Acceptance;
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
-use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Modules\HoursOfService\Enums\ShiftStatus;
@@ -411,10 +409,10 @@ final class BrowserAcceptanceSeeder extends Seeder
             ],
         );
 
-        $approvalJob = DispatchJob::query()->create([
+        $emergencyJob = DispatchJob::query()->create([
             'reference' => 'R6-BROWSER-003',
-            'client' => 'Emergency Approval Client',
-            'title' => 'Emergency lift requiring manager approval',
+            'client' => 'Emergency Lift Client',
+            'title' => 'Emergency lift awaiting crew',
             'site' => 'Emergency fixture site',
             'scheduled_start' => now()->addDay(),
             'scheduled_end' => now()->addDay()->addHours(4),
@@ -422,16 +420,6 @@ final class BrowserAcceptanceSeeder extends Seeder
             'status' => DispatchStatus::Draft,
             'requirements' => ['Urgent crane lift'],
             'created_by' => $manager->id,
-        ]);
-
-        $approvalRequest = ApprovalRequest::query()->create([
-            'subject_type' => $approvalJob->getMorphClass(),
-            'subject_id' => $approvalJob->id,
-            'requested_by' => $manager->id,
-            'kind' => 'dispatch_activation',
-            'status' => ApprovalStatus::Pending,
-            'reason' => 'Emergency priority activation requires manager authorization.',
-            'requested_changes' => ['notes' => 'Site crane ready, priority response needed.'],
         ]);
 
         $lifecycleJob = DispatchJob::query()->create([
@@ -472,8 +460,8 @@ final class BrowserAcceptanceSeeder extends Seeder
         AuditEvent::query()->create([
             'actor_id' => $admin->id,
             'action' => 'security.override',
-            'subject_type' => $approvalJob->getMorphClass(),
-            'subject_id' => $approvalJob->id,
+            'subject_type' => $emergencyJob->getMorphClass(),
+            'subject_id' => $emergencyJob->id,
             'reason' => 'Administrative safety override compliance verification.',
             'ip_address' => '127.0.0.1',
             'request_id' => '00000000-0000-0000-0000-000000000103',
@@ -529,8 +517,6 @@ final class BrowserAcceptanceSeeder extends Seeder
             'advisory_job_id' => $advisoryJob->id,
             'assigned_job_id' => $assignedJob->id,
             'activation_job_id' => $activationJob->id,
-            'approval_job_id' => $approvalJob->id,
-            'approval_request_id' => $approvalRequest->id,
             'lifecycle_job_id' => $lifecycleJob->id,
             'truck_id' => $truck->id,
             'crane_id' => $crane->id,

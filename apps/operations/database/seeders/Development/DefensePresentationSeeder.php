@@ -109,7 +109,7 @@ final class DefensePresentationSeeder extends Seeder
 
         $this->command->info('Defense presentation ready.');
         $this->command->table(['Account', 'Name', 'Role'], [
-            ['manager', $this->manager->name, 'Operations Manager (web): converts, links, approves, activates'],
+            ['manager', $this->manager->name, 'Operations Manager (web): converts, links, activates'],
             ...array_map(static fn (User $user): array => [$user->username, $user->name, 'Operator (field app)'], $operators),
         ]);
         $this->command->line(sprintf('Documents with files: %d new. Core 1 requests waiting: %d.', $files, $this->waitingRequests()->count()));

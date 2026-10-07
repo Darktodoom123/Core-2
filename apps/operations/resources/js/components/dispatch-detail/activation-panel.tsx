@@ -19,7 +19,6 @@ export function ActivationPanel({
     const error = attempted
         ? firstErrorMessage(
               errors.version,
-              errors.approval,
               errors.status,
               errors.personnel,
               errors.assets,
@@ -82,14 +81,11 @@ export function ActivationPanel({
                 <div>
                     <p className="text-xs text-ink-soft">
                         Version {job.version} will be rechecked with current
-                        approval and asset safety.
+                        crew eligibility and asset safety.
                     </p>
                 </div>
 
-                <ActivationPrerequisiteChecklist
-                    job={job}
-                    activation={activation}
-                />
+                <ActivationPrerequisiteChecklist job={job} />
 
                 {activation.blockers.length > 0 && (
                     <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning-soft/30 p-3">

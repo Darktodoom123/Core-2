@@ -241,7 +241,7 @@ test('accepting a recommendation with stale context hash fails closed and marks 
     expect($recommendation->status->value)->toBe('stale');
 });
 
-test('gpt recommendation cannot bypass priority approval requirement for emergency jobs', function (): void {
+test('accepting a gpt recommendation for an emergency job saves the crew but never activates it', function (): void {
     $dispatcher = User::factory()->create(['is_active' => true]);
     $dispatcher->syncRoles([RoleName::OperationsManager->value]);
 
@@ -255,7 +255,7 @@ test('gpt recommendation cannot bypass priority approval requirement for emergen
         'site' => 'Port Area',
         'scheduled_start' => now()->addDays(1)->setHour(8)->setMinute(0),
         'scheduled_end' => now()->addDays(1)->setHour(16)->setMinute(0),
-        'priority' => DispatchPriority::Emergency, // Priority work requires independent approval
+        'priority' => DispatchPriority::Emergency,
         'status' => DispatchStatus::Draft,
         'created_by' => $dispatcher->id,
     ]);
@@ -288,13 +288,11 @@ test('gpt recommendation cannot bypass priority approval requirement for emergen
     $recommendation->refresh();
     expect($recommendation->status->value)->toBe('accepted');
 
-    // Confirm that exceptional work created an ApprovalRequest in pending status for manager review
-    $this->assertDatabaseHas('approval_requests', [
-        'subject_type' => (new DispatchJob)->getMorphClass(),
-        'subject_id' => $emergencyJob->id,
-        'status' => 'pending',
-        'kind' => 'assignment_override',
-    ]);
+    // The manager still activates the job themselves; accepting advice only saves the crew.
+    expect($emergencyJob->refresh()->status)->toBe(DispatchStatus::Draft)
+        ->and($emergencyJob->personnelAssignments()->where('user_id', $driver->id)->exists())->toBeTrue()
+        ->and($emergencyJob->assetAssignments()->where('operational_asset_id', $truck->id)->exists())->toBeTrue()
+        ->and(ApprovalRequest::query()->exists())->toBeFalse();
 });
 
 it('accepts a recommendation when proposed_assets uses asset_id key', function (): void {

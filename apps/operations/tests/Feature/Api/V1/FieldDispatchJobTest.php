@@ -360,29 +360,82 @@ it('enforces forward-only status progression using API command contract', functi
         ->assertStatus(422)
         ->assertJsonValidationErrors(['status']);
 
-    // Valid forward step: dispatched -> accepted
-    $step1 = $this->withToken($token)
-        ->withHeader('Idempotency-Key', (string) Str::uuid())
-        ->postJson("/api/v1/dispatch-jobs/{$job->id}/status", [
-            'status' => 'accepted',
-            'version' => 1,
-        ]);
-
-    $step1->assertOk()
-        ->assertJsonPath('data.status.value', 'accepted')
-        ->assertJsonPath('data.version', 2);
-
-    // Valid forward step: accepted -> en_route
-    $step2 = $this->withToken($token)
+    // Accepted is no longer a job step: the job goes straight to en route
+    $this->withToken($token)
         ->withHeader('Idempotency-Key', (string) Str::uuid())
         ->postJson("/api/v1/dispatch-jobs/{$job->id}/status", [
             'status' => 'en_route',
-            'version' => 2,
-        ]);
-
-    $step2->assertOk()
+            'version' => 1,
+        ])
+        ->assertOk()
         ->assertJsonPath('data.status.value', 'en_route')
-        ->assertJsonPath('data.version', 3);
+        ->assertJsonPath('data.version', 2);
+
+    // Going backwards is refused
+    $this->withToken($token)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson("/api/v1/dispatch-jobs/{$job->id}/status", [
+            'status' => 'accepted',
+            'version' => 2,
+        ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['status']);
+});
+
+it('blocks route start until the crew member has accepted their assignment', function (): void {
+    $worker = User::factory()->create(['is_active' => true]);
+    $worker->syncRoles([RoleName::CraneOperator->value]);
+    $token = $worker->createToken('Mobile Token')->plainTextToken;
+    $job = DispatchJob::query()->create([
+        'reference' => 'DISP-MOBILE-PENDING', 'client' => 'Client', 'title' => 'Lift', 'site' => 'Site',
+        'priority' => DispatchPriority::Routine, 'status' => DispatchStatus::Dispatched,
+        'version' => 1, 'created_by' => $worker->id,
+    ]);
+    $assignment = $job->personnelAssignments()->create([
+        'user_id' => $worker->id, 'assignment_type' => 'driver',
+        'assigned_by' => $worker->id, 'response_status' => AssignmentResponse::Pending,
+    ]);
+
+    $this->withToken($token)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson("/api/v1/dispatch-jobs/{$job->id}/status", ['status' => 'en_route', 'version' => 1])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['assignment']);
+
+    expect($job->refresh()->status)->toBe(DispatchStatus::Dispatched)
+        ->and($job->version)->toBe(1)
+        ->and($assignment->refresh()->response_status)->toBe(AssignmentResponse::Pending);
+});
+
+it('treats a legacy accepted status as accepting the caller assignment without changing the job status', function (): void {
+    $worker = User::factory()->create(['is_active' => true]);
+    $worker->syncRoles([RoleName::CraneOperator->value]);
+    $token = $worker->createToken('Mobile Token')->plainTextToken;
+    $job = DispatchJob::query()->create([
+        'reference' => 'DISP-MOBILE-LEGACY-ACCEPT', 'client' => 'Client', 'title' => 'Lift', 'site' => 'Site',
+        'priority' => DispatchPriority::Routine, 'status' => DispatchStatus::Dispatched,
+        'version' => 1, 'created_by' => $worker->id,
+    ]);
+    $assignment = $job->personnelAssignments()->create([
+        'user_id' => $worker->id, 'assignment_type' => 'driver',
+        'assigned_by' => $worker->id, 'response_status' => AssignmentResponse::Pending,
+    ]);
+
+    $this->withToken($token)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson("/api/v1/dispatch-jobs/{$job->id}/status", ['status' => 'accepted', 'version' => 1])
+        ->assertOk()
+        ->assertJsonPath('data.status.value', 'dispatched')
+        ->assertJsonPath('data.version', 2)
+        ->assertJsonPath('data.my_assignment.response_status', 'accepted');
+
+    expect($assignment->refresh()->response_status)->toBe(AssignmentResponse::Accepted);
+
+    $this->withToken($token)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson("/api/v1/dispatch-jobs/{$job->id}/status", ['status' => 'en_route', 'version' => 2])
+        ->assertOk()
+        ->assertJsonPath('data.status.value', 'en_route');
 });
 
 it('blocks route start until each assigned asset has a signed job-specific pre-trip DVIR', function (): void {

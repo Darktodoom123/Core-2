@@ -3,9 +3,7 @@
 namespace App\Modules\Assignment\Actions;
 
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
-use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Platform\Audit\Actions\RecordAuditEvent;
@@ -73,7 +71,6 @@ final class AssignDispatchResources
             }
 
             $this->createAssignments($actor, $job, $personnel, $assets);
-            $this->requestExceptionalApproval($actor, $job, $personnel, $assets);
             $this->audit->handle($actor, $job, 'dispatch.resources_assigned', null, ['personnel' => $personnel, 'assets' => $assets]);
             $job->update(['version' => $job->version + 1]);
 
@@ -264,25 +261,5 @@ final class AssignDispatchResources
                 'active_from' => $job->scheduled_start,
             ]);
         }
-    }
-
-    /**
-     * @param  list<array{user_id: int, assignment_type: string}>  $personnel
-     * @param  list<array{operational_asset_id: int, assignment_type: string}>  $assets
-     */
-    private function requestExceptionalApproval(User $actor, DispatchJob $job, array $personnel, array $assets): void
-    {
-        if (! $job->priority->requiresApproval()) {
-            return;
-        }
-
-        ApprovalRequest::query()->create([
-            'subject_type' => $job->getMorphClass(),
-            'subject_id' => $job->id,
-            'kind' => 'assignment_override',
-            'requested_changes' => ['personnel' => $personnel, 'assets' => $assets],
-            'status' => ApprovalStatus::Pending,
-            'requested_by' => $actor->id,
-        ]);
     }
 }

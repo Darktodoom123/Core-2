@@ -34,8 +34,10 @@ enum DispatchStatus: string
     public function nextFieldStatus(): ?self
     {
         return match ($this) {
-            self::Dispatched => self::Accepted,
-            self::Accepted => self::EnRoute,
+            // Accepting is recorded on each crew member's assignment, not the job,
+            // so the job moves straight from Dispatched to En Route. Accepted is
+            // kept only for jobs that already reached it under the old flow.
+            self::Dispatched, self::Accepted => self::EnRoute,
             self::EnRoute => self::Arrived,
             self::Arrived => self::Working,
             self::Working => self::Completed,
@@ -46,8 +48,7 @@ enum DispatchStatus: string
     public function fieldActionLabel(): ?string
     {
         return match ($this) {
-            self::Dispatched => 'Accept job',
-            self::Accepted => 'Start route',
+            self::Dispatched, self::Accepted => 'Start route',
             self::EnRoute => 'Mark arrived',
             self::Arrived => 'Start work',
             self::Working => 'Complete job',

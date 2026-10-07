@@ -1007,7 +1007,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         expect(results.violations).toEqual([]);
     });
 
-    test('saved draft assignments expose the activation readiness next action', async ({
+    test('saved draft assignments go straight to activation with no approval step', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
@@ -1029,25 +1029,13 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             2,
         );
 
-        const reviewAction = page
-            .locator('#mobile-assignment-action-bar')
-            .getByRole('button', { name: 'Review 1 blocker' });
-        await expect(reviewAction).toBeVisible();
-        await reviewAction.click();
-        await expect(page.locator('#dispatch-activation')).toHaveAttribute(
-            'open',
-            '',
+        const actionBar = page.locator('#mobile-assignment-action-bar');
+        await expect(actionBar).toContainText('Ready for activation.');
+        await expect(
+            actionBar.getByRole('button', { name: 'Activate dispatch' }),
+        ).toBeVisible();
+        await expect(page.locator('main').getByText(/approval/i)).toHaveCount(
+            0,
         );
-        await expect(
-            page.getByText('Blocking activation reasons', { exact: true }),
-        ).toBeVisible();
-        await expect(
-            page
-                .locator('#dispatch-activation')
-                .getByText(
-                    'Independent Operations Manager approval is still required.',
-                    { exact: true },
-                ),
-        ).toBeVisible();
     });
 });

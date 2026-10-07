@@ -2,6 +2,7 @@
 
 namespace App\Platform\Workspace\Queries;
 
+use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\ServiceRequest;
 use App\Modules\Rental\Models\RentalReservation;
@@ -167,13 +168,8 @@ final class DispatchDeskJobsQuery
                 ->orWhereExists($this->assetOverlapQuery())
                 ->orWhereExists($this->personnelOverlapQuery($user));
 
-            if ($user->can(PermissionName::AssignmentsApprove->value) || $user->can(PermissionName::DispatchApprovePriority->value)) {
-                $kinds = array_values(array_filter([
-                    $user->can(PermissionName::AssignmentsApprove->value) ? 'assignment_override' : null,
-                    $user->can(PermissionName::AssignmentsApprove->value) ? 'reassignment_override' : null,
-                    $user->can(PermissionName::DispatchApprovePriority->value) ? 'dispatch_activation' : null,
-                ]));
-
+            $kinds = ApprovalRequest::pendingDispatchKindsFor($user);
+            if ($kinds !== []) {
                 $attention->orWhereHas('approvals', fn (Builder $approvals) => $approvals
                     ->whereIn('kind', $kinds)->where('status', 'pending'));
             }

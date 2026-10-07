@@ -106,8 +106,8 @@ export function AssignmentSelectionSummary({
                         Selection status
                     </p>
                     <p className="text-xs leading-5 text-ink-soft">
-                        Eligibility, schedule conflicts, safety, and approvals
-                        are checked again when you save or activate.
+                        Eligibility, schedule conflicts, and safety are checked
+                        again when you save or activate.
                     </p>
                 </div>
 

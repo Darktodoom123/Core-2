@@ -3,7 +3,6 @@
 namespace App\Modules\Dispatch\Actions;
 
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftReadiness;
@@ -110,22 +109,6 @@ final class ActivateDispatchJob
 
             if ($assetIds === []) {
                 throw ValidationException::withMessages(['assets' => 'Assign at least one active asset before activation.']);
-            }
-
-            if ($job->priority->requiresApproval()) {
-                $latestApproval = $job->approvals()
-                    ->whereIn('kind', ['dispatch_activation', 'assignment_override', 'reassignment_override'])
-                    ->latest('id')
-                    ->lockForUpdate()
-                    ->first();
-
-                if ($latestApproval?->status !== ApprovalStatus::Approved) {
-                    throw ValidationException::withMessages([
-                        'approval' => $latestApproval?->status === ApprovalStatus::Rejected
-                            ? 'The latest approval request was rejected. Revise the dispatch and request a new review.'
-                            : 'Operations Manager approval is required before activation.',
-                    ]);
-                }
             }
 
             $assets = $this->availability->lockAssetsForUpdate($assetIds);

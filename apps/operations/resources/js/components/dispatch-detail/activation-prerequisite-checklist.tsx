@@ -5,10 +5,8 @@ import type { DispatchDetailPageProps } from '@/types/workspace';
 
 export function ActivationPrerequisiteChecklist({
     job,
-    activation,
 }: {
     job: DispatchDetailPageProps['job'];
-    activation: DispatchDetailPageProps['activation'];
 }) {
     const isActivatableStatus = [
         'draft',
@@ -17,9 +15,6 @@ export function ActivationPrerequisiteChecklist({
     ].includes(job.status.value);
     const hasPersonnel = job.personnel_assignments.length > 0;
     const hasAssets = job.asset_assignments.length > 0;
-    const approvalPassed =
-        !activation.approval_required ||
-        activation.approval_status === 'approved';
 
     const items = [
         {
@@ -42,17 +37,6 @@ export function ActivationPrerequisiteChecklist({
                 ? `${job.asset_assignments.length} asset(s) recorded. Server safety checks still apply.`
                 : 'At least one active safe asset (crane/truck) is required.',
             ready: hasAssets,
-        },
-        {
-            title: 'Approval',
-            desc: !activation.approval_required
-                ? 'No additional approval is required for this dispatch.'
-                : activation.approval_status === 'approved'
-                  ? 'Operations Manager approval granted.'
-                  : activation.approval_status === 'rejected'
-                    ? 'Approval request was rejected.'
-                    : 'Awaiting Operations Manager approval decision.',
-            ready: approvalPassed,
         },
     ];
 

@@ -11,8 +11,6 @@ import { PersonnelCandidates } from '@/components/dispatch-detail/personnel-cand
 const activation = {
     ready: true,
     blockers: [],
-    approval_required: false,
-    approval_status: null,
 };
 
 describe('preparation readiness', () => {

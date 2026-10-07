@@ -7,7 +7,6 @@ export * from './assignment-flow-header';
 export * from './dispatch-context';
 export * from './personnel-candidates';
 export * from './asset-candidates';
-export * from './approval-decision-banner';
 export * from './activation-prerequisite-checklist';
 export * from './activation-panel';
 export * from './assignment-selection-summary';
