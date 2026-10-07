@@ -265,7 +265,7 @@ it('enforces maximum limit of 10 attachments per owner record', function (): voi
 
 it('enforces file isolation preventing unauthorized user from downloading private attachment', function (): void {
     $uploader = createAttachUser(RoleName::CraneOperator);
-    $otherDriver = createAttachUser(RoleName::CraneOperator);
+    $otherUser = User::factory()->create();
     $manager = createAttachUser(RoleName::OperationsManager);
 
     $job = DispatchJob::query()->create([
@@ -305,22 +305,22 @@ it('enforces file isolation preventing unauthorized user from downloading privat
         'checksum_sha256' => hash('sha256', $fileContent),
     ]);
 
-    // Unauthorized driver cannot download
-    $this->actingAs($otherDriver)
+    // A user without access cannot download
+    $this->actingAs($otherUser)
         ->get("/operations/attachments/{$attachment->id}/download")
         ->assertStatus(403);
 
-    // Uploader can download and audit event is recorded
+    // The operator who uploaded it has no web session to download with
     $this->actingAs($uploader)
+        ->get("/operations/attachments/{$attachment->id}/download")
+        ->assertRedirect(route('login'));
+
+    // Manager can download and the audit event is recorded
+    $this->actingAs($manager)
         ->get("/operations/attachments/{$attachment->id}/download")
         ->assertStatus(200);
 
     expect(AuditEvent::query()->where('action', 'attachment.downloaded')->exists())->toBeTrue();
-
-    // Manager can download
-    $this->actingAs($manager)
-        ->get("/operations/attachments/{$attachment->id}/download")
-        ->assertStatus(200);
 });
 
 it('returns not found when an authorized attachment file is missing from private storage', function (): void {

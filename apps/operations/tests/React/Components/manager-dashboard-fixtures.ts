@@ -26,7 +26,6 @@ export const ALL_FUEL_CAPABILITIES = {
     forward_fuel: true,
     approve_fuel: true,
     verify_fuel: true,
-    record_fuel: true,
 } as WorkspaceCapabilities;
 
 export function sos(

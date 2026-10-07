@@ -81,6 +81,12 @@ class User extends Authenticatable implements MustVerifyEmail
         return is_string($name) ? RoleName::tryFrom($name) : null;
     }
 
+    /** Operators use only the field app; the web workspace is closed to them. */
+    public function isFieldOnly(): bool
+    {
+        return $this->operationalRole() === RoleName::CraneOperator;
+    }
+
     /** @return HasOne<PersonnelProfile, $this> */
     public function personnelProfile(): HasOne
     {

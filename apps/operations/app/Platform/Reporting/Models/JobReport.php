@@ -87,11 +87,6 @@ class JobReport extends Model
         });
     }
 
-    public function canBeResubmitted(): bool
-    {
-        return in_array($this->status, [JobReportStatus::Rejected, JobReportStatus::Draft], true);
-    }
-
     /** @return BelongsTo<DispatchJob, $this> */
     public function job(): BelongsTo
     {

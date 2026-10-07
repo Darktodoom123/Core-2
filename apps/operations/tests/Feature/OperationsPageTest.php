@@ -157,35 +157,6 @@ it('serves canonical live dispatch view models and capability navigation', funct
         );
 });
 
-it('adapts live navigation labels for assigned field work without exposing unavailable modules', function () {
-    $driver = User::factory()->create();
-    $driver->syncRoles([RoleName::CraneOperator->value]);
-
-    $this->actingAs($driver)->get('/')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->where('navigation.0.id', 'overview')
-            ->where('navigation.0.label', 'Operation Dashboard')
-            ->where('navigation.1.id', 'dispatch')
-            ->where('navigation.1.label', "Today's work")
-            ->where('navigation.2.id', 'assets')
-            ->where('navigation.2.label', 'Assigned equipment')
-            ->where('navigation.3.id', 'fuel')
-            ->where('navigation.3.label', 'Fuel Management')
-            ->where('navigation.4.id', 'reports')
-            ->where('navigation.4.label', 'Job reports')
-            ->missing('navigation.5')
-            ->where('capabilities.create_dispatch', false)
-            ->where('capabilities.create_client', false)
-            ->where('capabilities.create_service_request', false)
-            ->where('capabilities.convert_service_request', false)
-            ->loadDeferredProps('workspace-overview', fn (Assert $section) => $section
-                ->has('jobs', 0)
-                ->has('clients', 0)
-                ->has('serviceRequests', 0))
-        );
-});
-
 it('serves operational overview workspace for Operations Manager and System Administrator roles', function () {
     $manager = User::factory()->create();
     $manager->syncRoles([RoleName::OperationsManager->value]);

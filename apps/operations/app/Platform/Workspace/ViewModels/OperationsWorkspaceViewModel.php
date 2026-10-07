@@ -1000,24 +1000,16 @@ final class OperationsWorkspaceViewModel
     /** @return array<int, array{id: string, label: string}> */
     public static function navigation(User $user): array
     {
-        $fieldRole = $user->operationalRole() === RoleName::CraneOperator;
-
         $items = [
             [
                 'id' => 'overview',
                 'label' => 'Operation Dashboard',
                 'permissions' => [
                     PermissionName::DispatchViewAll,
-                    PermissionName::DispatchViewAssigned,
                     PermissionName::FleetViewAll,
-                    PermissionName::FleetViewAssigned,
                     PermissionName::EquipmentViewAll,
-                    PermissionName::EquipmentViewAssigned,
                     PermissionName::FuelViewAll,
-                    PermissionName::FuelViewOwn,
-                    PermissionName::FuelRequest,
                     PermissionName::TrackingViewAll,
-                    PermissionName::TrackingShareOwn,
                     PermissionName::AssignmentsApprove,
                     PermissionName::DispatchApprovePriority,
                     PermissionName::UsersManage,
@@ -1031,22 +1023,18 @@ final class OperationsWorkspaceViewModel
             ],
             [
                 'id' => 'dispatch',
-                'label' => $fieldRole ? "Today's work" : 'Dispatch workspace',
+                'label' => 'Dispatch workspace',
                 'permissions' => [
                     PermissionName::DispatchViewAll,
-                    PermissionName::DispatchViewAssigned,
                 ],
             ],
             [
                 'id' => 'assets',
-                'label' => $fieldRole ? self::fieldAssetLabel($user) : 'Fleet & Equipment',
+                'label' => 'Fleet & Equipment',
                 'permissions' => [
                     PermissionName::FleetViewAll,
-                    PermissionName::FleetViewAssigned,
                     PermissionName::EquipmentViewAll,
-                    PermissionName::EquipmentViewAssigned,
                     PermissionName::TrackingViewAll,
-                    PermissionName::TrackingShareOwn,
                 ],
             ],
             [
@@ -1054,8 +1042,6 @@ final class OperationsWorkspaceViewModel
                 'label' => 'Fuel Management',
                 'permissions' => [
                     PermissionName::FuelViewAll,
-                    PermissionName::FuelViewOwn,
-                    PermissionName::FuelRequest,
                 ],
             ],
             [
@@ -1064,7 +1050,6 @@ final class OperationsWorkspaceViewModel
                 'permissions' => [
                     PermissionName::ReportsViewAll,
                     PermissionName::ReportsViewDispatch,
-                    PermissionName::ReportsViewOwn,
                 ],
                 // Managers review field reports; administrators stay out of that workflow.
                 'hidden_for' => [RoleName::SystemAdministrator],
@@ -1115,16 +1100,12 @@ final class OperationsWorkspaceViewModel
             'convert_service_request' => $user->can(PermissionName::DispatchCreate->value),
             'create_rental_dispatch' => $user->can(PermissionName::DispatchCreate->value)
                 && $user->can(PermissionName::RentalView->value),
-            'share_location' => $user->can(PermissionName::TrackingShareOwn->value),
-            'view_tracking' => $user->can(PermissionName::TrackingViewAll->value) || $user->can(PermissionName::TrackingShareOwn->value),
-            'request_fuel' => $user->can(PermissionName::FuelRequest->value),
+            'view_tracking' => $user->can(PermissionName::TrackingViewAll->value),
             'forward_fuel' => $user->can(PermissionName::FuelForward->value),
             'approve_fuel' => $user->can(PermissionName::FuelApprove->value),
             'verify_fuel' => $user->can(PermissionName::FuelVerify->value),
-            'record_fuel' => $user->can(PermissionName::FuelRecord->value),
             'decide_approval' => $user->can(PermissionName::AssignmentsApprove->value)
                 || $user->can(PermissionName::DispatchApprovePriority->value),
-            'update_assigned_dispatch_status' => $user->can(PermissionName::DispatchUpdateOwnStatus->value),
             'update_asset_status' => $user->can(PermissionName::FleetUpdateStatus->value) || $user->can(PermissionName::EquipmentUpdateStatus->value),
             'safety_lockdown_asset' => $user->hasRole(RoleName::SystemAdministrator->value)
                 || $user->hasRole(RoleName::OperationsManager->value)
@@ -1138,9 +1119,6 @@ final class OperationsWorkspaceViewModel
             'edit_project_plan' => PlanningAccess::edit($user),
             'decide_gpt_recommendation' => $user->can(PermissionName::GptUseDispatch->value) || $user->can(PermissionName::GptUseOperations->value),
             'retry_gpt_recommendation' => $user->can(PermissionName::GptUseDispatch->value) || $user->can(PermissionName::GptUseOperations->value),
-            'create_job_report' => ! JobReportPolicy::isAdministrator($user)
-                && ($user->can(PermissionName::DispatchUpdateOwnStatus->value) || $user->can(PermissionName::ReportsViewOwn->value)),
-            'attachment_upload' => $user->can(PermissionName::DispatchUpdateOwnStatus->value) || $user->can(PermissionName::ReportsViewOwn->value),
             'attachment_policy' => [
                 'owner_type' => 'job_report',
                 'max_bytes' => (int) config('attachments.max_bytes'),
@@ -1708,7 +1686,6 @@ final class OperationsWorkspaceViewModel
                 'longitude' => $report->longitude !== null ? (float) $report->longitude : null,
                 'place' => self::placeFrom($places, $report->latitude, $report->longitude),
                 'resubmitted_count' => (int) $report->resubmitted_count,
-                'can_be_resubmitted' => $report->canBeResubmitted(),
                 'started_at' => $report->started_at?->toIso8601String(),
                 'ended_at' => $report->ended_at?->toIso8601String(),
                 'submitted_at' => $report->submitted_at?->toIso8601String(),
@@ -1780,14 +1757,6 @@ final class OperationsWorkspaceViewModel
             'version' => $job->version,
             'deleted_at' => $job->deleted_at?->toIso8601String(),
         ])->values()->all();
-    }
-
-    private static function fieldAssetLabel(User $user): string
-    {
-        return match ($user->operationalRole()) {
-            RoleName::CraneOperator => 'Assigned equipment',
-            default => 'Assigned vehicle',
-        };
     }
 
     /**

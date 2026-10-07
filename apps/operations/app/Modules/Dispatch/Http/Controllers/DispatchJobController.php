@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Modules\Assignment\Data\CandidatePage;
 use App\Modules\Assignment\Http\Requests\ListDispatchCandidatesRequest;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
-use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Assignment\Queries\AssetCandidateQuery;
 use App\Modules\Assignment\Queries\DispatchActivationReadinessQuery;
 use App\Modules\Assignment\Queries\PersonnelCandidateQuery;
@@ -21,7 +20,6 @@ use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dispatch\Planning\Services\PlanningAccess;
 use App\Modules\Dispatch\Support\DispatchScheduleUrl;
 use App\Modules\Dispatch\ViewModels\DispatchExecutionViewModel;
-use App\Modules\Dispatch\ViewModels\DispatchFieldProgressionViewModel;
 use App\Platform\Gpt\Services\BlockerAdviceReview;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
@@ -149,12 +147,7 @@ final class DispatchJobController extends Controller
                 DispatchStatus::PendingApproval,
                 DispatchStatus::Scheduled,
             ], true);
-        $canUpdateOwnStatus = Gate::forUser($user)->allows('updateOwnStatus', $job);
-        $isOfficeExecution = ! $canUpdateOwnStatus && DispatchExecutionViewModel::appliesTo($job);
-
-        $canRespondAssignment = $job->personnelAssignments->contains(
-            fn (DispatchPersonnelAssignment $assignment): bool => Gate::forUser($user)->allows('respond', $assignment),
-        );
+        $isOfficeExecution = DispatchExecutionViewModel::appliesTo($job);
 
         $adviceId = request()->integer('advice_id');
         $optionId = request()->integer('option_id');
@@ -198,9 +191,6 @@ final class DispatchJobController extends Controller
                     ), 'dispatch-candidates'))
                 : [],
             'activation' => $readiness->make($job),
-            'progression' => $canUpdateOwnStatus
-                ? DispatchFieldProgressionViewModel::make($job)
-                : null,
             'execution' => $isOfficeExecution
                 ? DispatchExecutionViewModel::make($job, $user)
                 : null,
@@ -210,8 +200,6 @@ final class DispatchJobController extends Controller
                 'view_assignment_candidates' => $canViewCandidates,
                 'activate' => Gate::forUser($user)->allows('activate', $job),
                 'update_requirements' => $projectShift === null && $job->source_type === null && Gate::forUser($user)->allows('update', $job),
-                'update_own_status' => $canUpdateOwnStatus,
-                'respond_assignment' => $canRespondAssignment,
                 'cancel' => Gate::forUser($user)->allows('cancel', $job),
                 'reopen' => Gate::forUser($user)->allows('reopen', $job),
                 'archive' => Gate::forUser($user)->allows('archive', $job),

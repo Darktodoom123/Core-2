@@ -151,13 +151,10 @@ it('exposes safety_lockdown_asset in workspace capabilities strictly to system a
             ->where('capabilities.safety_lockdown_asset', true)
         );
 
+    // Operators have no web workspace at all.
     $this->actingAs($driver)
         ->get('/operations?section=assets')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('workspace')
-            ->where('capabilities.safety_lockdown_asset', false)
-        );
+        ->assertRedirect(route('login'));
 });
 
 it('includes untruncated assets_total in workspace payload matching database count', function (): void {

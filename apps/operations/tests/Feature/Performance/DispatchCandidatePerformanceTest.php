@@ -12,7 +12,6 @@ use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
@@ -42,29 +41,6 @@ function candidatePerformanceJob(User $dispatcher, string $reference = 'CAND-100
         'created_by' => $dispatcher->id,
     ]);
 }
-
-it('does not create deferred candidate work for an assigned field user', function (): void {
-    $dispatcher = candidatePerformanceDispatcher();
-    $driver = User::factory()->create(['name' => 'Assigned field user']);
-    $driver->syncRoles([RoleName::CraneOperator->value]);
-    $job = candidatePerformanceJob($dispatcher, 'CAND-1002');
-    $job->personnelAssignments()->create([
-        'user_id' => $driver->id,
-        'assignment_type' => 'driver',
-        'assigned_by' => $dispatcher->id,
-        'active_from' => $job->scheduled_start,
-    ]);
-
-    $response = $this->actingAs($driver)->get("/operations/dispatch-jobs/{$job->id}");
-    $page = json_decode(json_encode($response->viewData('page')), true, flags: JSON_THROW_ON_ERROR);
-
-    $response->assertOk()->assertInertia(fn (Assert $assert) => $assert
-        ->where('capabilities.view_assignment_candidates', false)
-        ->has('personnel_candidates', 0)
-        ->has('asset_candidates', 0));
-
-    expect($page['deferredProps']['dispatch-candidates'] ?? null)->toBeNull();
-});
 
 it('keeps the candidate page query count fixed as the asset pool grows', function (): void {
     $dispatcher = candidatePerformanceDispatcher();

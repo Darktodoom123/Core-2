@@ -6,7 +6,6 @@ import {
     CheckCircle2,
     ExternalLink,
     FileText,
-    Fuel,
     Info,
     ReceiptText,
     Smartphone,
@@ -30,14 +29,12 @@ export type FuelReviewDecision = 'approved' | 'rejected';
 export interface FuelRequestCardProps {
     request: FuelRequestViewModel;
     capabilities: WorkspaceCapabilities;
-    onRecordLog: (request: FuelRequestViewModel) => void;
     onTransition: (requestId: number, status: string, reason?: string) => void;
     onReview?: (
         requestId: number,
         decision: FuelReviewDecision,
         reason?: string,
     ) => void;
-    onWithdraw?: (requestId: number, reason?: string) => void;
     onReviewReceipt?: (logId: number, note?: string) => void;
     pendingActionId?: string | null;
     currentUserId?: number | null;
@@ -112,10 +109,8 @@ function SectionTitle({ children }: { children: ReactNode }) {
 export function FuelRequestCard({
     request,
     capabilities,
-    onRecordLog,
     onTransition,
     onReview,
-    onWithdraw,
     onReviewReceipt,
     pendingActionId,
     currentUserId,
@@ -126,8 +121,6 @@ export function FuelRequestCard({
     const [decisionReason, setDecisionReason] = useState('');
     const [decisionError, setDecisionError] = useState<string | null>(null);
     const [showDecisionInput, setShowDecisionInput] = useState(false);
-    const [showWithdrawInput, setShowWithdrawInput] = useState(false);
-    const [withdrawReason, setWithdrawReason] = useState('');
     const [viewingReceiptUrl, setViewingReceiptUrl] = useState<string | null>(
         null,
     );
@@ -227,11 +220,6 @@ export function FuelRequestCard({
         statusVal === 'submitted' &&
         capabilities.forward_fuel &&
         !capabilities.approve_fuel;
-    const canWithdraw =
-        Boolean(onWithdraw) &&
-        Boolean(effectiveUserId) &&
-        effectiveUserId === request.requester?.id &&
-        (statusVal === 'submitted' || statusVal === 'forwarded');
     const urgency = request.urgency;
     const urgencyStyle = urgency ? URGENCY_STYLES[urgency.value] : undefined;
     const hasTankLevel =
@@ -394,21 +382,6 @@ export function FuelRequestCard({
                         </Button>
                     )}
 
-                    {/* Requester withdraws before a decision */}
-                    {canWithdraw && !showWithdrawInput && (
-                        <Button
-                            variant="quiet"
-                            size="sm"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                setShowWithdrawInput(true);
-                            }}
-                            disabled={Boolean(pendingActionId)}
-                        >
-                            Withdraw request
-                        </Button>
-                    )}
-
                     {/* Verify (Approved -> Verified) */}
                     {statusVal === 'approved' && capabilities.verify_fuel && (
                         <Button
@@ -425,24 +398,6 @@ export function FuelRequestCard({
                                 : 'Verify Allocation'}
                         </Button>
                     )}
-
-                    {/* Record Fuel Log (Verified -> Logged only) */}
-                    {statusVal === 'verified' &&
-                        capabilities.record_fuel &&
-                        !primaryLog && (
-                            <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    onRecordLog(request);
-                                }}
-                                disabled={Boolean(pendingActionId)}
-                            >
-                                <Fuel className="mr-1.5 h-3.5 w-3.5" />
-                                Record Fuel Log
-                            </Button>
-                        )}
                 </div>
             </div>
 
@@ -495,56 +450,6 @@ export function FuelRequestCard({
                             </dd>
                         </div>
                     </dl>
-                )}
-
-                {/* Withdraw confirmation (requester only, before a decision) */}
-                {canWithdraw && showWithdrawInput && (
-                    <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="space-y-3 rounded-lg border border-line-strong bg-surface-subtle p-3 text-xs"
-                        data-testid="withdraw-panel"
-                    >
-                        <label
-                            htmlFor={`fuel-withdraw-reason-${request.id}`}
-                            className="font-medium text-ink"
-                        >
-                            Why are you withdrawing this request? (optional)
-                        </label>
-                        <input
-                            id={`fuel-withdraw-reason-${request.id}`}
-                            type="text"
-                            value={withdrawReason}
-                            onChange={(e) => setWithdrawReason(e.target.value)}
-                            placeholder="e.g. Refuelled from the site bowser"
-                            className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink transition-colors placeholder:text-ink-soft focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/30 focus-visible:outline-hidden"
-                        />
-                        <div className="flex items-center justify-end gap-2">
-                            <Button
-                                type="button"
-                                variant="quiet"
-                                size="sm"
-                                onClick={() => setShowWithdrawInput(false)}
-                            >
-                                Keep request
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="danger"
-                                size="sm"
-                                onClick={() =>
-                                    onWithdraw?.(
-                                        request.id,
-                                        withdrawReason.trim() || undefined,
-                                    )
-                                }
-                                disabled={Boolean(pendingActionId)}
-                            >
-                                {isPendingThisAction('withdrawn')
-                                    ? 'Withdrawing…'
-                                    : 'Confirm withdraw'}
-                            </Button>
-                        </div>
-                    </div>
                 )}
 
                 {/* Decision panel / self-review guard */}

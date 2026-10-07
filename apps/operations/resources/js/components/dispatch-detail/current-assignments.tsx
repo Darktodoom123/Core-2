@@ -1,7 +1,6 @@
-import { router, usePage } from '@inertiajs/react';
-import { Check, X } from 'lucide-react';
+import { router } from '@inertiajs/react';
+import { X } from 'lucide-react';
 import React, { useState } from 'react';
-import type { FormEvent } from 'react';
 import { Button, Panel } from '@/components/ui';
 import { humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -37,15 +36,9 @@ export function CurrentAssignments({
     onAssignResources?: () => void;
     advicePrefill?: DispatchDetailPageProps['advice_prefill'];
 }) {
-    const { auth, errors } = usePage().props;
-    const authUser = auth?.user;
-    const responseError = errors.response ?? errors.version;
     const assignmentCount =
         job.personnel_assignments.length + job.asset_assignments.length;
 
-    const [rejectingId, setRejectingId] = useState<number | null>(null);
-    const [reason, setReason] = useState('');
-    const [reasonError, setReasonError] = useState<string | null>(null);
     const [submittingId, setSubmittingId] = useState<number | null>(null);
     const [reassignmentTarget, setReassignmentTarget] = useState<{
         kind: 'personnel' | 'asset';
@@ -78,54 +71,6 @@ export function CurrentAssignments({
                   type: advisedAssignment.type,
               }
             : null);
-
-    const handleAccept = (assignmentId: number) => {
-        setSubmittingId(assignmentId);
-        router.post(
-            `/operations/dispatch-jobs/${job.id}/assignments/${assignmentId}/response`,
-            { response: 'accepted', version: job.version },
-            {
-                preserveScroll: true,
-                onFinish: () => setSubmittingId(null),
-            },
-        );
-    };
-
-    const handleRejectSubmit = (e: FormEvent, assignmentId: number) => {
-        e.preventDefault();
-
-        if (!reason.trim()) {
-            setReasonError(
-                'A reason is required when rejecting an assignment.',
-            );
-
-            return;
-        }
-
-        setReasonError(null);
-        setSubmittingId(assignmentId);
-        router.post(
-            `/operations/dispatch-jobs/${job.id}/assignments/${assignmentId}/response`,
-            {
-                response: 'rejected',
-                reason: reason.trim(),
-                version: job.version,
-            },
-            {
-                preserveScroll: true,
-                onSuccess: () => {
-                    setRejectingId(null);
-                    setReason('');
-                },
-                onError: (errs) => {
-                    if (errs.reason) {
-                        setReasonError(errs.reason);
-                    }
-                },
-                onFinish: () => setSubmittingId(null),
-            },
-        );
-    };
 
     const handleEndPersonnel = (assignmentId: number) => {
         if (
@@ -221,16 +166,6 @@ export function CurrentAssignments({
                     )}
                     <ul>
                         {job.personnel_assignments.map((assignment) => {
-                            const isUserAssignment =
-                                authUser?.id === assignment.user_id;
-                            const isPending =
-                                assignment.response_status.value === 'pending';
-                            const canRespond =
-                                isPending &&
-                                isUserAssignment &&
-                                capabilities?.respond_assignment === true;
-                            const isRejectingThis =
-                                rejectingId === assignment.id;
                             const isSubmittingThis =
                                 submittingId === assignment.id;
 
@@ -315,11 +250,30 @@ export function CurrentAssignments({
                                             </div>
                                         </div>
                                         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
-                                            {canRespond && !isRejectingThis && (
-                                                <>
+                                            {capabilities?.reassign_resources && (
+                                                <div className="flex items-center gap-1">
                                                     <Button
-                                                        size="md"
+                                                        size="sm"
                                                         variant="secondary"
+                                                        disabled={
+                                                            isSubmittingThis
+                                                        }
+                                                        onClick={() =>
+                                                            setReassignmentTarget(
+                                                                {
+                                                                    kind: 'personnel',
+                                                                    id: assignment.id,
+                                                                    name: assignment.name,
+                                                                    type: assignment.type,
+                                                                },
+                                                            )
+                                                        }
+                                                    >
+                                                        Reassign
+                                                    </Button>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="quiet"
                                                         disabled={
                                                             isSubmittingThis
                                                         }
@@ -327,185 +281,18 @@ export function CurrentAssignments({
                                                             isSubmittingThis
                                                         }
                                                         onClick={() =>
-                                                            handleAccept(
+                                                            handleEndPersonnel(
                                                                 assignment.id,
                                                             )
                                                         }
                                                     >
-                                                        <Check className="h-3.5 w-3.5 text-success-strong" />
-                                                        {isSubmittingThis
-                                                            ? 'Accepting…'
-                                                            : 'Accept'}
-                                                    </Button>
-                                                    <Button
-                                                        size="md"
-                                                        variant="quiet"
-                                                        disabled={
-                                                            isSubmittingThis
-                                                        }
-                                                        onClick={() => {
-                                                            setRejectingId(
-                                                                assignment.id,
-                                                            );
-                                                            setReason('');
-                                                            setReasonError(
-                                                                null,
-                                                            );
-                                                        }}
-                                                    >
                                                         <X className="h-3.5 w-3.5 text-danger" />
-                                                        Reject
+                                                        End
                                                     </Button>
-                                                </>
+                                                </div>
                                             )}
-                                            {capabilities?.reassign_resources &&
-                                                !isRejectingThis && (
-                                                    <div className="flex items-center gap-1">
-                                                        <Button
-                                                            size="sm"
-                                                            variant="secondary"
-                                                            disabled={
-                                                                isSubmittingThis
-                                                            }
-                                                            onClick={() =>
-                                                                setReassignmentTarget(
-                                                                    {
-                                                                        kind: 'personnel',
-                                                                        id: assignment.id,
-                                                                        name: assignment.name,
-                                                                        type: assignment.type,
-                                                                    },
-                                                                )
-                                                            }
-                                                        >
-                                                            Reassign
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="quiet"
-                                                            disabled={
-                                                                isSubmittingThis
-                                                            }
-                                                            aria-busy={
-                                                                isSubmittingThis
-                                                            }
-                                                            onClick={() =>
-                                                                handleEndPersonnel(
-                                                                    assignment.id,
-                                                                )
-                                                            }
-                                                        >
-                                                            <X className="h-3.5 w-3.5 text-danger" />
-                                                            End
-                                                        </Button>
-                                                    </div>
-                                                )}
                                         </div>
                                     </div>
-
-                                    {responseError &&
-                                        isUserAssignment &&
-                                        !isRejectingThis && (
-                                            <p
-                                                className="mt-2 text-xs text-danger"
-                                                role="alert"
-                                                aria-live="assertive"
-                                                aria-atomic="true"
-                                            >
-                                                {responseError}
-                                            </p>
-                                        )}
-
-                                    {isRejectingThis && (
-                                        <form
-                                            onSubmit={(e) =>
-                                                handleRejectSubmit(
-                                                    e,
-                                                    assignment.id,
-                                                )
-                                            }
-                                            className="space-y-3 rounded-lg border border-line bg-surface-subtle p-3"
-                                        >
-                                            <div>
-                                                <label
-                                                    htmlFor={`rejection-reason-${assignment.id}`}
-                                                    className="block text-xs font-semibold text-ink"
-                                                >
-                                                    Rejection reason (required)
-                                                </label>
-                                                <p
-                                                    id={`rejection-reason-${assignment.id}-description`}
-                                                    className="mt-0.5 text-xs text-ink-soft"
-                                                >
-                                                    Explain why you are
-                                                    rejecting this assignment.
-                                                    Rejection will close your
-                                                    active interval.
-                                                </p>
-                                                <textarea
-                                                    id={`rejection-reason-${assignment.id}`}
-                                                    rows={2}
-                                                    value={reason}
-                                                    onChange={(e) => {
-                                                        setReason(
-                                                            e.target.value,
-                                                        );
-                                                        setReasonError(null);
-                                                    }}
-                                                    className="placeholder:text-ink-subtle mt-2 block w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink focus-visible:border-brand-strong focus-visible:ring-1 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                                                    placeholder="Provide reason for rejection..."
-                                                    aria-describedby={`rejection-reason-${assignment.id}-description${reasonError || errors.reason ? ` rejection-reason-${assignment.id}-error` : ''}${responseError ? ` assignment-response-${assignment.id}-error` : ''}`}
-                                                    aria-invalid={
-                                                        reasonError ||
-                                                        errors.reason ||
-                                                        responseError
-                                                            ? 'true'
-                                                            : 'false'
-                                                    }
-                                                    required
-                                                />
-                                                {(reasonError ||
-                                                    errors.reason) && (
-                                                    <p
-                                                        id={`rejection-reason-${assignment.id}-error`}
-                                                        className="mt-1 text-xs text-danger"
-                                                        role="alert"
-                                                        aria-live="assertive"
-                                                        aria-atomic="true"
-                                                    >
-                                                        {reasonError ||
-                                                            errors.reason}
-                                                    </p>
-                                                )}
-                                            </div>
-                                            <div className="flex gap-2">
-                                                <Button
-                                                    size="sm"
-                                                    variant="primary"
-                                                    className="bg-danger text-white hover:bg-danger/90"
-                                                    disabled={isSubmittingThis}
-                                                    type="submit"
-                                                >
-                                                    {isSubmittingThis
-                                                        ? 'Rejecting…'
-                                                        : 'Confirm rejection'}
-                                                </Button>
-                                                <Button
-                                                    size="sm"
-                                                    variant="quiet"
-                                                    disabled={isSubmittingThis}
-                                                    onClick={() => {
-                                                        setRejectingId(null);
-                                                        setReason('');
-                                                        setReasonError(null);
-                                                    }}
-                                                    type="button"
-                                                >
-                                                    Cancel
-                                                </Button>
-                                            </div>
-                                        </form>
-                                    )}
                                 </li>
                             );
                         })}

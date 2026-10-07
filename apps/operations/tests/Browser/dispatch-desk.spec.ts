@@ -252,19 +252,19 @@ test('legacy coverage links open operational coverage and restore the selected s
     ).toBeVisible();
 });
 
-test('field operators retain their assigned-work workspace', async ({
+test('operators are refused at web sign-in and pointed to the field app', async ({
     page,
 }) => {
     const fixtures = browserFixtures();
-    await signIn(page, fixtures.users.operator);
-    await page.goto('/?view=dispatch');
+    await page.goto('/login');
+    await page.getByLabel('Username').fill(fixtures.users.operator!);
+    await page
+        .getByRole('textbox', { name: 'Password' })
+        .fill(fixtures.password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    await expect(page).toHaveURL(/\/login$/);
     await expect(
-        page.getByRole('heading', {
-            name: "Today's assigned work",
-            exact: true,
-        }),
+        page.getByText(/Operators sign in with the Core 2 field app/),
     ).toBeVisible();
-    await expect(
-        page.getByRole('navigation', { name: 'Dispatch work views' }),
-    ).toHaveCount(0);
 });

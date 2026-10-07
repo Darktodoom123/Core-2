@@ -5,6 +5,7 @@ use App\Platform\Gpt\Jobs\PruneGptRecommendationsJob;
 use App\Platform\Gpt\Jobs\SweepProactiveGptRecommendationsJob;
 use App\Platform\Identity\Http\Middleware\EnsurePersonalAccessToken;
 use App\Platform\Identity\Http\Middleware\EnsureUserIsActive;
+use App\Platform\Identity\Http\Middleware\EnsureWebWorkspaceRole;
 use App\Platform\Identity\Http\Middleware\ValidateActiveSession;
 use App\Platform\Notifications\Jobs\ProcessPushReceiptsJob;
 use App\Platform\Reporting\Jobs\PruneExpiredExportsJob;
@@ -24,6 +25,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -66,7 +68,10 @@ return Application::configure(basePath: dirname(__DIR__))
             CollectWorkspacePerformance::class,
             AddLinkHeadersForPreloadedAssets::class,
             ValidateActiveSession::class,
+            EnsureWebWorkspaceRole::class,
         ]);
+        // Refuse operator sessions before route-model binding can reveal whether a record exists.
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsureWebWorkspaceRole::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $resolveRequestId = static function (Request $request): string {

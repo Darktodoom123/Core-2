@@ -100,7 +100,7 @@ it('routes active office users to recorded execution evidence without preparatio
         ->assertInertia(fn (Assert $page) => $page
             ->component('dispatch-detail')
             ->where('job.status.value', DispatchStatus::Working->value)
-            ->where('progression', null)
+            ->missing('progression')
             ->where('job.personnel_assignments.0.credential.status', 'Missing')
             ->where('job.personnel_assignments.1.credential.status', 'Not yet valid')
             ->where('execution.status.value', DispatchStatus::Working->value)
@@ -133,25 +133,5 @@ it('does not treat a non-shared location as current execution evidence', functio
         ->assertInertia(fn (Assert $page) => $page
             ->where('execution.status.value', DispatchStatus::EnRoute->value)
             ->where('execution.site.latest_location', null)
-        );
-});
-
-it('keeps the operator status progression branch for the same active statuses', function (): void {
-    $manager = executionViewUser(RoleName::OperationsManager, 'Dispatch Manager');
-    $operator = executionViewUser(RoleName::CraneOperator, 'Field Operator');
-    $job = executionViewJob($manager, DispatchStatus::Arrived);
-    $job->personnelAssignments()->create([
-        'user_id' => $operator->id,
-        'assignment_type' => 'crane_operator',
-        'assigned_by' => $manager->id,
-        'active_from' => now()->subHour(),
-    ]);
-
-    $this->actingAs($operator)
-        ->get("/operations/dispatch-jobs/{$job->id}")
-        ->assertInertia(fn (Assert $page) => $page
-            ->where('progression.current.value', DispatchStatus::Arrived->value)
-            ->where('progression.next.status.value', DispatchStatus::Working->value)
-            ->where('execution', null)
         );
 });

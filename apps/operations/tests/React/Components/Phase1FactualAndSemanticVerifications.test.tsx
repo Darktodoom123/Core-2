@@ -102,15 +102,11 @@ function createCapabilities(
         create_service_request: true,
         convert_service_request: true,
         create_rental_dispatch: true,
-        share_location: true,
         view_tracking: true,
-        request_fuel: true,
         forward_fuel: true,
         approve_fuel: true,
         verify_fuel: true,
-        record_fuel: true,
         decide_approval: true,
-        update_assigned_dispatch_status: true,
         update_asset_status: true,
         safety_lockdown_asset: true,
         inspect_asset: true,
@@ -118,8 +114,6 @@ function createCapabilities(
         request_gpt_assistance: false,
         decide_gpt_recommendation: false,
         retry_gpt_recommendation: false,
-        create_job_report: true,
-        attachment_upload: true,
         attachment_policy: {
             owner_type: 'job_report',
             max_bytes: 10485760,
@@ -481,7 +475,6 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             render(
                 <FuelSurface
                     requests={fuelRequests}
-                    assets={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -552,7 +545,6 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             render(
                 <FuelSurface
                     requests={fuelRequestsWithoutLogs}
-                    assets={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -600,7 +592,6 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             render(
                 <FuelSurface
                     requests={fuelRequestsWithUncalculatedLog}
-                    assets={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -648,7 +639,6 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             render(
                 <FuelSurface
                     requests={fuelRequestsWithEvaluatedLog}
-                    assets={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -670,7 +660,6 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 <ReportsSurface
                     reports={[]}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -737,7 +726,6 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 <ReportsSurface
                     reports={reportWithAttachments}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );

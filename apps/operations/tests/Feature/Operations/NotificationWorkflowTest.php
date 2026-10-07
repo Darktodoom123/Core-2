@@ -57,8 +57,8 @@ it('delivers notification to recipient and ensures queue retry idempotency', fun
 });
 
 it('allows recipient to list and mark notification as read while protecting cross-user access', function (): void {
-    $userA = createNotifUser(RoleName::CraneOperator);
-    $userB = createNotifUser(RoleName::CraneOperator);
+    $userA = createNotifUser(RoleName::OperationsManager);
+    $userB = createNotifUser(RoleName::OperationsManager);
 
     $notifA = Notification::query()->create([
         'type' => 'App\Platform\Notifications\DispatchAssignmentNotification',

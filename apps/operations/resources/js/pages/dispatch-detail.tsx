@@ -22,7 +22,6 @@ import {
     DispatchAlertBanners,
     DispatchContext,
     DispatchDetailHeader,
-    FieldJobWorkspace,
     FieldExecutionWorkspace,
     LifecycleControlsPanel,
     MobileAssignmentActionBar,
@@ -47,7 +46,6 @@ export default function DispatchDetail({
     personnel_candidates: personnelCandidatePage,
     asset_candidates: assetCandidatePage,
     activation,
-    progression,
     execution,
     capabilities,
     project_context,
@@ -153,14 +151,14 @@ export default function DispatchDetail({
             ? contextualReturn
             : (project_context?.return_url ?? backToOrigin);
     useEffect(() => {
-        if (!capabilities.update_own_status && contextualReturn !== '/') {
+        if (contextualReturn !== '/') {
             try {
                 window.sessionStorage.setItem(contextKey, contextualReturn);
             } catch {
                 /* Keep navigation working when storage is disabled. */
             }
         }
-    }, [capabilities.update_own_status, contextKey, contextualReturn]);
+    }, [contextKey, contextualReturn]);
     const canViewFleetAssets =
         auth?.permissions?.some((permission) =>
             ['fleet.view_all', 'fleet.view_assigned'].includes(permission),
@@ -184,12 +182,7 @@ export default function DispatchDetail({
     const projectCoverageOnly = Boolean(
         project_context && !capabilities.assign_resources,
     );
-    const officeExecution =
-        !capabilities.update_own_status &&
-        execution !== null &&
-        execution !== undefined
-            ? execution
-            : null;
+    const officeExecution = execution ?? null;
 
     useEffect(() => {
         const handleHashChange = () => {
@@ -248,7 +241,7 @@ export default function DispatchDetail({
     return (
         <>
             <Head
-                title={`${job.reference} ${capabilities.update_own_status ? 'assigned job' : officeExecution !== null ? 'field execution' : 'assignment workspace'}`}
+                title={`${job.reference} ${officeExecution !== null ? 'field execution' : 'assignment workspace'}`}
             />
             <div className="min-h-screen bg-canvas">
                 <a
@@ -270,8 +263,7 @@ export default function DispatchDetail({
                     tabIndex={-1}
                     className={cn(
                         'mx-auto max-w-[96rem] space-y-5 px-4 py-5 outline-none md:px-6 md:py-6',
-                        !capabilities.update_own_status &&
-                            officeExecution === null &&
+                        officeExecution === null &&
                             'pb-[calc(7rem+env(safe-area-inset-bottom))] xl:pb-6',
                     )}
                 >
@@ -313,29 +305,7 @@ export default function DispatchDetail({
                         </Panel>
                     )}
 
-                    {capabilities.update_own_status && progression !== null ? (
-                        <FieldJobWorkspace
-                            job={job}
-                            progression={progression}
-                            capabilities={capabilities}
-                            personnelCandidates={personnelCandidates}
-                            assetCandidates={assetCandidates}
-                            personnelPage={
-                                isCandidatePage<PersonnelCandidateViewModel>(
-                                    personnelCandidatePage,
-                                )
-                                    ? personnelCandidatePage
-                                    : undefined
-                            }
-                            assetPage={
-                                isCandidatePage<AssetCandidateViewModel>(
-                                    assetCandidatePage,
-                                )
-                                    ? assetCandidatePage
-                                    : undefined
-                            }
-                        />
-                    ) : officeExecution !== null ? (
+                    {officeExecution !== null ? (
                         <>
                             <FieldExecutionWorkspace
                                 job={job}

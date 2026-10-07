@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import type {
     AttachmentViewModel,
-    DispatchJobViewModel,
     JobReportViewModel,
     ReportExportViewModel,
     WorkspaceCapabilities,
@@ -98,15 +97,11 @@ function createCapabilities(
         create_service_request: true,
         convert_service_request: true,
         create_rental_dispatch: true,
-        share_location: true,
         view_tracking: true,
-        request_fuel: true,
         forward_fuel: true,
         approve_fuel: true,
         verify_fuel: true,
-        record_fuel: true,
         decide_approval: true,
-        update_assigned_dispatch_status: true,
         update_asset_status: true,
         safety_lockdown_asset: true,
         inspect_asset: true,
@@ -114,8 +109,6 @@ function createCapabilities(
         request_gpt_assistance: false,
         decide_gpt_recommendation: false,
         retry_gpt_recommendation: false,
-        create_job_report: true,
-        attachment_upload: true,
         attachment_policy: {
             owner_type: 'job_report',
             max_bytes: 10485760,
@@ -194,7 +187,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -242,7 +234,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -263,7 +254,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -297,7 +287,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -344,7 +333,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -384,7 +372,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -424,7 +411,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -451,7 +437,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -471,7 +456,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={[]}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -494,7 +478,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -538,7 +521,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -576,7 +558,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -601,47 +582,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
     });
 
     describe('4. Operational Workflow Preservation', () => {
-        it('opens SubmitJobReportForm when "File job report" button is clicked', () => {
-            const jobs: DispatchJobViewModel[] = [
-                {
-                    id: 50,
-                    reference: 'DISP-2026-0050',
-                    title: 'Bridge Crane Lift',
-                    client: 'Metro Rail Authority',
-                    status: { value: 'completed', label: 'Completed' },
-                } as any,
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={[]}
-                    exports={[]}
-                    jobs={jobs}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            expect(
-                screen.queryByText('Submit Job Completion Report'),
-            ).not.toBeInTheDocument();
-
-            const fileReportBtn = screen.getByRole('button', {
-                name: /^file job report$/i,
-            });
-            fireEvent.click(fileReportBtn);
-
-            expect(
-                screen.getByText('Submit Job Completion Report'),
-            ).toBeInTheDocument();
-            expect(screen.getByText(/Bridge Crane Lift/i)).toBeInTheDocument();
-            expect(
-                screen.getByRole('button', { name: /save as draft/i }),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByTestId('submit-job-report-btn'),
-            ).toBeInTheDocument();
-        });
-
         it('opens export modal when "Export Records" button is clicked', () => {
             const exportsList: ReportExportViewModel[] = [
                 {
@@ -662,7 +602,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={[]}
                     exports={exportsList}
-                    jobs={[]}
                     capabilities={createCapabilities({ export_reports: true })}
                 />,
             );
@@ -686,7 +625,6 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );

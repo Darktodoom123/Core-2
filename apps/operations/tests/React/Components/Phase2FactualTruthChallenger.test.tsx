@@ -90,15 +90,11 @@ function createCapabilities(
         create_service_request: true,
         convert_service_request: true,
         create_rental_dispatch: true,
-        share_location: true,
         view_tracking: true,
-        request_fuel: true,
         forward_fuel: true,
         approve_fuel: true,
         verify_fuel: true,
-        record_fuel: true,
         decide_approval: true,
-        update_assigned_dispatch_status: true,
         update_asset_status: true,
         safety_lockdown_asset: true,
         inspect_asset: true,
@@ -106,8 +102,6 @@ function createCapabilities(
         request_gpt_assistance: false,
         decide_gpt_recommendation: false,
         retry_gpt_recommendation: false,
-        create_job_report: true,
-        attachment_upload: true,
         attachment_policy: {
             owner_type: 'job_report',
             max_bytes: 10485760,
@@ -252,15 +246,7 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
             logs: [],
         };
 
-        const verifiedRequest: FuelRequestViewModel = {
-            ...approvedRequest,
-            id: 202,
-            reference: 'FUEL-REQ-202',
-            status: { value: 'verified', label: 'Verified' },
-        };
-
         it('strictly blocks "Record Fuel Log" on approved request, showing only "Verify Allocation"', () => {
-            const onRecordLog = vi.fn();
             const onTransition = vi.fn();
 
             render(
@@ -268,9 +254,7 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                     request={approvedRequest}
                     capabilities={createCapabilities({
                         verify_fuel: true,
-                        record_fuel: true,
                     })}
-                    onRecordLog={onRecordLog}
                     onTransition={onTransition}
                 />,
             );
@@ -288,27 +272,6 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
 
             fireEvent.click(verifyBtn);
             expect(onTransition).toHaveBeenCalledWith(201, 'verified');
-        });
-
-        it('enables "Record Fuel Log" ONLY when request transitions to verified', () => {
-            const onRecordLog = vi.fn();
-
-            render(
-                <FuelRequestCard
-                    request={verifiedRequest}
-                    capabilities={createCapabilities({ record_fuel: true })}
-                    onRecordLog={onRecordLog}
-                    onTransition={vi.fn()}
-                />,
-            );
-
-            const recordBtn = screen.getByRole('button', {
-                name: /record fuel log/i,
-            });
-            expect(recordBtn).toBeInTheDocument();
-
-            fireEvent.click(recordBtn);
-            expect(onRecordLog).toHaveBeenCalledWith(verifiedRequest);
         });
     });
 
@@ -333,7 +296,6 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 <FuelRequestCard
                     request={forwardedRequest}
                     capabilities={createCapabilities({ approve_fuel: true })}
-                    onRecordLog={vi.fn()}
                     onTransition={vi.fn()}
                     currentUserId={42}
                 />,
@@ -413,7 +375,6 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 <FuelSurface
                     requests={requests}
                     capabilities={createCapabilities()}
-                    assets={[]}
                 />,
             );
 
@@ -478,7 +439,6 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 <ReportsSurface
                     reports={[report]}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
@@ -508,7 +468,6 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 <ReportsSurface
                     reports={[report]}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );

@@ -238,7 +238,7 @@ You cannot start work until this passes.
 | **Relief Handover** | Hand the unit to a relief crew during a shift. |
 | **Pause Telemetry** / **Resume Telemetry** | Stop or restart location sharing. |
 
-Operators can also sign in to the web app. There, **Operation Dashboard** → **Open today's work** shows assigned jobs, and **Job reports** → **File job report** → **Submit Job Report** files a report. The mobile app is the main field tool.
+Operators use only the mobile app. The web app refuses an Operator's sign-in and tells them to use the field app (`EnsureWebWorkspaceRole`).
 
 ## Sources checked
 

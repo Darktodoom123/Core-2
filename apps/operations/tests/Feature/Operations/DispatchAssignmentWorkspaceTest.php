@@ -127,35 +127,6 @@ it('shows server-authoritative personnel eligibility, credentials, asset readine
         );
 });
 
-it('does not expose the assignment candidate pool to assigned field personnel', function () {
-    $dispatcher = assignmentWorkspaceUser(RoleName::OperationsManager, 'Dispatcher');
-    $driver = assignmentWorkspaceUser(RoleName::CraneOperator, 'Assigned Driver');
-    $otherDriver = assignmentWorkspaceUser(RoleName::CraneOperator, 'Other Driver');
-    $job = assignmentWorkspaceJob($dispatcher, 'CON-5201');
-    $job->personnelAssignments()->create([
-        'user_id' => $driver->id,
-        'assignment_type' => 'driver',
-        'assigned_by' => $dispatcher->id,
-        'active_from' => $job->scheduled_start,
-    ]);
-
-    $this->actingAs($driver)
-        ->get("/operations/dispatch-jobs/{$job->id}")
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('dispatch-detail')
-            ->where('capabilities.assign_resources', false)
-            ->where('capabilities.view_assignment_candidates', false)
-            ->has('personnel_candidates', 0)
-            ->has('asset_candidates', 0)
-            ->where('job.personnel_assignments.0.name', 'Assigned Driver')
-        );
-
-    $this->actingAs($otherDriver)
-        ->get("/operations/dispatch-jobs/{$job->id}")
-        ->assertNotFound();
-});
-
 it('shows the assigned asset subtype and recorded jib length from the equipment catalog', function () {
     $dispatcher = assignmentWorkspaceUser(RoleName::OperationsManager, 'Dispatcher');
     $job = assignmentWorkspaceJob($dispatcher, 'CON-5301');

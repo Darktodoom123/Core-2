@@ -27,7 +27,7 @@ it('renders the account settings page with user profile data', function (): void
         'phone' => '+15551234567',
         'email_verified_at' => now(),
     ]);
-    $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
 
     $response = $this->actingAs($user)->get('/account');
     $response->assertOk();
@@ -37,7 +37,7 @@ it('renders the account settings page with user profile data', function (): void
         ->where('profile.username', 'alice.op')
         ->where('profile.email', 'alice@core.test')
         ->where('profile.phone', '+15551234567')
-        ->where('profile.role', RoleName::CraneOperator->value)
+        ->where('profile.role', RoleName::OperationsManager->value)
         ->where('profile.account_status', 'active')
         ->where('security.email_otp_enabled', false)
     );
@@ -65,7 +65,7 @@ it('does not allow updating HR-managed fields through profile endpoint', functio
         'is_active' => true,
         'email_verified_at' => now(),
     ]);
-    $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
 
     $this->actingAs($user)
         ->patch('/account/profile', [
@@ -80,7 +80,7 @@ it('does not allow updating HR-managed fields through profile endpoint', functio
     $user->refresh();
     expect($user->name)->toBe('Original Name')
         ->and($user->username)->toBe('original.user')
-        ->and($user->hasRole(RoleName::CraneOperator->value))->toBeTrue()
+        ->and($user->hasRole(RoleName::OperationsManager->value))->toBeTrue()
         ->and($user->is_active)->toBeTrue()
         ->and($user->phone)->toBe('+15550001111');
 });

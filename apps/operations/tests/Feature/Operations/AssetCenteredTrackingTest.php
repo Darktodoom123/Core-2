@@ -404,14 +404,6 @@ it('enforces role-based asset tracking visibility between view_all and share_own
             )
         );
 
-    // Operator Alpha with tracking.share_own only sees their assigned asset (CRN-A)
-    $this->actingAs($driver1)->get('/')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->loadDeferredProps('workspace-overview', fn (Assert $section) => $section
-                ->has('locations', 1)
-                ->where('locations.0.asset.code', 'CRN-A')
-                ->where('locations.0.user.name', 'Operator Alpha')
-            )
-        );
+    // Operators have no web workspace at all
+    $this->actingAs($driver1)->get('/')->assertRedirect(route('login'));
 });

@@ -55,9 +55,9 @@ it('replays cached responses for duplicate command submissions with identical co
     $capturedAt = now()->toIso8601String();
 
     // First command submission
-    $response1 = $this->actingAs($driver)
+    $response1 = actingAsFieldApp($driver)
         ->withHeader('Idempotency-Key', $commandId)
-        ->post('/operations/locations', [
+        ->postJson('/api/v1/locations', [
             'latitude' => 14.5995,
             'longitude' => 120.9842,
             'accuracy_metres' => 5,
@@ -66,15 +66,15 @@ it('replays cached responses for duplicate command submissions with identical co
             'captured_at' => $capturedAt,
         ]);
 
-    $response1->assertRedirect('/');
+    $response1->assertCreated();
 
     expect(LocationUpdate::query()->where('user_id', $driver->id)->count())->toBe(1);
     expect(CommandLog::query()->where('command_id', $commandId)->count())->toBe(1);
 
     // Duplicate command submission with same commandId
-    $response2 = $this->actingAs($driver)
+    $response2 = actingAsFieldApp($driver)
         ->withHeader('Idempotency-Key', $commandId)
-        ->post('/operations/locations', [
+        ->postJson('/api/v1/locations', [
             'latitude' => 14.5995,
             'longitude' => 120.9842,
             'accuracy_metres' => 5,
@@ -84,10 +84,7 @@ it('replays cached responses for duplicate command submissions with identical co
         ]);
 
     // Replayed response returns cached result without creating a duplicate LocationUpdate row
-    $response2->assertSessionHas('flash', [
-        'tone' => 'success',
-        'message' => 'Your current location was shared.',
-    ]);
+    $response2->assertCreated();
     expect(LocationUpdate::query()->where('user_id', $driver->id)->count())->toBe(1);
     expect(CommandLog::query()->where('command_id', $commandId)->count())->toBe(1);
 });
@@ -99,7 +96,7 @@ it('logs command details in command_logs table', function () {
 
     $commandId = (string) Str::uuid();
 
-    $this->actingAs($driver)->post('/operations/locations', [
+    actingAsFieldApp($driver)->postJson('/api/v1/locations', [
         'command_id' => $commandId,
         'latitude' => 14.5995,
         'longitude' => 120.9842,
@@ -119,9 +116,9 @@ it('rejects a non-UUID idempotency header before writing the location or command
     $driver->syncRoles([RoleName::CraneOperator->value]);
     $job = assignLocationJob($driver);
 
-    $response = $this->actingAs($driver)
+    $response = actingAsFieldApp($driver)
         ->withHeader('Idempotency-Key', 'not-a-uuid')
-        ->postJson('/operations/locations', [
+        ->postJson('/api/v1/locations', [
             'latitude' => 14.5995,
             'longitude' => 120.9842,
             'accuracy_metres' => 5,
@@ -152,9 +149,9 @@ it('fails closed for legacy idempotency records without a payload hash', functio
         'response_payload' => ['type' => 'redirect', 'url' => '/'],
     ]);
 
-    $response = $this->actingAs($driver)
+    $response = actingAsFieldApp($driver)
         ->withHeader('Idempotency-Key', $commandId)
-        ->postJson('/operations/locations', [
+        ->postJson('/api/v1/locations', [
             'latitude' => 14.5995,
             'longitude' => 120.9842,
             'accuracy_metres' => 5,

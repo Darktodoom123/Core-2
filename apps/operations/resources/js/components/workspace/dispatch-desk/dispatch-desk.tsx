@@ -42,7 +42,6 @@ import {
 } from '@/lib/date-utils';
 import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import type { Auth } from '@/types/auth';
 import type {
     AssetViewModel,
     DispatchJobViewModel,
@@ -224,7 +223,7 @@ export function DispatchDesk({
     initialServiceRequestId,
     resourceCoverage,
 }: DispatchDeskProps) {
-    const { url: currentWorkspaceUrl, props } = usePage<{ auth?: Auth }>();
+    const { url: currentWorkspaceUrl } = usePage();
     const returnTo =
         typeof window !== 'undefined'
             ? `${window.location.pathname}${window.location.search}${window.location.hash}`
@@ -521,8 +520,6 @@ export function DispatchDesk({
     const isResourceCoverageMode =
         state.view === 'schedule' && state.mode === 'resources';
     const scheduleJobs = filteredJobs;
-    const isFieldRole =
-        props.auth?.role === 'driver' || props.auth?.role === 'crane_operator';
 
     return (
         <div className="workspace-width-contained">
@@ -554,7 +551,7 @@ export function DispatchDesk({
                             <Users className="h-4 w-4" aria-hidden="true" />
                             People &amp; assets
                         </Button>
-                        {(canCreate || incomingCount > 0) && !isFieldRole && (
+                        {(canCreate || incomingCount > 0) && (
                             <Button
                                 id="new-dispatch-trigger"
                                 variant={

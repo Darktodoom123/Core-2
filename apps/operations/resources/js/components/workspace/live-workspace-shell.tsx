@@ -89,8 +89,6 @@ export function LiveWorkspaceShell({
     section,
     stale,
     refreshing,
-    canShareLocation,
-    locationPending,
     unreadNotificationCount = 0,
     pendingApprovalCount = 0,
     pendingFuelCount = 0,
@@ -100,15 +98,12 @@ export function LiveWorkspaceShell({
     onSectionChange,
     onRefresh,
     onRefreshNotifications,
-    onShareLocation,
     children,
 }: PropsWithChildren<{
     navigation: WorkspaceNavigationItem[];
     section: WorkspaceSection | null;
     stale: boolean;
     refreshing: boolean;
-    canShareLocation: boolean;
-    locationPending: boolean;
     unreadNotificationCount?: number;
     pendingApprovalCount?: number;
     pendingFuelCount?: number;
@@ -118,7 +113,6 @@ export function LiveWorkspaceShell({
     onSectionChange: (section: WorkspaceSection) => void;
     onRefresh: () => void;
     onRefreshNotifications: () => void;
-    onShareLocation: () => void;
 }>) {
     const { auth } = usePage().props;
     const [collapsed, setCollapsed] = useState(false);
@@ -714,30 +708,6 @@ export function LiveWorkspaceShell({
                                     <span className="h-2 w-2 rounded-full bg-danger" />
                                     <span>{activeSosCount} Active SOS</span>
                                 </button>
-                            )}
-
-                            {canShareLocation && (
-                                <Button
-                                    variant="quiet"
-                                    onClick={onShareLocation}
-                                    disabled={locationPending}
-                                    className="hidden min-[480px]:inline-flex"
-                                    aria-label={
-                                        locationPending
-                                            ? 'Sharing current location'
-                                            : 'Share current location'
-                                    }
-                                >
-                                    <MapPin
-                                        className="h-4 w-4"
-                                        aria-hidden="true"
-                                    />
-                                    <span className="hidden sm:inline">
-                                        {locationPending
-                                            ? 'Sharing…'
-                                            : 'Share location'}
-                                    </span>
-                                </Button>
                             )}
 
                             <WorkspaceClock />

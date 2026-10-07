@@ -54,8 +54,6 @@ const capabilities = {
     reassign_resources: false,
     view_assignment_candidates: false,
     activate: false,
-    update_own_status: false,
-    respond_assignment: false,
     cancel: false,
     reopen: false,
     archive: false,
@@ -199,10 +197,14 @@ describe('FieldExecutionWorkspace', () => {
             screen.getByText(/Rental Handover Evidence \(Checkout\)/),
         ).toBeInTheDocument();
         expect(screen.getByText('REN-2026-0042')).toBeInTheDocument();
-        expect(screen.getByText(/Jane Customer \(Site Supervisor\)/)).toBeInTheDocument();
+        expect(
+            screen.getByText(/Jane Customer \(Site Supervisor\)/),
+        ).toBeInTheDocument();
         expect(screen.getByText('124.5 hrs')).toBeInTheDocument();
         expect(screen.getByText('85%')).toBeInTheDocument();
-        expect(screen.getByText('Damage Noted During Handover')).toBeInTheDocument();
+        expect(
+            screen.getByText('Damage Noted During Handover'),
+        ).toBeInTheDocument();
         expect(
             screen.getByText('Minor scratch on left outrigger pad.'),
         ).toBeInTheDocument();
@@ -211,9 +213,10 @@ describe('FieldExecutionWorkspace', () => {
                 name: 'Process Authoritative Checkout',
             }),
         ).toBeInTheDocument();
-        expect(
-            screen.getByRole('link', { name: 'Evidence' }),
-        ).toHaveAttribute('href', '#handoff-evidence');
+        expect(screen.getByRole('link', { name: 'Evidence' })).toHaveAttribute(
+            'href',
+            '#handoff-evidence',
+        );
     });
 
     it('renders reported delays panel with context, reason, estimated impact, and notes', () => {
@@ -222,14 +225,21 @@ describe('FieldExecutionWorkspace', () => {
             delays: [
                 {
                     id: 101,
-                    context: { value: 'transit' as const, label: 'Transit / Travel' },
+                    context: {
+                        value: 'transit' as const,
+                        label: 'Transit / Travel',
+                    },
                     reason: 'traffic',
                     reason_label: 'Heavy Traffic Congestion',
                     estimated_minutes: 45,
                     notes: 'EDSA gridlock due to road re-blocking.',
                     reported_at: '2026-09-17T09:15:00Z',
                     reporter: { id: 9, name: 'Assigned Operator' },
-                    asset: { id: 12, code: 'CR-001', name: 'Liebherr LTM 1050' },
+                    asset: {
+                        id: 12,
+                        code: 'CR-001',
+                        name: 'Liebherr LTM 1050',
+                    },
                 },
             ],
             activity: [
@@ -255,15 +265,16 @@ describe('FieldExecutionWorkspace', () => {
 
         expect(screen.getByText(/Reported Delays \(1\)/)).toBeInTheDocument();
         expect(screen.getByText('Transit / Travel')).toBeInTheDocument();
-        expect(screen.getByText('Heavy Traffic Congestion')).toBeInTheDocument();
+        expect(
+            screen.getByText('Heavy Traffic Congestion'),
+        ).toBeInTheDocument();
         expect(screen.getByText('+45m estimated impact')).toBeInTheDocument();
         expect(
             screen.getAllByText('EDSA gridlock due to road re-blocking.'),
         ).toHaveLength(2);
         expect(screen.getByText(/CR-001/)).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: 'Delays (1)' })).toHaveAttribute(
-            'href',
-            '#reported-delays',
-        );
+        expect(
+            screen.getByRole('link', { name: 'Delays (1)' }),
+        ).toHaveAttribute('href', '#reported-delays');
     });
 });

@@ -6,7 +6,6 @@ import {
     DispatchWorkspace,
     ResourceCoverageWorkspace,
 } from '@/components/workspace/project-planning-workspace';
-import type { Auth } from '@/types/auth';
 import type { ProjectPlanningViewModel } from '@/types/workspace';
 
 type DispatchWorkspaceEntryProps = ComponentProps<
@@ -20,18 +19,10 @@ export function DispatchWorkspaceEntry({
     planning,
     ...dispatchProps
 }: DispatchWorkspaceEntryProps) {
-    const { url, props } = usePage<{ auth?: Auth }>();
-    const role = props.auth?.role;
-    const fieldMode =
-        (role === 'driver' || role === 'crane_operator') &&
-        dispatchProps.capabilities.update_assigned_dispatch_status;
+    const { url } = usePage();
     const searchParams = new URLSearchParams(url.split('?')[1] ?? '');
     const workspaceParam = searchParams.get('dispatch_workspace');
     const classic = workspaceParam === 'classic';
-
-    if (fieldMode) {
-        return <LiveDispatchWorkspace {...dispatchProps} />;
-    }
 
     if (classic) {
         return (

@@ -4,6 +4,7 @@ namespace App\Platform\Identity\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Platform\Audit\Actions\RecordAuditEvent;
+use App\Platform\Identity\Http\Middleware\EnsureWebWorkspaceRole;
 use App\Platform\Identity\Http\Middleware\ValidateActiveSession;
 use App\Platform\Identity\Http\Requests\Auth\LoginRequest;
 use App\Platform\Identity\Models\EmailOneTimeCode;
@@ -13,6 +14,7 @@ use App\Platform\Identity\Support\UserAgentParser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -30,6 +32,11 @@ final class AuthenticatedSessionController extends Controller
         RecordAuditEvent $audit,
     ): RedirectResponse {
         $user = $request->validateCredentials();
+
+        // Checked after the password so the response doesn't reveal an account's role.
+        if ($user->isFieldOnly()) {
+            throw ValidationException::withMessages(['username' => EnsureWebWorkspaceRole::MESSAGE]);
+        }
 
         // Check whether this browser is already trusted for this user
         $trustCookie = $request->cookie(DeviceTrustService::COOKIE_NAME);

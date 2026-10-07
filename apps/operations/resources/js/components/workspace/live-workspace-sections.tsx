@@ -11,7 +11,6 @@ import type {
     ApprovalViewModel,
     ArchivedJobViewModel,
     AssetViewModel,
-    DispatchJobViewModel,
     FuelRequestStatsViewModel,
     FuelRequestViewModel,
     GptRecommendationViewModel,
@@ -52,7 +51,6 @@ export function LiveWorkspaceSection({
     gptRecommendations = [],
     gptRecommendationHistoryPagination,
     gptSelectedRecommendation,
-    jobs = [],
     users = [],
     activeSosIncidents,
     onSectionChange,
@@ -81,7 +79,6 @@ export function LiveWorkspaceSection({
     gptRecommendations?: GptRecommendationViewModel[];
     gptRecommendationHistoryPagination?: PaginationMeta;
     gptSelectedRecommendation?: GptRecommendationViewModel | null;
-    jobs?: DispatchJobViewModel[];
     users?: WorkspaceUserViewModel[];
     activeSosIncidents?: SosIncidentViewModel[];
     onSectionChange?: (section: WorkspaceSection) => void;
@@ -104,7 +101,6 @@ export function LiveWorkspaceSection({
                 <FuelSurface
                     requests={fuelRequests}
                     capabilities={capabilities}
-                    assets={assets}
                     total={fuelRequestsTotal}
                     stats={fuelRequestsStats}
                     pagination={fuelRequestsPagination}
@@ -135,7 +131,6 @@ export function LiveWorkspaceSection({
                 <ReportsSurface
                     reports={jobReports}
                     exports={reportExports}
-                    jobs={jobs}
                     capabilities={capabilities}
                     total={jobReportsTotal}
                     serverStats={jobReportsStats}

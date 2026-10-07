@@ -106,7 +106,7 @@ flowchart TD
 | **Shift Rosters & Approved Leave** | **Authoritative Source** (Leave approvals, Shift rosters). | Enforces `availability_status = on_leave` to prevent dispatch scheduling conflicts across all assigned personnel. |
 | **System Access & Authentication** | Out of scope. | **Authoritative Source** for software users ([`User`](../../apps/operations/app/Platform/Identity/Models/User.php) login, password, 2FA, Sanctum mobile API tokens). |
 | **Equipment & Crane Eligibility** | Stores baseline HR qualification files. | **Authoritative Source** for operational qualification matching (e.g. operator license vs machine tonnage/type). |
-| **Field Job Progression & Telemetry** | Out of scope. | **Authoritative Source** (Live GPS tracking, dispatch lifecycle progression, fuel requests) recorded via mobile/web by Operators and Field Foremen. |
+| **Field Job Progression & Telemetry** | Out of scope. | **Authoritative Source** (Live GPS tracking, dispatch lifecycle progression, fuel requests) recorded via the mobile app by Operators and Field Foremen. |
 
 ---
 

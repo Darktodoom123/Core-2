@@ -88,7 +88,8 @@ it('denies field users the project planning mutation and data', function () {
     $field = User::factory()->create();
     $field->assignRole(RoleName::CraneOperator->value);
     $this->actingAs($field)->post('/operations/project-plans', ['name' => 'Forged'])->assertForbidden();
-    $this->get('/?view=dispatch')->assertOk()->assertInertia(fn ($page) => $page->missing('projectPlanning'));
+    // The refused write ended the operator's web session; there is no workspace to read.
+    $this->actingAs($field)->get('/?view=dispatch')->assertRedirect(route('login'));
 });
 
 function planningPreparedShift($test): ProjectShift

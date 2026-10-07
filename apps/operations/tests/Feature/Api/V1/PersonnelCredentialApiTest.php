@@ -450,16 +450,15 @@ it('allows authorized user to download credential attachment via web download ro
     $response->assertOk();
     expect($response->streamedContent())->toBe($fileContent);
 
-    // Operator downloading their own credential attachment
+    // The credential holder downloading their own attachment
     $this->actingAs($operator)
         ->get("/operations/attachments/{$attachment->id}/download")
         ->assertOk();
 
-    // Another operator downloading without permission
-    $otherOperator = User::factory()->create(['is_active' => true]);
-    $otherOperator->syncRoles([RoleName::CraneOperator->value]);
+    // Another user downloading without permission
+    $otherUser = User::factory()->create(['is_active' => true]);
 
-    $this->actingAs($otherOperator)
+    $this->actingAs($otherUser)
         ->get("/operations/attachments/{$attachment->id}/download")
         ->assertForbidden();
 });

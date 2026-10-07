@@ -11,5 +11,4 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
     Route::post('/rental-reservations/{rentalReservation}/operators', [RentalReservationController::class, 'assignOperator'])->name('rental.assign-operator');
     Route::post('/rental-reservations/{rentalReservation}/checkout', [RentalReservationController::class, 'checkout'])->name('rental.checkout');
     Route::post('/rental-reservations/{rentalReservation}/return', [RentalReservationController::class, 'returnReservation'])->name('rental.return');
-    Route::post('/rental-reservations/{rentalReservation}/operation-authorization', [RentalReservationController::class, 'authorizeOperation'])->name('rental.operation-authorization');
 });

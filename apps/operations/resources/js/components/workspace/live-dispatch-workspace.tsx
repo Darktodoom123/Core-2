@@ -45,7 +45,6 @@ import {
 } from '@/lib/date-utils';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import type { Auth } from '@/types/auth';
 import type {
     ApprovalViewModel,
     AssetViewModel,
@@ -323,7 +322,7 @@ export function LiveDispatchWorkspace({
     refreshing: boolean;
     initialServiceRequestId?: number | null;
 }) {
-    const { url: currentWorkspaceUrl, props } = usePage<{ auth?: Auth }>();
+    const { url: currentWorkspaceUrl } = usePage();
     const returnTo = currentWorkspaceUrl || '/?view=dispatch';
     const [query, setQuery] = useState('');
     const [sourceFilter, setSourceFilter] = useState<
@@ -424,10 +423,6 @@ export function LiveDispatchWorkspace({
         Partial<Record<ConflictTypeFilter, HTMLButtonElement>>
     >({});
 
-    const role = props.auth?.role;
-    const isFieldRole = role === 'driver' || role === 'crane_operator';
-    const fieldMode =
-        isFieldRole && capabilities.update_assigned_dispatch_status;
     const scheduleBoardUsers = useMemo(
         () => users.filter(isFieldUser),
         [users],
@@ -848,88 +843,82 @@ export function LiveDispatchWorkspace({
     return (
         <div className="workspace-width-contained">
             <PageHeading
-                title={
-                    fieldMode ? "Today's assigned work" : 'Dispatch workspace'
-                }
+                title={'Dispatch workspace'}
                 description={
-                    fieldMode
-                        ? 'Review the jobs actively assigned to you, then open one to record only its next valid field milestone.'
-                        : 'Review live jobs, schedule board, and operational conflicts in real time.'
+                    'Review live jobs, schedule board, and operational conflicts in real time.'
                 }
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
-                        {!fieldMode && (
-                            <div
-                                className="flex max-w-full flex-wrap rounded-lg border border-line bg-surface p-1"
-                                role="group"
-                                aria-label="Workspace views"
+                        <div
+                            className="flex max-w-full flex-wrap rounded-lg border border-line bg-surface p-1"
+                            role="group"
+                            aria-label="Workspace views"
+                        >
+                            <button
+                                type="button"
+                                aria-pressed={viewMode === 'list'}
+                                onClick={() => setViewMode('list')}
+                                className={cn(
+                                    'inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors',
+                                    viewMode === 'list'
+                                        ? 'bg-brand-soft text-brand-strong shadow-xs'
+                                        : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
+                                )}
                             >
-                                <button
-                                    type="button"
-                                    aria-pressed={viewMode === 'list'}
-                                    onClick={() => setViewMode('list')}
-                                    className={cn(
-                                        'inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors',
-                                        viewMode === 'list'
-                                            ? 'bg-brand-soft text-brand-strong shadow-xs'
-                                            : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
-                                    )}
-                                >
-                                    <ClipboardList
-                                        className="h-3.5 w-3.5"
-                                        aria-hidden="true"
-                                    />
-                                    Dispatches
-                                </button>
-                                <button
-                                    type="button"
-                                    aria-pressed={viewMode === 'board'}
-                                    onClick={() => setViewMode('board')}
-                                    className={cn(
-                                        'inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors',
-                                        viewMode === 'board'
-                                            ? 'bg-brand-soft text-brand-strong shadow-xs'
-                                            : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
-                                    )}
-                                >
-                                    <CalendarDays
-                                        className="h-3.5 w-3.5"
-                                        aria-hidden="true"
-                                    />
-                                    Schedule board
-                                </button>
-                                <button
-                                    type="button"
-                                    aria-pressed={viewMode === 'conflicts'}
-                                    onClick={() => setViewMode('conflicts')}
-                                    className={cn(
-                                        'inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors',
-                                        viewMode === 'conflicts'
-                                            ? 'bg-brand-soft text-brand-strong shadow-xs'
-                                            : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
-                                    )}
-                                >
-                                    <AlertTriangle
-                                        className="h-3.5 w-3.5"
-                                        aria-hidden="true"
-                                    />
-                                    Operational attention
-                                    {derivedConflicts.length > 0 && (
-                                        <span
-                                            className={cn(
-                                                'ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold',
-                                                conflictBadgeClass,
-                                            )}
-                                            aria-label={`${derivedConflicts.length} operational attention items`}
-                                        >
-                                            {derivedConflicts.length}
-                                        </span>
-                                    )}
-                                </button>
-                            </div>
-                        )}
+                                <ClipboardList
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                />
+                                Dispatches
+                            </button>
+                            <button
+                                type="button"
+                                aria-pressed={viewMode === 'board'}
+                                onClick={() => setViewMode('board')}
+                                className={cn(
+                                    'inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors',
+                                    viewMode === 'board'
+                                        ? 'bg-brand-soft text-brand-strong shadow-xs'
+                                        : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
+                                )}
+                            >
+                                <CalendarDays
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                />
+                                Schedule board
+                            </button>
+                            <button
+                                type="button"
+                                aria-pressed={viewMode === 'conflicts'}
+                                onClick={() => setViewMode('conflicts')}
+                                className={cn(
+                                    'inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors',
+                                    viewMode === 'conflicts'
+                                        ? 'bg-brand-soft text-brand-strong shadow-xs'
+                                        : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
+                                )}
+                            >
+                                <AlertTriangle
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                />
+                                Operational attention
+                                {derivedConflicts.length > 0 && (
+                                    <span
+                                        className={cn(
+                                            'ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold',
+                                            conflictBadgeClass,
+                                        )}
+                                        aria-label={`${derivedConflicts.length} operational attention items`}
+                                    >
+                                        {derivedConflicts.length}
+                                    </span>
+                                )}
+                            </button>
+                        </div>
 
-                        {canCreate && !fieldMode && (
+                        {canCreate && (
                             <Button
                                 id="new-dispatch-trigger"
                                 variant={showIntake ? 'secondary' : 'primary'}
@@ -983,7 +972,7 @@ export function LiveDispatchWorkspace({
             />
 
             <AnimatePresence>
-                {showIntake && !fieldMode && canCreate && (
+                {showIntake && canCreate && (
                     <motion.div
                         ref={intakePanelRef}
                         id="new-dispatch-panel"
@@ -1017,7 +1006,7 @@ export function LiveDispatchWorkspace({
             </AnimatePresence>
 
             {/* VIEW MODE: BOARD */}
-            {viewMode === 'board' && !fieldMode && (
+            {viewMode === 'board' && (
                 <section
                     className="min-w-0 p-4 md:p-6"
                     aria-label="Schedule board section"
@@ -1252,7 +1241,7 @@ export function LiveDispatchWorkspace({
             )}
 
             {/* VIEW MODE: CONFLICTS */}
-            {viewMode === 'conflicts' && !fieldMode && (
+            {viewMode === 'conflicts' && (
                 <section
                     className="min-w-0 p-4 md:p-6"
                     aria-label="Operational attention section"
@@ -1410,11 +1399,10 @@ export function LiveDispatchWorkspace({
             )}
 
             {/* VIEW MODE: LIST (DEFAULT) */}
-            {(viewMode === 'list' || fieldMode) && (
+            {viewMode === 'list' && (
                 <>
                     {/* ZERO-STATE: UNIFIED FLEET OPERATIONS HUB */}
-                    {!fieldMode &&
-                    jobs.length === 0 &&
+                    {jobs.length === 0 &&
                     !refreshing &&
                     query.trim() === '' &&
                     sourceFilter === 'all' &&
@@ -1531,24 +1519,19 @@ export function LiveDispatchWorkspace({
                         <div
                             className={cn(
                                 'workspace-width-contained min-h-[calc(100vh-9rem)]',
-                                !fieldMode &&
-                                    'grid lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)]',
+                                'grid lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)]',
                             )}
                         >
                             <aside
                                 className={cn(
                                     'min-w-0 border-b border-line bg-surface',
-                                    fieldMode
-                                        ? 'mx-auto w-full max-w-5xl'
-                                        : 'lg:border-r lg:border-b-0',
+                                    'lg:border-r lg:border-b-0',
                                 )}
                             >
                                 <div className="border-b border-line p-4">
                                     <label className="relative block">
                                         <span className="sr-only">
-                                            {fieldMode
-                                                ? 'Search assigned jobs'
-                                                : 'Search live dispatches'}
+                                            {'Search live dispatches'}
                                         </span>
                                         <Search
                                             className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft"
@@ -1561,47 +1544,43 @@ export function LiveDispatchWorkspace({
                                                 setQuery(event.target.value)
                                             }
                                             placeholder={
-                                                fieldMode
-                                                    ? 'Search assigned jobs'
-                                                    : 'Search jobs, clients, sites'
+                                                'Search jobs, clients, sites'
                                             }
                                             className="h-11 w-full rounded-lg border border-line-strong bg-surface-subtle pr-3 pl-9 text-sm placeholder:text-ink-soft"
                                         />
                                     </label>
-                                    {!fieldMode && (
-                                        <label className="mt-3 block">
-                                            <span className="sr-only">
-                                                Filter dispatch source
-                                            </span>
-                                            <select
-                                                value={sourceFilter}
-                                                onChange={(event) =>
-                                                    setSourceFilter(
-                                                        event.target
-                                                            .value as typeof sourceFilter,
-                                                    )
-                                                }
-                                                className="h-11 w-full rounded-lg border border-line-strong bg-surface-subtle px-3 text-xs font-medium text-ink"
-                                            >
-                                                <option value="all">
-                                                    All operational sources
-                                                </option>
-                                                <option value="service_request">
-                                                    Service requests
-                                                </option>
-                                                <option value="rental_reservation">
-                                                    Rental reservations
-                                                </option>
-                                                <option value="manual">
-                                                    Manual source ·
-                                                    manual_intake
-                                                </option>
-                                            </select>
-                                        </label>
-                                    )}
+
+                                    <label className="mt-3 block">
+                                        <span className="sr-only">
+                                            Filter dispatch source
+                                        </span>
+                                        <select
+                                            value={sourceFilter}
+                                            onChange={(event) =>
+                                                setSourceFilter(
+                                                    event.target
+                                                        .value as typeof sourceFilter,
+                                                )
+                                            }
+                                            className="h-11 w-full rounded-lg border border-line-strong bg-surface-subtle px-3 text-xs font-medium text-ink"
+                                        >
+                                            <option value="all">
+                                                All operational sources
+                                            </option>
+                                            <option value="service_request">
+                                                Service requests
+                                            </option>
+                                            <option value="rental_reservation">
+                                                Rental reservations
+                                            </option>
+                                            <option value="manual">
+                                                Manual source · manual_intake
+                                            </option>
+                                        </select>
+                                    </label>
 
                                     {/* 1-Click Quick Status Filter Chips */}
-                                    {!fieldMode && jobs.length > 0 && (
+                                    {jobs.length > 0 && (
                                         <div
                                             className="mt-3 flex flex-wrap gap-1"
                                             role="group"
@@ -1729,32 +1708,28 @@ export function LiveDispatchWorkspace({
                                 </div>
 
                                 {/* Incoming Commercial Handoffs Notice */}
-                                {!fieldMode &&
-                                    incomingWorkCount > 0 &&
-                                    jobs.length > 0 && (
-                                        <div className="flex items-center justify-between border-b border-brand-strong/20 bg-brand-soft/40 px-4 py-2.5 text-xs text-brand-strong">
-                                            <div className="flex items-center gap-2">
-                                                <Package className="h-3.5 w-3.5 shrink-0 text-brand-strong" />
-                                                <span className="font-semibold">
-                                                    {incomingWorkCount} incoming
-                                                    order
-                                                    {incomingWorkCount > 1
-                                                        ? 's'
-                                                        : ''}{' '}
-                                                    ready to stage
-                                                </span>
-                                            </div>
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    setShowIntake(true)
-                                                }
-                                                className="font-bold text-brand-strong hover:underline"
-                                            >
-                                                Stage drafts →
-                                            </button>
+                                {incomingWorkCount > 0 && jobs.length > 0 && (
+                                    <div className="flex items-center justify-between border-b border-brand-strong/20 bg-brand-soft/40 px-4 py-2.5 text-xs text-brand-strong">
+                                        <div className="flex items-center gap-2">
+                                            <Package className="h-3.5 w-3.5 shrink-0 text-brand-strong" />
+                                            <span className="font-semibold">
+                                                {incomingWorkCount} incoming
+                                                order
+                                                {incomingWorkCount > 1
+                                                    ? 's'
+                                                    : ''}{' '}
+                                                ready to stage
+                                            </span>
                                         </div>
-                                    )}
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowIntake(true)}
+                                            className="font-bold text-brand-strong hover:underline"
+                                        >
+                                            Stage drafts →
+                                        </button>
+                                    </div>
+                                )}
 
                                 {refreshing ? (
                                     <DispatchListSkeleton />
@@ -1765,11 +1740,7 @@ export function LiveDispatchWorkspace({
                                         <EmptyState
                                             compact
                                             icon={ClipboardList}
-                                            title={
-                                                fieldMode
-                                                    ? 'No assigned jobs today'
-                                                    : 'No dispatch jobs available'
-                                            }
+                                            title={'No dispatch jobs available'}
                                             message={
                                                 canCreate
                                                     ? 'Create a live draft to begin the dispatch workflow.'
@@ -1820,182 +1791,101 @@ export function LiveDispatchWorkspace({
 
                                             return (
                                                 <li key={job.id}>
-                                                    {fieldMode && (
-                                                        <Link
-                                                            href={`/operations/dispatch-jobs/${job.id}`}
-                                                            className="flex min-h-[72px] w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-subtle"
-                                                        >
-                                                            <div className="min-w-0 flex-1">
-                                                                <div className="flex items-start justify-between gap-1.5">
-                                                                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                                                        <p className="text-xs font-bold text-ink">
-                                                                            {
-                                                                                job.reference
-                                                                            }
-                                                                        </p>
-                                                                        {job.priority &&
-                                                                            job
-                                                                                .priority
-                                                                                .value !==
-                                                                                'routine' && (
-                                                                                <span
-                                                                                    className={cn(
-                                                                                        'py-0.2 inline-flex items-center rounded px-1 text-[9px] font-bold tracking-wider uppercase',
-                                                                                        job
-                                                                                            .priority
-                                                                                            .value ===
-                                                                                            'emergency'
-                                                                                            ? 'border border-danger/30 bg-danger-soft text-danger-strong'
-                                                                                            : 'border border-warning/30 bg-warning-soft text-warning-strong',
-                                                                                    )}
-                                                                                >
-                                                                                    {
-                                                                                        job
-                                                                                            .priority
-                                                                                            .label
-                                                                                    }
-                                                                                </span>
-                                                                            )}
-                                                                        {job.source && (
-                                                                            <DispatchSourceBadge
-                                                                                source={
-                                                                                    job.source
-                                                                                }
-                                                                            />
-                                                                        )}
-                                                                    </div>
-                                                                    <CanonicalStatusBadge
-                                                                        status={
-                                                                            job.status
-                                                                        }
-                                                                    />
-                                                                </div>
-                                                                <p className="mt-0.5 truncate text-xs font-semibold text-ink">
-                                                                    {job.title}
-                                                                </p>
-                                                                <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-ink-soft">
-                                                                    <span className="truncate">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setSelectedJobId(
+                                                                job.id,
+                                                            )
+                                                        }
+                                                        className={cn(
+                                                            'flex min-h-[72px] w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-subtle',
+                                                            job.id ===
+                                                                selectedJob?.id &&
+                                                                'bg-brand-soft/60 ring-1 ring-brand-strong/30',
+                                                        )}
+                                                        aria-current={
+                                                            job.id ===
+                                                            selectedJob?.id
+                                                                ? 'true'
+                                                                : undefined
+                                                        }
+                                                    >
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="flex items-start justify-between gap-1.5">
+                                                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                                                    <p className="text-xs font-bold text-ink">
                                                                         {
-                                                                            job.client
+                                                                            job.reference
                                                                         }
-                                                                        {job
-                                                                            .asset_assignments
-                                                                            .length >
-                                                                            0 &&
-                                                                            ` · ${job.asset_assignments[0].code}`}
-                                                                    </span>
-                                                                    <span className="shrink-0 text-[10px]">
-                                                                        {formatDateTime(
-                                                                            job.scheduled_start,
-                                                                        )}
-                                                                    </span>
-                                                                </div>
-                                                            </div>
-                                                            <ChevronRight
-                                                                className="mt-2 h-3.5 w-3.5 shrink-0 text-ink-soft"
-                                                                aria-hidden="true"
-                                                            />
-                                                        </Link>
-                                                    )}
-                                                    {!fieldMode && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                setSelectedJobId(
-                                                                    job.id,
-                                                                )
-                                                            }
-                                                            className={cn(
-                                                                'flex min-h-[72px] w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-subtle',
-                                                                job.id ===
-                                                                    selectedJob?.id &&
-                                                                    'bg-brand-soft/60 ring-1 ring-brand-strong/30',
-                                                            )}
-                                                            aria-current={
-                                                                job.id ===
-                                                                selectedJob?.id
-                                                                    ? 'true'
-                                                                    : undefined
-                                                            }
-                                                        >
-                                                            <div className="min-w-0 flex-1">
-                                                                <div className="flex items-start justify-between gap-1.5">
-                                                                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                                                        <p className="text-xs font-bold text-ink">
-                                                                            {
-                                                                                job.reference
-                                                                            }
-                                                                        </p>
-                                                                        {job.priority &&
-                                                                            job
-                                                                                .priority
-                                                                                .value !==
-                                                                                'routine' && (
-                                                                                <span
-                                                                                    className={cn(
-                                                                                        'py-0.2 inline-flex items-center rounded px-1 text-[9px] font-bold tracking-wider uppercase',
-                                                                                        job
-                                                                                            .priority
-                                                                                            .value ===
-                                                                                            'emergency'
-                                                                                            ? 'border border-danger/30 bg-danger-soft text-danger-strong'
-                                                                                            : 'border border-warning/30 bg-warning-soft text-warning-strong',
-                                                                                    )}
-                                                                                >
-                                                                                    {
-                                                                                        job
-                                                                                            .priority
-                                                                                            .label
-                                                                                    }
-                                                                                </span>
-                                                                            )}
-                                                                        {job.source && (
-                                                                            <DispatchSourceBadge
-                                                                                source={
-                                                                                    job.source
+                                                                    </p>
+                                                                    {job.priority &&
+                                                                        job
+                                                                            .priority
+                                                                            .value !==
+                                                                            'routine' && (
+                                                                            <span
+                                                                                className={cn(
+                                                                                    'py-0.2 inline-flex items-center rounded px-1 text-[9px] font-bold tracking-wider uppercase',
+                                                                                    job
+                                                                                        .priority
+                                                                                        .value ===
+                                                                                        'emergency'
+                                                                                        ? 'border border-danger/30 bg-danger-soft text-danger-strong'
+                                                                                        : 'border border-warning/30 bg-warning-soft text-warning-strong',
+                                                                                )}
+                                                                            >
+                                                                                {
+                                                                                    job
+                                                                                        .priority
+                                                                                        .label
                                                                                 }
-                                                                            />
+                                                                            </span>
                                                                         )}
-                                                                        {hasConflict && (
-                                                                            <AlertTriangle
-                                                                                className="h-3.5 w-3.5 shrink-0 text-danger"
-                                                                                aria-label="Job has active operational conflict"
-                                                                            />
-                                                                        )}
-                                                                    </div>
-                                                                    <CanonicalStatusBadge
-                                                                        status={
-                                                                            job.status
-                                                                        }
-                                                                    />
+                                                                    {job.source && (
+                                                                        <DispatchSourceBadge
+                                                                            source={
+                                                                                job.source
+                                                                            }
+                                                                        />
+                                                                    )}
+                                                                    {hasConflict && (
+                                                                        <AlertTriangle
+                                                                            className="h-3.5 w-3.5 shrink-0 text-danger"
+                                                                            aria-label="Job has active operational conflict"
+                                                                        />
+                                                                    )}
                                                                 </div>
-                                                                <p className="mt-0.5 truncate text-xs font-semibold text-ink">
-                                                                    {job.title}
-                                                                </p>
-                                                                <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-ink-soft">
-                                                                    <span className="truncate">
-                                                                        {
-                                                                            job.client
-                                                                        }
-                                                                        {job
-                                                                            .asset_assignments
-                                                                            .length >
-                                                                            0 &&
-                                                                            ` · ${job.asset_assignments[0].code}`}
-                                                                    </span>
-                                                                    <span className="shrink-0 text-[10px]">
-                                                                        {formatDateTime(
-                                                                            job.scheduled_start,
-                                                                        )}
-                                                                    </span>
-                                                                </div>
+                                                                <CanonicalStatusBadge
+                                                                    status={
+                                                                        job.status
+                                                                    }
+                                                                />
                                                             </div>
-                                                            <ChevronRight
-                                                                className="mt-2 h-3.5 w-3.5 shrink-0 text-ink-soft"
-                                                                aria-hidden="true"
-                                                            />
-                                                        </button>
-                                                    )}
+                                                            <p className="mt-0.5 truncate text-xs font-semibold text-ink">
+                                                                {job.title}
+                                                            </p>
+                                                            <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-ink-soft">
+                                                                <span className="truncate">
+                                                                    {job.client}
+                                                                    {job
+                                                                        .asset_assignments
+                                                                        .length >
+                                                                        0 &&
+                                                                        ` · ${job.asset_assignments[0].code}`}
+                                                                </span>
+                                                                <span className="shrink-0 text-[10px]">
+                                                                    {formatDateTime(
+                                                                        job.scheduled_start,
+                                                                    )}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                        <ChevronRight
+                                                            className="mt-2 h-3.5 w-3.5 shrink-0 text-ink-soft"
+                                                            aria-hidden="true"
+                                                        />
+                                                    </button>
                                                 </li>
                                             );
                                         })}
@@ -2003,32 +1893,29 @@ export function LiveDispatchWorkspace({
                                 )}
                             </aside>
 
-                            {!fieldMode && (
-                                <section className="min-w-0 bg-canvas p-4 md:p-6">
-                                    {selectedJob ? (
-                                        <DispatchDetails
-                                            job={selectedJob}
-                                            conflicts={derivedConflicts.filter(
-                                                (c) =>
-                                                    c.jobId === selectedJob.id,
-                                            )}
-                                            recommendations={
-                                                selectedJobRecommendations
-                                            }
-                                            capabilities={capabilities}
-                                            returnTo={returnTo}
+                            <section className="min-w-0 bg-canvas p-4 md:p-6">
+                                {selectedJob ? (
+                                    <DispatchDetails
+                                        job={selectedJob}
+                                        conflicts={derivedConflicts.filter(
+                                            (c) => c.jobId === selectedJob.id,
+                                        )}
+                                        recommendations={
+                                            selectedJobRecommendations
+                                        }
+                                        capabilities={capabilities}
+                                        returnTo={returnTo}
+                                    />
+                                ) : (
+                                    <Panel>
+                                        <EmptyState
+                                            icon={ClipboardList}
+                                            title="Select a dispatch"
+                                            message="Choose a live job from the list to review its schedule, site, and assignments."
                                         />
-                                    ) : (
-                                        <Panel>
-                                            <EmptyState
-                                                icon={ClipboardList}
-                                                title="Select a dispatch"
-                                                message="Choose a live job from the list to review its schedule, site, and assignments."
-                                            />
-                                        </Panel>
-                                    )}
-                                </section>
-                            )}
+                                    </Panel>
+                                )}
+                            </section>
                         </div>
                     )}
                 </>

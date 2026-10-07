@@ -56,15 +56,15 @@ it('allows assigned worker to submit job report and records audit history', func
         'active_from' => now()->subHour(),
     ]);
 
-    $this->actingAs($driver)
-        ->post('/operations/job-reports', [
+    actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', [
             'dispatch_job_id' => $job->id,
             'started_at' => now()->subHour()->toIso8601String(),
             'ended_at' => now()->toIso8601String(),
             'work_summary' => 'Completed hauling transport safely.',
             'remarks' => 'All quiet on site.',
         ])
-        ->assertRedirect('/');
+        ->assertCreated();
 
     $report = JobReport::query()->first();
     expect($report)->not()->toBeNull()
@@ -92,14 +92,14 @@ it('allows manager to review and approve job report but prevents author self-app
     ]);
 
     // Author cannot approve own report
-    $this->actingAs($driver)
+    $this->actingAs($driver, 'web')
         ->post("/operations/job-reports/{$report->id}/review", [
             'status' => 'approved',
         ])
         ->assertStatus(403);
 
     // Manager can approve report
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->post("/operations/job-reports/{$report->id}/review", [
             'status' => 'approved',
         ])
@@ -126,14 +126,14 @@ it('requires a reason when rejecting a job report', function (): void {
     ]);
 
     // Missing reason should fail validation
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->post("/operations/job-reports/{$report->id}/review", [
             'status' => 'rejected',
         ])
         ->assertSessionHasErrors(['reason']);
 
     // Providing reason succeeds
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->post("/operations/job-reports/{$report->id}/review", [
             'status' => 'rejected',
             'reason' => 'Incomplete site photos.',
@@ -161,7 +161,7 @@ it('allows operations manager to review and approve job reports but forbids fiel
     ]);
 
     // Operations Manager can view and review the report
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->getJson('/operations/job-reports')
         ->assertOk()
         ->assertJsonFragment(['work_summary' => 'Driver field report']);
@@ -170,7 +170,7 @@ it('allows operations manager to review and approve job reports but forbids fiel
         ->and(Gate::forUser($driver)->allows('review', $report))->toBeFalse();
 
     // Driver is forbidden from reviewing/approving the report
-    $this->actingAs($driver)
+    $this->actingAs($driver, 'web')
         ->post("/operations/job-reports/{$report->id}/review", [
             'status' => 'approved',
         ])
@@ -180,7 +180,7 @@ it('allows operations manager to review and approve job reports but forbids fiel
         ->and(OperationsWorkspaceViewModel::capabilities($driver)['review_job_report'])->toBeFalse();
 });
 
-it('allows crane operator to view navigation and submit job report for assigned work', function (): void {
+it('gives crane operators no web navigation and takes their job reports from the field app', function (): void {
     $operator = createReportUser(RoleName::CraneOperator);
     $job = createReportJob($operator);
 
@@ -192,21 +192,19 @@ it('allows crane operator to view navigation and submit job report for assigned 
         'active_from' => now()->subHour(),
     ]);
 
-    // Navigation includes reports
-    $nav = OperationsWorkspaceViewModel::navigation($operator);
-    $hasReportsNav = collect($nav)->contains('id', 'reports');
-    expect($hasReportsNav)->toBeTrue();
+    // Operators have no web workspace navigation
+    expect(OperationsWorkspaceViewModel::navigation($operator))->toBe([]);
 
-    // Crane operator submits report
-    $this->actingAs($operator)
-        ->post('/operations/job-reports', [
+    // Crane operator submits the report from the field app
+    actingAsFieldApp($operator)
+        ->postJson('/api/v1/job-reports', [
             'dispatch_job_id' => $job->id,
             'started_at' => now()->subHour()->toIso8601String(),
             'ended_at' => now()->toIso8601String(),
             'work_summary' => 'Operator field inspection and lift completed.',
             'remarks' => 'Hydraulic pressure test passed.',
         ])
-        ->assertRedirect('/');
+        ->assertCreated();
 
     $report = JobReport::query()->where('author_id', $operator->id)->first();
     expect($report)->not()->toBeNull()
@@ -229,7 +227,7 @@ it('leaves job report review to operations managers, not system administrators',
         'submitted_at' => now(),
     ]);
 
-    $this->actingAs($admin)
+    $this->actingAs($admin, 'web')
         ->post("/operations/job-reports/{$report->id}/review", ['status' => 'approved'])
         ->assertForbidden();
 
@@ -238,7 +236,7 @@ it('leaves job report review to operations managers, not system administrators',
         // Administrators keep read access for oversight.
         ->and($admin->can('view', $report))->toBeTrue();
 
-    $this->actingAs($admin)->get('/?view=reports')
+    $this->actingAs($admin, 'web')->get('/?view=reports')
         ->assertInertia(fn ($page) => $page->where('capabilities.review_job_report', false));
 });
 
@@ -246,26 +244,25 @@ it('keeps job reports out of the administrator workspace', function (): void {
     $admin = createReportUser(RoleName::SystemAdministrator);
     $manager = createReportUser(RoleName::OperationsManager);
 
-    $this->actingAs($admin)->get('/?view=reports')
+    $this->actingAs($admin, 'web')->get('/?view=reports')
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->where('navigation', fn ($navigation): bool => ! collect($navigation)->contains('id', 'reports'))
-            ->where('initial_section', 'overview')
-            ->where('capabilities.create_job_report', false));
+            ->where('initial_section', 'overview'));
 
-    $this->actingAs($manager)->get('/?view=reports')
+    $this->actingAs($manager, 'web')->get('/?view=reports')
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->where('navigation', fn ($navigation): bool => collect($navigation)->contains('id', 'reports')));
 });
 
-it('does not let administrators file or rewrite job reports', function (): void {
+it('does not let administrators file job reports', function (): void {
     $admin = createReportUser(RoleName::SystemAdministrator);
     $driver = createReportUser(RoleName::CraneOperator);
     $job = createReportJob($driver);
 
-    $this->actingAs($admin)
-        ->post('/operations/job-reports', [
+    actingAsFieldApp($admin)
+        ->postJson('/api/v1/job-reports', [
             'dispatch_job_id' => $job->id,
             'started_at' => now()->subHour()->toIso8601String(),
             'ended_at' => now()->toIso8601String(),
@@ -283,15 +280,13 @@ it('does not let administrators file or rewrite job reports', function (): void 
         'submitted_at' => now(),
     ]);
 
-    expect($admin->can('resubmit', $report))->toBeFalse()
-        ->and($admin->can('update', $report))->toBeFalse()
-        ->and(JobReport::query()->count())->toBe(1);
+    expect(JobReport::query()->count())->toBe(1);
 });
 
 it('lists the administrator\'s own exports on the audit trail', function (): void {
     $admin = createReportUser(RoleName::SystemAdministrator);
 
-    $this->actingAs($admin)->get('/?view=audit')
+    $this->actingAs($admin, 'web')->get('/?view=audit')
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->where('initial_section', 'audit')

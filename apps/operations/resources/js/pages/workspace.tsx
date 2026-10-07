@@ -11,8 +11,6 @@ import { DispatchWorkspaceEntry } from '@/components/workspace/dispatch-workspac
 import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { getEcho, reconnectEcho } from '@/echo';
-import { getOutboxQueue, queueCommand, syncOutbox } from '@/lib/outbox';
-import type { OutboxItem } from '@/lib/outbox';
 import { cn } from '@/lib/utils';
 import type {
     RefreshMode,
@@ -115,9 +113,6 @@ export default function Workspace(props: WorkspacePageProps) {
     const navigationSequence = useRef(0);
     const handledServerRefresh = useRef<string | null>(null);
     const observedServerRefresh = useRef(props.workspace.refreshed_at);
-    const [, setOutboxQueue] = useState<OutboxItem[]>(() => getOutboxQueue());
-    const [locationPending, setLocationPending] = useState(false);
-    const [locationError, setLocationError] = useState<string | null>(null);
     const [dismissedRefreshedAt, setDismissedRefreshedAt] = useState<
         string | null
     >(null);
@@ -572,137 +567,6 @@ export default function Workspace(props: WorkspacePageProps) {
         refreshWorkspace();
     };
 
-    const syncPendingOutbox = useCallback(async () => {
-        try {
-            await syncOutbox();
-            const queue = getOutboxQueue();
-            setOutboxQueue(queue);
-            const failedLocation = queue.find(
-                (item) =>
-                    item.action === 'location.store' &&
-                    (item.status === 'failed' || item.status === 'conflict'),
-            );
-
-            if (failedLocation) {
-                setLocationError(
-                    failedLocation.errorMessage ??
-                        'A location change could not be synchronized. It remains queued for retry.',
-                );
-            }
-        } catch {
-            setOutboxQueue(getOutboxQueue());
-            setLocationError(
-                'Location synchronization failed. The command remains queued for retry.',
-            );
-        }
-    }, []);
-
-    useEffect(() => {
-        const handleOnline = () => void syncPendingOutbox();
-        window.addEventListener('online', handleOnline);
-        const initialSync = window.setTimeout(
-            () => void syncPendingOutbox(),
-            0,
-        );
-
-        return () => {
-            window.clearTimeout(initialSync);
-            window.removeEventListener('online', handleOnline);
-        };
-    }, [syncPendingOutbox]);
-
-    const updateOutboxState = useCallback(
-        () => setOutboxQueue(getOutboxQueue()),
-        [],
-    );
-
-    const toggleLocationSharing = useCallback(
-        (enable: boolean) => {
-            if (locationPending) {
-                return;
-            }
-
-            setLocationError(null);
-
-            const submit = async (payload: Record<string, unknown>) => {
-                setLocationPending(true);
-                const command = queueCommand(
-                    'location.store',
-                    '/operations/locations',
-                    payload,
-                );
-                updateOutboxState();
-
-                try {
-                    await syncOutbox();
-                    const queuedCommand = getOutboxQueue().find(
-                        (item) => item.id === command.id,
-                    );
-                    setOutboxQueue(getOutboxQueue());
-
-                    if (queuedCommand?.status === 'synchronized') {
-                        refreshRef.current('tracking', 'manual');
-                    } else {
-                        setLocationError(
-                            queuedCommand?.errorMessage ??
-                                'Location change queued. It will retry when connectivity returns.',
-                        );
-                    }
-                } catch {
-                    setOutboxQueue(getOutboxQueue());
-                    setLocationError(
-                        'Location synchronization failed. The command remains queued for retry.',
-                    );
-                } finally {
-                    setLocationPending(false);
-                }
-            };
-
-            if (!enable) {
-                void submit({
-                    sharing_enabled: false,
-                    captured_at: new Date().toISOString(),
-                });
-
-                return;
-            }
-
-            if (!('geolocation' in navigator)) {
-                setLocationError(
-                    'Location sharing is not supported by this browser.',
-                );
-
-                return;
-            }
-
-            setLocationPending(true);
-            navigator.geolocation.getCurrentPosition(
-                (position) =>
-                    void submit({
-                        latitude: position.coords.latitude,
-                        longitude: position.coords.longitude,
-                        accuracy_metres: position.coords.accuracy,
-                        captured_at: new Date(position.timestamp).toISOString(),
-                        sharing_enabled: true,
-                    }),
-                (error) => {
-                    setLocationPending(false);
-                    setLocationError(locationErrorMessage(error.code));
-                },
-                {
-                    enableHighAccuracy: true,
-                    maximumAge: 30_000,
-                    timeout: 15_000,
-                },
-            );
-        },
-        [locationPending, updateOutboxState],
-    );
-
-    const shareLocation = useCallback(() => {
-        toggleLocationSharing(true);
-    }, [toggleLocationSharing]);
-
     const unreadNotificationCount =
         props.badges?.unread_notifications ??
         (props.notifications ?? []).filter(
@@ -736,7 +600,7 @@ export default function Workspace(props: WorkspacePageProps) {
     const trackingUnavailable =
         props.workspace.tracking?.service_available === false;
     const hasInlineNotices = Boolean(
-        inlineFlash || locationError || showStaleNotice || trackingUnavailable,
+        inlineFlash || showStaleNotice || trackingUnavailable,
     );
 
     return (
@@ -747,8 +611,6 @@ export default function Workspace(props: WorkspacePageProps) {
                 section={availableSection}
                 stale={showStaleNotice}
                 refreshing={refreshing}
-                canShareLocation={props.capabilities.share_location}
-                locationPending={locationPending}
                 unreadNotificationCount={unreadNotificationCount}
                 pendingApprovalCount={pendingApprovalCount}
                 pendingFuelCount={pendingFuelCount}
@@ -758,7 +620,6 @@ export default function Workspace(props: WorkspacePageProps) {
                 onSectionChange={changeSection}
                 onRefresh={refreshWorkspace}
                 onRefreshNotifications={refreshNotifications}
-                onShareLocation={shareLocation}
             >
                 {props.capabilities.view_sos && (
                     <ActiveSosBanner
@@ -770,13 +631,6 @@ export default function Workspace(props: WorkspacePageProps) {
                 {hasInlineNotices && (
                     <div className="space-y-2 border-b border-line bg-surface px-4 py-3 md:px-6">
                         {inlineFlash && <FlashNotice flash={inlineFlash} />}
-                        {locationError && (
-                            <StateNotice
-                                tone="error"
-                                message={locationError}
-                                onDismiss={() => setLocationError(null)}
-                            />
-                        )}
                         {showStaleNotice && (
                             <StateNotice
                                 tone="warning"
@@ -916,7 +770,6 @@ export default function Workspace(props: WorkspacePageProps) {
                         gptSelectedRecommendation={
                             props.gptSelectedRecommendation
                         }
-                        jobs={props.jobs ?? []}
                         users={props.users ?? []}
                         activeSosIncidents={props.activeSosIncidents}
                         onSectionChange={changeSection}
@@ -1054,18 +907,6 @@ function isStale(
     return (
         currentTime - new Date(refreshedAt).getTime() > staleAfterSeconds * 1000
     );
-}
-
-function locationErrorMessage(code: number) {
-    if (code === GeolocationPositionError.PERMISSION_DENIED) {
-        return 'Location permission was denied. Enable it in your browser before sharing.';
-    }
-
-    if (code === GeolocationPositionError.TIMEOUT) {
-        return 'The browser could not determine a location in time. Try again in an open area.';
-    }
-
-    return 'Your current location is unavailable. Check device location services and try again.';
 }
 
 function getInitialWsState(): ConnectionStatus {

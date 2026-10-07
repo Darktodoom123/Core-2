@@ -200,57 +200,6 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
         expect(results.violations).toEqual([]);
     });
 
-    test('Field Worker Journey: Touch progression, assignment acceptance, and step confirmation', async ({
-        page,
-    }) => {
-        const fixtures = browserFixtures();
-
-        await page.setViewportSize({ width: 390, height: 844 });
-        await signIn(page, fixtures.users.operator, fixtures.password);
-        await page.goto(
-            `/operations/dispatch-jobs/${fixtures.assigned_job_id}`,
-        );
-
-        // 1. Verify Field Job Workspace view
-        await expect(
-            page.getByRole('heading', { name: 'Field progression' }),
-        ).toBeVisible();
-        await expect(
-            page.getByRole('heading', { name: 'Job requirements' }),
-        ).toBeVisible();
-
-        // 2. Verify touch-first progression stepper
-        const stepper = page.getByRole('list', {
-            name: 'Dispatch field status',
-        });
-        await expect(stepper).toBeVisible();
-        await expect(stepper.getByText('Dispatched')).toBeVisible();
-        await expect(stepper.getByText('Accepted')).toBeVisible();
-        await expect(stepper.getByText('En Route')).toBeVisible();
-
-        // 3. Verify next valid action button has touch target >= 44px
-        const nextActionButton = page.locator(`[id^="field-next-action-"]`);
-
-        await expect(nextActionButton).toBeVisible();
-        const boundingBox = await nextActionButton.boundingBox();
-        expect(boundingBox).not.toBeNull();
-        expect(boundingBox?.height).toBeGreaterThanOrEqual(44);
-
-        // Click forward transition
-        await nextActionButton.click();
-
-        // Verify confirmation modal / dialog
-        const confirmationTitle = page.locator('#field-confirmation-title');
-        await expect(confirmationTitle).toBeVisible();
-        await expect(
-            page.getByRole('button', { name: 'Keep current status' }),
-        ).toBeVisible();
-
-        // 4. Verify accessibility
-        const results = await new AxeBuilder({ page }).analyze();
-        expect(results.violations).toEqual([]);
-    });
-
     test('Lifecycle Operations Journey: Reassignment, cancellation with reason, and reopen to draft', async ({
         page,
     }) => {

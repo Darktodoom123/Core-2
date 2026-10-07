@@ -203,15 +203,16 @@ it('blocks asset reports for users without fleet or reporting access', function 
     $this->actingAs($operator)
         ->getJson('/operations/reports/asset-weekly?asset_id='.$asset->id)
         ->assertForbidden();
+    // Operators have no web workspace, so the download page sends them to sign-in.
     $this->actingAs($operator)
         ->get('/operations/reports/asset-weekly/'.$asset->id.'/download?format=pdf')
-        ->assertForbidden();
+        ->assertRedirect(route('login'));
 });
 
 it('downloads job report PDFs only for reports the viewer may see', function (): void {
     ['manager' => $manager, 'job' => $job] = seedAssetWeek();
     $report = JobReport::query()->where('dispatch_job_id', $job->id)->firstOrFail();
-    $stranger = assetWeeklyUser(RoleName::CraneOperator, 'Stranger');
+    $stranger = User::factory()->create(['name' => 'Stranger']);
 
     $single = $this->actingAs($manager)->get('/operations/job-reports/'.$report->id.'/pdf')
         ->assertOk()

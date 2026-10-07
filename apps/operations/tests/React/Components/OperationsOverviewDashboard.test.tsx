@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OperationsOverviewDashboard } from '@/components/dashboards/operations-overview-dashboard';
@@ -63,7 +63,6 @@ describe('OperationsOverviewDashboard', () => {
     const capabilities: WorkspaceCapabilities = {
         manage_dispatch: true,
         view_analytics: true,
-        share_location: true,
         approve_requests: true,
         execute_actions: true,
     } as unknown as WorkspaceCapabilities;
@@ -279,36 +278,5 @@ describe('OperationsOverviewDashboard', () => {
             'href',
             '/operations/dispatch-jobs/1?return_to=%2F%3Fview%3Doverview',
         );
-    });
-
-    it('renders operator field worker view with calm MetricStrip and shift KPIs', () => {
-        mockAuthRole = 'field_worker';
-        mockAuthRoleLabel = 'Field Operator';
-
-        render(
-            <OperationsOverviewDashboard
-                jobs={mockJobs}
-                assets={mockAssets}
-                fuelRequests={mockFuelRequests}
-                locations={mockLocations}
-                approvals={[]}
-                users={mockUsers}
-                capabilities={capabilities}
-                availableSections={availableSections}
-                onSectionChange={mockOnSectionChange}
-            />,
-        );
-
-        expect(screen.getByText("Today's Work")).toBeInTheDocument();
-        expect(
-            screen.getByText('Assigned Vehicles & Assets'),
-        ).toBeInTheDocument();
-        expect(screen.getByText('Fuel Requests')).toBeInTheDocument();
-        expect(screen.getByText('GPS Telemetry Sharing')).toBeInTheDocument();
-
-        const workKpi = screen.getByText("Today's Work").closest('button');
-        expect(workKpi).not.toBeNull();
-        fireEvent.click(workKpi!);
-        expect(mockOnSectionChange).toHaveBeenCalledWith('dispatch');
     });
 });

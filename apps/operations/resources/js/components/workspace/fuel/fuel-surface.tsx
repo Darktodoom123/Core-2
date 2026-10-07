@@ -8,7 +8,6 @@ import {
     Fuel,
     Gauge,
     Info,
-    Plus,
     ReceiptText,
     Search,
     SearchX,
@@ -23,14 +22,11 @@ import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-ba
 import { humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
-    AssetViewModel,
     FuelRequestStatsViewModel,
     FuelRequestViewModel,
     PaginationMeta,
     WorkspaceCapabilities,
 } from '@/types/workspace';
-import { CreateFuelRequestModal } from './create-fuel-request-modal';
-import { FuelLogModal } from './fuel-log-modal';
 import { FuelRecordsPanel } from './fuel-records-panel';
 import { FuelRequestCard } from './fuel-request-card';
 import type { FuelReviewDecision } from './fuel-request-card';
@@ -312,7 +308,6 @@ function FuelQueueRow({
 interface FuelSurfaceProps {
     requests: FuelRequestViewModel[];
     capabilities: WorkspaceCapabilities;
-    assets?: AssetViewModel[];
     currentUserId?: number | null;
     total?: number;
     stats?: FuelRequestStatsViewModel;
@@ -322,7 +317,6 @@ interface FuelSurfaceProps {
 export function FuelSurface({
     requests,
     capabilities,
-    assets = [],
     currentUserId,
     pagination,
 }: FuelSurfaceProps) {
@@ -330,9 +324,6 @@ export function FuelSurface({
         'requests',
     );
     const [pendingActionId, setPendingActionId] = useState<string | null>(null);
-    const [logModalRequest, setLogModalRequest] =
-        useState<FuelRequestViewModel | null>(null);
-    const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [filterStatus, setFilterStatus] = useState<FuelQueueFilter>('all');
     const [searchQuery, setSearchQuery] = useState('');
     const [sortMode, setSortMode] = useState<FuelQueueSort>('newest');
@@ -373,18 +364,6 @@ export function FuelSurface({
             {
                 preserveScroll: true,
                 onStart: () => setPendingActionId(actionId),
-                onFinish: () => setPendingActionId(null),
-            },
-        );
-    };
-
-    const handleWithdraw = (requestId: number, reason?: string) => {
-        router.post(
-            `/operations/fuel-requests/${requestId}/withdraw`,
-            { reason },
-            {
-                preserveScroll: true,
-                onStart: () => setPendingActionId(`${requestId}:withdrawn`),
                 onFinish: () => setPendingActionId(null),
             },
         );
@@ -624,17 +603,6 @@ export function FuelSurface({
             <PageHeading
                 title="Fuel Management"
                 description="Review fuel requests, record refueling, and inspect equipment consumption."
-                actions={
-                    capabilities.request_fuel ? (
-                        <Button
-                            variant="primary"
-                            onClick={() => setIsCreateModalOpen(true)}
-                        >
-                            <Plus className="mr-1.5 h-4 w-4" />
-                            New request
-                        </Button>
-                    ) : undefined
-                }
             />
 
             <div className="space-y-4 p-4 md:p-6">
@@ -838,25 +806,11 @@ export function FuelSurface({
                                     No fuel requests yet
                                 </h3>
                                 <p className="mx-auto mt-1 max-w-md text-xs text-ink-soft">
-                                    Requests from the field app and this
-                                    workspace appear here for review. Once
-                                    verified, the operator records the actual
-                                    fuel received and its receipt.
+                                    Requests from the field app appear here for
+                                    review. Once verified, the operator records
+                                    the actual fuel received and its receipt in
+                                    the field app.
                                 </p>
-                                {capabilities.request_fuel && (
-                                    <div className="mt-4">
-                                        <Button
-                                            variant="primary"
-                                            size="sm"
-                                            onClick={() =>
-                                                setIsCreateModalOpen(true)
-                                            }
-                                        >
-                                            <Plus className="mr-1.5 h-4 w-4" />
-                                            Submit First Fuel Request
-                                        </Button>
-                                    </div>
-                                )}
                             </Panel>
                         ) : filteredRequests.length === 0 ? (
                             <Panel className="p-8 text-center">
@@ -983,12 +937,8 @@ export function FuelSurface({
                                                 key={selectedRequest.id}
                                                 request={selectedRequest}
                                                 capabilities={capabilities}
-                                                onRecordLog={(r) =>
-                                                    setLogModalRequest(r)
-                                                }
                                                 onTransition={handleTransition}
                                                 onReview={handleReview}
-                                                onWithdraw={handleWithdraw}
                                                 onReviewReceipt={
                                                     handleReviewReceipt
                                                 }
@@ -1069,20 +1019,6 @@ export function FuelSurface({
                     </nav>
                 )}
             </div>
-
-            {/* Focused On-Demand Refuel Request Modal */}
-            <CreateFuelRequestModal
-                isOpen={isCreateModalOpen}
-                onClose={() => setIsCreateModalOpen(false)}
-                assets={assets}
-            />
-
-            {/* Modal for recording fuel log with monotonic validation and receipt upload */}
-            <FuelLogModal
-                isOpen={logModalRequest !== null}
-                onClose={() => setLogModalRequest(null)}
-                request={logModalRequest}
-            />
         </div>
     );
 }

@@ -57,7 +57,7 @@ it('synchronizes dispatch job to completed upon manager report approval', functi
     ]);
 
     // Manager approves
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->post("/operations/job-reports/{$report->id}/review", [
             'status' => 'approved',
         ])
@@ -113,8 +113,8 @@ it('atomically updates assigned asset meter reading from report submission', fun
     ]);
 
     // Driver submits report with updated odometer (50125.5 km)
-    $this->actingAs($driver)
-        ->post('/operations/job-reports', [
+    actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', [
             'dispatch_job_id' => $job->id,
             'started_at' => now()->subHours(3)->toIso8601String(),
             'ended_at' => now()->toIso8601String(),
@@ -122,7 +122,7 @@ it('atomically updates assigned asset meter reading from report submission', fun
             'meter_type' => 'odometer_km',
             'work_summary' => 'Finished inter-facility hauling trip.',
         ])
-        ->assertRedirect('/');
+        ->assertCreated();
 
     $asset->refresh();
     expect((float) $asset->meter_value)->toBe(50125.5);

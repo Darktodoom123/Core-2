@@ -338,7 +338,8 @@ it('allows a privileged requester to decide their own exceptional work', functio
 
 it('forbids unauthorized decision and activation access while auditing the activation attempt', function () {
     $dispatcher = exceptionalWorkflowUser(RoleName::OperationsManager, 'Authorized Dispatcher');
-    $driver = exceptionalWorkflowUser(RoleName::CraneOperator, 'Unauthorized Driver');
+    // A web user with no dispatch permissions; operators never reach these routes.
+    $driver = User::factory()->create(['name' => 'Unauthorized User']);
     $job = exceptionalWorkflowJob($dispatcher, 'CON-6501', DispatchPriority::Priority);
     $resources = assignExceptionalWorkflowResources($job, $dispatcher, '6501');
     $approval = requestExceptionalWorkflowApproval($job, $dispatcher, $resources['driver'], $resources['asset']);

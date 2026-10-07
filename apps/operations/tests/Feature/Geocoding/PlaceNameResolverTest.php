@@ -162,7 +162,7 @@ it('serves lookups to web sessions and mobile tokens, validating coordinates', f
 
     /** @var User $user */
     $user = User::factory()->create(['is_active' => true]);
-    $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
 
     $this->actingAs($user)
         ->getJson('/operations/places/reverse?latitude=14.762045&longitude=121.07749')
@@ -174,7 +174,10 @@ it('serves lookups to web sessions and mobile tokens, validating coordinates', f
         ->getJson('/operations/places/reverse?latitude=95&longitude=121')
         ->assertStatus(422);
 
-    $token = $user->createToken('Mobile Token')->plainTextToken;
+    /** @var User $operator */
+    $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+    $token = $operator->createToken('Mobile Token')->plainTextToken;
     auth()->forgetGuards();
 
     $this->withToken($token)
@@ -227,7 +230,7 @@ it('returns no pin when no provider finds the address, never a default location'
 
     /** @var User $user */
     $user = User::factory()->create(['is_active' => true]);
-    $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
 
     $this->actingAs($user)
         ->getJson('/operations/places/search?q='.urlencode('Nowhere Street 99999'))

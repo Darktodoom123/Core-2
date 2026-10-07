@@ -393,7 +393,7 @@ it('denies a different operations manager download access to an owned report exp
         ->and(AuditEvent::query()->where('action', 'report_export.downloaded')->exists())->toBeFalse();
 });
 
-it('denies a field operator download access to a manager-owned report export', function (): void {
+it('turns a field operator away from a manager-owned report export', function (): void {
     $owner = createExportUser(RoleName::OperationsManager);
     $operator = createExportUser(RoleName::CraneOperator);
     $path = 'exports/manager-only-export.csv';
@@ -411,7 +411,7 @@ it('denies a field operator download access to a manager-owned report export', f
 
     $this->actingAs($operator)
         ->get(URL::temporarySignedRoute('operations.exports.download', now()->addHour(), ['export' => $export->id], absolute: false))
-        ->assertForbidden();
+        ->assertRedirect(route('login'));
 
     expect(Storage::disk('private')->exists($path))->toBeTrue()
         ->and(AuditEvent::query()->where('action', 'report_export.downloaded')->exists())->toBeFalse();

@@ -80,8 +80,9 @@ it('lets a dispatcher create and assign a routine dispatch while preserving assi
             'tone' => 'success',
             'message' => 'Resources were assigned to CON-1001.',
         ]);
-    $this->actingAs($driver)->getJson("/operations/dispatch-jobs/{$jobId}")->assertOk();
-    $this->actingAs($other)->getJson("/operations/dispatch-jobs/{$jobId}")->assertNotFound();
+    // The assigned operator follows the job in the field app, never on the web.
+    $this->actingAs($driver)->getJson("/operations/dispatch-jobs/{$jobId}")->assertForbidden();
+    $this->actingAs($other)->getJson("/operations/dispatch-jobs/{$jobId}")->assertForbidden();
 });
 
 it('assigns every supported personnel and asset type atomically and records the audit event', function () {

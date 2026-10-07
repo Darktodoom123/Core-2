@@ -28,12 +28,12 @@ function createFuelUser(RoleName $role): User
 
 function progressFuelRequestToVerified(User $requester, User $dispatcher, User $manager, array $requestData): FuelRequest
 {
-    test()->actingAs($requester)->post('/operations/fuel-requests', $requestData)->assertRedirect('/');
+    submitFieldFuelRequest($requester, $requestData);
     $fuel = FuelRequest::query()->latest('id')->firstOrFail();
 
-    test()->actingAs($dispatcher)->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'forwarded'])->assertRedirect('/');
-    test()->actingAs($manager)->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'approved'])->assertRedirect('/');
-    test()->actingAs($manager)->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'verified'])->assertRedirect('/');
+    test()->actingAs($dispatcher, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'forwarded'])->assertRedirect('/');
+    test()->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'approved'])->assertRedirect('/');
+    test()->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'verified'])->assertRedirect('/');
 
     return $fuel->fresh();
 }
@@ -50,14 +50,13 @@ it('calculates quantity variance and does not flag anomaly when within 15 percen
     ]);
 
     // Actual 110L (+10.0% variance, below 15% threshold)
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$fuel->id}/status", [
-        'status' => 'logged',
+    actingAsFieldApp($driver)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
         'no_receipt_reason' => 'on_site_bowser',
         'quantity_litres' => 110,
         'price_per_litre' => 1.50,
         'total_cost' => 165.00,
         'fuel_station' => 'Petron North',
-    ])->assertRedirect('/');
+    ])->assertCreated();
 
     $log = FuelLog::query()->where('fuel_request_id', $fuel->id)->sole();
     expect((float) $log->quantity_litres)->toBe(110.00)
@@ -79,12 +78,11 @@ it('flags an anomaly when actual quantity exceeds requested quantity by 15 perce
     ]);
 
     // Actual 120L (+20.0% variance, >= 15% threshold)
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$fuel->id}/status", [
-        'status' => 'logged',
+    actingAsFieldApp($driver)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
         'no_receipt_reason' => 'on_site_bowser',
         'quantity_litres' => 120,
         'price_per_litre' => 1.50,
-    ])->assertRedirect('/');
+    ])->assertCreated();
 
     $log = FuelLog::query()->where('fuel_request_id', $fuel->id)->sole();
     expect((float) $log->variance_litres)->toBe(20.00)
@@ -119,12 +117,11 @@ it('calculates effective burn rate in L/km for trucks and updates asset meter va
 
     // Actual 100L, odometer progresses from 50,000 to 50,250 (delta = 250 km)
     // Effective burn rate = 100 / 250 = 0.40 L/km
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$fuel->id}/status", [
-        'status' => 'logged',
+    actingAsFieldApp($driver)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
         'no_receipt_reason' => 'on_site_bowser',
         'quantity_litres' => 100,
         'odometer_km' => 50250,
-    ])->assertRedirect('/');
+    ])->assertCreated();
 
     $log = FuelLog::query()->where('fuel_request_id', $fuel->id)->sole();
     expect((float) $log->effective_burn_rate)->toBe(0.40)
@@ -162,12 +159,11 @@ it('calculates effective burn rate in L/hr for cranes and stationary equipment',
 
     // Actual 150L, hours progress from 1,200.0 to 1,210.0 (delta = 10 hrs)
     // Effective burn rate = 150 / 10 = 15.00 L/hr
-    $this->actingAs($operator)->post("/operations/fuel-requests/{$fuel->id}/status", [
-        'status' => 'logged',
+    actingAsFieldApp($operator)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
         'no_receipt_reason' => 'on_site_bowser',
         'quantity_litres' => 150,
         'hour_meter' => 1210.0,
-    ])->assertRedirect('/');
+    ])->assertCreated();
 
     $log = FuelLog::query()->where('fuel_request_id', $fuel->id)->sole();
     expect((float) $log->effective_burn_rate)->toBe(15.00)
@@ -205,12 +201,11 @@ it('flags an anomaly when effective burn rate exceeds asset baseline by 15 perce
     // Actual 100L, delta = 200 km (10,000 -> 10,200).
     // Effective burn rate = 100 / 200 = 0.50 L/km.
     // Excess = (0.50 - 0.30) / 0.30 = +66.7% (well over +15.0% threshold)
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$fuel->id}/status", [
-        'status' => 'logged',
+    actingAsFieldApp($driver)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
         'no_receipt_reason' => 'on_site_bowser',
         'quantity_litres' => 100,
         'odometer_km' => 10200,
-    ])->assertRedirect('/');
+    ])->assertCreated();
 
     $log = FuelLog::query()->where('fuel_request_id', $fuel->id)->sole();
     expect($log->is_anomaly)->toBeTrue()
@@ -240,12 +235,11 @@ it('rejects monotonic meter rollback when odometer is lower than asset current m
     ]);
 
     // Submitting 74,000 km (less than 75,000 km current meter)
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$fuel->id}/status", [
-        'status' => 'logged',
+    actingAsFieldApp($driver)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
         'no_receipt_reason' => 'on_site_bowser',
         'quantity_litres' => 80,
         'odometer_km' => 74000,
-    ])->assertSessionHasErrors('odometer_km');
+    ])->assertJsonValidationErrors('odometer_km');
 
     expect(FuelLog::query()->where('fuel_request_id', $fuel->id)->exists())->toBeFalse();
     expect((float) $truck->fresh()->meter_value)->toBe(75000.00);
@@ -274,12 +268,11 @@ it('rejects monotonic meter rollback when hour meter is lower than asset current
     ]);
 
     // Submitting 3,400.0 hrs (less than 3,500.5 hrs current meter)
-    $this->actingAs($operator)->post("/operations/fuel-requests/{$fuel->id}/status", [
-        'status' => 'logged',
+    actingAsFieldApp($operator)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
         'no_receipt_reason' => 'on_site_bowser',
         'quantity_litres' => 120,
         'hour_meter' => 3400.0,
-    ])->assertSessionHasErrors('hour_meter');
+    ])->assertJsonValidationErrors('hour_meter');
 
     expect(FuelLog::query()->where('fuel_request_id', $fuel->id)->exists())->toBeFalse();
 });
@@ -306,11 +299,10 @@ it('allows non-metered asset to log fuel cleanly without error', function () {
         'operational_asset_id' => $riggingGear->id,
     ]);
 
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$fuel->id}/status", [
-        'status' => 'logged',
+    actingAsFieldApp($driver)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
         'no_receipt_reason' => 'on_site_bowser',
         'quantity_litres' => 50,
-    ])->assertRedirect('/');
+    ])->assertCreated();
 
     $log = FuelLog::query()->where('fuel_request_id', $fuel->id)->sole();
     expect($log->is_anomaly)->toBeFalse()

@@ -908,7 +908,6 @@ export interface JobReportViewModel {
     longitude?: number | null;
     place?: PlaceViewModel | null;
     resubmitted_count?: number;
-    can_be_resubmitted?: boolean;
     started_at: string | null;
     ended_at: string | null;
     submitted_at: string | null;
@@ -1014,15 +1013,11 @@ export interface WorkspaceCapabilities {
     create_service_request: boolean;
     convert_service_request: boolean;
     create_rental_dispatch: boolean;
-    share_location: boolean;
     view_tracking: boolean;
-    request_fuel: boolean;
     forward_fuel: boolean;
     approve_fuel: boolean;
     verify_fuel: boolean;
-    record_fuel: boolean;
     decide_approval: boolean;
-    update_assigned_dispatch_status: boolean;
     update_asset_status: boolean;
     safety_lockdown_asset: boolean;
     inspect_asset: boolean;
@@ -1034,8 +1029,6 @@ export interface WorkspaceCapabilities {
     edit_project_plan?: boolean;
     decide_gpt_recommendation: boolean;
     retry_gpt_recommendation: boolean;
-    create_job_report: boolean;
-    attachment_upload: boolean;
     attachment_policy: {
         owner_type: 'job_report';
         max_bytes: number;
@@ -1605,20 +1598,6 @@ export interface DispatchDetailPageProps {
         can_decide_approval?: boolean;
         can_approve_and_activate?: boolean;
     };
-    progression: {
-        current: StatusViewModel<DispatchStatusValue>;
-        steps: Array<{
-            status: StatusViewModel<DispatchStatusValue>;
-            state: 'complete' | 'current' | 'upcoming';
-        }>;
-        next: {
-            status: StatusViewModel<DispatchStatusValue>;
-            action_label: string;
-            confirmation_title: string;
-            confirmation_message: string;
-        } | null;
-        message: string;
-    } | null;
     execution?: DispatchExecutionViewModel | null;
     capabilities: {
         assign_resources: boolean;
@@ -1626,8 +1605,6 @@ export interface DispatchDetailPageProps {
         view_assignment_candidates: boolean;
         activate: boolean;
         update_requirements?: boolean;
-        update_own_status: boolean;
-        respond_assignment: boolean;
         cancel: boolean;
         reopen: boolean;
         archive: boolean;

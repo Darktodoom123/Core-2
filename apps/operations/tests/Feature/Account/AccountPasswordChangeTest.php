@@ -256,7 +256,7 @@ it('allows login with new password and rejects login with old password after cha
         'email_otp_enabled' => false,
         'is_active' => true,
     ]);
-    $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
 
     // 1. Change password via /account/password
     $this->actingAs($user);

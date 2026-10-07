@@ -1,8 +1,8 @@
 # Whole-web sidebar and user flows
 
-Last reviewed: 2026-09-29.
+Last reviewed: 2026-10-07.
 
-This maps the **routed** Core 2 web workspace at `/` and `/operations`, including every standard sidebar item and shared header destination for the three interactive users: System Administrator, Operations Manager, and Operator. Riggers are non-software workforce crew: they have no web or mobile login journey. The separate [Operations Manager web audit](operations-manager-web-user-flow.md) gives the deeper dispatch-to-closeout journey and manager findings.
+This maps the **routed** Core 2 web workspace at `/` and `/operations`, including every standard sidebar item and shared header destination for the two office roles: System Administrator and Operations Manager. Operators use only the native field app: the web refuses their sign-in and ends any existing Operator web session (`EnsureWebWorkspaceRole`). Riggers are non-software workforce crew: they have no web or mobile login journey. The separate [Operations Manager web audit](operations-manager-web-user-flow.md) gives the deeper dispatch-to-closeout journey and manager findings.
 
 This is a code and documentation audit, not a completed browser walkthrough. The legacy read-only prototype at `resources/js/pages/operations.tsx` and the native field app are separate surfaces. Current implementation, seeded permissions, and tests take precedence over older product prose.
 
@@ -13,7 +13,9 @@ flowchart TD
     A[Open web app] --> B{Authenticated and active?}
     B -- No --> C[Login / recovery / two-step challenge]
     C --> B
-    B -- Yes --> D{Email verified?}
+    B -- Yes --> R{Operator?}
+    R -- Yes --> S[Signed out: use the field app]
+    R -- No --> D{Email verified?}
     D -- No --> E[Email verification]
     E --> D
     D -- Yes --> F[Permission-scoped Operation Dashboard]
@@ -33,19 +35,19 @@ The shell groups server-provided navigation into **Core Operations**, **Field Go
 
 ## Who sees each sidebar item
 
-The table reflects the **three interactive product roles**, not custom permissions. ✓ means present in the sidebar; — means absent. The legacy `rigger` role was removed on 2026-09-29 (finding W1, resolved).
+The table reflects the two office roles, not custom permissions. Operators have no web sidebar. ✓ means present in the sidebar; — means absent. The legacy `rigger` role was removed on 2026-09-29 (finding W1, resolved).
 
-| Sidebar item | Administrator | Manager | Operator | Primary destination |
-| --- | :---: | :---: | :---: | --- |
-| Operation Dashboard | ✓ | ✓ | ✓ | Role-specific overview and next actions. |
-| Dispatch workspace / Today's work | ✓ | ✓ | ✓ | Office dispatch desk for Administrator/Manager; assigned-work view for Operator. |
-| Fleet & Equipment / assigned asset label | ✓ | ✓ | ✓ | Asset list/map/detail scoped by permissions. |
-| Fuel Management | ✓ | ✓ | ✓ | Office review for Administrator/Manager; own requests and recording for Operator. |
-| Job reports | — | ✓ | ✓ | Manager reviews (approves or sends back) all reports; Operator files and follows own reports. Administrators have no Job reports item and cannot file, edit, or review reports (`JobReportPolicy`). |
-| Archived dispatches | ✓ | — | — | Search and inspect archived/cancelled jobs; authorized restore. |
-| GPT AI Advisory | ✓ | — | — | Recommendation lifecycle, governance telemetry and circuit-breaker controls. |
-| Users & access | ✓ | — | — | Account management and personnel credentials. |
-| Audit trail | ✓ | — | — | Audit event search, detail, export, and the administrator's own audit export downloads. |
+| Sidebar item | Administrator | Manager | Primary destination |
+| --- | :---: | :---: | --- |
+| Operation Dashboard | ✓ | ✓ | Role-specific overview and next actions. |
+| Dispatch workspace | ✓ | ✓ | Office dispatch desk. |
+| Fleet & Equipment | ✓ | ✓ | Asset list/map/detail scoped by permissions. |
+| Fuel Management | ✓ | ✓ | Office review of requests that Operators submit and record in the field app. |
+| Job reports | — | ✓ | Manager reviews (approves or sends back) reports that Operators file in the field app. Administrators have no Job reports item and cannot file, edit, or review reports (`JobReportPolicy`). |
+| Archived dispatches | ✓ | — | Search and inspect archived/cancelled jobs; authorized restore. |
+| GPT AI Advisory | ✓ | — | Recommendation lifecycle, governance telemetry and circuit-breaker controls. |
+| Users & access | ✓ | — | Account management and personnel credentials. |
+| Audit trail | ✓ | — | Audit event search, detail, export, and the administrator's own audit export downloads. |
 
 **Not permanent sidebar items:** Notifications opens from the header. The SOS responder queue opens from the active banner or dashboard action for a user with `sos.view`/`sos.respond`; the standard Administrator can view but not respond, and the Manager can respond. Tracking uses the Fleet & Equipment map, so there is no separate standard Tracking item. The approval renderer exists, but standard manager approvals are entered from the dashboard or dispatch detail rather than an Approvals sidebar item. Account settings is reached from the account menu, not the sidebar.
 
@@ -53,12 +55,11 @@ The table reflects the **three interactive product roles**, not custom permissio
 
 | Start → click | Next decision and completion | Return / recovery |
 | --- | --- | --- |
-| **Operation Dashboard** → action card or schedule item | Administrator checks service health, users, audit, AI and operations; Manager triages SOS, blocked assets, approvals and fuel; Operator opens assigned work. | Use the relevant section's Back control or sidebar Dashboard. Dashboard cards can open only a broad section; linked-record gaps are documented below and in the manager audit. |
+| **Operation Dashboard** → action card or schedule item | Administrator checks service health, users, audit, AI and operations; Manager triages SOS, blocked assets, approvals and fuel. | Use the relevant section's Back control or sidebar Dashboard. Dashboard cards can open only a broad section; linked-record gaps are documented below and in the manager audit. |
 | **Dispatch workspace** → Incoming work / Schedule / In progress / History | Office role reviews Core 1 handoff or direct intake, plans and assigns resources, obtains independent approval if needed, activates, monitors field work and reviews history. Schedule → Resource coverage handles phases and shifts. | Desk URL preserves its filters, page, selected job and date; detail uses `return_to`. Failed search has an explicit limited-snapshot warning and Retry. See [office dispatch flow](dispatch-workspace.md). |
-| **Today's work** → assigned job | Operator reviews assigned dispatch, responds and performs the next permitted field step. | Return to assigned list; rejected assignment returns to office attention. Rigger checks are confirmed with the crew and recorded by an Operator or Manager. |
 | **Fleet & Equipment** → asset list/map → asset detail | Inspect recorded location freshness, DVIR, inspections, maintenance and dispatch readiness; authorized users can record maintenance or release after clearance. | Back to fleet list on narrow screens; search/category live in URL. Missing location is labelled unavailable. A dashboard blocked-unit action does not preselect the asset. |
 | **Fuel Management** → Requests & Approvals / Fuel Logs / Consumption | Review/approve/reject/verify as permitted, record refueling if permitted, inspect anomalies and receipt exceptions. | Contextual Back to queue/logs/consumption within the section. Validation errors stay on the form. A dashboard fuel action does not preselect its request. |
-| **Job reports** → report queue → report detail | Operations Manager approves or rejects a submitted report with reason (administrators are refused by `JobReportPolicy`), or exports permitted records; field role sees own permitted reports. | Back to reports queue on narrow screens; search and status filters remain within the section. Rejected reports retain the reason for resubmission. |
+| **Job reports** → report queue → report detail | Operations Manager approves or rejects a submitted report with reason (administrators are refused by `JobReportPolicy`), or exports permitted records. | Back to reports queue on narrow screens; search and status filters remain within the section. Rejected reports retain the reason for resubmission. |
 | **Archived dispatches** → archived row | Administrator reviews reference, client, status, cancellation/archive reason and timestamp; restores when permitted. | Remain in archive after action. Search is local to the loaded archive sample; see W2. |
 | **GPT AI Advisory** → recommendation history/detail or governance | Administrator inspects pending, accepted, rejected, stale or failed recommendations; can retry permitted failures and review governance telemetry/circuit breaker. | Stay in governance list/detail. A selected recommendation ID supports deep linking; failed telemetry fetch shows retry before circuit-breaker action. Advice never directly changes dispatch without normal validation. |
 | **Users & access** → Accounts / Personnel credentials | Administrator searches software accounts, creates one of the three interactive roles, changes role or active state, resets password, reviews sign-in activity; credentials are managed in the other tab. | Return to account list or switch tabs. Riggers should appear as workforce personnel profiles, without an account; current candidate/credential paths are partly user-linked (W3). |
@@ -79,7 +80,7 @@ Sign in → Dashboard triage → Dispatch intake/schedule/resource coverage → 
 
 ### Operator
 
-Sign in → field Dashboard → **Today's work** for assigned dispatch and response/status → assigned asset view → own Fuel Management request/logging → own Job reports → account/notifications. DVIR, HoS, navigation and emergency SOS initiation are primarily native field-app workflows; web availability depends on the implemented route and capability, and web status controls are still server-authorized.
+No web journey. Operators do all field work (assigned dispatch response and status, DVIR, HoS, fuel requests and logs, job reports, location sharing, SOS) in the native field app. The web sign-in refuses them, and an existing Operator web session is ended on its next request.
 
 ### Riggers: removed
 

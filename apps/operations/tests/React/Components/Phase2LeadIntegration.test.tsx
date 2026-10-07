@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
 import type {
     AssetViewModel,
-    DispatchJobViewModel,
     FuelRequestViewModel,
     JobReportViewModel,
     LocationUpdateViewModel,
@@ -111,15 +110,11 @@ function createCapabilities(
         create_service_request: true,
         convert_service_request: true,
         create_rental_dispatch: true,
-        share_location: true,
         view_tracking: true,
-        request_fuel: true,
         forward_fuel: true,
         approve_fuel: true,
         verify_fuel: true,
-        record_fuel: true,
         decide_approval: true,
-        update_assigned_dispatch_status: true,
         update_asset_status: true,
         safety_lockdown_asset: true,
         inspect_asset: true,
@@ -127,8 +122,6 @@ function createCapabilities(
         request_gpt_assistance: false,
         decide_gpt_recommendation: false,
         retry_gpt_recommendation: false,
-        create_job_report: true,
-        attachment_upload: true,
         attachment_policy: {
             owner_type: 'job_report',
             max_bytes: 10485760,
@@ -397,27 +390,6 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
 
     it('cleanly renders ReportsSurface when section="reports" with honest evidence labels', () => {
         const report = createJobReport(1, 'submitted');
-        const jobs: DispatchJobViewModel[] = [
-            {
-                id: 201,
-                reference: 'DISP-2026-0891',
-                client: 'Acme Builders',
-                title: 'Tower Crane Erection',
-                site: 'Bonifacio Global City',
-                site_notes: null,
-                source: null,
-                priority: { value: 'routine', label: 'Routine' },
-                status: { value: 'completed', label: 'Completed' },
-                scheduled_start: '2026-09-07T06:00:00Z',
-                scheduled_end: '2026-09-07T14:00:00Z',
-                requirements: [],
-                version: 1,
-                updated_at: '2026-09-07T05:00:00Z',
-                personnel_assignments: [],
-                asset_assignments: [],
-            },
-        ];
-
         render(
             <LiveWorkspaceSection
                 section="reports"
@@ -426,7 +398,6 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
                 locations={[]}
                 approvals={[]}
                 jobReports={[report]}
-                jobs={jobs}
                 capabilities={createCapabilities()}
             />,
         );

@@ -573,8 +573,9 @@ it('guarantees transactional rollback when audit event recording fails', functio
 
     $this->withoutExceptionHandling();
 
-    expect(fn () => $this->actingAs($worker)
-        ->post("/operations/dispatch-jobs/{$job->id}/status", [
+    expect(fn () => actingAsFieldApp($worker)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson("/api/v1/dispatch-jobs/{$job->id}/status", [
             'status' => DispatchStatus::Accepted->value,
             'version' => 2,
         ]))->toThrow(QueryException::class);

@@ -22,22 +22,18 @@ export function DispatchDetailHeader({
         <header className="border-b border-line bg-surface">
             <div className="mx-auto max-w-[96rem] px-4 py-4 md:px-6">
                 <Link
-                    href={capabilities.update_own_status ? '/' : returnTo}
+                    href={returnTo}
                     onClick={onConfirmLeave}
                     className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
                 >
                     <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                    {capabilities.update_own_status
-                        ? "Back to today's work"
-                        : 'Back to dispatch workspace'}
+                    Back to dispatch workspace
                 </Link>
                 <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
                         <div className="mt-1 flex flex-wrap items-center gap-3">
                             <h1 className="text-xl font-semibold tracking-[-0.02em] text-ink sm:text-2xl">
-                                {capabilities.update_own_status
-                                    ? job.title
-                                    : `${job.reference} · ${job.title}`}
+                                {`${job.reference} · ${job.title}`}
                             </h1>
                             <CanonicalStatusBadge status={job.status} />
                         </div>
