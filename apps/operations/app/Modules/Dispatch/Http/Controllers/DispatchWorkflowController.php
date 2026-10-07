@@ -25,6 +25,7 @@ use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftLifecycle;
 use App\Shared\Http\Exceptions\VersionConflictException;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class DispatchWorkflowController extends Controller
@@ -181,8 +182,11 @@ final class DispatchWorkflowController extends Controller
             );
 
             try {
-                $commands->archive($request->user(), $attempt, $mutation);
-                $dispatchJob->delete();
+                // Archive the attempt and soft-delete the job together, or neither.
+                DB::transaction(function () use ($commands, $request, $attempt, $mutation, $dispatchJob): void {
+                    $commands->archive($request->user(), $attempt, $mutation);
+                    $dispatchJob->delete();
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $dispatchJob, $attempt);
             }

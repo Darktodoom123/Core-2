@@ -4,16 +4,22 @@ namespace App\Platform\Identity\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Platform\Attachments\Actions\UploadAttachmentAction;
+use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Unique;
+use Illuminate\Validation\ValidationException;
 
 final class PersonnelController extends Controller
 {
@@ -26,8 +32,12 @@ final class PersonnelController extends Controller
             'emergency_contact_name' => ['nullable', 'string', 'max:255'],
             'emergency_contact_phone' => ['nullable', 'string', 'max:32'],
         ]);
-        $profile = $user->personnelProfile()->updateOrCreate(['user_id' => $user->id], $validated);
-        $audit->handle($request->user(), $user, 'personnel.profile_updated', null, $profile->toArray());
+        $profile = DB::transaction(function () use ($request, $user, $validated, $audit) {
+            $profile = $user->personnelProfile()->updateOrCreate(['user_id' => $user->id], $validated);
+            $audit->handle($request->user(), $user, 'personnel.profile_updated', null, $profile->toArray());
+
+            return $profile;
+        });
 
         return response()->json(['data' => $profile]);
     }
@@ -37,7 +47,7 @@ final class PersonnelController extends Controller
         Gate::authorize(PermissionName::UsersManage->value);
         $validated = $request->validate([
             'kind' => ['required', 'in:driver_license,operator_certification,qualification'],
-            'credential_number' => ['required', 'string', 'max:96'],
+            'credential_number' => ['required', 'string', 'max:96', $this->uniqueLiveNumber($request->input('kind'))],
             'credential_type' => ['required', 'string', 'max:64'],
             'issuing_authority' => ['nullable', 'string', 'max:128'],
             'issued_at' => ['nullable', 'date'],
@@ -71,12 +81,20 @@ final class PersonnelController extends Controller
                 );
                 $attachmentId = $attachment->id;
             } catch (\Throwable $e) {
-                $credential->delete();
+                $credential->forceDelete();
                 throw $e;
             }
         }
 
-        $audit->handle($request->user(), $user, 'personnel.credential_added', null, ['credential_id' => $credential->id, 'kind' => $credential->kind, 'attachment_id' => $attachmentId]);
+        try {
+            $audit->handle($request->user(), $user, 'personnel.credential_added', null, ['credential_id' => $credential->id, 'kind' => $credential->kind, 'attachment_id' => $attachmentId]);
+        } catch (\Throwable $e) {
+            if (isset($attachment)) {
+                $this->discardAttachment($attachment);
+            }
+            $credential->forceDelete();
+            throw $e;
+        }
 
         if ($request->header('X-Inertia')) {
             return back()->with('status', 'Credential added successfully.');
@@ -92,7 +110,7 @@ final class PersonnelController extends Controller
 
         $validated = $request->validate([
             'kind' => ['sometimes', 'in:driver_license,operator_certification,qualification'],
-            'credential_number' => ['sometimes', 'string', 'max:96'],
+            'credential_number' => ['sometimes', 'string', 'max:96', $this->uniqueLiveNumber($request->input('kind', $credential->kind))->ignore($credential->id)],
             'credential_type' => ['sometimes', 'string', 'max:64'],
             'issuing_authority' => ['nullable', 'string', 'max:128'],
             'issued_at' => ['nullable', 'date'],
@@ -101,10 +119,13 @@ final class PersonnelController extends Controller
             'status' => ['sometimes', 'in:active,revoked,superseded'],
         ]);
 
-        $before = $credential->toArray();
-        $credential->update($validated);
+        DB::transaction(function () use ($request, $user, $credential, $validated, $audit): void {
+            $locked = PersonnelCredential::query()->lockForUpdate()->findOrFail($credential->id);
+            $before = $locked->toArray();
+            $locked->update($validated);
 
-        $audit->handle($request->user(), $user, 'personnel.credential_updated', $before, $credential->fresh()->toArray());
+            $audit->handle($request->user(), $user, 'personnel.credential_updated', $before, $locked->fresh()?->toArray());
+        });
 
         if ($request->header('X-Inertia')) {
             return back()->with('status', 'Credential updated successfully.');
@@ -124,14 +145,7 @@ final class PersonnelController extends Controller
             'expires_at' => ['nullable', 'date'],
         ]);
 
-        if (array_key_exists('notes', $validated)) {
-            $credential->notes = $validated['notes'];
-        }
-        if (array_key_exists('expires_at', $validated)) {
-            $credential->expires_at = $validated['expires_at'];
-        }
-        $credential->save();
-
+        // Store the new file first (remote I/O stays outside the transaction).
         $attachment = $uploadAction->execute(
             uploader: $request->user(),
             owner: $credential,
@@ -139,18 +153,35 @@ final class PersonnelController extends Controller
             kind: 'personnel_credential'
         );
 
-        // Safely remove older attachments belonging only to this credential
-        $credential->attachments()->where('id', '!=', $attachment->id)->each(function ($old): void {
-            if (Storage::disk($old->disk)->exists($old->path)) {
-                Storage::disk($old->disk)->delete($old->path);
-            }
-            $old->delete();
-        });
+        try {
+            /** @var Collection<int, Attachment> $replaced */
+            $replaced = DB::transaction(function () use ($request, $user, $credential, $validated, $attachment, $audit): Collection {
+                $locked = PersonnelCredential::query()->lockForUpdate()->findOrFail($credential->id);
+                if (array_key_exists('notes', $validated)) {
+                    $locked->notes = $validated['notes'];
+                }
+                if (array_key_exists('expires_at', $validated)) {
+                    $locked->expires_at = $validated['expires_at'];
+                }
+                $locked->save();
 
-        $audit->handle($request->user(), $user, 'personnel.credential_replaced', null, [
-            'credential_id' => $credential->id,
-            'attachment_id' => $attachment->id,
-        ]);
+                $replaced = $locked->attachments()->where('id', '!=', $attachment->id)->lockForUpdate()->get();
+                Attachment::query()->whereKey($replaced->modelKeys())->delete();
+
+                $audit->handle($request->user(), $user, 'personnel.credential_replaced', null, [
+                    'credential_id' => $locked->id,
+                    'attachment_id' => $attachment->id,
+                ]);
+
+                return $replaced;
+            });
+        } catch (\Throwable $e) {
+            $this->discardAttachment($attachment);
+            throw $e;
+        }
+
+        // Old files are removed only after the database change has committed.
+        $replaced->each(fn (Attachment $old) => $this->deleteStoredFile($old));
 
         if ($request->header('X-Inertia')) {
             return back()->with('status', 'Credential file replaced successfully.');
@@ -164,24 +195,80 @@ final class PersonnelController extends Controller
         Gate::authorize(PermissionName::UsersManage->value);
         abort_unless($credential->user_id === $user->id, 404);
 
-        $credentialData = $credential->toArray();
+        // Soft delete: the record and its file stay on hand as compliance evidence.
+        DB::transaction(function () use ($request, $user, $credential, $audit): void {
+            $locked = PersonnelCredential::query()->lockForUpdate()->findOrFail($credential->id);
+            $before = $locked->toArray();
+            $locked->delete();
 
-        // Safely remove only attachments belonging to this record
-        $credential->attachments()->each(function ($attachment): void {
-            if (Storage::disk($attachment->disk)->exists($attachment->path)) {
-                Storage::disk($attachment->disk)->delete($attachment->path);
-            }
-            $attachment->delete();
+            $audit->handle($request->user(), $user, 'personnel.credential_removed', $before, [
+                'deleted_at' => $locked->deleted_at?->toIso8601String(),
+            ]);
         });
-
-        $credential->delete();
-
-        $audit->handle($request->user(), $user, 'personnel.credential_removed', $credentialData, null);
 
         if ($request->header('X-Inertia')) {
             return back()->with('status', 'Credential removed successfully.');
         }
 
         return response()->json(['message' => 'Credential removed successfully.']);
+    }
+
+    public function restoreCredential(Request $request, User $user, PersonnelCredential $credential, RecordAuditEvent $audit): JsonResponse|RedirectResponse
+    {
+        Gate::authorize(PermissionName::UsersManage->value);
+        // The route binds trashed models, so also reject a credential that was never removed.
+        abort_unless($credential->user_id === $user->id && $credential->trashed(), 404);
+
+        $restored = DB::transaction(function () use ($request, $user, $credential, $audit): PersonnelCredential {
+            $locked = PersonnelCredential::onlyTrashed()->lockForUpdate()->findOrFail($credential->id);
+
+            $numberInUse = PersonnelCredential::query()
+                ->where('kind', $locked->kind)
+                ->where('credential_number', $locked->credential_number)
+                ->exists();
+            if ($numberInUse) {
+                throw ValidationException::withMessages([
+                    'credential_number' => 'Another active credential already uses this number. Remove it before restoring this one.',
+                ]);
+            }
+
+            $before = ['deleted_at' => $locked->deleted_at?->toIso8601String()];
+            $locked->restore();
+
+            $audit->handle($request->user(), $user, 'personnel.credential_restored', $before, [
+                'credential_id' => $locked->id,
+                'deleted_at' => null,
+            ]);
+
+            return $locked;
+        });
+
+        if ($request->header('X-Inertia')) {
+            return back()->with('status', 'Credential restored successfully.');
+        }
+
+        return response()->json(['data' => $restored->load('latestAttachment')]);
+    }
+
+    /** A credential number is unique per kind among credentials that have not been removed. */
+    private function uniqueLiveNumber(mixed $kind): Unique
+    {
+        return Rule::unique('personnel_credentials', 'credential_number')
+            ->where('kind', is_string($kind) ? $kind : '')
+            ->whereNull('deleted_at');
+    }
+
+    private function discardAttachment(Attachment $attachment): void
+    {
+        $attachment->delete();
+        $this->deleteStoredFile($attachment);
+    }
+
+    private function deleteStoredFile(Attachment $attachment): void
+    {
+        $disk = Storage::disk($attachment->disk);
+        if ($disk->exists($attachment->path) && ! $disk->delete($attachment->path)) {
+            Log::warning('attachment.file_cleanup_failed', ['attachment_id' => $attachment->id, 'disk' => $attachment->disk]);
+        }
     }
 }

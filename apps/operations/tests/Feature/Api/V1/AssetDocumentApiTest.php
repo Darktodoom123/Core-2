@@ -283,11 +283,11 @@ it('allows authorized fleet manager to store a new asset document with file uplo
     ]);
 });
 
-it('allows authorized fleet manager to delete an asset document with audit event', function (): void {
+it('soft-deletes a removed asset document and keeps its file as evidence', function (): void {
     $manager = User::factory()->create(['is_active' => true]);
     $manager->syncRoles([RoleName::OperationsManager->value]);
 
-    [$asset, $permit] = createAssetWithPermit('TRK-DELETE-01');
+    [$asset, $permit, $attachment] = createAssetWithPermit('TRK-DELETE-01');
     $asset->update(['kind' => 'truck']);
 
     $response = $this->actingAs($manager)
@@ -297,13 +297,98 @@ it('allows authorized fleet manager to delete an asset document with audit event
         ]));
 
     $response->assertOk();
-    $this->assertDatabaseMissing('asset_documents', ['id' => $permit->id]);
+    $this->assertSoftDeleted('asset_documents', ['id' => $permit->id]);
+    $this->assertDatabaseHas('attachments', ['id' => $attachment->id]);
+    expect(Storage::disk('private')->exists($attachment->path))->toBeTrue();
 
     $this->assertDatabaseHas('audit_events', [
         'action' => 'asset.document_removed',
         'subject_type' => $asset->getMorphClass(),
         'subject_id' => $asset->id,
     ]);
+
+    expect(AssetDocument::query()->where('operational_asset_id', $asset->id)->exists())->toBeFalse();
+});
+
+it('restores a removed asset document with an audit event', function (): void {
+    $manager = User::factory()->create(['is_active' => true]);
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    [$asset, $permit] = createAssetWithPermit('TRK-RESTORE-01');
+    $asset->update(['kind' => 'truck']);
+    $permit->delete();
+
+    $this->actingAs($manager)
+        ->postJson(route('operations.fleet.documents.restore', [
+            'operationalAsset' => $asset->id,
+            'document' => $permit->id,
+        ]))
+        ->assertOk()
+        ->assertJsonPath('data.id', $permit->id);
+
+    $this->assertNotSoftDeleted('asset_documents', ['id' => $permit->id]);
+    $this->assertDatabaseHas('audit_events', [
+        'action' => 'asset.document_restored',
+        'subject_type' => $asset->getMorphClass(),
+        'subject_id' => $asset->id,
+    ]);
+});
+
+it('returns 404 when restoring an asset document that was never removed', function (): void {
+    $manager = User::factory()->create(['is_active' => true]);
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    [$asset, $permit] = createAssetWithPermit('TRK-LIVE-01');
+
+    $this->actingAs($manager)
+        ->postJson(route('operations.fleet.documents.restore', [
+            'operationalAsset' => $asset->id,
+            'document' => $permit->id,
+        ]))
+        ->assertNotFound();
+});
+
+it('forbids restoring an asset document without fleet permission', function (): void {
+    $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    [$asset, $permit] = createAssetWithPermit('CRN-FORBID-01');
+    $permit->delete();
+
+    $this->actingAs($operator)
+        ->postJson(route('operations.fleet.documents.restore', [
+            'operationalAsset' => $asset->id,
+            'document' => $permit->id,
+        ]))
+        ->assertForbidden();
+
+    $this->assertSoftDeleted('asset_documents', ['id' => $permit->id]);
+});
+
+it('rolls back a renewal when superseding the earlier permit fails', function (): void {
+    $manager = User::factory()->create(['is_active' => true]);
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    [$asset, $permit] = createAssetWithPermit('TRK-RENEW-01');
+    $asset->update(['kind' => 'truck']);
+
+    AssetDocument::updating(function (AssetDocument $document) use ($permit): void {
+        if ($document->id === $permit->id) {
+            throw new RuntimeException('supersede failed');
+        }
+    });
+
+    $this->actingAs($manager)
+        ->post(route('operations.fleet.documents.store', $asset->id), [
+            'category' => 'road_permits',
+            'file' => UploadedFile::fake()->create('renewal.pdf', 50, 'application/pdf'),
+            'supersedes_document_id' => $permit->id,
+        ], ['Accept' => 'application/json'])
+        ->assertServerError();
+
+    expect(AssetDocument::query()->where('operational_asset_id', $asset->id)->count())->toBe(1);
+    expect($permit->fresh()->status)->toBe('active');
+    $this->assertDatabaseMissing('audit_events', ['action' => 'asset.document_added']);
 });
 
 it('prohibits crane operator from uploading asset documents without fleet permission', function (): void {
@@ -463,24 +548,26 @@ it('rejects updating, replacing, or deleting document belonging to another asset
         ->assertNotFound();
 });
 
-it('physically deletes attachments from storage upon document deletion', function (): void {
-    $manager = User::factory()->create(['is_active' => true]);
-    $manager->syncRoles([RoleName::OperationsManager->value]);
+it('stops serving a removed permit to field operators until it is restored', function (): void {
+    $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
 
-    [$asset, $permit, $attachment] = createAssetWithPermit('TRK-PHYSICAL-01');
-    $asset->update(['kind' => 'truck']);
+    [$asset, $permit, $attachment] = createAssetWithPermit('CRN-REMOVED-01');
+    assignOperatorToAsset($operator, $asset);
+    $token = $operator->createToken('Mobile Token')->plainTextToken;
+    $download = route('api.v1.fleet.assets.permits.download', [
+        'operationalAsset' => $asset->id,
+        'document' => $permit->id,
+    ]);
+
+    $permit->delete();
 
     expect(Storage::disk('private')->exists($attachment->path))->toBeTrue();
+    $this->withToken($token)->get($download)->assertNotFound();
 
-    $this->actingAs($manager)
-        ->deleteJson(route('operations.fleet.documents.destroy', [
-            'operationalAsset' => $asset->id,
-            'document' => $permit->id,
-        ]))
-        ->assertOk();
+    $permit->restore();
 
-    expect(Storage::disk('private')->exists($attachment->path))->toBeFalse();
-    $this->assertDatabaseMissing('attachments', ['id' => $attachment->id]);
+    $this->withToken($token)->get($download)->assertOk();
 });
 
 it('allows authorized user to download asset document attachment via web download route', function (): void {

@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
 /**
@@ -24,10 +25,13 @@ use Illuminate\Support\Carbon;
  * @property string|null $notes
  * @property int|null $verified_by
  * @property Carbon|null $verified_at
+ * @property Carbon|null $deleted_at
  * @property-read Attachment|null $latestAttachment
  */
 class PersonnelCredential extends Model
 {
+    use SoftDeletes;
+
     protected $fillable = [
         'user_id',
         'kind',

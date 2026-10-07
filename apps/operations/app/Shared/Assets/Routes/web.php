@@ -17,6 +17,7 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
     Route::patch('/assets/{operationalAsset}/documents/{document}', [AssetDocumentController::class, 'update'])->name('operations.fleet.documents.update');
     Route::post('/assets/{operationalAsset}/documents/{document}/replace', [AssetDocumentController::class, 'replace'])->name('operations.fleet.documents.replace');
     Route::delete('/assets/{operationalAsset}/documents/{document}', [AssetDocumentController::class, 'destroy'])->name('operations.fleet.documents.destroy');
+    Route::post('/assets/{operationalAsset}/documents/{document}/restore', [AssetDocumentController::class, 'restore'])->withTrashed()->name('operations.fleet.documents.restore');
     Route::post('/assets/{operationalAsset}/maintenance', [MaintenanceWorkOrderController::class, 'store']);
     Route::post('/maintenance/{maintenanceWorkOrder}/complete', [MaintenanceWorkOrderController::class, 'complete']);
     Route::post('/maintenance/{maintenanceWorkOrder}/release', [MaintenanceWorkOrderController::class, 'release']);

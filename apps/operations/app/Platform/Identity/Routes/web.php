@@ -98,4 +98,5 @@ Route::middleware(['auth', 'active', ValidateActiveSession::class, 'verified', '
     Route::patch('/users/{user}/credentials/{credential}', [PersonnelController::class, 'updateCredential']);
     Route::post('/users/{user}/credentials/{credential}/replace', [PersonnelController::class, 'replaceCredential']);
     Route::delete('/users/{user}/credentials/{credential}', [PersonnelController::class, 'destroyCredential']);
+    Route::post('/users/{user}/credentials/{credential}/restore', [PersonnelController::class, 'restoreCredential'])->withTrashed();
 });

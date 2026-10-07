@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
 /**
@@ -31,6 +32,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $updated_by
  * @property Carbon $created_at
  * @property Carbon $updated_at
+ * @property Carbon|null $deleted_at
  * @property-read OperationalAsset $operationalAsset
  * @property-read Attachment|null $latestAttachment
  * @property-read User|null $creator
@@ -38,6 +40,8 @@ use Illuminate\Support\Carbon;
  */
 class AssetDocument extends Model
 {
+    use SoftDeletes;
+
     protected $fillable = [
         'operational_asset_id',
         'category',
