@@ -59,6 +59,104 @@ Core 2 is a downstream operational system. Core 1 owns Sales, CRM, Client, Job O
 
 Core 2 validates every handoff against its own authorization, asset readiness, availability, qualification, conflict, approval, concurrency, and audit rules. Direct session-authenticated creation routes in `/operations` are transitional compatibility paths.
 
+## Core 4 integration boundary (DRAFT — not implemented)
+
+> **Status:** Proposal dated 2026-10-07, for review by the Core 2 and Core 4 teams. Nothing in this section exists in code yet. Until it ships, Core 2's own document and credential screens (`/operations/assets/{operationalAsset}/documents…`, `/operations/users/{user}/credentials…`) are a **temporary stand-in** and should not be extended.
+
+Core 4 owns fleet documents and permits (`asset_documents`) and personnel credentials (`personnel_credentials`). Core 2 keeps a **read-only mirror** because dispatch readiness, the fleet and personnel screens, and the field app read these records locally. For example, `DispatchReadinessResourceEvaluator` blocks a dispatch with `personnel_credential_missing` or `personnel_credential_invalid`.
+
+### Direction and transport
+
+- **Push, Core 4 → Core 2.** Core 4 sends one event per request to `POST /api/v1/integrations/core4/documents`.
+- **Authentication** uses the same HMAC-SHA256 scheme as the Tracking service (`ValidateServiceSignature`):
+  - `X-Service-Name: core4`
+  - `X-Timestamp`: Unix seconds, accepted within ±300 s
+  - `X-Payload-Digest`: SHA-256 of the raw body
+  - `X-Signature`: `HMAC-SHA256(METHOD + "\n" + PATH + "\n" + TIMESTAMP + "\n" + DIGEST, secret)`
+  - The secret is new and only for Core 4. It is proposed as `CORE4_SIGNING_SECRET`. Production refuses placeholder or short secrets, as Tracking does.
+- The endpoint has no session or user. Audit events record the actor as the Core 4 integration.
+
+### Event payload
+
+```json
+{
+  "event_id": "7f1c2a9e-5b6d-4c1e-9a0f-2d3b4c5d6e7f",
+  "event_type": "document.issued",
+  "occurred_at": "2026-10-07T08:00:00+08:00",
+  "document": {
+    "core4_id": "C4-DOC-000123",
+    "version": 3,
+    "subject": { "type": "asset", "asset_code": "MOB-CRN-401" },
+    "category": "road_permits",
+    "credential_type": null,
+    "number": "DPWH-NCR-2026-SP-8821",
+    "title": "DPWH Special Road Transit Permit",
+    "issuing_authority": "Department of Public Works and Highways",
+    "issued_at": "2026-08-01",
+    "expires_at": "2027-02-01",
+    "status": "active",
+    "supersedes_core4_id": "C4-DOC-000098",
+    "file": {
+      "url": "https://core4.example/files/…(short-lived signed URL)",
+      "sha256": "…",
+      "mime_type": "application/pdf",
+      "size_bytes": 182044,
+      "filename": "permit_8821.pdf"
+    }
+  }
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| `event_id` | UUID v4, unique per event. It is the idempotency key. |
+| `event_type` | `document.issued`, `document.updated` (metadata, renewal, status change or new file), or `document.withdrawn` (removed in Core 4). |
+| `document.core4_id` | Core 4's stable ID. Core 2 matches on this, never on `number`. |
+| `document.version` | Integer that rises with every change in Core 4. Core 2 uses it to reject out-of-order events. |
+| `subject.type` | `asset` maps to `asset_documents` and needs `asset_code` (`operational_assets.code`). `person` maps to `personnel_credentials` and needs `employee_number` (`personnel_profiles.employee_number`). |
+| `category` | For an asset: one of `road_permits`, `load_test_certs`, `insurance`, `registrations`, `emission_certs`, `other`. For a person: `driver_license`, `operator_certification` or `qualification`, with the detail in `credential_type`. |
+| `status` | `active`, `revoked` or `superseded`, the same values Core 2 already uses. |
+| `file` | Optional on `document.updated` when the file did not change. Must be PDF, JPEG, PNG or HEIC, at most 10 MB, matching `AttachmentFilePolicy`. |
+
+### How Core 2 applies an event
+
+1. **Before any database write:** verify the signature. Then download `file.url`, check its SHA-256 and MIME type, and store it in private storage. The download is remote I/O, so it stays outside the transaction.
+2. **In one transaction:**
+   - Lock the mirrored record by `core4_id`.
+   - Skip the event if `event_id` was already applied, or if `version` is not higher than the stored version.
+   - Apply the change:
+     - `issued` / `updated` creates or updates the record. If the record was soft-deleted, it is restored.
+     - `withdrawn` soft-deletes the record and keeps its file as evidence. This is the soft-delete lifecycle already in place.
+     - `supersedes_core4_id` marks the earlier document `superseded`.
+   - Write an audit event.
+3. **If step 2 fails,** delete the file stored in step 1. A replaced file is removed from storage only after commit.
+
+### Responses and retries
+
+| Status | Body `outcome` | Core 4 should |
+| --- | --- | --- |
+| 200 | `created`, `updated`, `withdrawn`, `duplicate` (event already applied) or `stale` (older version ignored) | Treat as delivered |
+| 401 | — (bad or expired signature) | Fix the signing setup; do not retry unchanged |
+| 422 | `subject_not_found`, `invalid_category`, `file_rejected` or `validation_failed`, with field errors | Fix the data; do not retry unchanged |
+| 429 / 5xx / timeout | — | Retry with exponential backoff, using the same `event_id` |
+
+### Cutover and read-only Core 2
+
+- One switch (proposed `CORE4_DOCUMENTS_ENABLED`) turns on the inbound endpoint and makes Core 2 read-only in the same step:
+  - The manual create, edit, replace, delete and restore routes for documents and credentials are removed or reject writes.
+  - Their buttons are hidden.
+  - Downloads, listings and the field app read endpoints are unchanged.
+- Each mirrored record stores its origin. Proposed new columns: `source` (`core4` or `core2_manual`), `external_reference` (`core4_id`) and `external_version`. They go on both `asset_documents` and `personnel_credentials`.
+- Manually entered records that exist at cutover still need a decision (see the open questions below).
+
+### Open questions for Core 4
+
+1. **File transfer:** is a short-lived signed URL acceptable, or must files be sent inline (multipart)?
+2. **Bulk load at cutover:** will Core 4 replay every current document as events, or should Core 2 pull a full snapshot (for example `GET {core4}/documents?updated_since=`) for the first load and a nightly reconciliation?
+3. **Identifying people:** is `employee_number` always set for operators? Some Core 2 personnel profiles have none today, and those people could not be matched.
+4. **Manual records at cutover:** should Core 2's manually entered records be replaced by the Core 4 copies, or kept as history until Core 4 sends a match?
+5. **Who reads document status:** does Core 4 need a callback when Core 2 rejects an event, or is the HTTP response enough?
+
 ## Operations endpoints
 
 The operations routes implement the **5 core operational modules** and **2 inbound business flows** (Service and Rental, plus direct dispatch) through a shared session-authenticated Laravel boundary:
@@ -251,8 +349,13 @@ change.
 | POST | `/operations/users` | `users.manage` | Name, username, email, phone?, canonical role |
 | PATCH | `/operations/users/{user}` | `users.manage` | Role and/or active state |
 | PATCH | `/operations/users/{user}/personnel-profile` | `users.manage` | Availability and profile fields |
-| POST | `/operations/users/{user}/credentials` | `users.manage` | Kind, number, type, dates |
-| DELETE | `/operations/users/{user}/credentials/{credential}` | `users.manage` | Revoke/delete credential |
+| POST | `/operations/users/{user}/credentials` | `users.manage` | Kind, number, type, dates; number unique per kind among non-removed credentials (422 otherwise) |
+| DELETE | `/operations/users/{user}/credentials/{credential}` | `users.manage` | Soft-deletes the credential; its file is kept as evidence and the removal is audited |
+| POST | `/operations/users/{user}/credentials/{credential}/restore` | `users.manage` | Restores a removed credential (404 if not removed; 422 if its number is now in use); audited |
+| DELETE | `/operations/assets/{operationalAsset}/documents/{document}` | `fleet.update_status` or `equipment.update_status` | Soft-deletes the asset document; its file is kept as evidence and the removal is audited |
+| POST | `/operations/assets/{operationalAsset}/documents/{document}/restore` | `fleet.update_status` or `equipment.update_status` | Restores a removed asset document (404 if not removed); audited |
+
+The credential and asset-document write routes above are a temporary stand-in until the [Core 4 integration](#core-4-integration-boundary-draft--not-implemented) ships. At that point they become read-only.
 | POST | `/operations/users/{user}/reset-password` | `users.manage` | Admin password reset |
 
 ### Shared records, reporting, notifications, and GPT
