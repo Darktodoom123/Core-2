@@ -3,7 +3,6 @@
 namespace App\Modules\Dispatch\Services;
 
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
 use App\Modules\Dispatch\Enums\DispatchPlanVersionStatus;
@@ -568,18 +567,10 @@ final class DispatchV2Reconciliation
             return $existing;
         }
 
-        $approvals = ApprovalRequest::query()
-            ->where('subject_type', $job->getMorphClass())
-            ->where('subject_id', $job->id)
-            ->orderBy('id')
-            ->get();
-        $latestApproval = $approvals->last();
-        $planStatus = match ($latestApproval?->status?->value) {
-            ApprovalStatus::Approved->value => DispatchPlanVersionStatus::Approved,
-            ApprovalStatus::Rejected->value => DispatchPlanVersionStatus::Rejected,
-            ApprovalStatus::Pending->value => DispatchPlanVersionStatus::Submitted,
-            default => DispatchPlanVersionStatus::Draft,
-        };
+        // Dispatch plans no longer need approval, so a legacy job with a valid
+        // schedule is a confirmed plan whatever its old approval records say.
+        $isScheduled = $schedule['start'] !== null && $schedule['end'] !== null;
+        $planStatus = $isScheduled ? DispatchPlanVersionStatus::Approved : DispatchPlanVersionStatus::Draft;
         $snapshot = [
             'legacy_dispatch_job_id' => $job->id,
             'reference' => $this->raw($job, 'reference'),
@@ -604,27 +595,12 @@ final class DispatchV2Reconciliation
             'scheduled_start' => $schedule['start'],
             'scheduled_end' => $schedule['end'],
             'created_by' => $this->rawInt($job, 'created_by'),
-            'submitted_by' => $latestApproval?->requested_by,
-            'submitted_at' => $latestApproval?->created_at,
+            'submitted_by' => $isScheduled ? $this->rawInt($job, 'created_by') : null,
+            'submitted_at' => $isScheduled ? $createdAt : null,
             'sealed_at' => $createdAt,
             'created_at' => $createdAt,
         ]);
         $run->increment('created_count');
-
-        foreach ($approvals as $approval) {
-            DispatchPlanApproval::query()->firstOrCreate(
-                ['approval_request_id' => $approval->id],
-                [
-                    'plan_version_id' => $plan->id,
-                    'kind' => $approval->kind,
-                    'status' => $approval->status->value,
-                    'requested_by' => $approval->requested_by,
-                    'decided_by' => $approval->decided_by,
-                    'reason' => $approval->reason,
-                    'decided_at' => $approval->decided_at,
-                ],
-            );
-        }
 
         return $plan;
     }
@@ -725,13 +701,27 @@ final class DispatchV2Reconciliation
             $handoff = $attempt?->handoff;
             $plan = $offer->planVersion;
         } elseif ($this->isModelType($type, 'ApprovalRequest') && $subjectId !== null) {
+            // Plans no longer copy approval records, so link an approval's audit
+            // event through the dispatch job it was raised on. Bindings made by
+            // earlier runs still resolve the exact plan version.
             $binding = DispatchPlanApproval::query()->where('approval_request_id', $subjectId)->first();
-            if (! $binding instanceof DispatchPlanApproval) {
-                return false;
+            if ($binding instanceof DispatchPlanApproval) {
+                $plan = $binding->planVersion;
+                $attempt = $plan->attempt;
+                $handoff = $attempt->handoff;
+            } else {
+                $approval = ApprovalRequest::query()->find($subjectId);
+                $jobId = $approval instanceof ApprovalRequest && $approval->getRawOriginal('subject_type') === (new DispatchJob)->getMorphClass()
+                    ? $approval->getRawOriginal('subject_id')
+                    : null;
+                if ($jobId !== null) {
+                    $handoff = DispatchHandoff::query()->where('legacy_dispatch_job_id', $jobId)->first();
+                    if (! $handoff instanceof DispatchHandoff) {
+                        return false;
+                    }
+                    $attempt = $handoff->attempts()->first();
+                }
             }
-            $plan = $binding->planVersion;
-            $attempt = $plan->attempt;
-            $handoff = $attempt->handoff;
         } else {
             $sourceType = $this->legacySourceType($type);
             if ($sourceType !== null && $subjectId !== null) {

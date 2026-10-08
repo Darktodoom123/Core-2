@@ -196,9 +196,9 @@ The Dispatch V2 persistence foundation, monotonic reference sequence generator, 
 - `dispatch_execution_attempts`: versioned attempt lifecycle (`draft` -> `dispatched` -> `en_route` -> `arrived` -> `working` -> `completed`/`cancelled`), correlation ID, and designated lead link.
 - `dispatch_plan_versions`: immutable plan version snapshots and SHA-256 content hashes.
 - `dispatch_plan_requirement_slots`: discrete staffing and equipment requirement allocations per plan version.
-- `dispatch_plan_approvals`: multi-party review and supervisory approval records tied to specific plan versions.
+- `dispatch_plan_approvals`: historical plan approval records tied to specific plan versions. Read-only since 2026-10-07; submitting a plan confirms it and creates no row.
 - `dispatch_assignment_offers`: individual worker job offers with response lifecycle (`proposed` -> `offered` -> `accepted`/`rejected`/`withdrawn`/`expired`/`ended`).
-- `dispatch_emergency_overrides`: time-bounded readiness waivers and emergency dispatch authorizations.
+- `dispatch_emergency_overrides`: time-bounded, single-use readiness waivers for the two crew blockers. Since 2026-10-07 each row is created already in force (`approved`) by one grant call; `proposed` and `rejected` rows are history.
 - `dispatch_idempotency_keys`: distributed command deduplication ledger with replayable response snapshots.
 - `dispatch_audit_lineage`: causal relational graph connecting audit events to V2 entities.
 - `dispatch_reconciliation_runs`: automated batch runners reconciling legacy V1 states into V2 contracts.

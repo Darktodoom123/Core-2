@@ -25,13 +25,6 @@ final class DispatchExecutionAttemptPolicy
         });
     }
 
-    public function approve(User $user, DispatchExecutionAttempt $attempt): bool
-    {
-        return $this->allows(function () use ($user, $attempt): void {
-            $this->authorization->authorize($user, 'approve', $attempt);
-        });
-    }
-
     public function dispatch(User $user, DispatchExecutionAttempt $attempt): bool
     {
         return $this->allows(function () use ($user, $attempt): void {

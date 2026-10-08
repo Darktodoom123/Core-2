@@ -224,7 +224,7 @@ it('rolls back the V2 web archive when the dispatch job cannot be soft-deleted',
     expect($fixture['job']->fresh()?->trashed())->toBeFalse();
 });
 
-it('routes web approval decision workflow through DispatchV2Commands::approvePlan', function (): void {
+it('decides a web approval request without touching the V2 plan', function (): void {
     $fixture = createWebAdapterFixture();
     $fixture['plan']->update(['status' => DispatchPlanVersionStatus::Submitted]);
 
@@ -251,5 +251,7 @@ it('routes web approval decision workflow through DispatchV2Commands::approvePla
         ]);
 
     $response->assertRedirect();
-    expect($fixture['plan']->fresh()->status)->toBe(DispatchPlanVersionStatus::Approved);
+    expect($approvalRequest->fresh()->status)->toBe(ApprovalStatus::Approved)
+        ->and($fixture['plan']->fresh()->status)->toBe(DispatchPlanVersionStatus::Submitted)
+        ->and($planApproval->fresh()->status)->toBe(DispatchPlanApprovalStatus::Pending);
 });

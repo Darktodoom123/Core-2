@@ -10,7 +10,6 @@ use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchEmergencyOverride;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchJob;
-use App\Modules\Dispatch\Models\DispatchPlanApproval;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Modules\Dispatch\Services\DispatchEmergencyOverrideCommandService;
 use App\Modules\Dispatch\Services\DispatchLeadCommandService;
@@ -38,16 +37,6 @@ final class DispatchV2Commands
     public function submitPlan(User $actor, DispatchExecutionAttempt|int $attempt, DispatchV2Mutation $mutation): DispatchPlanVersion
     {
         return $this->service->submitPlan($actor, $attempt, $mutation);
-    }
-
-    public function approvePlan(User $actor, DispatchExecutionAttempt|int $attempt, DispatchV2Mutation $mutation): DispatchPlanApproval
-    {
-        return $this->service->approvePlan($actor, $attempt, $mutation);
-    }
-
-    public function rejectPlan(User $actor, DispatchExecutionAttempt|int $attempt, DispatchV2Mutation $mutation): DispatchPlanApproval
-    {
-        return $this->service->rejectPlan($actor, $attempt, $mutation);
     }
 
     public function dispatch(User $actor, DispatchExecutionAttempt|int $attempt, DispatchV2Mutation $mutation): DispatchExecutionAttempt
@@ -125,18 +114,8 @@ final class DispatchV2Commands
         return $this->leads->replace($actor, $attempt, $mutation);
     }
 
-    public function proposeEmergencyOverride(User $actor, DispatchExecutionAttempt|int $attempt, DispatchV2Mutation $mutation): DispatchEmergencyOverride
+    public function grantEmergencyOverride(User $actor, DispatchExecutionAttempt|int $attempt, DispatchV2Mutation $mutation): DispatchEmergencyOverride
     {
-        return $this->overrides->propose($actor, $attempt, $mutation);
-    }
-
-    public function approveEmergencyOverride(User $actor, DispatchEmergencyOverride|int $override, DispatchV2Mutation $mutation): DispatchEmergencyOverride
-    {
-        return $this->overrides->decide($actor, $override, $mutation, true);
-    }
-
-    public function rejectEmergencyOverride(User $actor, DispatchEmergencyOverride|int $override, DispatchV2Mutation $mutation): DispatchEmergencyOverride
-    {
-        return $this->overrides->decide($actor, $override, $mutation, false);
+        return $this->overrides->grant($actor, $attempt, $mutation);
     }
 }

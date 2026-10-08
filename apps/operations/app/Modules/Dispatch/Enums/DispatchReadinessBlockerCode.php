@@ -9,8 +9,8 @@ enum DispatchReadinessBlockerCode: string
     case PendingMandatoryAcceptance = 'pending_mandatory_acceptance';
     case NoDesignatedLead = 'no_designated_lead';
     case LeadNotAccepted = 'lead_not_accepted';
-    case ApprovalRequired = 'approval_required';
-    case StalePlanApproval = 'stale_plan_approval';
+    case PlanNotSubmitted = 'plan_not_submitted';
+    case StalePlan = 'stale_plan';
     case AssetUnavailable = 'asset_unavailable';
     case AssetUnsafe = 'asset_unsafe';
     case SourceNotReady = 'source_not_ready';
@@ -36,8 +36,8 @@ enum DispatchReadinessBlockerCode: string
             self::PendingMandatoryAcceptance => 30,
             self::NoDesignatedLead => 40,
             self::LeadNotAccepted => 50,
-            self::ApprovalRequired => 60,
-            self::StalePlanApproval => 70,
+            self::PlanNotSubmitted => 60,
+            self::StalePlan => 70,
             self::AssetUnavailable => 80,
             self::AssetUnsafe => 90,
             self::SourceNotReady => 100,

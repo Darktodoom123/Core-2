@@ -21,7 +21,7 @@ Core Transaction 2 is structured as a two-service monorepo:
   - `ApprovalRequestController`: Supervisory decisioning on priority and exception approval requests.
   - `Planning\ProjectPlanningController`: Multi-phase long-term project planning, phase equipment allocations, and shift rostering (`/operations/project-plans/*`).
   - `Api/V2/DispatchJobV2Controller`: REST API v2 endpoints for dispatch jobs, readiness projection, forward progression, cancel, reopen, and archive.
-  - `Api/V2/DispatchPlanApprovalV2Controller`: REST API v2 endpoints for plan version submission, supervisory approval/rejection, and emergency overrides.
+  - `Api/V2/DispatchPlanApprovalV2Controller`: REST API v2 endpoints for plan version submission (which confirms the plan) and one-call emergency override grants.
   - `Api/V1/FieldDispatchJobController`: REST API v1 endpoints for assigned field mobile job progression.
 - **Actions & Commands**:
   - `DispatchV2Commands`: Unified domain command layer executing all V2 lifecycle mutations.

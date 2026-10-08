@@ -1,7 +1,7 @@
 # ADR: Dispatch Backend V2 Domain Contract
 
 - Status: Implemented backend domain contract and persistence foundation (`/api/v2`)
-- Date: 2026-08-14 (Updated: 2026-09-25)
+- Date: 2026-08-14 (Updated: 2026-10-07: plan approval retired; submitting confirms a plan; emergency override granted in one call)
 - Decision scope: Dispatch Backend V2 Phases 0–6
 - Implementation reference: `app/Modules/Dispatch/Commands/DispatchV2Commands.php`, `app/Modules/Dispatch/Http/Controllers/Api/V2/`, `app/Modules/Assignment/Http/Controllers/Api/V2/`
 
@@ -13,9 +13,9 @@ The modular monolith implements the unified Dispatch Backend V2 execution state 
 
 1. A dispatch attempt has the execution lifecycle `draft -> dispatched -> en_route -> arrived -> working -> completed`, plus `cancelled`.
 2. `accepted` describes an assignment offer only. A job/dispatch attempt is never accepted.
-3. `pending_approval`, `scheduled`, and `ready` are derived conditions or approval/plan facts, not execution lifecycle states.
+3. `scheduled` and `ready` are derived conditions from plan facts, not execution lifecycle states. Since 2026-10-07 a plan needs no approval: submitting it confirms it.
 4. Every dispatch attempt has exactly one designated accepted lead. Only that lead or an explicitly authorized override can progress global execution.
-5. Every mandatory assignment offer must be accepted before dispatch, except for an explicitly approved emergency override. An emergency override never removes the designated accepted-lead requirement.
+5. Every mandatory assignment offer must be accepted before dispatch, except for an explicitly granted emergency override. An emergency override never removes the designated accepted-lead requirement.
 6. Archive is orthogonal to execution and can apply only to terminal records. Archiving never resumes, cancels, or otherwise changes execution.
 7. One dispatch is one scheduled execution attempt linked to one canonical operational handoff. A handoff may have multiple attempts when replacement/retry business rules permit it.
 8. Web and mobile adapters invoke the same domain commands. A breaking mobile change uses `/api/v2` and a temporary tested `/api/v1` compatibility path.
@@ -29,7 +29,7 @@ Capabilities are domain capabilities, not a promise that the current permission 
 | Actor | Read scope | May prepare/assign | May accept an offer | May dispatch | May progress global execution | May override | May cancel/reopen/archive | Audit/recovery |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Operations Coordinator | All dispatches allowed by tenant/workspace policy | Create or edit a draft plan; create offers; propose the lead | Own offer only | Dispatch when readiness passes | No, unless separately granted an override capability | No | Cancel only where policy grants it; no unilateral reopen/archive | Read audit |
-| Operations manager / designated approver | All operational dispatches | Approve plans; designate or replace lead before execution | Own offer if also assigned | Dispatch or approve an emergency override | Yes, with reason, scope, expiry, and audit | Approve cancellation, reopen as a new attempt, archive terminal records | Full audit and exception review |
+| Operations manager | All operational dispatches | Submit (confirm) plans; designate or replace lead before execution | Own offer if also assigned | Dispatch or grant an emergency override | Yes, with reason, scope, expiry, and audit | Approve cancellation, reopen as a new attempt, archive terminal records | Full audit and exception review |
 | Assigned field worker | Assigned offers and attempts only | No | Accept or reject own offer | No | No | No | Read own audit/evidence |
 | Designated accepted lead | Assigned attempt and required operational context | No plan mutation by virtue of lead status | Own offer already accepted | No | Progress `dispatched -> en_route -> arrived -> working -> completed` for the designated attempt | No, unless separately granted | No | Add operational evidence/report entries |
 | System administrator | Tenant-wide, subject to break-glass controls | Administrative recovery only | No implicit acceptance | Only through explicit audited recovery capability | Only through explicit audited recovery capability | Yes, with break-glass reason and review | Yes, with review; cannot silently rewrite history | Full audit and reconciliation |
@@ -92,31 +92,29 @@ Rules:
 - Exactly one active accepted personnel offer is marked as the designated lead for an attempt. The uniqueness rule is enforced in the domain transaction and at the persistence boundary where supported.
 - Asset assignments use their own eligibility/safety/readiness facts; they do not become personnel acceptance records.
 
-### 3. Dispatch plan and approval lifecycle
+### 3. Dispatch plan lifecycle
 
-Planning/approval is separate from execution and assignment state.
+Planning is separate from execution and assignment state. The plan approval step was retired on 2026-10-07: submitting a plan seals and confirms it in one step. The stored status of a confirmed plan stays `approved`, so existing data and the enum stay valid.
 
 ```mermaid
 stateDiagram-v2
     [*] --> DraftPlan
-    DraftPlan --> Submitted: submit version
-    Submitted --> Approved: authorized approval
-    Submitted --> Rejected: authorized rejection
-    Approved --> Superseded: newer version submitted or approved
-    Rejected --> DraftPlan: revise
+    DraftPlan --> Approved: submit (confirms the version)
+    Approved --> Superseded: material change submitted
     Superseded --> [*]
     Approved --> [*]
 ```
 
 Rules:
 
-- Each plan version is immutable after submission. A material change creates a new version.
-- An approval binds to one exact plan version. Any newer submitted version supersedes approval for dispatch purposes; old approval is retained for audit but cannot authorize a newer attempt.
-- `pending_approval` is a derived presentation/readiness condition from the current plan and approvals. It is not an execution status.
+- Each plan version is immutable after submission. A material change creates a new version and supersedes the previous one.
+- Submitting needs the edit permission (`dispatch.update` or `dispatch.create`) and one of the permissions that used to approve a plan (`dispatch.approve_priority`, `dispatch.approve_change` or `assignments.approve`), so no one gains a power they did not have.
+- `submitted` and `rejected` remain in the enum for history only. The migration `2026_10_07_120000_confirm_submitted_dispatch_plans` confirmed plans left at `submitted`; resubmitting an unchanged `rejected` plan confirms it.
+- `dispatch_plan_approvals` is kept read-only for history. No command creates rows in it.
 
 ## Readiness blocker contract
 
-Readiness is a deterministic projection over the current attempt, plan version, offers, eligibility, assets, schedule, source handoff, and approvals. It is not a stored lifecycle state.
+Readiness is a deterministic projection over the current attempt, plan version, offers, eligibility, assets, schedule, and source handoff. It is not a stored lifecycle state.
 
 The evaluator returns a stable, sorted list of typed blockers. Every blocker includes `code`, `severity` (`blocking` or `warning`), `message_key`, `evidence`, and the relevant `plan_version`/`attempt_version`. `ready` is true only when no `blocking` blocker exists.
 
@@ -129,8 +127,8 @@ The initial blocking vocabulary is:
 | `pending_mandatory_acceptance` | A mandatory offer is not accepted |
 | `no_designated_lead` | No single designated lead exists |
 | `lead_not_accepted` | The designated lead offer is not accepted |
-| `approval_required` | Current plan version lacks required approval |
-| `stale_plan_approval` | Approval belongs to a superseded plan version |
+| `plan_not_submitted` | There is no current plan, or it has not been submitted (confirmed) |
+| `stale_plan` | The current plan version has been superseded |
 | `asset_unavailable` | Required asset is unavailable or already committed |
 | `asset_unsafe` | Required asset fails inspection/maintenance/safety checks |
 | `source_not_ready` | Canonical source handoff has not reached its dispatch-ready condition |
@@ -144,12 +142,12 @@ Warnings may explain non-blocking risks but must never be silently treated as ac
 - The designated lead is a personnel assignment on the specific attempt, not a role inferred from the job title or the first person to accept.
 - The lead must be qualified, eligible, active for the attempt, and in `Accepted` offer state.
 - Designation, replacement, and removal are explicit commands requiring the assignment capability and optimistic version checks.
-- Dispatch requires all mandatory offers accepted and exactly one accepted lead. A manager-approved emergency override may waive named mandatory offers only; it must record the approver, reason, affected offer(s), expiry/operational boundary, and audit event.
+- Dispatch requires all mandatory offers accepted and exactly one accepted lead. A manager-granted emergency override may waive named mandatory offers only (`missing_mandatory_assignment`, `pending_mandatory_acceptance`); it must record the granting manager, reason, scope, an expiry within 24 hours, and an audit event, and dispatch uses it once. Since 2026-10-07 one call grants it (`POST /api/v2/dispatch-jobs/{dispatchJob}/emergency-override`), with the granting manager recorded as both requester and decider. Granting needs what the old propose and decide steps both needed, so no one gains a power. Overrides left at `proposed` were expired by `2026_10_07_130000_expire_proposed_emergency_overrides`; `proposed` and `rejected` stay in the enum for history.
 - An emergency override does not turn a job into `accepted`, does not auto-accept an offer, and does not bypass asset safety or the lead requirement.
 
-## Plan-version and approval supersession policy
+## Plan-version supersession policy
 
-Plan versions are monotonic per handoff/attempt and are never reused. A material change to schedule, required assignments, lead, assets, source payload, or safety/eligibility facts creates a new version. Approval is a relation to the exact version, not a boolean on the job. When a new version is submitted, prior approval becomes superseded for dispatch even if it remains historically approved. Dispatch commands must re-evaluate the current version inside the same transaction that records the transition.
+Plan versions are monotonic per handoff/attempt and are never reused. A material change to schedule, required assignments, lead, assets, source payload, or safety/eligibility facts creates a new version. Confirmation belongs to the exact version, not a boolean on the job. When a new version is submitted, the prior version is superseded. Dispatch commands must re-evaluate the current version inside the same transaction that records the transition.
 
 ## Cancellation, reopen, and archive policy
 

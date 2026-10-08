@@ -132,7 +132,7 @@ Web and canonical mobile authentication look up a normalized unique username; em
 - `/operations/project-plans` provides multi-phase long-term project planning, shift allocations, and rostering.
 - `/operations/gpt-recommendations` provides AI advisory generation, circuit-breaker toggling, and telemetry.
 - `/operations/admin` provides break-glass emergency aborts, asset safety lockdowns, and system health checks.
-- `/api/v2` provides the Dispatch Backend V2 domain contract (readiness projections, plan approvals, emergency overrides, offers, and monotonic progression).
+- `/api/v2` provides the Dispatch Backend V2 domain contract (readiness projections, plan confirmation, emergency overrides, offers, and monotonic progression).
 - `/api/v1` provides the Sanctum-authenticated field mobile contract:
   - Authentication (`/api/v1/auth/*`)
   - Field dispatch jobs (`/api/v1/dispatch-jobs/*`) & handover claims (`/api/v1/dispatch-jobs/{job}/handover/*`)

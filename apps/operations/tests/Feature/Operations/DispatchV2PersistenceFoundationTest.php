@@ -22,6 +22,7 @@ use App\Modules\Dispatch\Models\DispatchPlanApproval;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Modules\Dispatch\Models\DispatchReconciliationFinding;
 use App\Modules\Dispatch\Models\DispatchReconciliationRun;
+use App\Modules\Dispatch\Queries\DispatchReadinessEvaluator;
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Audit\Models\AuditEvent;
@@ -199,6 +200,16 @@ it('reconciles a maximum-length Rental reference and preserves source, plan, off
         'request_id' => Str::uuid(),
         'occurred_at' => now(),
     ]);
+    $approvalAudit = AuditEvent::query()->create([
+        'actor_id' => $actor->id,
+        'subject_type' => $approval->getMorphClass(),
+        'subject_id' => $approval->id,
+        'action' => 'approval.decided',
+        'before' => ['status' => 'pending'],
+        'after' => ['status' => 'approved'],
+        'request_id' => Str::uuid(),
+        'occurred_at' => now(),
+    ]);
     $command = CommandLog::query()->create([
         'user_id' => $actor->id,
         'command_id' => Str::uuid(),
@@ -226,12 +237,58 @@ it('reconciles a maximum-length Rental reference and preserves source, plan, off
         ->and(strlen($plan->content_hash))->toBe(64)
         ->and($offer->status)->toBe(DispatchAssignmentOfferStatus::Accepted)
         ->and($offer->is_mandatory)->toBeFalse()
-        ->and(DispatchPlanApproval::query()->where('approval_request_id', $approval->id)->count())->toBe(1)
-        ->and(DispatchPlanApproval::query()->where('approval_request_id', $secondApproval->id)->count())->toBe(1)
-        ->and(DispatchPlanApproval::query()->where('plan_version_id', $plan->id)->count())->toBe(2)
+        ->and($plan->submitted_by)->toBe($actor->id)
+        ->and(DispatchPlanApproval::query()->whereIn('approval_request_id', [$approval->id, $secondApproval->id])->count())->toBe(0)
+        ->and(DispatchAuditLineage::query()->where('audit_event_id', $approvalAudit->id)->sole()->attempt_id)->toBe($attempt->id)
         ->and(DispatchIdempotencyKey::query()->where('legacy_command_log_id', $command->id)->count())->toBe(1)
         ->and(DispatchAuditLineage::query()->where('audit_event_id', $audit->id)->count())->toBe(1)
         ->and(DispatchReconciliationFinding::query()->where('severity', 'blocker')->where('code', 'terminal_delivery_violation')->count())->toBe(1);
+});
+
+it('reconciles a scheduled job with no approval records into a confirmed plan, whatever older approvals say', function (): void {
+    $actor = User::factory()->create();
+    $job = static fn (string $reference, bool $scheduled): DispatchJob => DispatchJob::query()->create([
+        'reference' => $reference,
+        'client' => 'Confirm Customer',
+        'title' => $reference,
+        'site' => 'Confirm site',
+        'scheduled_start' => $scheduled ? now()->addHour() : null,
+        'scheduled_end' => $scheduled ? now()->addHours(2) : null,
+        'priority' => DispatchPriority::Emergency,
+        'status' => DispatchStatus::Draft,
+        'created_by' => $actor->id,
+    ]);
+    $savedAfterRetirement = $job('V2-CONFIRM-NEW', true);
+    $rejectedEarlier = $job('V2-CONFIRM-REJECTED', true);
+    ApprovalRequest::query()->create([
+        'subject_type' => $rejectedEarlier->getMorphClass(),
+        'subject_id' => $rejectedEarlier->id,
+        'kind' => 'assignment_override',
+        'status' => ApprovalStatus::Rejected,
+        'requested_by' => $actor->id,
+        'decided_by' => $actor->id,
+        'reason' => 'Rejected before retirement',
+        'decided_at' => now(),
+    ]);
+    $unscheduled = $job('V2-CONFIRM-UNSCHEDULED', false);
+
+    $this->artisan('dispatch:reconcile', ['--limit' => 100])->assertExitCode(0);
+
+    $planFor = static fn (DispatchJob $legacy): DispatchPlanVersion => DispatchPlanVersion::query()
+        ->whereHas('attempt.handoff', static fn ($query) => $query->where('legacy_dispatch_job_id', $legacy->id))
+        ->sole();
+    $planCodes = static function (DispatchPlanVersion $plan): array {
+        $codes = array_map(static fn ($blocker): string => $blocker->code->value, app(DispatchReadinessEvaluator::class)->evaluate($plan->attempt)->blockers);
+
+        return array_values(array_intersect($codes, ['plan_not_submitted', 'stale_plan']));
+    };
+
+    expect($planFor($savedAfterRetirement)->status)->toBe(DispatchPlanVersionStatus::Approved)
+        ->and($planCodes($planFor($savedAfterRetirement)))->toBe([])
+        ->and($planFor($rejectedEarlier)->status)->toBe(DispatchPlanVersionStatus::Approved)
+        ->and($planFor($unscheduled)->status)->toBe(DispatchPlanVersionStatus::Draft)
+        ->and($planCodes($planFor($unscheduled)))->toBe(['plan_not_submitted'])
+        ->and(DispatchPlanApproval::query()->count())->toBe(0);
 });
 
 it('resumes a bounded reconciliation run idempotently and does not write during dry-run', function (): void {

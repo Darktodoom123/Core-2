@@ -4,7 +4,6 @@ use App\Modules\Dispatch\Commands\DispatchV2Commands;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
-use App\Modules\Dispatch\Enums\DispatchPlanApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchPlanVersionStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
@@ -89,15 +88,6 @@ function v2ReadyAggregate(User $creator, User $lead, string $workspace = 'operat
         'scheduled_start' => $job->scheduled_start,
         'scheduled_end' => $job->scheduled_end,
         'created_by' => $creator->id,
-    ]);
-    DispatchPlanApproval::query()->create([
-        'plan_version_id' => $plan->id,
-        'kind' => 'plan_approval',
-        'status' => DispatchPlanApprovalStatus::Approved,
-        'requested_by' => $creator->id,
-        'decided_by' => $creator->id,
-        'reason' => 'Fixture approval',
-        'decided_at' => now(),
     ]);
     $leadOffer = DispatchAssignmentOffer::query()->create([
         'attempt_id' => $attempt->id,
@@ -186,35 +176,36 @@ it('returns deterministic readiness blockers and derived labels without mutating
         'missing_schedule',
         'missing_mandatory_assignment',
         'no_designated_lead',
-        'approval_required',
+        'plan_not_submitted',
         'asset_unavailable',
         'asset_unsafe',
     ])->and($projection->ready)->toBeFalse()
         ->and($projection->scheduled)->toBeFalse()
-        ->and($projection->awaitingApproval)->toBeTrue()
-        ->and($projection->labels)->toBe(['awaiting_approval'])
+        ->and($projection->labels)->toBe([])
+        ->and($projection->toArray())->not->toHaveKey('awaiting_approval')
         ->and($aggregate['attempt']->fresh()->version)->toBe($version)
         ->and(AuditEvent::query()->count())->toBe($auditCount);
 });
 
-it('derives scheduled and awaiting approval labels from facts, never from lifecycle writes', function (): void {
+it('derives the scheduled label from facts and blocks an unconfirmed plan without lifecycle writes', function (): void {
     $dispatcher = v2CommandUser(RoleName::OperationsManager, 'Derived Dispatcher');
     $lead = v2CommandUser(RoleName::CraneOperator, 'Derived Lead');
     $aggregate = v2ReadyAggregate($dispatcher, $lead);
-    $aggregate['plan']->update(['status' => DispatchPlanVersionStatus::Submitted]);
+    $aggregate['plan']->update(['status' => DispatchPlanVersionStatus::Draft]);
     $aggregate['attempt']->refresh();
 
     $projection = app(DispatchV2Commands::class)->readiness($dispatcher, $aggregate['attempt']);
+    $codes = array_map(static fn ($blocker): string => $blocker->code->value, $projection->blockers);
 
     expect($projection->scheduled)->toBeTrue()
-        ->and($projection->awaitingApproval)->toBeTrue()
-        ->and($projection->labels)->toBe(['scheduled', 'awaiting_approval'])
+        ->and($projection->ready)->toBeFalse()
+        ->and($codes)->toBe(['plan_not_submitted'])
+        ->and($projection->labels)->toBe(['scheduled'])
         ->and($aggregate['attempt']->fresh()->status)->toBe(DispatchAttemptStatus::Draft);
 });
 
-it('submits and approves plan versions through the same aggregate version envelope', function (): void {
+it('confirms a plan on submit so the attempt dispatches with no approval step', function (): void {
     $dispatcher = v2CommandUser(RoleName::OperationsManager, 'Plan Dispatcher');
-    $manager = v2CommandUser(RoleName::OperationsManager, 'Plan Manager');
     $lead = v2CommandUser(RoleName::CraneOperator, 'Plan Lead');
     $aggregate = v2ReadyAggregate($dispatcher, $lead);
     $aggregate['plan']->update(['status' => DispatchPlanVersionStatus::Draft]);
@@ -223,16 +214,71 @@ it('submits and approves plan versions through the same aggregate version envelo
     $submitted = $commands->submitPlan($dispatcher, $aggregate['attempt'], v2Mutation(1, null, 'Submit plan', [
         'snapshot' => ['mandatory_assignments' => ['lead']],
     ]));
-    expect($submitted->status)->toBe(DispatchPlanVersionStatus::Submitted)
-        ->and($aggregate['attempt']->fresh()->version)->toBe(2);
+    expect($submitted->status)->toBe(DispatchPlanVersionStatus::Approved)
+        ->and($submitted->submitted_by)->toBe($dispatcher->id)
+        ->and($submitted->sealed_at)->not->toBeNull()
+        ->and(DispatchPlanApproval::query()->count())->toBe(0)
+        ->and($aggregate['attempt']->fresh()->version)->toBe(2)
+        ->and(app(DispatchV2Commands::class)->readiness($dispatcher, $aggregate['attempt'])->ready)->toBeTrue()
+        ->and(AuditEvent::query()->where('action', 'dispatch.v2.plan.submitted')->latest('id')->first()?->after)
+        ->toMatchArray(['plan_status' => 'approved']);
 
-    $approval = $commands->approvePlan($manager, $aggregate['attempt'], v2Mutation(2, null, 'Manager approval'));
-    expect($approval->status)->toBe(DispatchPlanApprovalStatus::Approved)
-        ->and($approval->planVersion->status)->toBe(DispatchPlanVersionStatus::Approved)
-        ->and($aggregate['attempt']->fresh()->version)->toBe(3);
-
-    $dispatched = $commands->dispatch($dispatcher, $aggregate['attempt'], v2Mutation(3));
+    $dispatched = $commands->dispatch($dispatcher, $aggregate['attempt'], v2Mutation(2));
     expect($dispatched->status)->toBe(DispatchAttemptStatus::Dispatched);
+});
+
+it('confirms a legacy submitted or rejected plan when it is submitted again unchanged', function (DispatchPlanVersionStatus $legacyStatus): void {
+    $dispatcher = v2CommandUser(RoleName::OperationsManager, 'Legacy Plan Dispatcher');
+    $lead = v2CommandUser(RoleName::CraneOperator, 'Legacy Plan Lead');
+    $aggregate = v2ReadyAggregate($dispatcher, $lead);
+    $aggregate['plan']->update(['status' => $legacyStatus, 'sealed_at' => now()]);
+
+    $confirmed = app(DispatchV2CommandService::class)->submitPlan($dispatcher, $aggregate['attempt'], v2Mutation(1, null, 'Confirm plan', [
+        'snapshot' => $aggregate['plan']->snapshot,
+    ]));
+
+    expect($confirmed->id)->toBe($aggregate['plan']->id)
+        ->and($confirmed->status)->toBe(DispatchPlanVersionStatus::Approved)
+        ->and($aggregate['attempt']->fresh()->version)->toBe(2)
+        ->and(app(DispatchV2Commands::class)->readiness($dispatcher, $aggregate['attempt'])->ready)->toBeTrue();
+})->with([
+    'submitted' => [DispatchPlanVersionStatus::Submitted],
+    'rejected' => [DispatchPlanVersionStatus::Rejected],
+]);
+
+it('blocks a superseded current plan with stale_plan', function (): void {
+    $dispatcher = v2CommandUser(RoleName::OperationsManager, 'Stale Plan Dispatcher');
+    $lead = v2CommandUser(RoleName::CraneOperator, 'Stale Plan Lead');
+    $aggregate = v2ReadyAggregate($dispatcher, $lead);
+    $aggregate['plan']->update(['status' => DispatchPlanVersionStatus::Superseded, 'superseded_at' => now()]);
+
+    $projection = app(DispatchV2Commands::class)->readiness($dispatcher, $aggregate['attempt']);
+    $codes = array_map(static fn ($blocker): string => $blocker->code->value, $projection->blockers);
+
+    expect($codes)->toBe(['stale_plan'])->and($projection->ready)->toBeFalse();
+    expect(fn () => app(DispatchV2CommandService::class)->dispatch($dispatcher, $aggregate['attempt'], v2Mutation(1)))
+        ->toThrow(fn (DispatchV2CommandException $exception): bool => $exception->getErrorCode() === DispatchV2CommandCode::NotReady);
+});
+
+it('refuses to let a user who could only submit confirm a plan', function (): void {
+    $dispatcher = v2CommandUser(RoleName::OperationsManager, 'Owner Dispatcher');
+    $lead = v2CommandUser(RoleName::CraneOperator, 'Owner Lead');
+    $aggregate = v2ReadyAggregate($dispatcher, $lead);
+    $aggregate['plan']->update(['status' => DispatchPlanVersionStatus::Draft]);
+    /** @var User $editor */
+    $editor = User::factory()->create(['name' => 'Plan Editor', 'is_active' => true]);
+    $editor->givePermissionTo(['dispatch.update', 'dispatch.view_all']);
+
+    expect(fn () => app(DispatchV2CommandService::class)->submitPlan($editor, $aggregate['attempt'], v2Mutation(1, null, 'Submit plan')))
+        ->toThrow(fn (DispatchV2CommandException $exception): bool => $exception->getErrorCode() === DispatchV2CommandCode::Forbidden);
+    expect($aggregate['plan']->fresh()->status)->toBe(DispatchPlanVersionStatus::Draft);
+});
+
+it('no longer offers plan approval or rejection commands', function (): void {
+    expect(method_exists(DispatchV2CommandService::class, 'approvePlan'))->toBeFalse()
+        ->and(method_exists(DispatchV2CommandService::class, 'rejectPlan'))->toBeFalse()
+        ->and(method_exists(DispatchV2Commands::class, 'approvePlan'))->toBeFalse()
+        ->and(method_exists(DispatchV2Commands::class, 'rejectPlan'))->toBeFalse();
 });
 
 it('enforces stale versions, replay ownership, payload mismatch, authorization, and object scope', function (): void {

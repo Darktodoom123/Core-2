@@ -5,7 +5,6 @@ namespace App\Modules\Dispatch\Queries;
 use App\Modules\Dispatch\Data\DispatchReadinessBlocker;
 use App\Modules\Dispatch\Data\DispatchReadinessProjection;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
-use App\Modules\Dispatch\Enums\DispatchPlanApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchPlanVersionStatus;
 use App\Modules\Dispatch\Enums\DispatchReadinessBlockerCode;
 use App\Modules\Dispatch\Enums\DispatchReadinessSeverity;
@@ -49,35 +48,29 @@ final class DispatchReadinessEvaluator
             );
         }
 
+        // A submitted plan is confirmed on submit (stored as `approved`); no
+        // separate approval record is needed or read.
         if ($plan === null) {
             $blockers[] = $this->blocking(
-                DispatchReadinessBlockerCode::ApprovalRequired,
+                DispatchReadinessBlockerCode::PlanNotSubmitted,
                 ['current_plan_exists' => false],
                 null,
                 $attempt->version,
             );
-        } else {
-            $approvalQuery = $plan->approvals()->where('status', DispatchPlanApprovalStatus::Approved->value);
-            if ($lock) {
-                $approvalQuery->lockForUpdate();
-            }
-            $hasCurrentApproval = $approvalQuery->exists();
-
-            if ($plan->status === DispatchPlanVersionStatus::Superseded) {
-                $blockers[] = $this->blocking(
-                    DispatchReadinessBlockerCode::StalePlanApproval,
-                    ['plan_status' => $plan->status->value, 'current_plan_version' => $plan->version],
-                    $planVersion,
-                    $attempt->version,
-                );
-            } elseif ($plan->status !== DispatchPlanVersionStatus::Approved || ! $hasCurrentApproval) {
-                $blockers[] = $this->blocking(
-                    DispatchReadinessBlockerCode::ApprovalRequired,
-                    ['plan_status' => $plan->status->value, 'has_current_approval' => $hasCurrentApproval],
-                    $planVersion,
-                    $attempt->version,
-                );
-            }
+        } elseif ($plan->status === DispatchPlanVersionStatus::Superseded) {
+            $blockers[] = $this->blocking(
+                DispatchReadinessBlockerCode::StalePlan,
+                ['plan_status' => $plan->status->value, 'current_plan_version' => $plan->version],
+                $planVersion,
+                $attempt->version,
+            );
+        } elseif ($plan->status !== DispatchPlanVersionStatus::Approved) {
+            $blockers[] = $this->blocking(
+                DispatchReadinessBlockerCode::PlanNotSubmitted,
+                ['plan_status' => $plan->status->value],
+                $planVersion,
+                $attempt->version,
+            );
         }
 
         $offerQuery = DispatchAssignmentOffer::query()->where('attempt_id', $attempt->id);
@@ -168,18 +161,11 @@ final class DispatchReadinessEvaluator
 
         usort($blockers, static fn (DispatchReadinessBlocker $left, DispatchReadinessBlocker $right): int => $left->code->order() <=> $right->code->order());
         $blocking = array_values(array_filter($blockers, static fn (DispatchReadinessBlocker $blocker): bool => $blocker->severity === DispatchReadinessSeverity::Blocking));
-        $awaitingApproval = array_filter($blocking, static fn (DispatchReadinessBlocker $blocker): bool => in_array($blocker->code, [
-            DispatchReadinessBlockerCode::ApprovalRequired,
-            DispatchReadinessBlockerCode::StalePlanApproval,
-        ], true)) !== [];
         $ready = $blocking === [];
         $labels = [];
 
         if ($scheduled) {
             $labels[] = 'scheduled';
-        }
-        if ($awaitingApproval) {
-            $labels[] = 'awaiting_approval';
         }
         if ($ready) {
             $labels[] = 'ready';
@@ -188,7 +174,6 @@ final class DispatchReadinessEvaluator
         return new DispatchReadinessProjection(
             $ready,
             $scheduled,
-            $awaitingApproval,
             $labels,
             $blockers,
             $attempt->version,

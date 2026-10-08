@@ -29,9 +29,6 @@ Route::prefix('v2')->name('api.v2.')->group(function () {
         Route::post('/dispatch-jobs/{dispatchJob}/archive', [DispatchJobV2Controller::class, 'archive'])->name('dispatch-jobs.archive');
 
         Route::post('/dispatch-jobs/{dispatchJob}/plan/submit', [DispatchPlanApprovalV2Controller::class, 'submitPlan'])->name('dispatch-jobs.plan.submit');
-        Route::post('/dispatch-jobs/{dispatchJob}/plan/approve', [DispatchPlanApprovalV2Controller::class, 'approvePlan'])->name('dispatch-jobs.plan.approve');
-        Route::post('/dispatch-jobs/{dispatchJob}/plan/reject', [DispatchPlanApprovalV2Controller::class, 'rejectPlan'])->name('dispatch-jobs.plan.reject');
-        Route::post('/dispatch-jobs/{dispatchJob}/emergency-override/propose', [DispatchPlanApprovalV2Controller::class, 'proposeEmergencyOverride'])->name('dispatch-jobs.override.propose');
-        Route::post('/dispatch-jobs/{dispatchJob}/emergency-override/{override}/decision', [DispatchPlanApprovalV2Controller::class, 'decideEmergencyOverride'])->name('dispatch-jobs.override.decision');
+        Route::post('/dispatch-jobs/{dispatchJob}/emergency-override', [DispatchPlanApprovalV2Controller::class, 'grantEmergencyOverride'])->name('dispatch-jobs.override.grant');
     });
 });

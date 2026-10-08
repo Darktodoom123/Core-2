@@ -457,11 +457,8 @@ The `/api/v2` route group implements the Dispatch Backend V2 state machines, rea
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/cancel` | `DispatchJobV2Controller@cancel` | Cancel dispatch attempt with version and reason |
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/reopen` | `DispatchJobV2Controller@reopen` | Reopen cancelled attempt as new draft |
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/archive` | `DispatchJobV2Controller@archive` | Archive terminal dispatch job |
-| POST | `/api/v2/dispatch-jobs/{dispatchJob}/plan/submit` | `DispatchPlanApprovalV2Controller@submitPlan` | Submit immutable plan version for supervisory review |
-| POST | `/api/v2/dispatch-jobs/{dispatchJob}/plan/approve` | `DispatchPlanApprovalV2Controller@approvePlan` | Approve plan version |
-| POST | `/api/v2/dispatch-jobs/{dispatchJob}/plan/reject` | `DispatchPlanApprovalV2Controller@rejectPlan` | Reject plan version |
-| POST | `/api/v2/dispatch-jobs/{dispatchJob}/emergency-override/propose` | `DispatchPlanApprovalV2Controller@proposeEmergencyOverride` | Propose time-bounded emergency override |
-| POST | `/api/v2/dispatch-jobs/{dispatchJob}/emergency-override/{override}/decision` | `DispatchPlanApprovalV2Controller@decideEmergencyOverride` | Decide (approve/reject) emergency override |
+| POST | `/api/v2/dispatch-jobs/{dispatchJob}/plan/submit` | `DispatchPlanApprovalV2Controller@submitPlan` | Seal and confirm the plan version (no separate approval; the plan approve and reject endpoints were removed on 2026-10-07) |
+| POST | `/api/v2/dispatch-jobs/{dispatchJob}/emergency-override` | `DispatchPlanApprovalV2Controller@grantEmergencyOverride` | Grant a time-bounded emergency override in one call. Body: `version`, `reason`, `blocker_codes` (`missing_mandatory_assignment` and/or `pending_mandatory_acceptance`), `expires_at` (within 24 hours), optional `plan_version_id` and `command_id`. Used once by dispatch. Replaced the propose and decision endpoints on 2026-10-07. |
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/offers` | `AssignmentOfferV2Controller@propose` | Propose assignment offer to field worker |
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/offers/{offer}/accept` | `AssignmentOfferV2Controller@accept` | Accept assignment offer (field worker) |
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/offers/{offer}/reject` | `AssignmentOfferV2Controller@reject` | Reject assignment offer with reason |
@@ -573,7 +570,7 @@ The Tracking microservice exposes high-throughput GPS ingestion and query endpoi
 - **Service request status**: `submitted`, `dispatching`.
 - **Dispatch execution status**: `draft`, `dispatched`, `en_route`, `arrived`, `working`, `completed`, `cancelled`.
 - **Assignment offer status**: `proposed`, `offered`, `accepted`, `rejected`, `withdrawn`, `expired`, `ended`.
-- **Plan approval status**: `draft`, `submitted`, `approved`, `rejected`, `superseded`.
+- **Plan version status**: `draft`, `approved` (confirmed on submit), `superseded`; `submitted` and `rejected` remain for history only.
 - **Fuel status**: `submitted`, `forwarded`, `approved`, `rejected`, `verified`, `logged`, `withdrawn`.
 - **Asset status**: `available`, `assigned`, `working`, `under_inspection`, `under_maintenance`, `awaiting_parts`, `ready_for_service`, `unavailable`.
 - **DVIR inspection status**: `passed`, `defects_identified`, `critical_safety_lockout`.

@@ -42,11 +42,13 @@ final class DispatchV2Authorization
         $this->assertActive($actor);
 
         $allowed = match ($ability) {
-            'submit' => $actor->can(PermissionName::DispatchUpdate->value)
-                || $actor->can(PermissionName::DispatchCreate->value),
-            'approve' => $actor->can(PermissionName::DispatchApprovePriority->value)
-                || $actor->can(PermissionName::DispatchApproveChange->value)
-                || $actor->can(PermissionName::AssignmentsApprove->value),
+            // Submitting confirms the plan, so it needs both the edit permission
+            // and the permission that used to approve a plan.
+            'submit' => ($actor->can(PermissionName::DispatchUpdate->value)
+                || $actor->can(PermissionName::DispatchCreate->value))
+                && ($actor->can(PermissionName::DispatchApprovePriority->value)
+                    || $actor->can(PermissionName::DispatchApproveChange->value)
+                    || $actor->can(PermissionName::AssignmentsApprove->value)),
             'dispatch' => $actor->can(PermissionName::DispatchActivate->value)
                 || $actor->can(PermissionName::DispatchApprovePriority->value)
                 || $actor->can(PermissionName::DispatchApproveChange->value),
@@ -65,14 +67,16 @@ final class DispatchV2Authorization
                 || $actor->can(PermissionName::AssignmentsReassign->value)
                 || $actor->can(PermissionName::AssignmentsApprove->value)
                 || $actor->can(PermissionName::DispatchApproveChange->value),
-            'emergency_propose' => $actor->can(PermissionName::AssignmentsOverride->value)
+            // One call now grants an override, so it needs what both the old
+            // propose and decide steps needed; no one gains a power.
+            'emergency_override' => ($actor->can(PermissionName::AssignmentsOverride->value)
                 || $actor->can(PermissionName::AssignmentsCreate->value)
                 || $actor->can(PermissionName::DispatchActivate->value)
                 || $actor->can(PermissionName::DispatchApproveChange->value)
-                || $actor->can(PermissionName::DispatchApprovePriority->value),
-            'emergency_decide' => $actor->can(PermissionName::AssignmentsApprove->value)
-                || $actor->can(PermissionName::DispatchApproveChange->value)
-                || $actor->can(PermissionName::DispatchApprovePriority->value),
+                || $actor->can(PermissionName::DispatchApprovePriority->value))
+                && ($actor->can(PermissionName::AssignmentsApprove->value)
+                    || $actor->can(PermissionName::DispatchApproveChange->value)
+                    || $actor->can(PermissionName::DispatchApprovePriority->value)),
             default => false,
         };
 

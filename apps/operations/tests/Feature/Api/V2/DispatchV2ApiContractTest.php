@@ -4,7 +4,6 @@ use App\Modules\Dispatch\Commands\DispatchV2Commands;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
-use App\Modules\Dispatch\Enums\DispatchPlanApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchPlanVersionStatus;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
@@ -12,7 +11,6 @@ use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
-use App\Modules\Dispatch\Models\DispatchPlanApproval;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\PersonnelCredential;
@@ -126,18 +124,6 @@ function createV2Fixture(bool $approved = true, bool $acceptedOffers = true): ar
         'created_by' => $dispatcher->id,
     ]);
 
-    if ($approved) {
-        DispatchPlanApproval::query()->create([
-            'plan_version_id' => $plan->id,
-            'kind' => 'plan_version',
-            'status' => DispatchPlanApprovalStatus::Approved,
-            'requested_by' => $dispatcher->id,
-            'decided_by' => $manager->id,
-            'decided_at' => now(),
-            'reason' => 'Approved for test execution',
-        ]);
-    }
-
     $leadOffer = DispatchAssignmentOffer::query()->create([
         'attempt_id' => $attempt->id,
         'plan_version_id' => $plan->id,
@@ -223,7 +209,82 @@ it('evaluates readiness via dedicated v2 readiness endpoint', function (): void 
     $response->assertOk()
         ->assertJsonPath('data.ready', true)
         ->assertJsonPath('data.blocking_codes', [])
+        ->assertJsonPath('data.plan_status', 'approved')
+        ->assertJsonMissingPath('data.awaiting_approval');
+});
+
+it('blocks an unsubmitted plan with plan_not_submitted, and submitting confirms it with no approval call', function (): void {
+    $fixture = createV2Fixture(approved: false, acceptedOffers: true);
+    $token = $fixture['dispatcher']->createToken('v2-token')->plainTextToken;
+
+    $this->withToken($token)->getJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/readiness")
+        ->assertOk()
+        ->assertJsonPath('data.ready', false)
+        ->assertJsonPath('data.blocking_codes', ['plan_not_submitted']);
+
+    $this->withToken($token)->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/plan/submit", [
+        'version' => 1,
+        'snapshot' => $fixture['plan']->snapshot,
+        'reason' => 'Crew and crane confirmed',
+    ])->assertOk()->assertJsonPath('data.plan.status', 'approved');
+
+    $this->withToken($token)->getJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/readiness")
+        ->assertOk()
+        ->assertJsonPath('data.ready', true)
         ->assertJsonPath('data.plan_status', 'approved');
+
+    $this->withToken($token)->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/dispatch", ['version' => 2])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'dispatched');
+});
+
+it('no longer serves the plan approve and reject endpoints', function (string $decision): void {
+    $fixture = createV2Fixture(approved: false);
+    $token = $fixture['manager']->createToken('v2-token')->plainTextToken;
+
+    $this->withToken($token)->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/plan/{$decision}", [
+        'version' => 1,
+        'reason' => 'Decision',
+    ])->assertNotFound();
+})->with(['approve', 'reject']);
+
+it('grants an emergency override in one call through the v2 endpoint', function (): void {
+    $fixture = createV2Fixture(approved: true, acceptedOffers: false);
+    $token = $fixture['manager']->createToken('v2-token')->plainTextToken;
+
+    $this->withToken($token)->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/emergency-override", [
+        'version' => 1,
+        'reason' => 'Storm response',
+        'blocker_codes' => ['pending_mandatory_acceptance'],
+        'expires_at' => now()->addHours(2)->toIso8601String(),
+    ])->assertOk()
+        ->assertJsonPath('data.override.status', 'approved')
+        ->assertJsonPath('data.override.requested_by', $fixture['manager']->id)
+        ->assertJsonPath('data.override.decided_by', $fixture['manager']->id);
+
+    $this->withToken($token)->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/emergency-override", [
+        'version' => 2,
+        'reason' => 'Waive the lead',
+        'blocker_codes' => ['lead_not_accepted'],
+        'expires_at' => now()->addHours(2)->toIso8601String(),
+    ])->assertUnprocessable();
+
+    $this->withToken($token)->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/emergency-override", [
+        'version' => 2,
+        'blocker_codes' => ['pending_mandatory_acceptance'],
+    ])->assertUnprocessable()->assertJsonValidationErrors(['reason', 'expires_at']);
+});
+
+it('no longer serves the emergency override propose and decision endpoints', function (): void {
+    $fixture = createV2Fixture(approved: true, acceptedOffers: false);
+    $token = $fixture['manager']->createToken('v2-token')->plainTextToken;
+
+    $this->withToken($token)->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/emergency-override/propose", [
+        'version' => 1, 'reason' => 'Storm', 'override_type' => 'readiness_exception',
+    ])->assertNotFound();
+    $this->withToken($token)->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/emergency-override/1/decision", [
+        'version' => 1, 'status' => 'approved', 'reason' => 'Storm',
+    ])->assertNotFound();
 });
 
 it('dispatches a draft attempt via v2 dispatch endpoint when readiness requirements are met', function (): void {
