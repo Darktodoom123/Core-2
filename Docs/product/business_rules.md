@@ -7,7 +7,7 @@ service and rental handoffs and direct dispatch; they do not authorize Core 1 cu
 commercial workflows. See [Alibaton Business Context and CT2 Scope](./alibaton-business-scope.md)
 for Core 1 commercial transaction boundaries.
 
-**Last updated:** 2026-09-25
+**Last updated:** 2026-10-07
 
 ## Identity and authorization
 
@@ -48,14 +48,13 @@ for Core 1 commercial transaction boundaries.
 - **BR-015:** Assets are assignable only when `available` or `ready_for_service`.
 - **BR-016:** An asset with unreleased dispatch-blocking maintenance cannot be assigned or activated.
 - **BR-017:** An asset cannot have an overlapping active dispatch assignment.
-- **BR-018:** All dispatch assignments (routine, priority, and emergency) across service, rental, and direct dispatch workflows require independent Operations approval.
-- **BR-019:** An approval requester cannot decide the same approval, and only pending approvals are decidable.
+- **BR-018:** Retired 2026-10-07. Saving dispatch assignments of any priority (routine, priority, or emergency) no longer opens an approval request, and activation no longer waits for one. Approval requests recorded before then are kept as history and do not block anything. The ID is not reused.
+- **BR-019:** Only pending approvals are decidable, and every decision needs a reason. A requester cannot decide their own approval unless they are an Operations Manager or System Administrator.
 - **BR-020:** Activation rejects stale versions and increments the version when successful.
 - **BR-020A:** Activation requires at least one active personnel assignment and
   one active asset assignment; activation revalidates current personnel
-  eligibility and asset safety; all work requires the latest applicable
-  Operations approval to be approved.
-- **BR-021:** Assigned field staff may move only through `dispatched → accepted → en_route → arrived → working → completed`.
+  eligibility and asset safety. Activation does not need an approval.
+- **BR-021:** Assigned field staff may move a job only through `dispatched → en_route → arrived → working → completed`. Accepting is recorded on each crew member's own assignment and does not change the job status. Starting the route needs that crew member's accepted assignment and the signed pre-trip DVIR. Jobs that already reached `accepted` under the old flow continue to `en_route`.
 - **BR-022:** Completed and cancelled jobs cannot be activated.
 - **BR-023:** Ending an active personnel or asset assignment sets its
   `active_until` timestamp and preserves the historical row.
@@ -63,8 +62,9 @@ for Core 1 commercial transaction boundaries.
   resources must pass the same role, account, credential, readiness,
   maintenance, duplicate, and schedule-conflict checks as initial assignment;
   replacements also require a scheduled dispatch window.
-- **BR-025:** Post-activation or non-routine reassignment requires an independent
-  assignment approval unless the actor has the explicit override permission.
+- **BR-025:** Post-activation reassignment requires an assignment approval
+  unless the actor has the explicit override permission. Reassignment before
+  activation applies directly.
   Approval revalidates and applies the complete change atomically, records both
   the requester and approver, and increments the dispatch version.
 - **BR-026:** Cancellation requires a non-empty reason, sets the cancelling
@@ -200,7 +200,7 @@ for Core 1 commercial transaction boundaries.
 - **BR-060:** Critical writes identify actor, subject, action, time, and request context.
 - **BR-060A:** Every valid activation command reaching the domain action records
   an attributable attempt, including attempts later blocked by authorization,
-  version, approval, assignment, status, or asset-safety checks.
+  version, assignment, status, or asset-safety checks.
 - **BR-061:** Audit events are operational history and must not be casually edited or deleted.
 - **BR-062:** GPT output is advisory, never an authorization decision.
 - **BR-063:** GPT acceptance must call the same domain action as a manual workflow.

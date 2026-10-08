@@ -1,6 +1,6 @@
 # Core Transaction 2 — HTTP API
 
-**Last updated:** 2026-09-29  
+**Last updated:** 2026-10-07  
 **Current style:** Inertia page delivery with redirect/error/typed-flash mutations for the live workspace slice; REST API v2 (`/api/v2`) for next-gen dispatch domain commands; REST API v1 (`/api/v1`) for field mobile clients; Rental unrouted `/operations` controllers are transitional session-authenticated JSON-only boundaries.
 
 ## Conventions
@@ -212,9 +212,8 @@ stale eligible page cannot bypass conflict checks. Conflicts use the
 `resources`, `personnel`, or `assets` validation keys with an operational
 explanation. Candidate credential numbers are not included in the page
 contract. Activation requires at least one active personnel assignment and one
-active asset assignment. For exceptional work, the most recent applicable
-approval must be approved, so an older approval cannot authorize a newer
-pending or rejected resource change. Activation locks and revalidates assigned
+active asset assignment. It needs no approval for any priority, and approval
+requests saved before 2026-10-07 are ignored. Activation locks and revalidates assigned
 asset readiness and blocking maintenance, rejects stale versions with an
 explicit refresh-and-review browser state, and records an audit attempt before
 authorization and safety checks.
@@ -223,7 +222,11 @@ Assigned field progression is restricted to an active assignment owned by the
 authenticated user. The domain action locks the job and the actor's assignment,
 reauthorizes inside the transaction, requires the submitted optimistic version,
 and accepts only the immediate canonical successor:
-`dispatched → accepted → en_route → arrived → working → completed`. Stale
+`dispatched → en_route → arrived → working → completed`. Accepting is recorded
+on the actor's own assignment (`dispatch.assignment_accepted`) and leaves the
+job status unchanged; an `accepted` status sent by older clients is handled the
+same way. Starting the route needs that accepted assignment and the signed
+pre-trip DVIR. Jobs already in `accepted` move on to `en_route`. Stale
 versions use the `version` error key; invalid skips or reversals use `status`.
 The status/version update and `dispatch.status_updated` audit event commit
 atomically. Assigned-only page and collection payloads whitelist explicit view
@@ -240,9 +243,11 @@ priority, or requirements.
 Reassignment locks the dispatch and selected resource rows in deterministic
 order, rechecks replacement eligibility inside one transaction, and increments
 the dispatch version for both direct changes and approval requests. Ended rows
-remain available as history. Post-activation, priority, and other override
-changes create a `reassignment_override` approval; an independent assignment
-approver revalidates and applies the complete staged change atomically. Stale,
+remain available as history. A post-activation change by a user without
+`assignments.override` creates a `reassignment_override` approval; an assignment
+approver revalidates and applies the complete staged change atomically.
+Operations Managers and System Administrators hold the override permission, so
+their reassignments apply directly. Stale,
 duplicate, unavailable, unsafe, overlapping, cross-job, and terminal-job
 requests fail without assignment or audit partial state.
 

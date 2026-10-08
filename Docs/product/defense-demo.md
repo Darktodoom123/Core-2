@@ -19,7 +19,7 @@ The demo accounts use the same local-only password as the default developer seed
 | Username | Role | Purpose |
 |---|---|---|
 | `dispatcher.linking` | Operations Manager | Presenter: converts Core 1 orders and links cranes and crew |
-| `ops.approver` | Operations Manager | Second approver (self-approval is blocked) |
+| `ops.approver` | Operations Manager | Decided the seeded fuel request and job report |
 | `operator.rsantos`, `operator.jvillanueva` | Crane operator | Field app |
 
 ## Walkthrough
@@ -28,7 +28,7 @@ The demo accounts use the same local-only password as the default developer seed
 |---|---|---|
 | `SR-C1-2026-0101` | New Core 1 order | Convert to a draft dispatch |
 | `DSP-2026-0102` | Draft, nothing linked | Link a crane and crew (`DEF-CRN-5006`, `DEF-CRN-2507` are free) |
-| `DSP-2026-0103` | Priority, approval pending | Approve as `ops.approver` |
+| `DSP-2026-0103` | Priority, crew and crane linked | Activate it; priority jobs need no approval |
 | `DSP-2026-0104` | Dispatched for tomorrow | The local quick-login operator (`operator`) accepts in the field app |
 | `DSP-2026-0105` | Crew on site | Shift, pre-trip DVIR, fuel request awaiting approval |
 | `DSP-2026-0106` | Work finished | Review the job report; approval completes the job |

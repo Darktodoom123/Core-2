@@ -56,7 +56,7 @@ The table reflects the two office roles, not custom permissions. Operators have 
 | Start → click | Next decision and completion | Return / recovery |
 | --- | --- | --- |
 | **Operation Dashboard** → action card or schedule item | Administrator checks service health, users, audit, AI and operations; Manager triages SOS, blocked assets, approvals and fuel. | Use the relevant section's Back control or sidebar Dashboard. Dashboard cards can open only a broad section; linked-record gaps are documented below and in the manager audit. |
-| **Dispatch workspace** → Incoming work / Schedule / In progress / History | Office role reviews Core 1 handoff or direct intake, plans and assigns resources, obtains independent approval if needed, activates, monitors field work and reviews history. Schedule → Resource coverage handles phases and shifts. | Desk URL preserves its filters, page, selected job and date; detail uses `return_to`. Failed search has an explicit limited-snapshot warning and Retry. See [office dispatch flow](dispatch-workspace.md). |
+| **Dispatch workspace** → Incoming work / Schedule / In progress / History | Office role reviews Core 1 handoff or direct intake, plans and assigns resources, activates, monitors field work and reviews history. Schedule → Resource coverage handles phases and shifts. | Desk URL preserves its filters, page, selected job and date; detail uses `return_to`. Failed search has an explicit limited-snapshot warning and Retry. See [office dispatch flow](dispatch-workspace.md). |
 | **Fleet & Equipment** → asset list/map → asset detail | Inspect recorded location freshness, DVIR, inspections, maintenance and dispatch readiness; authorized users can record maintenance or release after clearance. | Back to fleet list on narrow screens; search/category live in URL. Missing location is labelled unavailable. A dashboard blocked-unit action does not preselect the asset. |
 | **Fuel Management** → Requests & Approvals / Fuel Logs / Consumption | Review/approve/reject/verify as permitted, record refueling if permitted, inspect anomalies and receipt exceptions. | Contextual Back to queue/logs/consumption within the section. Validation errors stay on the form. A dashboard fuel action does not preselect its request. |
 | **Job reports** → report queue → report detail | Operations Manager approves or rejects a submitted report with reason (administrators are refused by `JobReportPolicy`), or exports permitted records. | Back to reports queue on narrow screens; search and status filters remain within the section. Rejected reports retain the reason for resubmission. |
@@ -76,7 +76,7 @@ Sign in → **Operation Dashboard** "Needs your attention" list (degraded subsys
 
 ### Operations Manager
 
-Sign in → Dashboard triage → Dispatch intake/schedule/resource coverage → assign and approve independently → activate → monitor field execution → Fleet/Fuel/Safety decisions → review Job reports and Dispatch History → notifications and sign out. See the [detailed manager flow and audit](operations-manager-web-user-flow.md).
+Sign in → Dashboard triage → Dispatch intake/schedule/resource coverage → assign → activate → monitor field execution → Fleet/Fuel/Safety decisions → review Job reports and Dispatch History → notifications and sign out. See the [detailed manager flow and audit](operations-manager-web-user-flow.md).
 
 ### Operator
 

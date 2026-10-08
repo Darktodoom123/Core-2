@@ -28,7 +28,7 @@ Core Transaction 2 delivers the complete operational backbone for heavy equipmen
   - Role coverage planning, independent baseline approval, and approval of crew exceptions within the 24-hour lock.
   - Reviewed allocation changes and preserved project context when opening dispatch detail.
 - **Canonical Dispatch Lifecycle Progression**:
-  - Forward-only state progression: `draft` -> `pending_approval` -> `scheduled` -> `dispatched` -> `accepted` -> `en_route` -> `arrived` -> `working` -> `completed` / `cancelled`.
+  - Forward-only state progression: `draft` -> `scheduled` -> `dispatched` -> `en_route` -> `arrived` -> `working` -> `completed` / `cancelled`. Dispatch activation needs no approval. Crew acceptance is recorded on each crew member's assignment. `pending_approval` and `accepted` remain only for jobs that reached them under the old flow.
   - Reassignment, cancellation with reason codes, and reopening workflows.
 - **Geospatial Site Coordinates & Planned Crane Slots**:
   - Site GPS coordinate pinning on dispatch jobs (`site_latitude`, `site_longitude`) and asset assignments.

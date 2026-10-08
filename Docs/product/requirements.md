@@ -1,6 +1,6 @@
 # Core Transaction 2 — Requirements
 
-**Last updated:** 2026-09-25  
+**Last updated:** 2026-10-07  
 **Legend:** Implemented means server-backed and covered by current code; Partial means only part of the behavior exists; Planned means the repository defines or prototypes the concept but does not complete it.
 
 ## Operational Architecture & Business Flows
@@ -92,13 +92,13 @@ Sanctum token handling, CSRF protection, and password hashing are unchanged.
 - **FR-013 — Implemented:** Operator assignments shall require valid qualifications/credentials (e.g. LTO professional driver's license, TESDA Heavy Equipment Operator NC II, DOLE-BOSH) at the scheduled start.
 - **FR-014 — Implemented:** Inactive, suspended, unavailable, or on-leave personnel shall not be assignable.
 - **FR-015 — Implemented:** Non-dispatchable assets, assets with an open blocking work order, and assets with overlapping active assignments shall not be assignable.
-- **FR-016 — Implemented:** All dispatch assignments (routine, priority, emergency) across service, rental, and direct dispatch streams shall create a pending Operations approval request.
-- **FR-017 — Implemented:** A requester shall not decide their own exceptional
-  approval, and every approval or rejection shall record a required reason.
+- **FR-016 — Retired 2026-10-07:** Saving dispatch assignments no longer creates an Operations approval request, whatever the priority or source (BR-018).
+- **FR-017 — Implemented:** Every approval or rejection shall record a required
+  reason. A requester shall not decide their own approval unless they are an
+  Operations Manager or System Administrator.
 - **FR-018 — Implemented:** The live Operations workspace shall activate only
   jobs with active personnel and asset assignments, use optimistic version
-  checking with explicit refresh-and-review recovery, require the latest
-  applicable Operations approval for all dispatches, revalidate asset safety, and audit
+  checking with explicit refresh-and-review recovery, revalidate asset safety, and audit
   every domain activation attempt.
 - **FR-019 — Implemented:** Assigned field users shall see only their active
   jobs and own personnel assignment record, receive one confirmed next action,

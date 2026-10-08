@@ -4,7 +4,7 @@
 > **DESIGN AND IMPLEMENTATION OF A GPT MINI POWERED DISPATCH AND RESOURCE MANAGEMENT PLATFORM WITH MOBILE APPLICATION FOR REAL TIME TRACKING FOR FIELD SERVICE MONITORING**
 
 **Document status:** Living product definition  
-**Last updated:** 2026-09-25  
+**Last updated:** 2026-10-07  
 **Product stage:** Working vertical slices with remaining prototype-only surfaces
 
 ## 1. Product summary
@@ -63,7 +63,7 @@ CT2 must give office users a fast, information-dense decision surface and field 
 1. Receive and validate a Core 1 service or rental handoff, then create
    the appropriate Core 2 operational record.
 2. Prevent unavailable, unqualified, conflicted, or unsafe resources from being assigned (integrating real-time leave status from Workforce Management).
-3. Require independent approval for priority and emergency dispatch decisions.
+3. Let the Operations Manager staff and activate any dispatch directly, with the server rechecking eligibility, safety and version at activation.
 4. Give each role only the records and actions it is authorized to use.
 5. Make operational state changes attributable and auditable.
 6. Expose location freshness and synchronization state without hiding uncertainty.
@@ -95,7 +95,7 @@ Governs the platform configuration, Core HR / Workforce Management sync pipeline
 
 ### 2. Operations Manager (`operations_manager`)
 
-Central operational and dispatch authority for Alibaton. Reviews work received from Core 1, schedules dispatches and structured project plans, verifies multi-crane resource allocations, assigns qualified personnel and safe assets, activates routine work, independently decides exceptional approvals, oversees live operations, manages SOS incidents, approves/rejects fuel requests, reviews DVIR defects and links work orders.
+Central operational and dispatch authority for Alibaton. Reviews work received from Core 1, schedules dispatches and structured project plans, verifies multi-crane resource allocations, assigns qualified personnel and safe assets, activates dispatches of every priority, decides post-activation reassignment approvals, oversees live operations, manages SOS incidents, approves/rejects fuel requests, reviews DVIR defects and links work orders.
 
 ### 3. Operator (`operator` / `crane_operator`)
 
@@ -132,8 +132,8 @@ See [userflow.md](./userflow.md) and [business_rules.md](./business_rules.md) fo
 
 ## 7. Success criteria
 
-- An Operations Manager can create, staff, equip, and activate a routine job.
-- A priority or emergency job cannot activate without an approved request.
+- An Operations Manager can create, staff, equip, and activate a routine, priority, or emergency job without a separate approval.
+- A job cannot activate with missing crew or equipment, ineligible personnel, an unsafe asset, or a stale version.
 - Unsafe assets and unqualified or unavailable personnel cannot be assigned.
 - Assigned-only roles cannot view or mutate other workers' records.
 - Fuel requests cannot skip stages or be self-approved.
@@ -160,7 +160,7 @@ maintenance release safety, user administration, audit recording, reports,
 private attachments, notifications, daily summaries, and asynchronous GPT
 recommendations. The canonical live workspace exposes active-client selection,
 intake, linked draft creation, resource assignment/conflict review, activation,
-exceptional approval decision, assigned field progression with optimistic
+reassignment approval decision, assigned field progression with optimistic
 conflict recovery, and a live tracking map/list with browser outbox behavior.
 
 Some richer React surfaces still use prototype fixtures and local reducer

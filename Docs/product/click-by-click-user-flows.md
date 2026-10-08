@@ -1,6 +1,6 @@
 # Click-by-click user flows: Operations Manager and Operator
 
-Last reviewed: 2026-09-29.
+Last reviewed: 2026-10-07.
 
 This guide shows what each role clicks in the current app, one step at a time. Button names in **bold** are the labels in the code. The Operations Manager works in the **web workspace**. The Operator works mainly in the **native field app** (`packages/field-mobile`).
 
@@ -42,7 +42,7 @@ sequenceDiagram
 1. At the top, look for the red **Active emergency response** banner. If present, go to [A9 SOS](#a9-respond-to-an-emergency-sos) now.
 2. Read the **Manager action & exception queue**. Use the filter chips (**All**, **Emergency SOS**, **Blocked unit**, **Approval**, **Fuel request**, **Fuel anomaly**).
 3. Click an item to handle it:
-   - **Approval** → **Review approval** opens the dispatch. Go to [A6](#a6-approve-or-reject-a-dispatch).
+   - **Approval** → **Review approval** opens the dispatch. Only reassignments after activation can still need approval; see [A6](#a6-approve-or-reject-a-reassignment).
    - **Blocked unit** → opens **Fleet & Equipment**. Go to [A8](#a8-fix-a-blocked-asset-fleet--equipment).
    - **Fuel request** or **Fuel anomaly** → opens **Fuel Management**. Go to [A10](#a10-review-fuel-requests).
 4. Check today's schedule panel. Filter by source (**All**, **Service**, **Rental**, **Manual intake**). Click a job to open it.
@@ -77,21 +77,19 @@ Use this only when there is no service request or rental.
    2. Under **Assets**, filter with **Cranes**, **Mobile cranes**, **Tower cranes**, **Trucks** or **Vehicles**. Click **Select** on a unit.
    3. Check **Selected resources**. Click **Assign selected resources**.
 4. If a resource is blocked (expired permit, maintenance, overlap, missing credential), choose another one or fix the cause first.
-5. Saving the assignment creates an approval request. **Every** dispatch, whatever its priority, needs approval before it can be activated. An Operations Manager can approve their own request (see A6).
-6. After approval, click **Review readiness and activate**. Check **Activation checks**.
+5. Saving the assignment does not create an approval request, whatever the priority. The page moves to the activation step.
+6. Click **Review readiness and activate**. Check **Activation checks**.
 7. Click **Activate dispatch**.
    - **Refresh needed** or **Refresh and review**: someone else changed the job. Click **Refresh readiness**, review, then try again.
 8. The job moves to the operator's **Respond** tab on the mobile app.
 
-### A6. Approve or reject a dispatch
+### A6. Approve or reject a reassignment
 
-Operations Managers and System Administrators can approve their own requests.
+Dispatches no longer need approval. An approval request now appears only when someone without the override permission replaces crew or equipment after activation. Operations Managers and System Administrators hold that permission, so with the standard roles this list stays empty. They can also decide their own requests.
 
-1. From the dashboard queue, click **Review approval**.
+1. In **Dispatch workspace**, open **Needs attention** and find the approval.
 2. Read the requester, schedule, site and resource changes.
-3. Either:
-   - Click **Approve request** (or **Approve only** to approve without activating), or
-   - Click **Reject request**, type a reason, and click **Confirm rejection**.
+3. Approve, or reject with a reason.
 
 ### A7. Watch the job in the field
 

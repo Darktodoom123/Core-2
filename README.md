@@ -5,7 +5,7 @@
 A modern full-stack web and mobile platform for heavy-equipment operations, dispatch scheduling, and field resource management, built with **Laravel 13**, **Inertia 3**, **React 19**, **TypeScript**, **Vite 8**, and **Tailwind CSS v4**, paired with a **React Native / Expo** mobile application for real-time tracking and field service monitoring. Powered by OpenAI **GPT-5-mini** advisory dispatch intelligence.
 
 ### 5 Main Operational Modules
-1. **Dispatch Job and Scheduling (Real-Time Activation)** — Client service requests, dispatch job creation, priority/emergency approvals, schedule boards, multi-phase project planning, and real-time activation.
+1. **Dispatch Job and Scheduling (Real-Time Activation)** — Client service requests, dispatch job creation, routine/priority/emergency activation, schedule boards, multi-phase project planning, and real-time activation.
 2. **Assign Driver/Operator and Equipment** — Worker eligibility, qualification credential checks, equipment assignment, and conflict detection with integrated Hours of Service (HoS) compliance.
 3. **Fleet Management** — Fleet vehicles, transport trucks, trailers, roadworthiness, and integrated Driver Vehicle Inspection Reports (DVIR) with walkaround photo verification.
 4. **Crane and Equipment Management** — Mobile/tower crane specifications, boom/tonnage capacity charts, pre-use safety checklists, rigging gear inspections, and defect lockouts.
@@ -14,7 +14,7 @@ A modern full-stack web and mobile platform for heavy-equipment operations, disp
 ### System Users
 The platform strictly serves **3 User Roles**:
 - **System Administrator** (`system_administrator`) — User provisioning, security, master data, and break-glass administrative overrides.
-- **Operations Manager** (`operations_manager`) — Central dispatch authority, schedule boards, resource assignments, approvals, fleet readiness, and operations oversight.
+- **Operations Manager** (`operations_manager`) — Central dispatch authority, schedule boards, resource assignments, activation, fleet readiness, and operations oversight.
 - **Operator** (`operator` / `crane_operator`) — Field mobile user advancing dispatch milestones, vehicle inspections, duty logging, and real-time GPS tracking.
 
 *(Crews are staffed by Operators only; Core-2 has no Rigger role or rigger crew slot.)*

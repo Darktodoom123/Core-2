@@ -1,6 +1,6 @@
 # Operations Manager web user flow
 
-Last reviewed: 2026-09-27.
+Last reviewed: 2026-10-07.
 
 This maps the **current routed Operations workspace** for an account with the standard Operations Manager role. It covers the whole manager web journey, from sign-in and daily triage through dispatch closeout. Sections appear according to server permissions; account administration and audit history belong to other permissions. Core 1 owns commercial service, rental, and project transactions. Core 2 owns operational intake, resource coverage, assignment, safety, execution, and reporting.
 
@@ -41,7 +41,7 @@ The dashboard is the daily decision hub. Its action queue prioritizes unresolved
 | **Dispatch workspace → Incoming work** | Which service request or reserved rental delivery needs operational dispatch? | Review the source record and possible matching draft; convert an eligible handoff, or use **Create direct dispatch** for work without an upstream record. Unmatched handoffs need review. |
 | **Dispatch workspace → Schedule** | Which jobs and resources cover the selected day or period? | Search/filter jobs; inspect schedule, requirements, conflicts and saved assignments; select a job. Use **Resource coverage** for phases, equipment reservations, crew shifts and linked dispatches. |
 | **Selected dispatch → Prepare** | Are qualified people and safe assets assigned? | Set schedule and requirements; stage personnel and assets; inspect eligibility; save assignments; resolve overlaps, maintenance, inspection, credential and coverage blockers. Staged choices are not saved readiness. |
-| **Selected dispatch → Approvals and activation** | May this job start now? | Review priority or exception requests independently, recheck the authoritative readiness state, then activate. A requester cannot approve their own exceptional request. A stale version requires refresh and review. |
+| **Selected dispatch → Activation** | May this job start now? | Recheck the authoritative readiness state, then activate. No approval is needed for any priority. A stale version requires refresh and review. |
 | **Dispatch workspace → In progress** | What has the field actually recorded? | Monitor status events, reports, assignments and authorized shared location, with capture and receipt times. Respond to rejection, delay, safety issue or resource change through the permitted controls. |
 | **Dispatch workspace → History** | What was the recorded outcome? | Search and page through completed or cancelled dispatches and inspect their outcome. |
 | **Fleet & Equipment** | Is each vehicle or machine dispatchable? | Inspect status, DVIR evidence, blocking work and location; record inspection or maintenance action; return an asset to service only after clearance. An unsafe asset stays unavailable to assignment. |
@@ -80,7 +80,7 @@ Field status progression, DVIR walkaround, HoS duty logging, refueling and SOS i
 
 - **Project coverage:** In Schedule → Resource coverage, record the Core 1 project reference, phases, equipment and shifts; submit a baseline for independent approval; fill missing crew; open each linked dispatch. A change to an approved phase or allocation can require fresh approval and crew reconfirmation.
 - **Asset safety:** A critical defect or blocking maintenance prevents assignment or activation. Follow inspection → maintenance → repair → passing post-repair inspection → release before treating the asset as ready.
-- **Priority and emergency dispatch:** The requesting manager cannot decide their own approval. Rejection returns the job for revision; approval still requires the normal activation checks.
+- **Priority and emergency dispatch:** No approval step. They activate through the same checks as routine work.
 - **Stale, failed or incomplete data:** Refresh and review a changed job version. Dispatch search and calendar show the scope of totals and loaded pages; a failed search identifies when only a limited snapshot is visible. Missing location or report evidence remains explicitly unrecorded.
 - **SOS release boundary:** The responder flow is implemented behind `SOS_ENABLED=false`; production use requires the enablement checks in the [SOS runbook](../runbooks/field-emergency-sos.md).
 - **AI assistance:** A selected dispatch may offer advisory resource options when enabled. The manager still confirms any assignment in the normal picker. The standard manager role does not receive the GPT governance section.
@@ -90,12 +90,12 @@ Field status progression, DVIR walkaround, HoS duty logging, refueling and SOS i
 1. **Sign in.** Complete login and any required verification or two-step challenge. Arrive at **Operation Dashboard**; if the account is inactive or has no capabilities, resolve access through an administrator rather than attempting operational work.
 2. **Triage emergencies first.** Check the persistent SOS banner and **Manager action & exception queue**. If an SOS incident is present and SOS is enabled, acknowledge it and open the responder queue. Confirm the worker, dispatch, asset, received time and escalation deadline; record the outcome after coordination.
 3. **Clear safety blockers.** Open a blocked unit from the queue, find it in **Fleet & Equipment**, inspect the DVIR/inspection and maintenance history, and arrange repair or a different eligible asset. Do not infer that a missing item in the dashboard queue means all assets are safe.
-4. **Handle independent decisions.** Open a pending dispatch approval from the queue, review its requester, job, schedule, site and resource delta, then approve or reject with a reason. A request made by this manager needs another authorized manager.
+4. **Handle remaining approvals.** Only a post-activation reassignment by a user without the override permission still opens an approval. Review its requester, job, schedule, site and resource delta, then approve or reject with a reason. Managers may decide their own.
 5. **Review fuel work.** Open **Fuel Management**, find the referenced request, approve or reject it, then verify completed refueling and receipt exceptions when applicable. Review anomalies as recorded evidence, not as an automatic fraud conclusion.
 6. **Take in new work.** Open **Dispatch workspace → Incoming work**, inspect the service or reserved-delivery rental source, and check possible draft matches. Convert the eligible handoff. Use **Create direct dispatch** only when there is no upstream handoff; review unmatched handoffs separately.
 7. **Plan coverage.** In **Schedule**, select the date and job. For a long-running project, use **Resource coverage** to create phases, reserve equipment, submit an independently approved baseline and fill shifts. Return from a linked dispatch to the selected coverage context.
 8. **Prepare the job.** Open the selected dispatch, review schedule and requirements, choose qualified people and safe equipment, save the assignments, then resolve any readiness blockers. If the candidate list is empty, change the schedule/resource plan or resolve the underlying credential, overlap or safety condition; do not bypass server checks.
-9. **Activate.** Review the saved readiness state and required approvals. Activate only after server revalidation. On a stale version or conflicting resource, refresh and review the changed job before trying again.
+9. **Activate.** Review the saved readiness state. Activate only after server revalidation. On a stale version or conflicting resource, refresh and review the changed job before trying again.
 10. **Follow the field.** In **In progress**, open **Field execution** to inspect reported status, delays, recent job reports, assigned resources and shared location timestamps. Missing or stale telemetry is not proof of arrival or a live position. Reassign or escalate through the permitted controls when the field rejects work or reports a blocker.
 11. **Close the loop.** Review the submitted **Job report**, approve it or return it for rework, and use **History** to confirm the recorded dispatch outcome. Export operational records when needed. A rejected report requires field correction; it does not erase the dispatch history.
 12. **Finish the shift.** Review remaining notifications and account security as needed, then sign out.
@@ -106,7 +106,7 @@ Field status progression, DVIR walkaround, HoS duty logging, refueling and SOS i
 | --- | --- | --- | --- |
 | Dashboard → **Open incident** | SOS responder queue; acknowledge and resolve/cancel with recorded outcome | Workspace navigation → Dashboard | SOS opens its queue; the dashboard banner stays available while incidents are active. |
 | Dashboard → **Review unit** | Fleet & Equipment; inspect asset, safety block and work orders | **Back to fleet list** on narrow layouts, or workspace navigation → Dashboard | The target **asset ID is not passed**. The manager must locate the unit again, and it may be outside the current fleet page. |
-| Dashboard → **Review approval** | Direct dispatch detail; inspect approval context and submit reasoned decision | **Back to dispatch workspace** | Direct detail link identifies the job. The return destination defaults to dispatch unless a `return_to` context was supplied. |
+| Dashboard → **Review approval** | Direct dispatch detail. The detail page no longer has an approval panel; decide a pending reassignment approval from the dispatch desk's **Needs attention** queue | **Back to dispatch workspace** | Direct detail link identifies the job. The return destination defaults to dispatch unless a `return_to` context was supplied. |
 | Dashboard → **Review request** or **Review fuel logs** | Fuel Management; find request, decision, log or exception | **Back to fuel queue**, **Fuel Logs**, or **Consumption** within Fuel; workspace navigation → Dashboard | The dashboard does not pass the request or log ID. Fuel preserves its internal list origin after a request is selected. |
 | Dashboard → scheduled job reference | Direct dispatch detail; review next operational action | **Back to dispatch workspace** | Job ID is carried; the dashboard date/filter context is not. |
 | Dispatch → **Incoming work** → handoff | Source review, possible draft review, then conversion to dispatch | Back to incoming queue or Schedule | Server-paginated incoming results; direct intake warns before discarding unsaved details. |
@@ -128,8 +128,8 @@ Field status progression, DVIR walkaround, HoS duty logging, refueling and SOS i
 | Dispatch search fails | Explicit warning says whether a last loaded page or limited initial snapshot is visible, with **Retry search**. | Do not treat the fallback list or its counts as a complete queue. This is a sound recovery pattern. |
 | Incoming handoff has a possible draft or is unmatched | Handoff review/reconciliation precedes conversion. | Confirm the match or resolve the unmatched source; avoid duplicate dispatches. |
 | No eligible person or asset / safety or overlap conflict | Candidate and readiness views describe eligibility/blockers; server rejects invalid assignment/activation. | Adjust schedule, fix credentials/safety, or choose another candidate; refresh after changes. |
-| Priority approval rejected or self-review blocked | Approval stays separate from activation; a reason is required. | Revise or cancel the request, or wait for independent review. Rejection never activates the job. |
-| Dispatch version changed | Server rejects stale mutation; the detail workflow calls for refresh and review. | Re-read assignments, approvals and readiness before resubmitting. |
+| Reassignment approval rejected | A reason is required; the original crew and equipment stay assigned. | Revise the reassignment or keep the current resources. |
+| Dispatch version changed | Server rejects stale mutation; the detail workflow calls for refresh and review. | Re-read assignments and readiness before resubmitting. |
 | No recent field location/report/status evidence | Field execution distinguishes unrecorded evidence and location capture/receipt times. | Contact the field or wait for sync; do not infer status or ETA from the planned route. |
 | Report rejected | Report retains the rejection reason and returns to the field for rework. | Review the resubmission rather than treating the job as lacking a recorded outcome. |
 | SOS unavailable in production | SOS remains behind `SOS_ENABLED=false` pending runbook gates. | Follow the organization's external emergency procedure; the web flow cannot be relied upon until enabled and drilled. |
@@ -157,7 +157,7 @@ This is a **static code and document audit** of the routed manager web app. It c
 
 1. Seed more than 50 assets and more than 100 pending fuel/approval records. Confirm dashboard counts and empty wording state their actual scope, and every queued item opens the correct record even when it starts outside page one.
 2. Open an asset, fuel request, dispatch and SOS alert from dashboard and notifications at desktop and phone widths. Confirm record identity, Back behavior, filters, scroll and keyboard focus.
-3. Force a failed partial section load, failed daily schedule fetch, failed dispatch search, stale dispatch version, rejected approval and no eligible asset. Confirm the exact next action and retry path on each screen.
+3. Force a failed partial section load, failed daily schedule fetch, failed dispatch search, stale dispatch version and no eligible asset. Confirm the exact next action and retry path on each screen.
 4. Run the manager browser journey with keyboard navigation and Axe on the dashboard, each list/detail surface, approval dialog and SOS controls. Validate contrast and hit target sizes against the design system.
 
 ## Permission boundary

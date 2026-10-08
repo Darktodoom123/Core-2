@@ -1,6 +1,6 @@
 # Defense presentation: BJ walkthrough
 
-`DefensePresentationSeeder` prepares one live walkthrough. The Operations Manager (`manager`) turns a Core 1 service request into a dispatch, links BJ (username `operator`) and a crane, approves and activates it. BJ then completes the job in the field app. The seeder is opt-in and not part of `DatabaseSeeder`. It runs freely in local and testing; on a live server it needs `DEMO_SEED=true` (see [On the live site](#on-the-live-site-hostforge)).
+`DefensePresentationSeeder` prepares one live walkthrough. The Operations Manager (`manager`) turns a Core 1 service request into a dispatch, links BJ (username `operator`) and a crane, and activates it. BJ then completes the job in the field app. The seeder is opt-in and not part of `DatabaseSeeder`. It runs freely in local and testing; on a live server it needs `DEMO_SEED=true` (see [On the live site](#on-the-live-site-hostforge)).
 
 ## What the normal local seed already has
 
@@ -61,7 +61,7 @@ Locally, all accounts use the local development password. On the live site, `man
 
 | Username | Who | Where |
 | --- | --- | --- |
-| `manager` | Operations Manager: converts, links, approves, activates | Web |
+| `manager` | Operations Manager: converts, links, activates | Web |
 | `operator` | BJ | Field app |
 | `operator1` to `operator5` | Spare operators | Field app |
 
@@ -69,14 +69,13 @@ Locally, all accounts use the local development password. On the live site, `man
 
 1. **Web, as `manager`:** Dispatch workspace → **Incoming work** → open `SR-C1-2026-1001` → **Review** → **Check for duplicates** → set the dispatch reference and times → **Create draft dispatch**.
 2. **Link the crew and the unit:** click **Assign resources**. Under People, **Select** BJ Bello. Under Assets, **Select** a mobile crane (for example `MOB-CRN-401`); this links the unit to the job. Then click **Assign selected resources**. Before this step, BJ's phone shows **No unit assigned**. That is expected.
-3. **Approve:** saving the assignment creates an approval request. Every dispatch needs one. The Operations Manager can approve their own: **Approve request**.
-4. **Activate:** **Review readiness and activate** → **Activate dispatch**.
-5. **Phone, as `operator` (BJ):** Home now shows the linked crane instead of **No unit assigned**. **Hours of Service** → start shift → **Start Pre-Trip DVIR Inspection** → **Dispatch → Respond** → **Accept Dispatch** → hold **Start Transit** → hold **Arrived On Site** → **Begin Work** → **Complete Job** → client signs.
-6. **Core 4 on the phone:** the **Documents** tile shows BJ's licences. After the crane is linked, it also shows that crane's permits.
-7. **Web, as `manager`:** **Job reports** → **Approve Report**. The job moves to History.
+3. **Activate:** saving the assignment opens the activation step; no approval is needed. **Review readiness and activate** → **Activate dispatch**.
+4. **Phone, as `operator` (BJ):** Home now shows the linked crane instead of **No unit assigned**. **Hours of Service** → start shift → **Start Pre-Trip DVIR Inspection** → **Dispatch → Respond** → **Accept Dispatch** → hold **Start Transit** → hold **Arrived On Site** → **Begin Work** → **Complete Job** → client signs.
+5. **Core 4 on the phone:** the **Documents** tile shows BJ's licences. After the crane is linked, it also shows that crane's permits.
+6. **Web, as `manager`:** **Job reports** → **Approve Report**. The job moves to History.
 
 See [click-by-click user flows](click-by-click-user-flows.md) for every button.
 
 ## Verification
 
-`tests/Feature/Operations/DefensePresentationSeederTest.php` seeds the local development data and then this seeder. It checks that BJ is released, that the fleet and documents are complete, and that one manager can convert, link BJ and a crane, approve and activate. It also checks the spare-operator emails and that re-running does not duplicate records. For live servers, it checks that the seeder refuses to run without `DEMO_SEED`, rejects a weak `DEMO_OPERATOR_PASSWORD`, and gives the spare operators the configured password.
+`tests/Feature/Operations/DefensePresentationSeederTest.php` seeds the local development data and then this seeder. It checks that BJ is released, that the fleet and documents are complete, and that one manager can convert, link BJ and a crane, and activate. It also checks the spare-operator emails and that re-running does not duplicate records. For live servers, it checks that the seeder refuses to run without `DEMO_SEED`, rejects a weak `DEMO_OPERATOR_PASSWORD`, and gives the spare operators the configured password.

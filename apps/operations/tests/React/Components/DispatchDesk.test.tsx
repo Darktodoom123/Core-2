@@ -486,8 +486,11 @@ describe('dispatch desk derived behavior', () => {
         expect(
             nextActionForJob(job(4, 'draft'), [approvalConflict]).label,
         ).toBe('Review approval');
+    });
+
+    it('treats a legacy pending-approval job without a pending approval as ready for activation review', () => {
         expect(nextActionForJob(job(5, 'pending_approval'), []).label).toBe(
-            'Review approval',
+            'Review readiness before activation',
         );
     });
 });

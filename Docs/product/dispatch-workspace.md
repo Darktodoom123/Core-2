@@ -143,8 +143,7 @@ by type separately from the free-text job brief. A draft may be saved with an
 incomplete minimum plan, but activation is blocked until at least one crew
 role and one equipment type are recorded and active assignments satisfy every
 count. The Operations Manager can revise the plan on a draft or scheduled
-dispatch; the change uses the job version and requires another approval when
-an approved plan is revised. Older manual jobs without a typed plan also show
+dispatch; the change uses the job version and does not open an approval. Older manual jobs without a typed plan also show
 a blocker and can be completed from the preparation view. Upstream service and
 rental handoffs retain their source-specific requirements until their own
 typed mapping is defined.

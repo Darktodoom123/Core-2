@@ -1,6 +1,6 @@
 # Core Transaction 2 — User Flows
 
-**Last updated:** 2026-09-25
+**Last updated:** 2026-10-07
 
 ## 1. Internal access
 
@@ -100,13 +100,11 @@ refresh-and-review state.
 ## 3. Module 1: Priority or emergency dispatch
 
 1. Operations Manager creates a priority or emergency job and assigns resources.
-2. Assignment creates a pending approval request.
-3. Operations Manager reviews the requester, dispatch context, schedule, site,
-   version, and named resource changes.
-4. The manager approves or rejects with a required reason; the requester cannot
-   decide their own request.
-5. Activation succeeds only when the latest applicable approval is approved.
-6. Rejection returns the work to Operations Manager attention; it does not activate the job.
+2. Saving the assignment does not create an approval request. Priority only
+   orders the work; it adds no approval step.
+3. The manager activates the job. Activation runs the same checks as a routine
+   job: crew and equipment present, current personnel eligibility, asset safety,
+   and the current version.
 
 ## 4. Module 2: Assigned field worker (Operator)
 
@@ -115,9 +113,10 @@ refresh-and-review state.
 3. The live `Today's work` surface displays assigned jobs with priority, location, equipment, and contact details without exposing another worker's records.
 4. Operator performs mandatory pre-trip **Driver Vehicle Inspection Report (DVIR)** with 360-degree walkaround photo tagging and logs **Hours of Service (HoS)** duty status change to `on_duty_not_driving` or `driving`.
 5. Operator responds to the assignment by accepting or rejecting it with a required reason. Rejection closes the active assignment interval and flags the dispatch for manager review.
-6. Once accepted, the server supplies only the next valid action. The operator reviews a consequence-specific confirmation before submitting it.
+6. Acceptance is recorded on the operator's own assignment; the job stays `dispatched`. Once accepted, the server supplies only the next valid action. The operator reviews a consequence-specific confirmation before submitting it.
 7. Operator advances one step at a time:
-   `dispatched → accepted → en_route → arrived → working → completed`.
+   `dispatched → en_route → arrived → working → completed`. Starting the route
+   needs the operator's accepted assignment and the signed pre-trip DVIR.
 8. Each request includes the current optimistic version and disables repeated submission while processing.
 9. A stale version receives a distinct refresh-and-review state; skipped, reversed, unauthorized, and terminal transitions fail without a state or audit write.
 10. Every successful step increments the version and records the actor, subject, before/after status, time, IP context, and a server-generated request ID in the audit trail.
@@ -261,7 +260,7 @@ crews are staffed by Operators only.
 2. GPT returns proposed assignments, reasons, assumptions, and conflicts.
 3. The product stores model metadata and recommendation lifecycle.
 4. User resolves conflicts and explicitly accepts or rejects the recommendation.
-5. Acceptance invokes the normal assignment/approval action.
+5. Acceptance invokes the normal assignment action. It saves the crew but never activates the job.
 6. All authorization, validation, locking, and audit rules still apply.
 
 GPT must never write directly to operational records. The current repository

@@ -206,7 +206,7 @@ export function nextActionForJob(
         (conflict) => conflict.type === 'approval',
     );
 
-    if (job.status.value === 'pending_approval' || hasPendingApproval) {
+    if (hasPendingApproval) {
         return {
             label: 'Review approval',
             detail: 'An approval decision is required before activation.',
@@ -225,7 +225,12 @@ export function nextActionForJob(
         };
     }
 
-    if (job.status.value === 'scheduled') {
+    // Dispatches no longer wait for approval, so a job left in the legacy
+    // pending_approval status is reviewed for activation like a scheduled one.
+    if (
+        job.status.value === 'scheduled' ||
+        job.status.value === 'pending_approval'
+    ) {
         return {
             label: 'Review readiness before activation',
             detail:
