@@ -7,23 +7,25 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
         await signIn(page, fixtures.users.manager, fixtures.password);
     });
 
-    test('Scenario 1: Active SOS Banner renders across workspace with pulse alert', async ({
+    test('Scenario 1: SOS strip shows the incident on one line and opens it', async ({
         page,
     }) => {
         await page.goto('/');
 
-        // Verify active SOS banner is visible on the workspace
-        const banner = page.getByRole('region', {
-            name: 'Active emergency response',
+        // One red line: what, who, how long ago and the state, with no dismiss.
+        const strip = page.getByRole('region', {
+            name: 'Unresolved emergency',
         });
-        await expect(banner).toBeVisible();
-        await expect(banner).toContainText(/Active emergency response/i);
-        await expect(banner).toContainText(/unresolved/i);
+        await expect(strip).toBeVisible();
+        await expect(strip).toContainText('SOS:');
+        await expect(strip).toContainText(/not (acknowledged|resolved)/);
+        await expect(
+            strip.getByRole('button', { name: /dismiss|close/i }),
+        ).toHaveCount(0);
+        const box = await strip.boundingBox();
+        expect(box?.height ?? 0).toBeLessThanOrEqual(64);
 
-        // Click Open emergency queue button in banner to navigate to SOS section
-        await banner
-            .getByRole('button', { name: /Open emergency queue/i })
-            .click();
+        await strip.getByRole('button', { name: /^Open incident/ }).click();
         await expect(
             page.getByRole('heading', { name: 'Emergency Response Queue' }),
         ).toBeVisible();
@@ -143,24 +145,18 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
         }
     });
 
-    test('Scenario 6: Header shows profile controls and only shows Active SOS when an incident is active', async ({
+    test('Scenario 6: Header shows profile controls and leaves SOS to the strip', async ({
         page,
     }) => {
         await page.goto('/');
 
-        // Active SOS is a state-driven shortcut and should not appear for an empty queue.
-        const streamPill = page.getByRole('button', {
-            name: /Active SOS/i,
-        });
-        const activeEmergency = page.getByRole('region', {
-            name: 'Active emergency response',
-        });
-
-        if (await activeEmergency.isVisible()) {
-            await expect(streamPill).toBeVisible();
-        } else {
-            await expect(streamPill).toHaveCount(0);
-        }
+        // The SOS strip is the single emergency entry point; the header has no duplicate pill.
+        await expect(
+            page.getByRole('button', { name: /Active SOS/i }),
+        ).toHaveCount(0);
+        await expect(
+            page.getByRole('banner').getByText(/^Updated \d{2}:\d{2}/),
+        ).toBeVisible();
 
         // Check user account menu button in header
         const userMenuButton = page.getByRole('button', {

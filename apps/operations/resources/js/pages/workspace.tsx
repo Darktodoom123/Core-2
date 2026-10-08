@@ -10,6 +10,7 @@ import { Button, EmptyState, Panel } from '@/components/ui';
 import { DispatchWorkspaceEntry } from '@/components/workspace/dispatch-workspace-entry';
 import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
+import { TrackingStrip } from '@/components/workspace/tracking-strip';
 import { getEcho, reconnectEcho } from '@/echo';
 import { cn } from '@/lib/utils';
 import type {
@@ -597,11 +598,7 @@ export default function Workspace(props: WorkspacePageProps) {
     const sectionReady =
         availableSection !== null && hasSectionProps(props, availableSection);
     const inlineFlash = flash?.tone === 'success' ? null : flash;
-    const trackingUnavailable =
-        props.workspace.tracking?.service_available === false;
-    const hasInlineNotices = Boolean(
-        inlineFlash || showStaleNotice || trackingUnavailable,
-    );
+    const hasInlineNotices = Boolean(inlineFlash || showStaleNotice);
 
     return (
         <>
@@ -611,6 +608,7 @@ export default function Workspace(props: WorkspacePageProps) {
                 section={availableSection}
                 stale={showStaleNotice}
                 refreshing={refreshing}
+                updatedAt={refreshState.workspace.refreshed_at}
                 unreadNotificationCount={unreadNotificationCount}
                 pendingApprovalCount={pendingApprovalCount}
                 pendingFuelCount={pendingFuelCount}
@@ -627,6 +625,11 @@ export default function Workspace(props: WorkspacePageProps) {
                         onOpenQueue={() => changeSection('sos')}
                     />
                 )}
+                <TrackingStrip
+                    tracking={props.workspace.tracking}
+                    refreshing={refreshing}
+                    onRetry={refreshWorkspace}
+                />
                 {flash?.tone === 'success' && <FlashNotice flash={flash} />}
                 {hasInlineNotices && (
                     <div className="space-y-2 border-b border-line bg-surface px-4 py-3 md:px-6">
@@ -660,22 +663,6 @@ export default function Workspace(props: WorkspacePageProps) {
                                             : usingPollingFallback
                                               ? 'Retry live & refresh'
                                               : 'Refresh now'}
-                                    </Button>
-                                }
-                            />
-                        )}
-                        {trackingUnavailable && (
-                            <StateNotice
-                                tone="warning"
-                                message="Live tracking is unavailable. Crew and equipment positions may be missing or out of date until the tracking service reconnects."
-                                action={
-                                    <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        onClick={refreshWorkspace}
-                                        disabled={refreshing}
-                                    >
-                                        {refreshing ? 'Refreshing…' : 'Retry'}
                                     </Button>
                                 }
                             />

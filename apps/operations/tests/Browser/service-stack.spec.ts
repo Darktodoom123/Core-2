@@ -111,4 +111,14 @@ test('manager can use the telemetry workspace during a Tracking outage', async (
     await expect(
         page.getByRole('heading', { name: 'Fleet & Equipment' }).first(),
     ).toBeVisible({ timeout: 30_000 });
+
+    // One amber line states the consequence and offers Retry.
+    const trackingStrip = page
+        .getByRole('status')
+        .filter({ hasText: 'Live tracking is offline.' });
+    await expect(trackingStrip).toBeVisible();
+    await expect(trackingStrip).toContainText('positions are hidden');
+    await expect(
+        trackingStrip.getByRole('button', { name: 'Retry' }),
+    ).toBeEnabled();
 });

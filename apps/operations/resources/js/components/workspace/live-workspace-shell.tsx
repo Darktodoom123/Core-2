@@ -37,12 +37,6 @@ import type {
 } from '@/types/workspace';
 
 const WORKSPACE_SIDEBAR_BREAKPOINT = 840;
-const localDateFormatter = new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-});
-const localTimeFormatter = new Intl.DateTimeFormat(undefined, {
-    timeStyle: 'short',
-});
 
 const sectionIcons: Record<WorkspaceSection, LucideIcon> = {
     overview: LayoutDashboard,
@@ -66,29 +60,42 @@ interface NavGroupDefinition {
     sections: WorkspaceSection[];
 }
 
+// Sentence-case group names. Item counts mean "needs attention", not totals.
 const NAV_GROUPS: NavGroupDefinition[] = [
     {
         id: 'operations',
-        label: 'Core Operations',
+        label: 'Operations',
         sections: ['overview', 'dispatch', 'assets', 'fuel', 'tracking'],
     },
     {
         id: 'governance',
-        label: 'Field Governance',
+        label: 'Records',
         sections: ['reports', 'archive'],
     },
     {
         id: 'system',
-        label: 'System',
+        label: 'Administration',
         sections: ['gpt-recommendations', 'users', 'audit'],
     },
 ];
+
+/** "13:50" in local time, for the header's data freshness. */
+function freshnessTime(value: string | null | undefined): string | null {
+    const date = value ? new Date(value) : null;
+
+    if (date === null || Number.isNaN(date.getTime())) {
+        return null;
+    }
+
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
 
 export function LiveWorkspaceShell({
     navigation,
     section,
     stale,
     refreshing,
+    updatedAt = null,
     unreadNotificationCount = 0,
     pendingApprovalCount = 0,
     pendingFuelCount = 0,
@@ -104,6 +111,8 @@ export function LiveWorkspaceShell({
     section: WorkspaceSection | null;
     stale: boolean;
     refreshing: boolean;
+    /** When the workspace data was last refreshed; shown as "Updated 13:50". */
+    updatedAt?: string | null;
     unreadNotificationCount?: number;
     pendingApprovalCount?: number;
     pendingFuelCount?: number;
@@ -458,7 +467,7 @@ export function LiveWorkspaceShell({
                                     className={groupIndex > 0 ? 'pt-2' : ''}
                                 >
                                     {!collapsed && (
-                                        <p className="px-3 pb-1.5 text-[10px] font-bold tracking-wider text-ink-soft uppercase">
+                                        <p className="px-3 pb-1.5 text-xs font-semibold text-ink-soft">
                                             {group.label}
                                         </p>
                                     )}
@@ -679,7 +688,7 @@ export function LiveWorkspaceShell({
                                     />
                                 )}
                             </div>
-                            <div className="min-w-0">
+                            <div className="flex min-w-0 items-baseline gap-2.5">
                                 <h1 className="truncate text-sm font-semibold text-ink">
                                     {section
                                         ? (navigation.find(
@@ -687,31 +696,29 @@ export function LiveWorkspaceShell({
                                           )?.label ?? 'Workspace')
                                         : 'Workspace'}
                                 </h1>
-                                {stale && (
-                                    <p className="truncate text-xs text-ink-soft">
-                                        <span className="block max-w-full truncate font-medium text-warning-strong">
-                                            Data may be stale · Refresh to sync
-                                        </span>
+                                {freshnessTime(updatedAt) !== null && (
+                                    <p
+                                        className={cn(
+                                            'hidden shrink-0 text-xs whitespace-nowrap sm:block',
+                                            stale
+                                                ? 'font-medium text-warning-strong'
+                                                : 'text-ink-soft',
+                                        )}
+                                    >
+                                        <time dateTime={updatedAt ?? undefined}>
+                                            Updated {freshnessTime(updatedAt)}
+                                        </time>
+                                        {stale && (
+                                            <span className="hidden sm:inline">
+                                                {' '}
+                                                · may be out of date
+                                            </span>
+                                        )}
                                     </p>
                                 )}
                             </div>
                         </div>
                         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2.5">
-                            {/* Emergency SOS Pill: only renders when an active SOS exists */}
-                            {activeSosCount > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => onSectionChange('sos')}
-                                    className="hidden min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-danger-soft px-2.5 py-1 text-xs font-semibold text-ink ring-1 ring-danger/40 hover:bg-danger-soft/80 focus-visible:ring-2 focus-visible:ring-danger focus-visible:outline-none min-[480px]:flex lg:min-h-8"
-                                    title={`${activeSosCount} active emergency in queue · Click to open`}
-                                >
-                                    <span className="h-2 w-2 rounded-full bg-danger" />
-                                    <span>{activeSosCount} Active SOS</span>
-                                </button>
-                            )}
-
-                            <WorkspaceClock />
-
                             {/* Bell notification button */}
                             <NotificationCenterPopover
                                 notifications={notifications}
@@ -818,32 +825,6 @@ export function LiveWorkspaceShell({
                 </div>
             </div>
         </MotionConfig>
-    );
-}
-
-function WorkspaceClock() {
-    const [now, setNow] = useState(() => new Date());
-
-    useEffect(() => {
-        const interval = window.setInterval(() => setNow(new Date()), 30_000);
-
-        return () => window.clearInterval(interval);
-    }, []);
-
-    const dateLabel = localDateFormatter.format(now);
-    const timeLabel = localTimeFormatter.format(now);
-
-    return (
-        <time
-            dateTime={now.toISOString()}
-            aria-label={`Current local date and time: ${dateLabel}, ${timeLabel}`}
-            className="hidden min-w-28 flex-col items-end gap-0.5 border-l border-line pl-3 leading-tight tabular-nums min-[1000px]:flex"
-        >
-            <span className="text-[10px] font-medium text-ink-soft">
-                {dateLabel}
-            </span>
-            <span className="text-xs font-semibold text-ink">{timeLabel}</span>
-        </time>
     );
 }
 

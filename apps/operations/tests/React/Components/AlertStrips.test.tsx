@@ -1,0 +1,242 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { ActiveSosBanner } from '@/components/sos/active-sos-banner';
+import {
+    describeSosStrip,
+    formatSosMinutes,
+} from '@/components/sos/sos-helpers';
+import {
+    describeTrackingOutage,
+    TrackingStrip,
+} from '@/components/workspace/tracking-strip';
+import type { SosIncidentViewModel } from '@/types/workspace';
+
+// Local wall-clock times keep the HH:MM assertions independent of the runner's zone.
+const now = new Date(2026, 9, 8, 13, 50).getTime();
+const at = (hours: number, minutes: number) =>
+    new Date(2026, 9, 8, hours, minutes).toISOString();
+
+function incident(
+    overrides: Partial<SosIncidentViewModel> = {},
+): SosIncidentViewModel {
+    return {
+        id: 'sos-1',
+        category: { value: 'site_accident', label: 'Site accident' },
+        status: { value: 'escalated', label: 'Escalated' },
+        note: null,
+        worker: { id: 7, name: 'Browser Crane Operator', phone: null },
+        received_at: at(13, 42),
+        device_activated_at: null,
+        escalation_due_at: null,
+        escalated_at: at(13, 45),
+        acknowledged_at: null,
+        acknowledged_by: null,
+        resolved_at: null,
+        resolved_by: null,
+        resolution_code: null,
+        resolution_notes: null,
+        cancelled_at: null,
+        cancellation_reason: null,
+        dispatch: {
+            id: 3,
+            reference: 'R6-BROWSER-003',
+            title: 'Lift',
+            site: 'Pier 4 yard',
+        },
+        asset: null,
+        location: null,
+        delivery_attempts: [],
+        can_acknowledge: true,
+        can_resolve: true,
+        can_cancel: false,
+        ...overrides,
+    };
+}
+
+describe('tracking strip copy', () => {
+    it('states the consequence and when the last position arrived', () => {
+        expect(describeTrackingOutage(at(13, 41), now)).toEqual({
+            headline: 'Live tracking is offline.',
+            detail: 'Crew and equipment positions are hidden until it reconnects. Last position received 13:41 (9 min ago).',
+            short: 'Positions hidden. Last 13:41.',
+        });
+    });
+
+    it('says when no position has ever arrived', () => {
+        expect(describeTrackingOutage(null, now)).toEqual({
+            headline: 'Live tracking is offline.',
+            detail: 'Crew and equipment positions are hidden until it reconnects. No position has been received yet.',
+            short: 'Positions hidden.',
+        });
+    });
+
+    it('describes recent and older positions in plain time', () => {
+        expect(describeTrackingOutage(at(13, 50), now).detail).toContain(
+            '13:50 (just now)',
+        );
+        expect(describeTrackingOutage(at(12, 5), now).detail).toContain(
+            '12:05 (1 h 45 min ago)',
+        );
+    });
+
+    it('renders only while the tracking service is unavailable', () => {
+        const { rerender, container } = render(
+            <TrackingStrip
+                tracking={{ service_available: true, latest_received_at: null }}
+                refreshing={false}
+                onRetry={() => undefined}
+            />,
+        );
+        expect(container).toBeEmptyDOMElement();
+
+        rerender(
+            <TrackingStrip
+                tracking={undefined}
+                refreshing={false}
+                onRetry={() => undefined}
+            />,
+        );
+        expect(container).toBeEmptyDOMElement();
+    });
+
+    it('announces politely and retries through the existing refresh', () => {
+        const onRetry = vi.fn();
+        const { rerender } = render(
+            <TrackingStrip
+                tracking={{
+                    service_available: false,
+                    latest_received_at: at(13, 41),
+                }}
+                refreshing={false}
+                onRetry={onRetry}
+                now={now}
+            />,
+        );
+        const strip = screen.getByRole('status');
+
+        expect(strip).toHaveTextContent('Live tracking is offline.');
+        expect(strip).toHaveTextContent('Last position received 13:41');
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(onRetry).toHaveBeenCalledTimes(1);
+
+        rerender(
+            <TrackingStrip
+                tracking={{
+                    service_available: false,
+                    latest_received_at: at(13, 41),
+                }}
+                refreshing
+                onRetry={onRetry}
+                now={now}
+            />,
+        );
+        expect(
+            screen.getByRole('button', { name: 'Retrying…' }),
+        ).toBeDisabled();
+    });
+});
+
+describe('SOS strip', () => {
+    it('formats incident age in minutes and hours', () => {
+        expect(formatSosMinutes(at(13, 50), now)).toBe('just now');
+        expect(formatSosMinutes(at(13, 42), now)).toBe('8 min');
+        expect(formatSosMinutes(at(12, 45), now)).toBe('1 h 5 min');
+        expect(formatSosMinutes('', now)).toBe('age unknown');
+    });
+
+    it('describes what, who, where, age and state of the most urgent incident', () => {
+        expect(describeSosStrip([incident()], now)).toEqual({
+            what: 'SOS: Site accident',
+            detail: 'Browser Crane Operator · Pier 4 yard',
+            status: '8 min, escalated, not acknowledged',
+            more: 0,
+        });
+    });
+
+    it('puts escalated incidents first and counts the rest', () => {
+        const acknowledged = incident({
+            id: 'sos-2',
+            status: { value: 'acknowledged', label: 'Acknowledged' },
+            received_at: at(13, 0),
+            acknowledged_at: at(13, 5),
+            dispatch: null,
+            location: {
+                latitude: null,
+                longitude: null,
+                accuracy_metres: null,
+                captured_at: null,
+                freshness_status: 'fresh',
+                context: null,
+                place: {
+                    status: 'resolved',
+                    primary: 'North gate',
+                    secondary: null,
+                    provider: null,
+                },
+            },
+        });
+        const strip = describeSosStrip([acknowledged, incident()], now);
+
+        expect(strip.what).toBe('SOS: Site accident');
+        expect(strip.more).toBe(1);
+        expect(describeSosStrip([acknowledged], now)).toEqual({
+            what: 'SOS: Site accident',
+            detail: 'Browser Crane Operator · North gate',
+            status: '50 min, acknowledged, not resolved',
+            more: 0,
+        });
+        expect(
+            describeSosStrip(
+                [incident({ status: { value: 'active', label: 'Active' } })],
+                now,
+            ).status,
+        ).toBe('8 min, not acknowledged');
+    });
+
+    it('renders one red strip with an Open incident action and no dismiss', () => {
+        const onOpenQueue = vi.fn();
+        render(
+            <ActiveSosBanner
+                incidents={[incident()]}
+                onOpenQueue={onOpenQueue}
+            />,
+        );
+        const strip = screen.getByRole('region', {
+            name: 'Unresolved emergency',
+        });
+
+        expect(strip).toHaveTextContent('SOS: Site accident');
+        expect(strip).toHaveTextContent('Browser Crane Operator · Pier 4 yard');
+        expect(strip).toHaveTextContent('escalated, not acknowledged');
+        expect(strip).toHaveClass('bg-danger', 'min-h-11');
+        expect(
+            screen.queryByRole('button', { name: /dismiss|close/i }),
+        ).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Open incident' }));
+        expect(onOpenQueue).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers the queue when several incidents are open', () => {
+        render(
+            <ActiveSosBanner
+                incidents={[incident(), incident({ id: 'sos-2' })]}
+                onOpenQueue={() => undefined}
+            />,
+        );
+
+        expect(
+            screen.getByRole('region', { name: 'Unresolved emergency' }),
+        ).toHaveTextContent('+1 more');
+        expect(
+            screen.getByRole('button', { name: 'Open incidents (2)' }),
+        ).toBeInTheDocument();
+    });
+
+    it('renders nothing without unresolved incidents', () => {
+        const { container } = render(
+            <ActiveSosBanner incidents={[]} onOpenQueue={() => undefined} />,
+        );
+
+        expect(container).toBeEmptyDOMElement();
+    });
+});

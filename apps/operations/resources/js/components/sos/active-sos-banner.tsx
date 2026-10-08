@@ -1,14 +1,18 @@
-import { AlertTriangle, ArrowRight, Radio, Siren } from 'lucide-react';
+import { Siren } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button } from '@/components/ui';
 import type { SosIncidentViewModel } from '@/types/workspace';
-import { formatSosAge, humanizeSosValue } from './sos-helpers';
+import { describeSosStrip } from './sos-helpers';
 
 interface ActiveSosBannerProps {
     incidents: SosIncidentViewModel[];
     onOpenQueue: () => void;
 }
 
+/**
+ * One red line while any SOS is unresolved: what, who, where, age and state,
+ * with Open incident. It has no dismiss and no timeout; on narrow screens it
+ * stays pinned under the header.
+ */
 export function ActiveSosBanner({
     incidents,
     onOpenQueue,
@@ -24,12 +28,15 @@ export function ActiveSosBanner({
     );
     const previousSignatureRef = useRef<string | null>(null);
 
+    // Keeps the age current; the strip itself never hides on a timer.
     useEffect(() => {
         const timer = window.setInterval(() => setNow(Date.now()), 15_000);
 
         return () => window.clearInterval(timer);
     }, []);
 
+    // Announce only when the set of incidents or their states change, so the
+    // ticking age is not read out again and again.
     useEffect(() => {
         let announcementTimer: number | undefined;
 
@@ -48,7 +55,7 @@ export function ActiveSosBanner({
         const escalated = incidents.filter(
             (incident) => incident.status.value === 'escalated',
         ).length;
-        const nextAnnouncement = `${count} active emergency ${count === 1 ? 'incident' : 'incidents'} in the response queue.${escalated > 0 ? ` ${escalated} escalated.` : ''}`;
+        const nextAnnouncement = `${count} unresolved emergency ${count === 1 ? 'incident' : 'incidents'}.${escalated > 0 ? ` ${escalated} escalated.` : ''}`;
 
         if (previousSignatureRef.current !== incidentSignature) {
             announcementTimer = window.setTimeout(
@@ -70,14 +77,7 @@ export function ActiveSosBanner({
         return null;
     }
 
-    const oldest = [...incidents].sort(
-        (left, right) =>
-            new Date(left.received_at).getTime() -
-            new Date(right.received_at).getTime(),
-    )[0];
-    const escalatedCount = incidents.filter(
-        (incident) => incident.status.value === 'escalated',
-    ).length;
+    const strip = describeSosStrip(incidents, now);
 
     return (
         <>
@@ -90,60 +90,30 @@ export function ActiveSosBanner({
                 {announcement}
             </div>
             <section
-                className="border-b border-danger-strong/30 bg-danger-soft px-4 py-3 md:px-6"
-                aria-labelledby="active-sos-heading"
+                aria-label="Unresolved emergency"
+                className="z-20 flex min-h-11 items-center gap-3 bg-danger px-4 py-1.5 text-danger-contrast max-[839px]:sticky max-[839px]:top-[4.5rem] md:px-6"
             >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex min-w-0 items-start gap-3">
-                        <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-danger text-danger-contrast">
-                            <Siren className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <div className="min-w-0">
-                            <h2
-                                id="active-sos-heading"
-                                className="font-semibold text-danger-strong"
-                            >
-                                Active emergency response
-                            </h2>
-                            <p className="mt-0.5 text-sm leading-5 text-danger-strong/90">
-                                {incidents.length} unresolved{' '}
-                                {incidents.length === 1
-                                    ? 'incident'
-                                    : 'incidents'}{' '}
-                                · oldest {formatSosAge(oldest.received_at, now)}
-                                {escalatedCount > 0 &&
-                                    ` · ${escalatedCount} escalated`}
-                            </p>
-                            <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-danger-strong">
-                                <Radio
-                                    className="h-3.5 w-3.5"
-                                    aria-hidden="true"
-                                />
-                                Open the queue to review the latest alerts and
-                                respond.
-                            </p>
-                        </div>
-                    </div>
-                    <Button
-                        variant="danger"
-                        size="sm"
-                        onClick={onOpenQueue}
-                        className="min-h-11 w-full shrink-0 sm:w-auto"
-                    >
-                        <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-                        Open emergency queue
-                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Button>
-                </div>
-                <p className="sr-only">
-                    Categories present:{' '}
-                    {incidents
-                        .map((incident) =>
-                            humanizeSosValue(incident.category.value),
-                        )
-                        .join(', ')}
-                    .
+                <Siren className="size-5 shrink-0" aria-hidden="true" />
+                <p className="min-w-0 flex-1 text-sm leading-5">
+                    <span className="font-semibold">{strip.what}</span>
+                    {strip.detail && (
+                        <span className="hidden sm:inline">
+                            {' '}
+                            · {strip.detail}
+                        </span>
+                    )}{' '}
+                    · {strip.status}
+                    {strip.more > 0 && ` · +${strip.more} more`}
                 </p>
+                <button
+                    type="button"
+                    onClick={onOpenQueue}
+                    className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-white px-3 text-sm font-semibold text-danger-strong transition-colors hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-danger focus-visible:outline-none lg:min-h-9"
+                >
+                    {incidents.length === 1
+                        ? 'Open incident'
+                        : `Open incidents (${incidents.length})`}
+                </button>
             </section>
         </>
     );
