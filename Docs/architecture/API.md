@@ -411,8 +411,7 @@ Long-term project phase allocation, equipment reservation, and weekly shift cove
 | Method | Path | Permission | Purpose |
 | --- | --- | --- | --- |
 | POST | `/operations/project-plans` | `dispatch.create` | Create new multi-phase project plan draft |
-| POST | `/operations/project-plans/{projectPlan}/submit` | `dispatch.create` | Submit baseline project plan for independent review |
-| POST | `/operations/project-plans/{projectPlan}/decision` | `dispatch.approve_priority` | Approve or reject baseline project plan |
+| POST | `/operations/project-plans/{projectPlan}/confirm` | `dispatch.create`, `assignments.create`, `assignments.approve` | Confirm the baseline (no second approver; re-checks reservations under asset locks). Replaced `submit` and `decision` on 2026-10-08. |
 | POST | `/operations/project-plans/{projectPlan}/phases/{phase?}` | `dispatch.create` | Create or update operational project phase |
 | GET | `/operations/project-plans/{projectPlan}/phases/{phase}/allocation-preview/{allocation?}` | `dispatch.view_all` | Preview allocation conflicts and affected dispatches |
 | POST | `/operations/project-plans/{projectPlan}/phases/{phase}/allocations/{allocation?}` | `dispatch.create` | Reserve crane/equipment asset for phase timeline |

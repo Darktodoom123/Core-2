@@ -18,7 +18,6 @@ import type {
     ProjectShiftViewModel,
 } from '@/types/workspace';
 import type { PlanningEditor } from '../project-planning-workspace';
-import { ApprovalDecision } from './coverage';
 import {
     crewCount,
     Errors,
@@ -31,26 +30,14 @@ import {
     usePlanningMutation,
 } from './shared';
 
+// The stored `approved` status now means the manager confirmed the baseline.
+// Older `pending` and `rejected` plans just need confirming.
 export function PlanStatus({ plan }: { plan: ProjectPlanViewModel }) {
+    const confirmed = plan.status === 'approved';
+
     return (
-        <Badge
-            variant={
-                plan.status === 'approved'
-                    ? 'success'
-                    : plan.status === 'pending'
-                      ? 'warning'
-                      : plan.status === 'rejected'
-                        ? 'danger'
-                        : 'default'
-            }
-        >
-            {plan.status === 'pending'
-                ? 'Approval pending'
-                : plan.status === 'approved'
-                  ? 'Approved'
-                  : plan.status === 'rejected'
-                    ? 'Rejected'
-                    : 'Draft'}
+        <Badge variant={confirmed ? 'success' : 'default'}>
+            {confirmed ? 'Confirmed' : 'Not confirmed'}
         </Badge>
     );
 }
@@ -58,12 +45,14 @@ export function PhasePanel({
     plan,
     phase,
     canEdit,
+    canConfirm,
     onClose,
     edit,
 }: {
     plan: ProjectPlanViewModel;
     phase: ProjectPhaseViewModel;
     canEdit: boolean;
+    canConfirm: boolean;
     onClose: () => void;
     edit: (editor: PlanningEditor) => void;
 }) {
@@ -147,9 +136,7 @@ export function PhasePanel({
             <div className="space-y-5 p-5">
                 <section>
                     <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-semibold">
-                            Baseline approval
-                        </h3>
+                        <h3 className="text-sm font-semibold">Baseline</h3>
                         {canEdit && (
                             <Button
                                 size="sm"
@@ -175,38 +162,26 @@ export function PhasePanel({
                         </div>
                         <p className="mt-2 text-xs text-ink-soft">
                             Phase dates, role requirements, and asset
-                            reservations need independent approval. Crew changes
-                            within 24 hours need an exception decision.
+                            reservations make up the baseline. Changing them
+                            unconfirms it until you confirm it again.
                         </p>
-                        {plan.decision_reason && (
-                            <p className="mt-2 text-xs">
-                                Last decision: {plan.decision_reason}
-                            </p>
+                        {canConfirm && plan.status !== 'approved' && (
+                            <Button
+                                className="mt-3"
+                                size="sm"
+                                variant="primary"
+                                disabled={command.busy}
+                                onClick={() =>
+                                    command.send(
+                                        `/operations/project-plans/${plan.id}/confirm`,
+                                        { version: plan.version },
+                                    )
+                                }
+                            >
+                                <ShieldCheck className="size-4" />
+                                Confirm baseline
+                            </Button>
                         )}
-                        {canEdit &&
-                            ['draft', 'rejected'].includes(plan.status) && (
-                                <Button
-                                    className="mt-3"
-                                    size="sm"
-                                    variant="primary"
-                                    disabled={command.busy}
-                                    onClick={() =>
-                                        command.send(
-                                            `/operations/project-plans/${plan.id}/submit`,
-                                            { version: plan.version },
-                                        )
-                                    }
-                                >
-                                    <ShieldCheck className="size-4" />
-                                    Submit baseline
-                                </Button>
-                            )}
-                        {plan.status === 'pending' && !plan.can_decide && (
-                            <p className="mt-2 text-xs text-warning-strong">
-                                Awaiting another Operations approver.
-                            </p>
-                        )}
-                        {plan.can_decide && <ApprovalDecision plan={plan} />}
                         <Errors errors={command.errors} />
                     </div>
                 </section>
@@ -350,6 +325,7 @@ export function PhasePanel({
                                 phase={phase}
                                 shift={shift}
                                 canEdit={canEdit}
+                                canConfirm={canConfirm}
                                 edit={edit}
                             />
                         ))}
@@ -364,17 +340,21 @@ function ShiftCard({
     phase,
     shift,
     canEdit,
+    canConfirm,
     edit,
 }: {
     plan: ProjectPlanViewModel;
     phase: ProjectPhaseViewModel;
     shift: ProjectShiftViewModel;
     canEdit: boolean;
+    canConfirm: boolean;
     edit: (editor: PlanningEditor) => void;
 }) {
     const issues = shiftIssues(plan, phase, shift);
     const terminal =
         ['completed', 'cancelled'].includes(shift.status) || shift.archived;
+    // A locked shift's crew changes apply at once, so they need confirm rights.
+    const canChangeCrew = canEdit && !terminal && (!shift.locked || canConfirm);
 
     return (
         <article className="rounded-lg border border-line p-3">
@@ -399,11 +379,9 @@ function ShiftCard({
                         ? 'Archived'
                         : terminal
                           ? shift.status
-                          : shift.pending_roster
-                            ? 'Exception pending'
-                            : issues.length
-                              ? 'Action needed'
-                              : 'Coverage confirmed'}
+                          : issues.length
+                            ? 'Action needed'
+                            : 'Coverage confirmed'}
                 </Badge>
             </div>
             <div className="mt-2 flex flex-wrap gap-1">
@@ -434,7 +412,7 @@ function ShiftCard({
                 </ul>
             )}
             <div className="mt-3 flex flex-wrap gap-2">
-                {canEdit && !terminal && (
+                {canChangeCrew && (
                     <Button
                         size="sm"
                         variant="primary"
@@ -460,7 +438,6 @@ function ShiftCard({
                     </Link>
                 )}
             </div>
-            {shift.can_decide && <ApprovalDecision plan={plan} shift={shift} />}
         </article>
     );
 }

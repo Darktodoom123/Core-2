@@ -33,6 +33,7 @@ function fixture(): ProjectPlanningViewModel {
         last_page: 1,
         total: 1,
         can_edit: true,
+        can_confirm: true,
         as_of: '2026-09-01T00:00:00Z',
         projects: [
             {
@@ -44,8 +45,7 @@ function fixture(): ProjectPlanningViewModel {
                 status: 'approved',
                 version: 4,
                 approved_version: 3,
-                decision_reason: null,
-                can_decide: false,
+                approved_at: '2026-08-30T00:00:00Z',
                 phases: [
                     {
                         id: 1,
@@ -79,9 +79,6 @@ function fixture(): ProjectPlanningViewModel {
                                 locked: false,
                                 confirmed_plan_version: null,
                                 personnel: [],
-                                pending_roster: null,
-                                reason: null,
-                                can_decide: false,
                             },
                         ],
                     },
@@ -268,7 +265,7 @@ describe('project planning workflow', () => {
             json: async () => ({
                 conflicts: [],
                 affected_shifts: [{ id: 1, reference: 'DSP-1' }],
-                approval: 'Independent approval required.',
+                consequence: 'Confirm it again.',
             }),
         } as Response);
         render(
@@ -305,6 +302,126 @@ describe('project planning workflow', () => {
             }),
         ).not.toBeInTheDocument();
         expect(post).not.toHaveBeenCalled();
+    });
+
+    it('lets the manager confirm a draft baseline with no approval step or wording', () => {
+        const data = fixture();
+        data.projects[0].status = 'draft';
+        data.projects[0].approved_version = null;
+        render(
+            <DispatchWorkspace
+                planning={data}
+                assets={[]}
+                dispatches={<div>Daily jobs</div>}
+            />,
+        );
+        const panel = screen.getByRole('dialog', {
+            name: 'Lifting phase details',
+        });
+
+        expect(within(panel).getByText('Not confirmed')).toBeInTheDocument();
+        expect(within(panel).queryByText(/approv/i)).not.toBeInTheDocument();
+        fireEvent.click(
+            within(panel).getByRole('button', { name: 'Confirm baseline' }),
+        );
+        expect(post).toHaveBeenCalledWith(
+            '/operations/project-plans/1/confirm',
+            { version: 4 },
+            expect.any(Object),
+        );
+    });
+
+    it('shows a confirmed baseline without a confirm action, and hides it from users who cannot confirm', () => {
+        const confirmed = render(
+            <DispatchWorkspace
+                planning={fixture()}
+                assets={[]}
+                dispatches={<div>Daily jobs</div>}
+            />,
+        );
+        const panel = screen.getByRole('dialog', {
+            name: 'Lifting phase details',
+        });
+        expect(within(panel).getByText('Confirmed')).toBeInTheDocument();
+        expect(
+            within(panel).queryByRole('button', { name: 'Confirm baseline' }),
+        ).not.toBeInTheDocument();
+        confirmed.unmount();
+
+        const data = fixture();
+        data.projects[0].status = 'draft';
+        data.can_confirm = false;
+        render(
+            <DispatchWorkspace
+                planning={data}
+                assets={[]}
+                dispatches={<div>Daily jobs</div>}
+            />,
+        );
+        expect(
+            screen.queryByRole('button', { name: 'Confirm baseline' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('saves a locked-shift crew change straight away with a reason', async () => {
+        const data = fixture();
+        data.projects[0].phases[0].shifts[0].locked = true;
+        render(
+            <DispatchWorkspace
+                planning={data}
+                assets={[]}
+                dispatches={<div>Daily jobs</div>}
+            />,
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Fill crew coverage' }),
+        );
+        const dialog = screen.getByRole('dialog', {
+            name: /Fill crew coverage/,
+        });
+        fireEvent.click(
+            await within(dialog).findByRole('button', { name: 'Assign' }),
+        );
+        fireEvent.change(within(dialog).getByLabelText('Crew change reason'), {
+            target: { value: 'Operator called in sick' },
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', {
+                name: 'Review crew coverage change',
+            }),
+        );
+        expect(
+            within(dialog).getByText(
+                '24-hour lock: this change applies as soon as you save it, and the reason is recorded.',
+            ),
+        ).toBeInTheDocument();
+        expect(within(dialog).queryByText(/approv/i)).not.toBeInTheDocument();
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Save crew change' }),
+        );
+        expect(post).toHaveBeenCalledWith(
+            '/operations/project-plans/1/shifts/1/roster',
+            expect.objectContaining({ reason: 'Operator called in sick' }),
+            expect.any(Object),
+        );
+    });
+
+    it('asks for baseline confirmation and crew reconfirmation without approval wording', () => {
+        const plan = fixture().projects[0],
+            phase = plan.phases[0],
+            shift = phase.shifts[0];
+        expect(shiftIssues(plan, phase, shift)).toContain(
+            'Reconfirm crew against the current baseline',
+        );
+        plan.status = 'draft';
+        expect(shiftIssues(plan, phase, shift)).toContain(
+            'Confirm the baseline',
+        );
+        expect(
+            shiftIssues(plan, phase, shift).some((issue) =>
+                /approv/i.test(issue),
+            ),
+        ).toBe(false);
     });
 
     it('shows maintenance and rejected personnel as actionable coverage gaps', () => {

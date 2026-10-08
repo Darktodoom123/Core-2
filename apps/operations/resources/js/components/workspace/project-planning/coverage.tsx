@@ -397,8 +397,8 @@ export function CoverageForm({
                         </p>
                         <p className="mt-2">
                             {shift.locked
-                                ? '24-hour lock: the current crew remains in place until another approver accepts this exception.'
-                                : 'This crew will be confirmed under the approved baseline. Current eligibility is checked again when saving.'}
+                                ? '24-hour lock: this change applies as soon as you save it, and the reason is recorded.'
+                                : 'This crew will be confirmed against the current baseline. Current eligibility is checked again when saving.'}
                         </p>
                     </section>
                 )}
@@ -412,100 +412,17 @@ export function CoverageForm({
                     >
                         {review
                             ? shift.locked
-                                ? 'Request exception approval'
+                                ? 'Save crew change'
                                 : 'Confirm crew'
                             : 'Review crew coverage change'}
                     </Button>
                 </div>
                 {plan.status !== 'approved' && (
                     <p className="mt-2 text-right text-xs text-warning-strong">
-                        Approve the baseline before assigning the crew.
+                        Confirm the baseline before assigning the crew.
                     </p>
                 )}
             </form>
         </Dialog>
-    );
-}
-
-export function ApprovalDecision({
-    plan,
-    shift,
-}: {
-    plan: ProjectPlanViewModel;
-    shift?: ProjectShiftViewModel;
-}) {
-    const command = usePlanningMutation();
-    const [reason, setReason] = useState('');
-    const [decision, setDecision] = useState<'approved' | 'rejected'>(
-        'approved',
-    );
-
-    return (
-        <form
-            className="mt-3 space-y-3 border-t border-line pt-3"
-            onSubmit={(e) => {
-                e.preventDefault();
-                command.send(
-                    `/operations/project-plans/${plan.id}${shift ? `/shifts/${shift.id}` : ''}/decision`,
-                    {
-                        version: plan.version,
-                        ...(shift ? { shift_version: shift.version } : {}),
-                        decision,
-                        reason,
-                    },
-                );
-            }}
-        >
-            {shift && (
-                <div className="text-xs text-ink-soft">
-                    <p>
-                        <strong>Current crew:</strong>{' '}
-                        {shift.personnel.map((p) => p.name).join(', ') ||
-                            'None'}
-                    </p>
-                    <p className="mt-1">
-                        <strong>Proposed crew:</strong>{' '}
-                        {shift.pending_roster
-                            ?.map(
-                                (p) =>
-                                    `${p.name ?? `Worker #${p.user_id}`} (${roleLabels[p.assignment_type]})`,
-                            )
-                            .join(', ') || 'None'}
-                    </p>
-                    <p className="mt-1">
-                        <strong>Requested reason:</strong> {shift.reason}
-                    </p>
-                </div>
-            )}
-            <Field label="Approval decision note">
-                <Textarea
-                    required
-                    maxLength={2000}
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                />
-            </Field>
-            <Errors errors={command.errors} />
-            <div className="flex gap-2">
-                <Button
-                    type="submit"
-                    size="sm"
-                    variant="primary"
-                    disabled={command.busy}
-                    onClick={() => setDecision('approved')}
-                >
-                    Approve {shift ? 'exception' : 'baseline'}
-                </Button>
-                <Button
-                    type="submit"
-                    size="sm"
-                    variant="danger"
-                    disabled={command.busy}
-                    onClick={() => setDecision('rejected')}
-                >
-                    Reject
-                </Button>
-            </div>
-        </form>
     );
 }

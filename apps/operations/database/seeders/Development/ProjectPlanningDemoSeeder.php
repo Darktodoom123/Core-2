@@ -27,7 +27,6 @@ final class ProjectPlanningDemoSeeder extends Seeder
         $this->call(RolePermissionSeeder::class);
         DB::transaction(function (): void {
             $manager = $this->existingOrSeededRoleUser(RoleName::OperationsManager, 'demo.planner', 'Demo Project Coordinator');
-            $approver = $this->existingOrSeededRoleUser(RoleName::SystemAdministrator, 'demo.approver', 'Demo Operations Approver');
             $operators = [$this->user('demo.operator.a', 'Alex Reyes', RoleName::CraneOperator->value), $this->user('demo.operator.b', 'Sam Cruz', RoleName::CraneOperator->value)];
             $drivers = [$this->user('demo.driver.a', 'Jordan Santos', RoleName::CraneOperator->value), $this->user('demo.driver.b', 'Casey Mendoza', RoleName::CraneOperator->value), $this->user('demo.driver.c', 'Taylor Ramos', RoleName::CraneOperator->value), $this->user('demo.driver.d', 'Morgan Garcia', RoleName::CraneOperator->value)];
             foreach ([...$operators, ...$drivers] as $person) {
@@ -52,9 +51,7 @@ final class ProjectPlanningDemoSeeder extends Seeder
                 $shifts->generate($manager, $plan->refresh(), $phase->id, ['version' => $plan->version, 'starts_at' => $start->copy()->addHours($hour), 'ends_at' => $start->copy()->addHours($hour + 8), 'days' => 7]);
             }
             $plan->refresh();
-            $plans->submit($manager, $plan, $plan->version);
-            $plan->refresh();
-            $plans->decide($approver, $plan, $plan->version, 'approved', 'Demo baseline independently reviewed.');
+            $plans->confirm($manager, $plan, $plan->version);
             foreach ($phase->shifts()->with('job')->get() as $shift) {
                 $day = (int) $start->diffInDays($shift->job->scheduled_start->copy()->startOfDay());
                 if ($day === 2) {

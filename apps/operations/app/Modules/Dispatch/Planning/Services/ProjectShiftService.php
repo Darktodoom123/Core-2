@@ -4,9 +4,7 @@ namespace App\Modules\Dispatch\Planning\Services;
 
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Actions\CreateManualDispatchHandoff;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
-use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Models\ProjectPlan;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
@@ -17,7 +15,6 @@ use App\Shared\Assets\Data\AssetUsageSource;
 use App\Shared\Assets\Enums\AssetUsageType;
 use App\Shared\Assets\Services\OperationalAssetAvailability;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class ProjectShiftService
@@ -82,13 +79,13 @@ final class ProjectShiftService
         }
         foreach ($counts as $role => $count) {
             if ($count > ($shift->phase->coverage[$role] ?? 0)) {
-                throw ValidationException::withMessages(['personnel' => 'Crew exceeds the approved role coverage. Update the baseline first.']);
+                throw ValidationException::withMessages(['personnel' => 'Crew exceeds the baseline role coverage. Update the baseline first.']);
             }
         }
         if (! in_array($job->status, [DispatchStatus::Draft, DispatchStatus::PendingApproval, DispatchStatus::Scheduled], true)) {
             foreach ($shift->phase->coverage as $role => $required) {
                 if (($counts[$role] ?? 0) < $required) {
-                    throw ValidationException::withMessages(['personnel' => 'An active shift must retain its complete approved crew coverage.']);
+                    throw ValidationException::withMessages(['personnel' => 'An active shift must keep its complete crew coverage.']);
                 }
             }
         }
@@ -100,41 +97,21 @@ final class ProjectShiftService
         $this->plans->change($actor, $plan, (int) $data['version'], 'project_plan.coverage_changed', function (ProjectPlan $locked) use ($actor, $shiftId, $data) {
             $shift = $this->lockedShift($locked, $shiftId, (int) $data['shift_version']);
             if ($locked->status !== 'approved') {
-                throw ValidationException::withMessages(['plan' => 'Approve the baseline before confirming named crews.']);
+                throw ValidationException::withMessages(['plan' => 'Confirm the baseline before naming shift crews.']);
             }
+            // Inside 24 hours, or once the shift is active, a crew change used to
+            // wait for a second approver. It now applies at once, needs the same
+            // permission that approval needed, and its reason is audited.
+            $isLocked = $shift->job->scheduled_start->lte(now()->addDay())
+                || ! in_array($shift->job->status, [DispatchStatus::Draft, DispatchStatus::PendingApproval, DispatchStatus::Scheduled], true);
+            abort_if($isLocked && ! PlanningAccess::confirm($actor), 403);
             $roster = $this->rosterData($data);
             $this->validateRoster($shift, $roster);
-            if ($shift->job->scheduled_start->lte(now()->addDay())
-                || ! in_array($shift->job->status, [DispatchStatus::Draft, DispatchStatus::PendingApproval, DispatchStatus::Scheduled], true)) {
-                $shift->update(['pending_roster' => $roster, 'requested_by' => $actor->id, 'reason' => $data['reason'], 'version' => $shift->version + 1]);
-                $this->audit->handle($actor, $shift, 'project_shift.exception_requested', null, ['personnel' => $roster], $data['reason']);
-            } else {
-                $this->applyRoster($actor, $shift, $roster, (int) $locked->approved_by);
+            $this->applyRoster($actor, $shift, $roster, $isLocked ? $actor->id : (int) $locked->approved_by, (string) $data['reason']);
+            if ($isLocked) {
+                $this->audit->handle($actor, $shift, 'project_shift.locked_change_applied', null, ['personnel' => $roster], (string) $data['reason']);
             }
         }, false);
-    }
-
-    /** @param array<string, mixed> $data */
-    public function decide(User $actor, ProjectPlan $plan, int $shiftId, array $data): void
-    {
-        abort_unless(PlanningAccess::approve($actor), 403);
-        DB::transaction(function () use ($actor, $plan, $shiftId, $data) {
-            $locked = ProjectPlan::query()->lockForUpdate()->findOrFail($plan->id);
-            $this->plans->assertVersion($locked, (int) $data['version']);
-            $shift = $this->lockedShift($locked, $shiftId, (int) $data['shift_version']);
-            abort_if($shift->requested_by === $actor->id, 403);
-            if ($shift->pending_roster === null || $locked->status !== 'approved') {
-                throw ValidationException::withMessages(['shift' => 'A pending crew change and an approved baseline are required.']);
-            }
-            if ($data['decision'] === 'approved') {
-                $this->validateRoster($shift, $shift->pending_roster);
-                $this->applyRoster($actor, $shift, $shift->pending_roster, $actor->id);
-            } else {
-                $shift->update(['pending_roster' => null, 'requested_by' => null, 'version' => $shift->version + 1]);
-            }
-            $locked->increment('version');
-            $this->audit->handle($actor, $shift, 'project_shift.exception_'.$data['decision'], null, null, $data['reason']);
-        });
     }
 
     private function lockedShift(ProjectPlan $plan, int $id, int $version): ProjectShift
@@ -178,7 +155,7 @@ final class ProjectShiftService
     }
 
     /** @param list<array{user_id:int,assignment_type:string}> $roster */
-    private function applyRoster(User $actor, ProjectShift $shift, array $roster, int $approverId): void
+    private function applyRoster(User $actor, ProjectShift $shift, array $roster, int $approverId, string $reason): void
     {
         $job = $shift->job;
         $phase = $shift->phase;
@@ -208,14 +185,8 @@ final class ProjectShiftService
         foreach ($assets as $asset) {
             $job->assetAssignments()->firstOrCreate(['operational_asset_id' => $asset->id, 'active_until' => null], ['assignment_type' => $asset->kind, 'assigned_by' => $actor->id, 'approved_by' => $approverId, 'active_from' => $job->scheduled_start]);
         }
-        ApprovalRequest::query()->create([
-            'subject_type' => $job->getMorphClass(), 'subject_id' => $job->id, 'kind' => 'assignment_override',
-            'requested_changes' => ['project_plan_id' => $plan->id, 'baseline_version' => $plan->approved_version, 'personnel' => $roster],
-            'status' => ApprovalStatus::Approved, 'requested_by' => $shift->requested_by ?? $plan->submitted_by,
-            'decided_by' => $approverId, 'decided_at' => now(), 'reason' => 'Covered by approved project baseline or independent shift exception.',
-        ]);
         $shift->update(['pending_roster' => null, 'requested_by' => null, 'confirmed_plan_version' => $plan->approved_version, 'version' => $shift->version + 1]);
         $job->increment('version');
-        $this->audit->handle($actor, $job, 'project_shift.coverage_confirmed', ['personnel' => $before], ['personnel' => $roster, 'project_plan_id' => $plan->id, 'baseline_version' => $plan->approved_version]);
+        $this->audit->handle($actor, $job, 'project_shift.coverage_confirmed', ['personnel' => $before], ['personnel' => $roster, 'project_plan_id' => $plan->id, 'baseline_version' => $plan->approved_version], $reason);
     }
 }

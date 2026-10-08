@@ -95,7 +95,7 @@ final class ProjectPlanService
     }
 
     /** @param array<string, mixed> $data
-     * @return array{conflicts:list<string>,affected_shifts:list<array{id:int,reference:string}>,approval:string}
+     * @return array{conflicts:list<string>,affected_shifts:list<array{id:int,reference:string}>,consequence:string}
      */
     public function allocationPreview(ProjectPhase $phase, array $data, ?int $id = null): array
     {
@@ -136,7 +136,7 @@ final class ProjectPlanService
             }
         }
 
-        return ['conflicts' => array_values(array_unique($conflicts)), 'affected_shifts' => $affected, 'approval' => 'This changes the baseline. Independent approval and crew reconfirmation are required before affected shifts can dispatch.'];
+        return ['conflicts' => array_values(array_unique($conflicts)), 'affected_shifts' => $affected, 'consequence' => 'This changes the baseline. Confirm it again and reconfirm crews before affected shifts can dispatch.'];
     }
 
     /** @param array<string, mixed> $data */
@@ -159,44 +159,40 @@ final class ProjectPlanService
         });
     }
 
-    public function submit(User $actor, ProjectPlan $plan, int $version): void
+    /**
+     * The manager confirms the baseline themselves. This is a deliberate save,
+     * not an approval: it re-checks every reservation under asset locks and
+     * records who confirmed it. Editing a phase or allocation returns it to draft.
+     */
+    public function confirm(User $actor, ProjectPlan $plan, int $version): void
     {
-        $this->change($actor, $plan, $version, 'project_plan.submitted', function (ProjectPlan $locked) use ($actor) {
-            if (! $locked->phases()->exists()) {
-                throw ValidationException::withMessages(['plan' => 'Add at least one phase before submitting the baseline.']);
-            }
-            $locked->status = 'pending';
-            $locked->submitted_by = $actor->id;
-            $locked->approved_version = null;
-        }, false);
-    }
-
-    public function decide(User $actor, ProjectPlan $plan, int $version, string $decision, string $reason): void
-    {
-        abort_unless(PlanningAccess::approve($actor), 403);
-        DB::transaction(function () use ($actor, $plan, $version, $decision, $reason) {
+        abort_unless(PlanningAccess::confirm($actor), 403);
+        DB::transaction(function () use ($actor, $plan, $version) {
             $locked = ProjectPlan::query()->lockForUpdate()->findOrFail($plan->id);
             $this->assertVersion($locked, $version);
-            abort_if(in_array($actor->id, [$locked->created_by, $locked->submitted_by], true), 403);
-            if ($locked->status !== 'pending') {
-                throw ValidationException::withMessages(['plan' => 'Only a submitted baseline can be decided.']);
+            if ($locked->status === 'approved') {
+                throw ValidationException::withMessages(['plan' => 'This baseline is already confirmed.']);
             }
-            // Re-evaluate reservations at decision time; previews are advisory.
-            if ($decision === 'approved') {
-                $phases = $locked->phases()->with('allocations')->get();
-                $this->availability->lockAssetsForUpdate($phases->flatMap(fn ($p) => $p->allocations->pluck('operational_asset_id'))->all());
-                foreach ($phases as $phase) {
-                    foreach ($phase->allocations as $allocation) {
-                        $preview = $this->allocationPreview($phase, $allocation->toArray(), $allocation->id);
-                        if ($preview['conflicts'] !== []) {
-                            throw ValidationException::withMessages(['plan' => $preview['conflicts']]);
-                        }
+            $phases = $locked->phases()->with('allocations')->get();
+            if ($phases->isEmpty()) {
+                throw ValidationException::withMessages(['plan' => 'Add at least one phase before confirming the baseline.']);
+            }
+            // Previews are advisory; re-check every reservation at confirmation.
+            $this->availability->lockAssetsForUpdate($phases->flatMap(fn ($p) => $p->allocations->pluck('operational_asset_id'))->all());
+            foreach ($phases as $phase) {
+                foreach ($phase->allocations as $allocation) {
+                    $preview = $this->allocationPreview($phase, $allocation->toArray(), $allocation->id);
+                    if ($preview['conflicts'] !== []) {
+                        throw ValidationException::withMessages(['plan' => $preview['conflicts']]);
                     }
                 }
             }
             $before = $locked->toArray();
-            $locked->update(['status' => $decision, 'version' => $version + 1, 'approved_version' => $decision === 'approved' ? $version + 1 : null, 'approved_by' => $decision === 'approved' ? $actor->id : null, 'approved_at' => $decision === 'approved' ? now() : null, 'decision_reason' => $reason]);
-            $this->audit->handle($actor, $locked, 'project_plan.'.$decision, $before, $locked->toArray(), $reason);
+            $locked->update([
+                'status' => 'approved', 'version' => $version + 1, 'approved_version' => $version + 1,
+                'approved_by' => $actor->id, 'approved_at' => now(), 'submitted_by' => $actor->id, 'decision_reason' => null,
+            ]);
+            $this->audit->handle($actor, $locked, 'project_plan.confirmed', $before, $locked->toArray());
         });
     }
 }

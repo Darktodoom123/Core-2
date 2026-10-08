@@ -12,8 +12,8 @@ final class PlanningRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && (in_array($this->planningAction(), ['decision', 'shift-decision'], true)
-            ? PlanningAccess::approve($user) : PlanningAccess::edit($user));
+        return $user !== null && ($this->planningAction() === 'confirm'
+            ? PlanningAccess::confirm($user) : PlanningAccess::edit($user));
     }
 
     private function planningAction(): string
@@ -21,7 +21,6 @@ final class PlanningRequest extends FormRequest
         return match ($this->route()->getActionMethod()) {
             'store' => 'create',
             'preview' => 'allocation',
-            'shiftDecision' => 'shift-decision',
             default => $this->route()->getActionMethod(),
         };
     }
@@ -31,7 +30,6 @@ final class PlanningRequest extends FormRequest
     {
         $version = ['version' => ['required', 'integer', 'min:1']];
         $window = ['starts_at' => ['required', 'date'], 'ends_at' => ['required', 'date', 'after:starts_at']];
-        $decision = ['decision' => ['required', Rule::in(['approved', 'rejected'])], 'reason' => ['required', 'string', 'max:2000']];
 
         return match ($this->planningAction()) {
             'create' => ['name' => ['required', 'string', 'max:255'], 'source_reference' => ['required', 'string', 'max:150', 'unique:dispatch_project_plans'], 'client' => ['required', 'string', 'max:255'], 'site' => ['required', 'string', 'max:255']],
@@ -39,8 +37,6 @@ final class PlanningRequest extends FormRequest
             'allocation' => [...$version, ...$window, 'operational_asset_id' => ['required', 'integer', 'exists:operational_assets,id'], 'kind' => ['required', Rule::in(['reservation', 'maintenance'])], 'notes' => ['nullable', 'string', 'max:2000']],
             'shifts' => [...$version, ...$window, 'days' => ['required', 'integer', 'between:1,7']],
             'roster' => [...$version, 'shift_version' => ['required', 'integer', 'min:1'], 'personnel' => ['present', 'array', 'max:150'], 'personnel.*' => ['array:user_id,assignment_type'], 'personnel.*.user_id' => ['required', 'integer', 'distinct', 'exists:users,id'], 'personnel.*.assignment_type' => ['required', Rule::in(['driver', 'crane_operator'])], 'reason' => ['required', 'string', 'max:2000']],
-            'decision' => [...$version, ...$decision],
-            'shift-decision' => [...$version, ...$decision, 'shift_version' => ['required', 'integer', 'min:1']],
             default => $version,
         };
     }

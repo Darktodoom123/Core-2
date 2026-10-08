@@ -218,9 +218,10 @@ export function PhaseForm({
                                 (sum, item) => sum + item.shifts.length,
                                 0,
                             )}{' '}
-                            linked shifts will require crew reconfirmation after
-                            independent baseline approval. Existing allocations
-                            and shifts must fit within the phase dates.
+                            linked shifts will need their crews reconfirmed
+                            after you confirm the baseline again. Existing
+                            allocations and shifts must fit within the phase
+                            dates.
                         </p>
                     </div>
                 )}
@@ -245,7 +246,7 @@ export function PhaseForm({
 type AllocationPreview = {
     conflicts: string[];
     affected_shifts: Array<{ id: number; reference: string }>;
-    approval: string;
+    consequence: string;
 };
 export function AllocationForm({
     plan,
@@ -328,7 +329,7 @@ export function AllocationForm({
                     ? `Edit ${allocation.code} resource coverage`
                     : 'Reserve an asset for this phase'
             }
-            description="Record an asset reservation or maintenance window. Review affected shifts, conflicts, and approval consequences before saving."
+            description="Record an asset reservation or maintenance window. Review affected shifts, conflicts, and the effect on the baseline before saving."
             onClose={onClose}
         >
             <form
@@ -449,7 +450,7 @@ export function AllocationForm({
                                 No conflicting bookings found.
                             </p>
                         )}
-                        <p className="mt-2">{preview.approval}</p>
+                        <p className="mt-2">{preview.consequence}</p>
                         <details className="mt-2">
                             <summary className="cursor-pointer font-medium">
                                 {preview.affected_shifts.length} affected

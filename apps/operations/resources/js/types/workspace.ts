@@ -1306,6 +1306,7 @@ export interface ProjectPlanningViewModel {
     last_page: number;
     total: number;
     can_edit: boolean;
+    can_confirm: boolean;
     as_of: string;
 }
 
@@ -1318,8 +1319,7 @@ export interface ProjectPlanViewModel {
     status: 'draft' | 'pending' | 'approved' | 'rejected';
     version: number;
     approved_version: number | null;
-    decision_reason: string | null;
-    can_decide: boolean;
+    approved_at: string | null;
     phases: ProjectPhaseViewModel[];
 }
 
@@ -1361,13 +1361,6 @@ export interface ProjectShiftViewModel {
         assignment_type: 'driver' | 'crane_operator';
         response: string;
     }>;
-    pending_roster: Array<{
-        name?: string;
-        user_id: number;
-        assignment_type: 'driver' | 'crane_operator';
-    }> | null;
-    reason: string | null;
-    can_decide: boolean;
 }
 
 export interface AssignmentScheduleConflictViewModel {

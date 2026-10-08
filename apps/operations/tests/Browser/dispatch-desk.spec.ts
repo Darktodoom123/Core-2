@@ -197,6 +197,9 @@ test('legacy coverage links open operational coverage and restore the selected s
     await expect(
         panel.getByText('Shift coverage', { exact: true }),
     ).toBeVisible();
+    // The manager confirmed the seeded baseline; no second approver exists.
+    await expect(panel.getByText('Confirmed', { exact: true })).toBeVisible();
+    await expect(panel.getByText(/approv/i)).toHaveCount(0);
     const open = panel
         .getByRole('link', { name: 'Open dispatch', exact: true })
         .first();
@@ -219,6 +222,7 @@ test('legacy coverage links open operational coverage and restore the selected s
             exact: true,
         }),
     ).toBeVisible();
+    await expect(page.locator('main').getByText(/approv/i)).toHaveCount(0);
     await page
         .getByRole('link', { name: 'Return to resource coverage', exact: true })
         .click();

@@ -129,11 +129,11 @@ Dispatches and Project plans are adjacent views in the existing Dispatch workspa
 
 ### Phase panel
 
-Baseline approval, asset allocations, and weekly crew coverage are grouped into readable sections. The native modal establishes keyboard focus containment and Escape handling; closing the panel restores focus to its connected trigger. Nested editors retain a separate modal focus boundary.
+Baseline status and **Confirm baseline**, asset allocations, and weekly crew coverage are grouped into readable sections. The native modal establishes keyboard focus containment and Escape handling; closing the panel restores focus to its connected trigger. Nested editors retain a separate modal focus boundary.
 
 ### Coverage editor
 
-Operators and drivers appear as requirement selectors above selected crew and eligible candidates. Counts compare selected people to required coverage. Switching roles immediately hides candidates belonging to the previous request. Loading and empty states occupy the candidate region. Recorded commitments are inspectable, and crew changes show the proposed change and approval consequence before confirmation.
+Operators and drivers appear as requirement selectors above selected crew and eligible candidates. Counts compare selected people to required coverage. Switching roles immediately hides candidates belonging to the previous request. Loading and empty states occupy the candidate region. Recorded commitments are inspectable, and crew changes show the proposed change before saving. A change inside the 24-hour lock applies as soon as it is saved, and the screen says so.
 
 ### Timeline and previews
 

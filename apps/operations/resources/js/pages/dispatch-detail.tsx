@@ -291,8 +291,9 @@ export default function DispatchDetail({
                                 </p>
                                 <p className="mt-1 text-sm text-ink-soft">
                                     This Core 2 record manages operational
-                                    resource coverage. Baseline approval and the
-                                    24-hour confirmation lock still apply.
+                                    resource coverage. Change its crew there;
+                                    the confirmed baseline must cover it before
+                                    it can dispatch.
                                 </p>
                             </div>
                             <Link

@@ -192,11 +192,7 @@ export function shiftIssues(
     const issues: string[] = [];
 
     if (plan.status !== 'approved') {
-        issues.push('Baseline approval required');
-    }
-
-    if (shift.pending_roster) {
-        issues.push('Crew exception awaiting approval');
+        issues.push('Confirm the baseline');
     }
 
     for (const role of roles) {
@@ -238,7 +234,7 @@ export function shiftIssues(
         plan.status === 'approved' &&
         shift.confirmed_plan_version !== plan.approved_version
     ) {
-        issues.push('Reconfirm crew against the approved baseline');
+        issues.push('Reconfirm crew against the current baseline');
     }
 
     return issues;

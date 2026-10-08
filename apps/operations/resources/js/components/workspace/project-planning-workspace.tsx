@@ -115,7 +115,7 @@ export function DispatchWorkspace({
  *
  * The API still calls this payload a project plan for compatibility with the
  * existing planning endpoints. The UI deliberately describes what Core 2
- * owns: dates, reservations, shifts, crew coverage, and the approval trail.
+ * owns: dates, reservations, shifts, crew coverage, and the confirmation trail.
  */
 export function ResourceCoverageWorkspace({
     planning,
@@ -724,6 +724,7 @@ function ProjectPlans({
                     plan={selectedPlan}
                     phase={selectedPhase}
                     canEdit={planning.can_edit}
+                    canConfirm={planning.can_confirm}
                     onClose={() => {
                         setPhaseId(null);
                         updateContext({ phase: null });

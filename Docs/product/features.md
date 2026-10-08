@@ -25,7 +25,7 @@ Core Transaction 2 delivers the complete operational backbone for heavy equipmen
   - Shared Day, Week, and Month multi-scale schedule calendar boards with conflict detection.
 - **Long-Term Project Plans in Dispatch**:
   - Expandable multi-phase timelines with equipment reservations, maintenance windows, and linked weekly shift dispatches.
-  - Role coverage planning, independent baseline approval, and approval of crew exceptions within the 24-hour lock.
+  - Role coverage planning, a manager-confirmed baseline (no second approver), and crew changes within the 24-hour lock that apply at once with a recorded reason.
   - Reviewed allocation changes and preserved project context when opening dispatch detail.
 - **Canonical Dispatch Lifecycle Progression**:
   - Forward-only state progression: `draft` -> `scheduled` -> `dispatched` -> `en_route` -> `arrived` -> `working` -> `completed` / `cancelled`. Dispatch activation needs no approval. Crew acceptance is recorded on each crew member's assignment. `pending_approval` and `accepted` remain only for jobs that reached them under the old flow.

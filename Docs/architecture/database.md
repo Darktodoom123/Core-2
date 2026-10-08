@@ -137,7 +137,7 @@ collision behavior.
 
 ### Dispatch Project Planning tables (`app/Modules/Dispatch/Planning`)
 
-- `project_plans`: unique reference, project title, client, site location, timeline bounds, baseline approval status (`draft`, `submitted`, `approved`, `rejected`), version, creator, and approver.
+- `project_plans`: unique reference, project title, client, site location, timeline bounds, baseline status (`draft`, or `approved` meaning confirmed by the manager; older `pending` and `rejected` rows read as not confirmed), version, creator, and confirmer (`approved_by`, `approved_at`). Shift `pending_roster` is no longer written; locked-shift crew changes apply at once.
 - `project_plan_phases`: parent project plan, phase name, start/end dates, required operators and drivers per shift.
 - `project_plan_allocations`: phase equipment reservations, asset ID, timeline window, allocation type, and maintenance collision protection.
 - `project_plan_shifts`: linked dispatch job, phase, shift date/times, confirmed crew roster, and 24-hour exception approval status.

@@ -5,6 +5,7 @@ namespace App\Modules\Dispatch\Planning\Models;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $created_by
  * @property int|null $submitted_by
  * @property int|null $approved_by
+ * @property Carbon|null $approved_at
  * @property string $name
  * @property string $source_reference
  * @property string $client

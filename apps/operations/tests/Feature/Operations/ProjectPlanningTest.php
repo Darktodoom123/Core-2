@@ -3,12 +3,14 @@
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
 use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Models\ProjectPlan;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dispatch\Planning\Queries\ProjectPlanningQuery;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftReadiness;
 use App\Modules\Dispatch\Services\DispatchV2CommandService;
+use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Data\AssetUsageRequest;
@@ -26,8 +28,6 @@ beforeEach(function () {
     $this->seed(RolePermissionSeeder::class);
     $this->manager = User::factory()->create();
     $this->manager->assignRole(RoleName::OperationsManager->value);
-    $this->approver = User::factory()->create();
-    $this->approver->assignRole(RoleName::OperationsManager->value);
     $this->asset = OperationalAsset::query()->create(['code' => 'PLAN-CR-1', 'name' => 'Site crane', 'kind' => 'crane', 'status' => AssetStatus::Available]);
     clearDispatchAsset($this->asset);
     $this->start = now()->addDays(7)->startOfDay();
@@ -63,14 +63,61 @@ it('reserves a crane across three months and blocks other usage', function () {
     expect($assessment->allowed())->toBeFalse();
 });
 
-it('requires independent baseline approval and rejects stale edits', function () {
+it('lets the creator confirm their own baseline with no second person', function () {
     $plan = planningProject($this);
-    $this->post("/operations/project-plans/{$plan->id}/submit", ['version' => $plan->version])->assertRedirect();
+    $version = $plan->version;
+
+    $this->post("/operations/project-plans/{$plan->id}/confirm", ['version' => $version])->assertRedirect()->assertSessionHasNoErrors();
+
     $plan->refresh();
-    $this->post("/operations/project-plans/{$plan->id}/decision", ['version' => $plan->version, 'decision' => 'approved', 'reason' => 'Reviewed'])->assertForbidden();
-    $this->actingAs($this->approver)->post("/operations/project-plans/{$plan->id}/decision", ['version' => $plan->version, 'decision' => 'approved', 'reason' => 'Reviewed'])->assertRedirect();
-    expect($plan->refresh()->status)->toBe('approved');
-    $this->actingAs($this->manager)->post("/operations/project-plans/{$plan->id}/submit", ['version' => 1])->assertSessionHasErrors('version');
+    expect($plan->status)->toBe('approved')
+        ->and($plan->version)->toBe($version + 1)
+        ->and($plan->approved_version)->toBe($version + 1)
+        ->and($plan->approved_by)->toBe($this->manager->id)
+        ->and($plan->approved_at)->not->toBeNull()
+        ->and(AuditEvent::query()->where('action', 'project_plan.confirmed')->count())->toBe(1);
+});
+
+it('refuses a stale, repeated, or empty baseline confirmation', function () {
+    $plan = planningProject($this);
+    $this->post("/operations/project-plans/{$plan->id}/confirm", ['version' => $plan->version - 1])->assertSessionHasErrors('version');
+    $this->post("/operations/project-plans/{$plan->id}/confirm", ['version' => $plan->version])->assertSessionHasNoErrors();
+    $this->post("/operations/project-plans/{$plan->id}/confirm", ['version' => $plan->refresh()->version])->assertSessionHasErrors('plan');
+
+    $this->post('/operations/project-plans', ['name' => 'Empty plan', 'source_reference' => 'CORE1-PROJ-EMPTY', 'client' => 'Client', 'site' => 'Site'])->assertRedirect();
+    $empty = ProjectPlan::query()->where('source_reference', 'CORE1-PROJ-EMPTY')->sole();
+    $this->post("/operations/project-plans/{$empty->id}/confirm", ['version' => $empty->version])->assertSessionHasErrors('plan');
+    expect($empty->refresh()->status)->toBe('draft');
+});
+
+it('returns a confirmed baseline to draft when a phase or allocation changes', function () {
+    $plan = planningProject($this);
+    $this->post("/operations/project-plans/{$plan->id}/confirm", ['version' => $plan->version])->assertSessionHasNoErrors();
+    $phase = $plan->phases()->sole();
+
+    $this->post("/operations/project-plans/{$plan->id}/phases/{$phase->id}/allocations", [
+        'version' => $plan->refresh()->version, 'operational_asset_id' => $this->asset->id, 'kind' => 'reservation',
+        'starts_at' => $phase->starts_at->toIso8601String(), 'ends_at' => $phase->ends_at->toIso8601String(),
+    ])->assertSessionHasNoErrors();
+
+    expect($plan->refresh()->status)->toBe('draft')
+        ->and($plan->approved_version)->toBeNull()
+        ->and($plan->approved_by)->toBeNull();
+});
+
+it('only lets users who could approve a baseline confirm one', function () {
+    $plan = planningProject($this);
+    $editor = User::factory()->create();
+    $editor->givePermissionTo(['dispatch.view_all', 'assignments.view_all', 'dispatch.create', 'assignments.create']);
+
+    $this->actingAs($editor)->post("/operations/project-plans/{$plan->id}/confirm", ['version' => $plan->version])->assertForbidden();
+    expect($plan->refresh()->status)->toBe('draft');
+});
+
+it('no longer serves the baseline submit or decision routes', function () {
+    $plan = planningProject($this);
+    $this->post("/operations/project-plans/{$plan->id}/submit", ['version' => $plan->version])->assertNotFound();
+    $this->post("/operations/project-plans/{$plan->id}/decision", ['version' => $plan->version, 'decision' => 'approved', 'reason' => 'Reviewed'])->assertNotFound();
 });
 
 it('generates a week of distinct linked shifts and prevents duplicates on retry', function () {
@@ -98,13 +145,12 @@ function planningPreparedShift($test): ProjectShift
     $phase = $plan->phases()->sole();
     $phase->allocations()->create(['operational_asset_id' => $test->asset->id, 'kind' => 'reservation', 'starts_at' => $phase->starts_at, 'ends_at' => $phase->ends_at]);
     $test->post("/operations/project-plans/{$plan->id}/phases/{$phase->id}/shifts", ['version' => $plan->version, 'starts_at' => $test->start->copy()->addHours(7)->toIso8601String(), 'ends_at' => $test->start->copy()->addHours(15)->toIso8601String(), 'days' => 1])->assertSessionHasNoErrors();
-    $test->post("/operations/project-plans/{$plan->id}/submit", ['version' => $plan->refresh()->version])->assertSessionHasNoErrors();
-    $test->actingAs($test->approver)->post("/operations/project-plans/{$plan->id}/decision", ['version' => $plan->refresh()->version, 'decision' => 'approved', 'reason' => 'Independent review'])->assertSessionHasNoErrors();
+    $test->post("/operations/project-plans/{$plan->id}/confirm", ['version' => $plan->refresh()->version])->assertSessionHasNoErrors();
     $worker = User::factory()->create();
     $worker->assignRole(RoleName::CraneOperator->value);
     $worker->personnelCredentials()->create(['kind' => 'operator_certification', 'credential_number' => 'OP-PLAN', 'credential_type' => 'TESDA', 'status' => 'active', 'issued_at' => now()->subYear(), 'expires_at' => now()->addYear()]);
     $shift = $phase->shifts()->sole();
-    $test->actingAs($test->manager)->post("/operations/project-plans/{$plan->id}/shifts/{$shift->id}/roster", ['version' => $plan->refresh()->version, 'shift_version' => $shift->version, 'personnel' => [['user_id' => $worker->id, 'assignment_type' => 'crane_operator']], 'reason' => 'Weekly coverage'])->assertSessionHasNoErrors();
+    $test->post("/operations/project-plans/{$plan->id}/shifts/{$shift->id}/roster", ['version' => $plan->refresh()->version, 'shift_version' => $shift->version, 'personnel' => [['user_id' => $worker->id, 'assignment_type' => 'crane_operator']], 'reason' => 'Weekly coverage'])->assertSessionHasNoErrors();
 
     return $shift->refresh();
 }
@@ -121,7 +167,7 @@ it('allows maintenance inside its phase reservation but rejects other phase comm
     expect($other->allocations()->count())->toBe(0);
 });
 
-it('enforces the confirmation lock exactly 24 hours before a scheduled shift', function (int $minutesBeforeLock, bool $locked) {
+it('applies a crew change straight away on both sides of the 24-hour lock and audits locked changes', function (int $minutesBeforeLock, bool $locked) {
     $shift = planningPreparedShift($this);
     $plan = $shift->phase->plan;
     $this->travelTo($shift->job->scheduled_start->copy()->subDay()->subMinutes($minutesBeforeLock));
@@ -131,9 +177,51 @@ it('enforces the confirmation lock exactly 24 hours before a scheduled shift', f
         'personnel' => [], 'reason' => 'Review operator vacancy',
     ])->assertSessionHasNoErrors();
 
-    expect($shift->refresh()->pending_roster)->toBe($locked ? [] : null)
-        ->and($shift->job->personnelAssignments()->whereNull('active_until')->count())->toBe($locked ? 1 : 0);
+    $lockedAudit = AuditEvent::query()->where('action', 'project_shift.locked_change_applied')->first();
+    expect($shift->refresh()->pending_roster)->toBeNull()
+        ->and($shift->confirmed_plan_version)->toBe($plan->refresh()->approved_version)
+        ->and($shift->job->personnelAssignments()->whereNull('active_until')->count())->toBe(0)
+        ->and($lockedAudit?->reason)->toBe($locked ? 'Review operator vacancy' : null)
+        ->and(ApprovalRequest::query()->count())->toBe(0);
 })->with([[1, false], [0, true]]);
+
+it('requires a reason for a crew change', function () {
+    $shift = planningPreparedShift($this);
+    $plan = $shift->phase->plan;
+
+    $this->post("/operations/project-plans/{$plan->id}/shifts/{$shift->id}/roster", [
+        'version' => $plan->version, 'shift_version' => $shift->version, 'personnel' => [],
+    ])->assertSessionHasErrors('reason');
+});
+
+it('only lets users who could approve a crew exception change a locked shift', function () {
+    $shift = planningPreparedShift($this);
+    $plan = $shift->phase->plan;
+    $this->travelTo($shift->job->scheduled_start->copy()->subHours(2));
+    $editor = User::factory()->create();
+    $editor->givePermissionTo(['dispatch.view_all', 'assignments.view_all', 'dispatch.create', 'assignments.create']);
+
+    $this->actingAs($editor)->post("/operations/project-plans/{$plan->id}/shifts/{$shift->id}/roster", [
+        'version' => $plan->version, 'shift_version' => $shift->version, 'personnel' => [], 'reason' => 'Late change',
+    ])->assertForbidden();
+    expect($shift->job->personnelAssignments()->whereNull('active_until')->count())->toBe(1);
+});
+
+it('blocks dispatch until crews are confirmed against the current baseline', function () {
+    $shift = planningPreparedShift($this);
+    $job = $shift->job;
+    $phase = $shift->phase;
+    $plan = $phase->plan;
+    $readiness = app(ProjectShiftReadiness::class);
+    expect($readiness->blockers($job))->toBe([]);
+
+    $this->post("/operations/project-plans/{$plan->id}/phases/{$phase->id}", ['version' => $plan->version, 'name' => 'Renamed phase', 'kind' => $phase->kind, 'starts_at' => $phase->starts_at->toIso8601String(), 'ends_at' => $phase->ends_at->toIso8601String(), 'coverage' => $phase->coverage])->assertSessionHasNoErrors();
+    expect($readiness->blockers($job->refresh()))->toContain('Confirm the project baseline.');
+
+    $this->post("/operations/project-plans/{$plan->id}/confirm", ['version' => $plan->refresh()->version])->assertSessionHasNoErrors();
+    expect($readiness->blockers($job->refresh()))->toBe(['Confirm crew coverage against the current baseline.']);
+    $this->post("/operations/dispatch-jobs/{$job->id}/activate", ['version' => $job->version])->assertSessionHasErrors('project_plan');
+});
 
 it('links planned dispatch detail back to coverage and disables generic assignment controls', function () {
     $shift = planningPreparedShift($this);
@@ -145,14 +233,17 @@ it('links planned dispatch detail back to coverage and disables generic assignme
             ->where('capabilities.reassign_resources', false));
 });
 
-it('rechecks maintenance conflicts at baseline approval', function () {
+it('rechecks maintenance conflicts at baseline confirmation', function () {
     $shift = planningPreparedShift($this);
     $phase = $shift->phase;
     $plan = $phase->plan;
     $other = $plan->phases()->create(['name' => 'Other phase', 'kind' => 'operations', 'starts_at' => $phase->starts_at, 'ends_at' => $phase->ends_at, 'coverage' => $phase->coverage]);
     $other->allocations()->create(['operational_asset_id' => $this->asset->id, 'kind' => 'maintenance', 'starts_at' => $phase->starts_at, 'ends_at' => $phase->ends_at]);
-    $this->post("/operations/project-plans/{$plan->id}/submit", ['version' => $plan->version])->assertSessionHasNoErrors();
-    $this->actingAs($this->approver)->post("/operations/project-plans/{$plan->id}/decision", ['version' => $plan->refresh()->version, 'decision' => 'approved', 'reason' => 'Review'])->assertSessionHasErrors('plan');
+    // Written straight to the table, so return the baseline to draft as an edit would.
+    $plan->update(['status' => 'draft', 'approved_version' => null]);
+    $this->post("/operations/project-plans/{$plan->id}/confirm", ['version' => $plan->version])
+        ->assertSessionHasErrors(['plan' => 'Planned maintenance blocks this asset during the selected window.']);
+    expect($plan->refresh()->status)->toBe('draft');
 });
 
 it('allows incomplete crews before activation but never applies them to an active shift', function () {
@@ -162,9 +253,6 @@ it('allows incomplete crews before activation but never applies them to an activ
     $this->post($url, ['version' => $plan->version, 'shift_version' => $shift->version, 'personnel' => [], 'reason' => 'Pending staffing'])->assertSessionHasNoErrors();
     $shift->job->update(['status' => DispatchStatus::Working]);
     $this->post($url, ['version' => $plan->refresh()->version, 'shift_version' => $shift->refresh()->version, 'personnel' => [], 'reason' => 'Remove all workers'])->assertSessionHasErrors('personnel');
-    $shift->update(['pending_roster' => [], 'requested_by' => $this->manager->id]);
-    $this->actingAs($this->approver)->post("/operations/project-plans/{$plan->id}/shifts/{$shift->id}/decision", ['version' => $plan->refresh()->version, 'shift_version' => $shift->version, 'decision' => 'approved', 'reason' => 'Review'])->assertSessionHasErrors('personnel');
-    expect($shift->refresh()->pending_roster)->toBe([]);
 });
 
 it('shows archived shift history without breaking planning or allocation previews', function () {
@@ -178,15 +266,21 @@ it('shows archived shift history without breaking planning or allocation preview
     $this->get('/operations/project-plans/'.$phase->project_plan_id.'/phases/'.$phase->id.'/allocation-preview/'.$allocation->id.'?'.http_build_query(['version' => $phase->plan->version, 'operational_asset_id' => $this->asset->id, 'kind' => 'reservation', 'starts_at' => $phase->starts_at->toIso8601String(), 'ends_at' => $phase->ends_at->toIso8601String()]))->assertOk();
 });
 
-it('returns proposed crew names for independent exception review', function () {
+it('projects a confirm capability and no approval fields', function () {
     $shift = planningPreparedShift($this);
-    $worker = User::factory()->create(['name' => 'Proposed worker']);
-    $shift->update(['pending_roster' => [['user_id' => $worker->id, 'assignment_type' => 'crane_operator']], 'requested_by' => $this->manager->id]);
-    $projection = app(ProjectPlanningQuery::class)->make($this->approver);
-    expect($projection['projects'][0]['phases'][0]['shifts'][0]['pending_roster'][0]['name'])->toBe('Proposed worker');
+    $projection = app(ProjectPlanningQuery::class)->make($this->manager);
+    $project = $projection['projects'][0];
+    $projectedShift = $project['phases'][0]['shifts'][0];
+
+    expect($projection['can_confirm'])->toBeTrue()
+        ->and($project)->not->toHaveKey('can_decide')
+        ->and($project)->not->toHaveKey('decision_reason')
+        ->and($projectedShift)->not->toHaveKey('can_decide')
+        ->and($projectedShift)->not->toHaveKey('pending_roster')
+        ->and($projectedShift['confirmed_plan_version'])->toBe($shift->phase->plan->approved_version);
 });
 
-it('enforces project baseline approval for reopened canonical attempts', function () {
+it('enforces project baseline confirmation for reopened canonical attempts', function () {
     $shift = planningPreparedShift($this);
     $commands = app(DispatchV2CommandService::class);
     $attempt = $shift->job->attempts()->sole();
@@ -194,7 +288,7 @@ it('enforces project baseline approval for reopened canonical attempts', functio
     $replacement = $commands->reopen($this->manager, $attempt, DispatchV2Mutation::forVersion($attempt->version, reason: 'Replacement shift'));
     $shift->phase->plan->update(['status' => 'draft', 'approved_version' => null]);
     expect(fn () => $commands->dispatch($this->manager, $replacement, DispatchV2Mutation::forVersion($replacement->version)))
-        ->toThrow(ValidationException::class, 'The project baseline needs independent approval.');
+        ->toThrow(ValidationException::class, 'Confirm the project baseline.');
 });
 
 it('rejects a canonical schedule that differs from the confirmed project shift', function () {
@@ -206,7 +300,7 @@ it('rejects a canonical schedule that differs from the confirmed project shift',
         ->toThrow(ValidationException::class, 'The execution schedule differs from the confirmed project shift.');
 });
 
-it('keeps active crew replacements pending until an independent complete-coverage decision', function () {
+it('applies an active-shift crew replacement at once when coverage stays complete', function () {
     $shift = planningPreparedShift($this);
     $job = $shift->job;
     $job->update(['status' => DispatchStatus::Working]);
@@ -216,13 +310,10 @@ it('keeps active crew replacements pending until an independent complete-coverag
     $replacement->personnelCredentials()->create(['kind' => 'operator_certification', 'credential_number' => 'OP-REPLACE', 'credential_type' => 'TESDA', 'status' => 'active', 'expires_at' => now()->addYear()]);
     $plan = $shift->phase->plan;
     $this->post("/operations/project-plans/{$plan->id}/shifts/{$shift->id}/roster", ['version' => $plan->version, 'shift_version' => $shift->version, 'personnel' => [['user_id' => $replacement->id, 'assignment_type' => 'crane_operator']], 'reason' => 'Operator relief'])->assertSessionHasNoErrors();
-    expect($original->refresh()->active_until)->toBeNull();
-    $decision = ['version' => $plan->refresh()->version, 'shift_version' => $shift->refresh()->version, 'decision' => 'approved', 'reason' => 'Qualified relief confirmed'];
-    $this->post("/operations/project-plans/{$plan->id}/shifts/{$shift->id}/decision", $decision)->assertForbidden();
-    $this->actingAs($this->approver)->post("/operations/project-plans/{$plan->id}/shifts/{$shift->id}/decision", $decision)->assertSessionHasNoErrors();
     expect($original->refresh()->active_until)->not->toBeNull()
         ->and($job->personnelAssignments()->whereNull('active_until')->sole()->user_id)->toBe($replacement->id)
-        ->and($shift->refresh()->pending_roster)->toBeNull();
+        ->and($shift->refresh()->pending_roster)->toBeNull()
+        ->and(AuditEvent::query()->where('action', 'project_shift.locked_change_applied')->sole()->reason)->toBe('Operator relief');
 });
 
 it('dispatches aligned canonical resources and rejects an unconfirmed canonical crew', function (bool $reopened) {
@@ -238,7 +329,6 @@ it('dispatches aligned canonical resources and rejects an unconfirmed canonical 
     $attempt = $shift->job->canonicalHandoff->attempts()->latest('attempt_number')->firstOrFail();
     $executionPlan = $attempt->planVersions()->sole();
     $executionPlan->update(['status' => 'approved']);
-    $executionPlan->approvals()->create(['attempt_id' => $attempt->id, 'workspace_key' => 'operations', 'kind' => 'plan_approval', 'status' => 'approved', 'requested_by' => $this->manager->id, 'decided_by' => $this->approver->id, 'decided_at' => now()]);
     $workerId = $shift->job->personnelAssignments()->whereNull('active_until')->sole()->user_id;
     $offer = $attempt->offers()->create(['workspace_key' => 'operations', 'plan_version_id' => $executionPlan->id, 'user_id' => $workerId, 'assignment_type' => 'crane_operator', 'status' => 'accepted', 'accepted_at' => now(), 'is_mandatory' => true]);
     $executionPlan->requirementSlots()->create(['attempt_id' => $attempt->id, 'workspace_key' => 'operations', 'kind' => 'asset', 'slot_key' => 'crane', 'assignment_type' => 'crane', 'is_mandatory' => true, 'operational_asset_id' => $this->asset->id]);
@@ -252,7 +342,7 @@ it('dispatches aligned canonical resources and rejects an unconfirmed canonical 
     expect($commands->dispatch($this->manager, $attempt, DispatchV2Mutation::forVersion($attempt->version))->status)->toBe(DispatchAttemptStatus::Dispatched);
 })->with([false, true]);
 
-it('checks maintenance against ordinary dispatch commitments at approval', function () {
+it('checks maintenance against ordinary dispatch commitments at confirmation', function () {
     $shift = planningPreparedShift($this);
     $phase = $shift->phase;
     $plan = $phase->plan;
@@ -262,8 +352,7 @@ it('checks maintenance against ordinary dispatch commitments at approval', funct
     $otherJob = $shift->job->replicate(['reference']);
     $otherJob->fill(['reference' => 'OTHER-COMMITMENT', 'scheduled_start' => $payload['starts_at'], 'scheduled_end' => $payload['ends_at']])->save();
     $otherJob->assetAssignments()->create(['operational_asset_id' => $otherAsset->id, 'assignment_type' => 'crane', 'assigned_by' => $this->manager->id, 'active_from' => $payload['starts_at']]);
-    $this->post("/operations/project-plans/{$plan->id}/submit", ['version' => $plan->refresh()->version])->assertSessionHasNoErrors();
-    $this->actingAs($this->approver)->post("/operations/project-plans/{$plan->id}/decision", ['version' => $plan->refresh()->version, 'decision' => 'approved', 'reason' => 'Review new commitment'])->assertSessionHasErrors('plan');
+    $this->post("/operations/project-plans/{$plan->id}/confirm", ['version' => $plan->refresh()->version])->assertSessionHasErrors('plan');
 });
 
 it('cancels and reopens a staffed project shift using the reviewed legacy version', function () {
@@ -288,7 +377,7 @@ it('cancels and reopens a staffed project shift using the reviewed legacy versio
     expect($job->refresh()->status)->toBe(DispatchStatus::Draft)
         ->and($job->version)->toBe($oldVersion + 2)
         ->and($job->canonicalHandoff->attempts()->count())->toBe(2)
-        ->and(app(ProjectShiftReadiness::class)->blockers($job))->toContain('Confirm crew coverage against the current approved baseline.');
+        ->and(app(ProjectShiftReadiness::class)->blockers($job))->toContain('Confirm crew coverage against the current baseline.');
     $this->post("/operations/dispatch-jobs/{$job->id}/activate", ['version' => $job->version])->assertSessionHasErrors('project_plan');
     $this->post("/operations/dispatch-jobs/{$job->id}/assignments", ['personnel' => [['user_id' => $workerId, 'assignment_type' => 'crane_operator']]])->assertSessionHasErrors('resources');
     $this->post("/operations/dispatch-jobs/{$job->id}/reassign", ['version' => $job->version, 'reason' => 'Bypass planning', 'personnel' => [['user_id' => $workerId, 'assignment_type' => 'crane_operator']]])->assertSessionHasErrors('resources');
@@ -299,7 +388,7 @@ it('cancels and reopens a staffed project shift using the reviewed legacy versio
     expect($job->refresh()->status)->toBe(DispatchStatus::Dispatched);
 });
 
-it('rejects phase edits while a shift is active without invalidating its approved baseline', function () {
+it('rejects phase edits while a shift is active without invalidating its confirmed baseline', function () {
     $shift = planningPreparedShift($this);
     $shift->job->update(['status' => DispatchStatus::Dispatched]);
     $phase = $shift->phase;
