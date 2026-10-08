@@ -23,6 +23,11 @@ import {
     Input,
     Label,
     FormField,
+    SectionCard,
+    SectionCardHeader,
+    SectionCardBody,
+    ContextBand,
+    FilterBar,
 } from '@/components/ui';
 import { applyTheme } from '@/lib/use-theme';
 
@@ -198,6 +203,173 @@ describe('CVA UI Components & Design System', () => {
             const container = row?.closest('div');
             expect(container).toHaveClass('border-0');
             expect(container).toHaveClass('rounded-none');
+        });
+    });
+
+    describe('Compact surfaces (Phase 0)', () => {
+        it('renders a compact section card labelled by its title', () => {
+            render(
+                <SectionCard>
+                    <SectionCardHeader
+                        title="Crew"
+                        actions={<Button size="sm">Add</Button>}
+                    />
+                    <SectionCardBody>
+                        <p>Alex Reyes</p>
+                    </SectionCardBody>
+                </SectionCard>,
+            );
+            const section = screen.getByRole('region', { name: 'Crew' });
+            const heading = screen.getByRole('heading', { name: 'Crew' });
+
+            expect(section.tagName).toBe('SECTION');
+            expect(section).toHaveClass('rounded-xl', 'border', 'bg-surface');
+            expect(section.className).not.toMatch(/rounded-2xl|p-5|p-6/);
+            expect(heading).toHaveClass('text-[0.9375rem]', 'font-semibold');
+            expect(heading.parentElement?.parentElement).toHaveClass(
+                'px-4',
+                'py-3',
+            );
+            expect(
+                screen.getByRole('button', { name: 'Add' }),
+            ).toBeInTheDocument();
+        });
+
+        it('uses sentence case, never uppercase tracking, in section headers', () => {
+            render(
+                <SectionCard>
+                    <SectionCardHeader
+                        title="Recent jobs"
+                        description="Today"
+                    />
+                </SectionCard>,
+            );
+            const header = screen
+                .getByRole('heading', { name: 'Recent jobs' })
+                .closest('header');
+
+            expect(header?.innerHTML).not.toMatch(/uppercase|tracking-wider/);
+            expect(screen.getByText('Today')).toBeInTheDocument();
+        });
+
+        it('warns when a card is placed inside a card', () => {
+            const error = vi
+                .spyOn(console, 'error')
+                .mockImplementation(() => undefined);
+
+            render(
+                <SectionCard aria-label="Outer">
+                    <SectionCard aria-label="Inner">Nested</SectionCard>
+                </SectionCard>,
+            );
+
+            expect(error).toHaveBeenCalledWith(
+                expect.stringContaining('SectionCard cannot be nested'),
+            );
+            error.mockRestore();
+        });
+
+        it('never points aria-labelledby at a missing title', () => {
+            const { container } = render(<SectionCard>Body only</SectionCard>);
+
+            expect(container.querySelector('section')).not.toHaveAttribute(
+                'aria-labelledby',
+            );
+        });
+
+        it('does not warn for sibling cards', () => {
+            const error = vi
+                .spyOn(console, 'error')
+                .mockImplementation(() => undefined);
+
+            render(
+                <>
+                    <SectionCard aria-label="First">One</SectionCard>
+                    <SectionCard aria-label="Second">Two</SectionCard>
+                </>,
+            );
+
+            expect(error).not.toHaveBeenCalled();
+            error.mockRestore();
+        });
+
+        it('renders a full-width context band as a labelled region', () => {
+            render(
+                <ContextBand label="Job context">
+                    <h1>R6-BROWSER-001</h1>
+                </ContextBand>,
+            );
+            const band = screen.getByRole('region', { name: 'Job context' });
+
+            expect(band).toHaveClass('w-full', 'border-b', 'bg-surface');
+            expect(band.className).not.toMatch(/rounded/);
+        });
+
+        it('groups list filters in a tinted, row-height filter bar', () => {
+            render(
+                <FilterBar label="Filter candidates">
+                    <Input aria-label="Search candidates" />
+                </FilterBar>,
+            );
+            const bar = screen.getByRole('group', {
+                name: 'Filter candidates',
+            });
+
+            expect(bar).toHaveClass('bg-surface-subtle', 'min-h-row');
+            expect(
+                screen.getByRole('textbox', { name: 'Search candidates' }),
+            ).toBeInTheDocument();
+        });
+
+        it('keeps the default table unchanged and offers compact, stackable rows', () => {
+            const view = render(
+                <Table>
+                    <TableHeader>
+                        <TableRow>
+                            <TableHead>Job</TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        <TableRow>
+                            <TableCell>R6-1</TableCell>
+                        </TableRow>
+                    </TableBody>
+                </Table>,
+            );
+            expect(
+                screen.getByRole('columnheader', { name: 'Job' }),
+            ).toHaveClass('h-11', 'uppercase');
+            expect(screen.getByRole('cell', { name: 'R6-1' })).toHaveClass(
+                'p-4',
+            );
+            view.unmount();
+
+            render(
+                <Table density="compact" stack>
+                    <TableHeader>
+                        <TableRow>
+                            <TableHead>Job</TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        <TableRow>
+                            <TableCell label="Job">R6-1</TableCell>
+                        </TableRow>
+                    </TableBody>
+                </Table>,
+            );
+            const head = screen.getByRole('columnheader', { name: 'Job' });
+            const cell = screen.getByRole('cell', { name: 'R6-1' });
+
+            expect(head).toHaveClass('h-row', 'normal-case');
+            expect(head.className).not.toMatch(/\buppercase\b/);
+            expect(cell).toHaveClass('px-3', 'py-2');
+            expect(cell).toHaveAttribute('data-label', 'Job');
+            expect(screen.getByRole('table')).toHaveClass('ui-table-stack');
+            // Stacking changes `display`, so the roles are set explicitly.
+            expect(screen.getByRole('table')).toHaveAttribute('role', 'table');
+            expect(cell).toHaveAttribute('role', 'cell');
+            expect(head).toHaveAttribute('role', 'columnheader');
         });
     });
 

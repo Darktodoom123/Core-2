@@ -44,6 +44,10 @@
     --color-info-on-dark: oklch(0.82 0.12 250);
     --color-ink-on-dark-muted: oklch(0.8 0.01 255);
 
+    /* Row heights for compact lists: 40px on desktop, 48px on touch (Design.md, Surface rules). */
+    --spacing-row: 2.5rem;
+    --spacing-row-touch: 3rem;
+
     /* Keep Tailwind's legacy hue utilities in the same accessible gold family. */
     --color-amber-50: #fff9e6;
     --color-amber-100: #fff3c4;
@@ -1083,4 +1087,48 @@ textarea {
 
 .animate-map-pulse {
     animation: map-marker-pulse 2s infinite;
+}
+
+/*
+ * Stacked tables (`<Table stack>`): below 760px each row becomes a block and
+ * every cell shows its column label. The table keeps explicit table roles, so
+ * assistive technology still reads rows and cells.
+ */
+@media (width < 47.5rem) {
+    .ui-table-stack thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .ui-table-stack,
+    .ui-table-stack tbody,
+    .ui-table-stack tr {
+        display: block;
+    }
+
+    .ui-table-stack tr {
+        padding-block: 0.5rem;
+    }
+
+    .ui-table-stack td {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 1rem;
+        padding-block: 0.25rem;
+        text-align: end;
+    }
+
+    .ui-table-stack td[data-label]::before {
+        content: attr(data-label);
+        flex-shrink: 0;
+        color: var(--color-ink-soft);
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-align: start;
+    }
 }

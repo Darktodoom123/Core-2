@@ -1,6 +1,6 @@
 # Core Transaction 2 — Product Design
 
-**Last updated:** 2026-09-26  
+**Last updated:** 2026-10-08  
 **Authority:** Canonical product and interface design specification; informed by the current workspace and interactive prototype. The native Android field client follows [mobile.md](mobile.md), which extends this file and takes precedence for native-specific decisions.
 
 ## Experience direction
@@ -92,7 +92,8 @@ route.
   field client uses the Android system font; see [mobile.md](mobile.md).
 - **Scale:** 0.75rem metadata, 0.875rem secondary UI, 1rem body, 1.125rem section heading, 1.5rem page heading.
 - **Spacing:** 4px base; common steps 4, 8, 12, 16, 24, and 32px.
-- **Radii:** 8px controls, 12px panels, 16px primary workspaces.
+- **Radii:** 8px controls and rows, 12px cards and selection panels. 16px is for existing workspaces only; new surfaces don't use it.
+- **Row height:** 40px on desktop (`h-row`, `--spacing-row`) and 48px on touch (`h-row-touch`, `--spacing-row-touch`) for list, candidate and table rows.
 - **Motion:** 150–250ms ease-out for state change only; instant under reduced-motion preference.
 - **Icons:** One consistent Lucide vocabulary (web). The native field client
   uses its own icon wrapper; see [mobile.md](mobile.md).
@@ -212,6 +213,27 @@ utilization, or movement claims to fill the interface.
 - Disabled actions explain the unmet rule when safe to disclose.
 - Menus and dialogs escape clipping and restore focus on close.
 - Confirmations name the record, consequence, and approval requirement.
+
+## Surface rules
+
+These apply to new and redesigned operations screens. Existing screens move
+over one at a time; until then they keep `Panel`.
+
+- **Section card** (`SectionCard`, `SectionCardHeader`, `SectionCardBody`):
+  - one per section on the light canvas: a list, the selected-item panel, a summary, a settings group;
+  - white surface, 1px border, 12px radius, 1px shadow;
+  - the header has 12px by 16px padding, a 15px semibold title, an optional one-line description, and actions on the right;
+  - the card is a named region, labelled by its title.
+- **No card inside a card.** Inside a card, use flat rows with dividers (`SectionCardBody flush`), headings or spacing. Nesting a `SectionCard` logs an error in development.
+- **Context band** (`ContextBand`): a full-width white band under the page header that holds the page's subject, such as the job identity and its readiness checks. It has no radius and is a named region.
+- **Filter bar** (`FilterBar`): a `surface-subtle` tinted bar at the top of a list card that groups the controls that change that list. It is a named group and at least one row tall.
+- **Rows:**
+  - one row per job, candidate or asset, at `h-row` (40px) on desktop and `h-row-touch` (48px) on touch, with secondary facts inline;
+  - `<Table density="compact">` gives 40px header rows, tighter cells and sentence-case column headers;
+  - `<Table stack>` turns each row into a labelled block below 760px; give every `TableCell` a `label`.
+- **Headings and labels** are sentence case. Don't use uppercase tracked labels on new surfaces.
+- **Metrics:** use `Stat` for a set of comparable figures, not to box a single value. A lone value goes inline (`DataPair`) or in a section header.
+- **Gold** marks one primary action per region, the current navigation item and the selected row.
 
 ## Required states
 

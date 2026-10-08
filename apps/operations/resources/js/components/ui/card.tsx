@@ -43,6 +43,11 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
 );
 Card.displayName = 'Card';
 
+/**
+ * @deprecated For new or redesigned screens use `SectionCard` from
+ * `./surface`: compact header, flat rows, never nested. Existing `Panel`
+ * screens move over one at a time in the redesign phases.
+ */
 export const Panel = Card;
 
 export const CardHeader = forwardRef<

@@ -1,4 +1,4 @@
-import { forwardRef } from 'react';
+import { createContext, forwardRef, useContext } from 'react';
 import type {
     HTMLAttributes,
     TdHTMLAttributes,
@@ -6,27 +6,64 @@ import type {
 } from 'react';
 import { cn } from '@/lib/utils';
 
+type TableDensity = 'comfortable' | 'compact';
+
+interface TableLayout {
+    density: TableDensity;
+    stack: boolean;
+}
+
+const TableLayoutContext = createContext<TableLayout>({
+    density: 'comfortable',
+    stack: false,
+});
+
+/** Explicit table roles, kept on stacked tables whose CSS changes `display`. */
+function stackRole(stack: boolean, role: string): string | undefined {
+    return stack ? role : undefined;
+}
+
 export interface TableProps extends HTMLAttributes<HTMLTableElement> {
     containerClassName?: string;
+    /** `compact` uses 40px rows (`h-row`) and sentence-case headers. */
+    density?: TableDensity;
+    /**
+     * Below 760px, show each row as a stacked block with its cell labels.
+     * Give every TableCell a `label` that matches its column header.
+     */
+    stack?: boolean;
 }
 
 export const Table = forwardRef<HTMLTableElement, TableProps>(
-    ({ className, containerClassName, ...props }, ref) => (
-        <div
-            className={cn(
-                'relative w-full overflow-x-auto rounded-lg border border-line',
-                containerClassName,
-            )}
-        >
-            <table
-                ref={ref}
+    (
+        {
+            className,
+            containerClassName,
+            density = 'comfortable',
+            stack = false,
+            ...props
+        },
+        ref,
+    ) => (
+        <TableLayoutContext.Provider value={{ density, stack }}>
+            <div
                 className={cn(
-                    'w-full caption-bottom text-sm text-ink',
-                    className,
+                    'relative w-full overflow-x-auto rounded-lg border border-line',
+                    containerClassName,
                 )}
-                {...props}
-            />
-        </div>
+            >
+                <table
+                    ref={ref}
+                    role={stackRole(stack, 'table')}
+                    className={cn(
+                        'w-full caption-bottom text-sm text-ink',
+                        stack && 'ui-table-stack',
+                        className,
+                    )}
+                    {...props}
+                />
+            </div>
+        </TableLayoutContext.Provider>
     ),
 );
 Table.displayName = 'Table';
@@ -34,28 +71,38 @@ Table.displayName = 'Table';
 export const TableHeader = forwardRef<
     HTMLTableSectionElement,
     HTMLAttributes<HTMLTableSectionElement>
->(({ className, ...props }, ref) => (
-    <thead
-        ref={ref}
-        className={cn(
-            'border-b border-line bg-surface-subtle font-medium text-ink-soft',
-            className,
-        )}
-        {...props}
-    />
-));
+>(({ className, ...props }, ref) => {
+    const { stack } = useContext(TableLayoutContext);
+
+    return (
+        <thead
+            ref={ref}
+            role={stackRole(stack, 'rowgroup')}
+            className={cn(
+                'border-b border-line bg-surface-subtle font-medium text-ink-soft',
+                className,
+            )}
+            {...props}
+        />
+    );
+});
 TableHeader.displayName = 'TableHeader';
 
 export const TableBody = forwardRef<
     HTMLTableSectionElement,
     HTMLAttributes<HTMLTableSectionElement>
->(({ className, ...props }, ref) => (
-    <tbody
-        ref={ref}
-        className={cn('[&_tr:last-child]:border-0 divide-y divide-line', className)}
-        {...props}
-    />
-));
+>(({ className, ...props }, ref) => {
+    const { stack } = useContext(TableLayoutContext);
+
+    return (
+        <tbody
+            ref={ref}
+            role={stackRole(stack, 'rowgroup')}
+            className={cn('[&_tr:last-child]:border-0 divide-y divide-line', className)}
+            {...props}
+        />
+    );
+});
 TableBody.displayName = 'TableBody';
 
 export const TableFooter = forwardRef<
@@ -79,50 +126,74 @@ export interface TableRowProps extends HTMLAttributes<HTMLTableRowElement> {
 }
 
 export const TableRow = forwardRef<HTMLTableRowElement, TableRowProps>(
-    ({ className, hoverable = true, selected = false, ...props }, ref) => (
-        <tr
-            ref={ref}
-            data-state={selected ? 'selected' : undefined}
-            className={cn(
-                'border-b border-line transition-colors',
-                hoverable && 'hover:bg-surface-subtle',
-                selected && 'bg-brand-soft/40 hover:bg-brand-soft/60',
-                className,
-            )}
-            {...props}
-        />
-    ),
+    ({ className, hoverable = true, selected = false, ...props }, ref) => {
+        const { stack } = useContext(TableLayoutContext);
+
+        return (
+            <tr
+                ref={ref}
+                role={stackRole(stack, 'row')}
+                data-state={selected ? 'selected' : undefined}
+                className={cn(
+                    'border-b border-line transition-colors',
+                    hoverable && 'hover:bg-surface-subtle',
+                    selected && 'bg-brand-soft/40 hover:bg-brand-soft/60',
+                    className,
+                )}
+                {...props}
+            />
+        );
+    },
 );
 TableRow.displayName = 'TableRow';
 
 export const TableHead = forwardRef<
     HTMLTableCellElement,
     ThHTMLAttributes<HTMLTableCellElement>
->(({ className, ...props }, ref) => (
-    <th
-        ref={ref}
-        className={cn(
-            'h-11 px-4 text-left align-middle text-xs font-semibold uppercase tracking-wider text-ink-soft [&:has([role=checkbox])]:pr-0',
-            className,
-        )}
-        {...props}
-    />
-));
+>(({ className, ...props }, ref) => {
+    const { density, stack } = useContext(TableLayoutContext);
+
+    return (
+        <th
+            ref={ref}
+            role={stackRole(stack, 'columnheader')}
+            className={cn(
+                density === 'compact'
+                    ? 'h-row px-3 text-left align-middle text-xs font-semibold normal-case text-ink-soft [&:has([role=checkbox])]:pr-0'
+                    : 'h-11 px-4 text-left align-middle text-xs font-semibold uppercase tracking-wider text-ink-soft [&:has([role=checkbox])]:pr-0',
+                className,
+            )}
+            {...props}
+        />
+    );
+});
 TableHead.displayName = 'TableHead';
 
-export const TableCell = forwardRef<
-    HTMLTableCellElement,
-    TdHTMLAttributes<HTMLTableCellElement>
->(({ className, ...props }, ref) => (
-    <td
-        ref={ref}
-        className={cn(
-            'p-4 align-middle text-sm text-ink [&:has([role=checkbox])]:pr-0',
-            className,
-        )}
-        {...props}
-    />
-));
+export interface TableCellProps extends TdHTMLAttributes<HTMLTableCellElement> {
+    /** Column name shown beside the value when a stacked table collapses. */
+    label?: string;
+}
+
+export const TableCell = forwardRef<HTMLTableCellElement, TableCellProps>(
+    ({ className, label, ...props }, ref) => {
+        const { density, stack } = useContext(TableLayoutContext);
+
+        return (
+            <td
+                ref={ref}
+                role={stackRole(stack, 'cell')}
+                data-label={label}
+                className={cn(
+                    density === 'compact'
+                        ? 'px-3 py-2 align-middle text-sm text-ink [&:has([role=checkbox])]:pr-0'
+                        : 'p-4 align-middle text-sm text-ink [&:has([role=checkbox])]:pr-0',
+                    className,
+                )}
+                {...props}
+            />
+        );
+    },
+);
 TableCell.displayName = 'TableCell';
 
 export const TableCaption = forwardRef<

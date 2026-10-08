@@ -82,6 +82,11 @@ export interface StatProps
     };
 }
 
+/**
+ * A metric tile for a set of comparable figures, such as a summary row. Don't
+ * use it to box a single value; show a lone value inline (`DataPair`) or in a
+ * section header instead (Design.md, Surface rules).
+ */
 export const Stat = forwardRef<HTMLDivElement, StatProps>(
     (
         {
