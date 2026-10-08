@@ -2,13 +2,14 @@ import { Link } from '@inertiajs/react';
 import { Search, Truck, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { localDateKey } from '@/lib/date-utils';
-import { humanize, formatDateTime } from '@/lib/formatters';
+import { humanize, formatWorkWindow } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
     AssetViewModel,
     DispatchJobViewModel,
     DispatchResourceUserViewModel,
 } from '@/types/workspace';
+import { DateWordsInput } from './desk-toolbar';
 import { HISTORY_STATUSES, jobOverlapsDate } from './dispatch-desk-helpers';
 
 export function resourceCommitments(
@@ -169,23 +170,20 @@ export function DispatchResources({
                         assign resources.
                     </p>
                 </div>
-                <label className="text-xs text-ink-soft">
-                    Resource date
-                    <input
-                        aria-label="Resource date"
-                        type="date"
+                <div className="text-xs text-ink-soft">
+                    <span aria-hidden="true">Resource date</span>
+                    <DateWordsInput
                         value={date}
-                        onChange={(event) => {
-                            if (event.target.value) {
-                                setDateSelection({
-                                    context: dateContext,
-                                    value: event.target.value,
-                                });
-                            }
-                        }}
-                        className="mt-1 block min-h-11 rounded-lg border border-line bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                        label="Resource date"
+                        className="mt-1 flex min-h-11"
+                        onChange={(value) =>
+                            setDateSelection({
+                                context: dateContext,
+                                value,
+                            })
+                        }
                     />
-                </label>
+                </div>
             </div>
             {jobDate && date !== jobDate && (
                 <p className="mt-2 text-xs font-medium text-warning-strong">
@@ -380,7 +378,10 @@ export function DispatchResources({
                                                     <p>
                                                         {job.scheduled_start &&
                                                         job.scheduled_end
-                                                            ? `${formatDateTime(job.scheduled_start)} – ${formatDateTime(job.scheduled_end)}`
+                                                            ? formatWorkWindow(
+                                                                  job.scheduled_start,
+                                                                  job.scheduled_end,
+                                                              )
                                                             : 'Schedule incomplete — review commitment'}
                                                     </p>
                                                 </li>

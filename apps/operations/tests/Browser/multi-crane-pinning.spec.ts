@@ -58,13 +58,8 @@ test.describe('Multi-Tower Crane Pinning & Jib Slewing Radius Workflow', () => {
             `/operations/dispatch-jobs/${fixtures.job_id}#dispatch-context`,
         );
 
-        const step1Button = page
-            .getByRole('button', { name: /(Review context|Step 1|Context)/i })
-            .first();
-
-        if (await step1Button.isVisible()) {
-            await step1Button.click();
-        }
+        // Site and schedule details sit in the collapsed "Schedule and requirements" section.
+        await page.locator('#dispatch-details > summary').click();
 
         await expect(page.locator('#dispatch-context')).toBeVisible({
             timeout: 10_000,

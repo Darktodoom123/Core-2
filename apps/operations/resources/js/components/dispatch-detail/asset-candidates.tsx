@@ -2,12 +2,19 @@ import type { CancelToken } from '@inertiajs/core';
 import { Link, router } from '@inertiajs/react';
 import { Search } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
+import { clockTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
     AssetCandidateViewModel,
     CandidatePageViewModel,
 } from '@/types/workspace';
-import { ConflictDetails, EligibilityBadge } from './dispatch-detail-helpers';
+import {
+    CandidateGroup,
+    CandidateStateChip,
+    EmptyCategories,
+    RowTag,
+} from './candidate-list';
+import { ConflictDetails } from './dispatch-detail-helpers';
 
 export function AssetCandidates({
     candidates,
@@ -114,213 +121,166 @@ export function AssetCandidates({
         typeFilter,
     ]);
 
+    const visibleGroups = groups.filter(
+        (group) =>
+            typeFilter === 'all' ||
+            group.type === typeFilter ||
+            (typeFilter === 'crane' && group.type === 'mobile_crane'),
+    );
+    const matches = (candidate: AssetCandidateViewModel) => {
+        if (showEligibleOnly && !candidate.eligible) {
+            return false;
+        }
+
+        if (!searchQuery.trim()) {
+            return true;
+        }
+
+        const q = searchQuery.toLowerCase();
+
+        return (
+            candidate.code.toLowerCase().includes(q) ||
+            candidate.name.toLowerCase().includes(q) ||
+            candidate.assignment_label.toLowerCase().includes(q)
+        );
+    };
+    const emptyGroups = visibleGroups.filter(
+        (group) =>
+            !candidates.some(
+                (candidate) => candidate.assignment_type === group.type,
+            ),
+    );
+    const catalogFor = (type: AssetCandidateViewModel['assignment_type']) => {
+        const fleet = ['truck', 'vehicle'].includes(type);
+
+        return {
+            access: fleet
+                ? assetCatalogAccess.fleet
+                : assetCatalogAccess.equipment,
+            href: fleet
+                ? '/operations/fleet/assets'
+                : '/operations/equipment/assets',
+            label: fleet
+                ? 'Open fleet asset catalog'
+                : 'Open equipment catalog',
+        };
+    };
+
     return (
-        <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-subtle/50 px-3.5 py-2.5">
-                <div className="relative max-w-sm min-w-[14rem] flex-1">
+        <div>
+            <div
+                role="group"
+                aria-label="Filter equipment"
+                className="flex min-h-row flex-wrap items-center gap-2 border-b border-line bg-surface-subtle px-4 py-2"
+            >
+                <div className="relative min-w-[12rem] flex-1">
                     <Search
                         className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft"
                         aria-hidden="true"
                     />
                     <input
                         type="text"
-                        placeholder="Search assets by code or name…"
+                        placeholder="Search by code or name"
                         value={searchQuery}
                         onChange={(e) => {
                             setCurrentPage(1);
                             setSearchQuery(e.target.value);
                         }}
-                        className="w-full rounded-md border border-line bg-surface py-1.5 pr-3 pl-8 text-xs text-ink placeholder:text-ink-soft/70 focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                        className="min-h-9 w-full rounded-md border border-line bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
                         aria-label="Search asset candidates"
                     />
                 </div>
-                <div className="flex items-center gap-3 text-xs">
-                    <label className="sr-only" htmlFor="asset-type-filter">
-                        Filter asset type
-                    </label>
-                    <select
-                        id="asset-type-filter"
-                        value={typeFilter}
-                        onChange={(event) => {
-                            setCurrentPage(1);
-                            setTypeFilter(
-                                event.target.value as typeof typeFilter,
-                            );
-                        }}
-                        className="min-h-9 rounded-md border border-line bg-surface px-2 text-xs text-ink"
-                    >
-                        <option value="all">All types</option>
-                        <option value="truck">Trucks</option>
-                        <option value="vehicle">Vehicles</option>
-                        <option value="crane">Cranes</option>
-                        <option value="tower_crane">Tower cranes</option>
-                        <option value="equipment">Equipment</option>
-                    </select>
-                    <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-ink-soft select-none hover:text-ink">
-                        <input
-                            type="checkbox"
-                            checked={showEligibleOnly}
-                            onChange={(e) =>
-                                setShowEligibleOnly(e.target.checked)
-                            }
-                            className="h-4 w-4 rounded accent-brand"
-                        />
-                        <span>
-                            Show eligible only ({eligibleCount}/
-                            {candidates.length} on this page)
-                        </span>
-                    </label>
-                </div>
+                <label className="sr-only" htmlFor="asset-type-filter">
+                    Filter asset type
+                </label>
+                <select
+                    id="asset-type-filter"
+                    value={typeFilter}
+                    onChange={(event) => {
+                        setCurrentPage(1);
+                        setTypeFilter(event.target.value as typeof typeFilter);
+                    }}
+                    className="min-h-9 rounded-md border border-line bg-surface px-2 text-sm text-ink"
+                >
+                    <option value="all">All types</option>
+                    <option value="truck">Trucks</option>
+                    <option value="vehicle">Vehicles</option>
+                    <option value="crane">Cranes</option>
+                    <option value="tower_crane">Tower cranes</option>
+                    <option value="equipment">Equipment</option>
+                </select>
+                <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs font-medium text-ink-soft select-none hover:text-ink">
+                    <input
+                        type="checkbox"
+                        checked={showEligibleOnly}
+                        onChange={(e) => setShowEligibleOnly(e.target.checked)}
+                        className="h-4 w-4 rounded accent-brand"
+                    />
+                    <span>
+                        Show eligible only ({eligibleCount}/{candidates.length}{' '}
+                        on this page)
+                    </span>
+                </label>
             </div>
 
-            <div className="grid items-start gap-4 lg:grid-cols-2">
-                {groups
-                    .filter(
-                        (group) =>
-                            typeFilter === 'all' ||
-                            group.type === typeFilter ||
-                            (typeFilter === 'crane' &&
-                                group.type === 'mobile_crane'),
-                    )
+            <div className="divide-y divide-line">
+                {visibleGroups
+                    .filter((group) => !emptyGroups.includes(group))
                     .map((group) => {
                         const groupCandidates = candidates.filter(
                             (candidate) =>
-                                (typeFilter === 'all' ||
-                                    (typeFilter === 'crane' &&
-                                        ['crane', 'mobile_crane'].includes(
-                                            candidate.assignment_type,
-                                        )) ||
-                                    candidate.assignment_type === typeFilter) &&
                                 candidate.assignment_type === group.type,
                         );
-                        const catalogAccess = ['truck', 'vehicle'].includes(
-                            group.type,
-                        )
-                            ? assetCatalogAccess.fleet
-                            : assetCatalogAccess.equipment;
-                        const catalogHref = ['truck', 'vehicle'].includes(
-                            group.type,
-                        )
-                            ? '/operations/fleet/assets'
-                            : '/operations/equipment/assets';
-                        const catalogLabel = ['truck', 'vehicle'].includes(
-                            group.type,
-                        )
-                            ? 'Open fleet asset catalog'
-                            : 'Open equipment catalog';
-
-                        const filtered = groupCandidates.filter((c) => {
-                            if (showEligibleOnly && !c.eligible) {
-                                return false;
-                            }
-
-                            if (searchQuery.trim()) {
-                                const q = searchQuery.toLowerCase();
-
-                                return (
-                                    c.code.toLowerCase().includes(q) ||
-                                    c.name.toLowerCase().includes(q) ||
-                                    c.assignment_label.toLowerCase().includes(q)
-                                );
-                            }
-
-                            return true;
-                        });
+                        const catalog = catalogFor(group.type);
 
                         return (
-                            <fieldset
+                            <CandidateGroup
                                 key={group.type}
-                                className="min-w-0 rounded-xl border border-line bg-surface"
-                            >
-                                <legend className="sr-only">
-                                    {group.label}
-                                </legend>
-                                <div className="flex items-center justify-between border-b border-line px-4 py-3">
-                                    <div>
-                                        <h3 className="text-sm font-semibold">
-                                            {group.label}
-                                        </h3>
-                                        <p className="mt-0.5 text-xs text-ink-soft">
-                                            {
-                                                groupCandidates.filter(
-                                                    (resource) =>
-                                                        resource.eligible,
-                                                ).length
-                                            }{' '}
-                                            eligible of {groupCandidates.length}{' '}
-                                            on this page
-                                        </p>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        {catalogAccess && (
-                                            <Link
-                                                href={catalogHref}
-                                                className="text-xs font-medium text-brand-strong hover:underline"
-                                            >
-                                                {catalogLabel}
-                                            </Link>
-                                        )}
-                                        <span
-                                            className={cn(
-                                                'rounded-full px-2 py-0.5 text-[11px] font-semibold',
-                                                groupCandidates.some(
-                                                    (c) => c.eligible,
-                                                )
-                                                    ? 'bg-success-soft text-success-strong'
-                                                    : 'bg-surface-subtle text-ink-soft',
-                                            )}
+                                label={group.label}
+                                total={groupCandidates.length}
+                                candidates={groupCandidates.filter(matches)}
+                                emptyText={`No matching ${group.label.toLowerCase()} on this page. Try another filter.`}
+                                actions={
+                                    catalog.access ? (
+                                        <Link
+                                            href={catalog.href}
+                                            className="text-xs font-medium text-brand-strong hover:underline"
                                         >
-                                            {
-                                                groupCandidates.filter(
-                                                    (c) => c.eligible,
-                                                ).length
-                                            }{' '}
-                                            ready
-                                        </span>
-                                    </div>
-                                </div>
-                                {filtered.length === 0 ? (
-                                    <p className="px-4 py-3 text-sm text-ink-soft">
-                                        No matching {group.label.toLowerCase()}{' '}
-                                        on this page.{' '}
-                                        {catalogAccess
-                                            ? 'Try another filter or check the asset catalog.'
-                                            : 'Try another filter or ask your asset administrator for suitable equipment.'}
-                                    </p>
-                                ) : (
-                                    <ul className="divide-y divide-line">
-                                        {filtered.map((candidate) => (
-                                            <AssetCandidate
-                                                key={candidate.id}
-                                                candidate={candidate}
-                                                selected={selectedIds.includes(
-                                                    candidate.id,
-                                                )}
-                                                canAssign={canAssign}
-                                                onToggle={onToggle}
-                                            />
-                                        ))}
-                                    </ul>
+                                            {catalog.label}
+                                        </Link>
+                                    ) : undefined
+                                }
+                                renderRow={(candidate) => (
+                                    <AssetCandidate
+                                        key={candidate.id}
+                                        candidate={candidate}
+                                        selected={selectedIds.includes(
+                                            candidate.id,
+                                        )}
+                                        canAssign={canAssign}
+                                        onToggle={onToggle}
+                                    />
                                 )}
-                            </fieldset>
+                            />
                         );
                     })}
             </div>
+            <EmptyCategories labels={emptyGroups.map((group) => group.label)} />
             {page?.error && (
                 <p
-                    className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger"
+                    className="mx-4 my-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger"
                     role="alert"
                 >
                     {page.error}
                 </p>
             )}
             {page && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-xs text-ink-soft">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2 text-xs text-ink-soft">
                     <p aria-live="polite">
                         Showing {page.pagination.from ?? 0}–
                         {page.pagination.to ?? 0} of {page.pagination.total}{' '}
-                        assets · evaluated{' '}
-                        {new Date(page.evaluated_at).toLocaleTimeString()}
+                        assets · checked{' '}
+                        {clockTime(new Date(page.evaluated_at))}
                     </p>
                     {page.pagination.last_page > 1 && (
                         <div className="flex gap-2">
@@ -373,84 +333,102 @@ export function AssetCandidate({
     onToggle: (candidate: AssetCandidateViewModel) => void;
 }) {
     const detailsId = `asset-${candidate.id}-details`;
+    const inputId = `asset-${candidate.id}-select`;
+    const constraints = candidate.activation_constraints ?? [];
 
     return (
         <li
+            data-candidate-state={
+                !candidate.eligible
+                    ? 'blocked'
+                    : constraints.length > 0
+                      ? 'warning'
+                      : 'eligible'
+            }
             className={cn(
-                'p-4 transition-colors',
-                selected &&
-                    'bg-brand-soft/50 ring-1 ring-brand-strong/25 ring-inset',
-                !candidate.eligible && 'bg-surface-subtle/50',
+                'flex min-h-row items-start gap-2 px-4 py-2 max-lg:min-h-row-touch',
+                selected && 'bg-brand-soft/40',
             )}
         >
-            <div className="flex min-h-11 items-start gap-1">
-                {canAssign && (
-                    <label className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-start justify-center pt-1">
-                        <input
-                            type="checkbox"
-                            checked={selected}
-                            disabled={!candidate.eligible}
-                            onChange={() => onToggle(candidate)}
-                            aria-describedby={detailsId}
-                            className="h-5 w-5 cursor-pointer accent-[var(--color-brand)] disabled:cursor-not-allowed"
-                        />
-                        <span className="sr-only">
-                            Select {candidate.code} · {candidate.name}
-                        </span>
-                    </label>
-                )}
-                <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                            <p
-                                className={cn(
-                                    'font-medium',
-                                    candidate.eligible
-                                        ? 'font-semibold text-ink'
-                                        : 'text-ink-soft',
-                                )}
-                            >
-                                {candidate.code}
-                            </p>
-                            <p className="mt-0.5 text-xs text-ink-soft">
-                                {candidate.name}
-                            </p>
-                            {(candidate.subtype || candidate.capacity) && (
-                                <p className="mt-0.5 text-xs text-ink-soft">
-                                    {[
-                                        candidate.subtype,
-                                        candidate.capacity &&
-                                            `${candidate.capacity} capacity`,
-                                    ]
-                                        .filter(Boolean)
-                                        .join(' · ')}
-                                </p>
+            {canAssign && (
+                <span className="flex min-h-6 shrink-0 items-center">
+                    <input
+                        id={inputId}
+                        type="checkbox"
+                        checked={selected}
+                        disabled={!candidate.eligible}
+                        onChange={() => onToggle(candidate)}
+                        aria-describedby={detailsId}
+                        className="h-5 w-5 cursor-pointer accent-[var(--color-brand)] disabled:cursor-not-allowed"
+                    />
+                </span>
+            )}
+            <div className="min-w-0 flex-1">
+                <p className="text-sm leading-6">
+                    {canAssign ? (
+                        <label
+                            htmlFor={inputId}
+                            className={cn(
+                                'cursor-pointer font-semibold',
+                                candidate.eligible
+                                    ? 'text-ink'
+                                    : 'text-ink-soft',
                             )}
-                        </div>
-                        <EligibilityBadge eligible={candidate.eligible} />
-                    </div>
-                    <div
-                        id={detailsId}
-                        className="mt-2 space-y-1 text-xs leading-5 text-ink-soft"
-                    >
+                        >
+                            {candidate.code}
+                            <span className="sr-only"> · {candidate.name}</span>
+                        </label>
+                    ) : (
+                        <span className="font-semibold text-ink">
+                            {candidate.code}
+                        </span>
+                    )}{' '}
+                    <span className="text-xs text-ink-soft">
+                        {candidate.name}
+                    </span>
+                </p>
+                <div id={detailsId} className="text-xs leading-5 text-ink-soft">
+                    {(candidate.subtype || candidate.capacity) && (
                         <p>
-                            Readiness: {candidate.readiness.label} · Maintenance
-                            blocks: {candidate.blocking_maintenance_count}
+                            {[
+                                candidate.subtype,
+                                candidate.capacity &&
+                                    `${candidate.capacity} capacity`,
+                            ]
+                                .filter(Boolean)
+                                .join(' · ')}
                         </p>
-                        {candidate.activation_constraints?.map((constraint) => (
-                            <p
-                                key={constraint}
-                                className="font-medium text-warning-strong"
-                            >
-                                Before activation: {constraint}
-                            </p>
-                        ))}
+                    )}
+                    <p>
+                        Readiness: {candidate.readiness.label}
+                        {candidate.blocking_maintenance_count > 0 &&
+                            ` · ${candidate.blocking_maintenance_count} maintenance ${candidate.blocking_maintenance_count === 1 ? 'block' : 'blocks'}`}
+                    </p>
+                    {constraints.map((constraint) => (
+                        <p
+                            key={constraint}
+                            className="font-medium text-warning-strong"
+                        >
+                            Before activation: {constraint}
+                        </p>
+                    ))}
+                    {!candidate.eligible && (
                         <ConflictDetails
                             reasons={candidate.reasons}
                             conflicts={candidate.schedule_conflicts}
                         />
-                    </div>
+                    )}
                 </div>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
+                <CandidateStateChip
+                    eligible={candidate.eligible}
+                    warning={constraints.length > 0}
+                />
+                {selected && <RowTag state="selected" />}
+                {candidate.already_assigned && !selected && (
+                    <RowTag state="saved" />
+                )}
             </div>
         </li>
     );

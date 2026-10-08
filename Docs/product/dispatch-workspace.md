@@ -1,6 +1,6 @@
 # Office dispatch workspace
 
-Implemented behavior, updated 2026-09-27.
+Implemented behavior, updated 2026-10-08.
 
 Core 1 owns project management. Core 2 schedules dispatch jobs, assigns eligible
 people and assets, coordinates operational coverage, and follows field execution.
@@ -23,9 +23,16 @@ Creating a local coverage record does not create or synchronize a Core 1 project
    sample orders for real fleet units, and **Simulate Core 1 order** (users who
    can create service requests) adds one through the existing service-request
    route.
-2. **Schedule:** the default view starts today. Search and filter permitted jobs,
-   select a job, review its requirements and recorded resources, and follow its
-   next action. List uses the selected day. Calendar supports day/week/month.
+2. **Schedule:** the default view starts today. The date shows in words
+   ("Today, Wed 7 Oct"), with previous and next buttons and the native date
+   picker behind it. The list is a table of time, dispatch, crew, next step and
+   status. Selecting a row opens a detail panel beside it with the work window,
+   site, three readiness lines (crew, equipment, before activation) and one
+   **Open dispatch** link; status hides while the panel is open. Nothing is open
+   until a row is selected. An empty list says why: no filter match (with
+   **Clear filters**) or nothing on that day (with **Review incoming work** and
+   **Go to today**). List uses the selected day. Calendar supports
+   day/week/month. Phones get the list only, with stacked rows.
 3. **In progress:** follow active dispatches and open their execution details.
 4. **History:** search all permitted terminal dispatches and page through their recorded outcomes.
 
@@ -59,8 +66,8 @@ shows permitted personnel profiles, recorded account/availability state, fleet
 readiness, and commitments found in the currently loaded dispatches for a chosen
 date. Missing commitments are explicitly not treated as proof of availability.
 Asset rows distinguish a maintenance block, missing or failed workshop inspection clearance, and
-a non-dispatchable operational status. Selecting a dispatch continues to show
-its assigned personnel and assigned equipment as separate groups.
+a non-dispatchable operational status. The selected dispatch's readiness
+lines show its saved crew and saved equipment separately.
 An Available asset awaiting its first workshop inspection can be selected for
 planning, with that inspection shown as an activation constraint. Activation
 requires a completed passing workshop inspection. A clean DVIR cannot replace
@@ -69,7 +76,8 @@ The operator performs the assigned job's signed pre-trip DVIR after activation,
 before advancing to route or work. The Ready for service transition retains its
 separate post-maintenance verification rule.
 
-Each selected non-terminal dispatch also has **AI assistance**. Completed and
+Each selected non-terminal dispatch also has **AI assistance**, collapsed
+behind a button in the detail panel. Completed and
 cancelled records show historical resources and recorded outcome evidence without
 assignment or AI request controls. With
 `OPENAI_BLOCKER_RESOLUTION_ENABLED=true`, it addresses one actionable resource

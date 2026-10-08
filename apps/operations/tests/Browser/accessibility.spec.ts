@@ -106,9 +106,10 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
         await signIn(page, fixtures.users.manager, fixtures.password);
         await page.goto('/operations/dispatch-jobs/' + fixtures.job_id);
         await expect(
-            page.getByRole('heading', {
-                name: 'Prepare this dispatch for activation',
-            }),
+            page.getByRole('region', { name: 'Readiness checks' }),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('region', { name: 'Assignment summary' }),
         ).toBeVisible();
         const results = await new AxeBuilder({ page })
             .disableRules(['color-contrast'])

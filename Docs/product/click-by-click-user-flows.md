@@ -70,18 +70,17 @@ Use this only when there is no service request or rental.
 
 ### A5. Assign people and equipment, then activate
 
-1. Open the dispatch from **Schedule** (click the row, then **View details**) or from the dashboard.
-2. Read **Schedule and requirements**. Click **Assign resources**.
-3. In the resource picker:
-   1. Under **People**, filter with **Crane operators** or **Drivers**. Turn on **Eligible only** to hide blocked people. Click **Select** on an operator.
-   2. Under **Assets**, filter with **Cranes**, **Mobile cranes**, **Tower cranes**, **Trucks** or **Vehicles**. Click **Select** on a unit.
-   3. Check **Selected resources**. Click **Assign selected resources**.
-4. If a resource is blocked (expired permit, maintenance, overlap, missing credential), choose another one or fix the cause first.
-5. Saving the assignment does not create an approval request, whatever the priority. The page moves to the activation step.
-6. Click **Review readiness and activate**. Check **Activation checks**.
-7. Click **Activate dispatch**.
-   - **Refresh needed** or **Refresh and review**: someone else changed the job. Click **Refresh readiness**, review, then try again.
-8. The job moves to the operator's **Respond** tab on the mobile app.
+1. Open the dispatch from **Schedule** (click the row, then **Open dispatch** in the panel beside the list) or from the dashboard.
+2. Read the three readiness checks at the top: **Crew**, **Equipment** and **Before activation**. Each says what is missing and links to where you fix it. **Schedule and requirements** (collapsed, below the lists) has the site, window and recorded requirements.
+3. Choose the crew and equipment in the lists on the page:
+   1. Under **People**, filter with **Crane operators** or **Drivers**, or turn on **Show eligible only**. Tick an operator marked **Can assign**.
+   2. Under **Equipment**, filter by type. Tick a unit marked **Can assign**. An orange **Can assign** means a check is still open before activation, for example an inspection.
+   3. People and units that can't be assigned are grouped under **N can't be assigned**, with each reason written out.
+4. The **Assignment summary** on the right tags your choices **Selected** and what is already on the job **Saved**. Click **Save assignment**. Saving checks availability again and creates no approval request, whatever the priority.
+5. Click **Activate dispatch**. If it is disabled, the summary names what is still missing, and a fix link opens the asset in **Fleet & Equipment** when an asset check is open.
+   - **This dispatch changed. Refresh before activating.**: someone else changed the job. Click **Refresh**, review, then try again.
+6. On a phone the same single action sits in the bar at the bottom of the screen.
+7. The job moves to the operator's **Respond** tab on the mobile app.
 
 ### A6. Approve or reject a reassignment
 

@@ -46,13 +46,12 @@ test('office dispatch desk preserves schedule context and separates operational 
     await page.getByLabel('Selected schedule date').fill(date);
     await page.getByLabel('Search dispatches').fill('R6-BROWSER-001');
     await page
-        .getByRole('complementary', { name: 'Dispatch list' })
+        .getByRole('region', { name: 'Dispatch list' })
         .getByRole('button', { name: /R6-BROWSER-001/ })
         .click();
-    const open = page.getByRole('link', {
-        name: 'Review schedule and resources',
-        exact: true,
-    });
+    const open = page
+        .getByRole('region', { name: 'Dispatch details' })
+        .getByRole('link', { name: 'Open dispatch', exact: true });
     await expect(open).toBeVisible();
     const target = new URL(
         (await open.getAttribute('href'))!,
@@ -72,7 +71,7 @@ test('office dispatch desk preserves schedule context and separates operational 
         page.getByRole('heading', { name: /R6-BROWSER-001/ }),
     ).toBeVisible();
     await expect(
-        page.getByRole('heading', { name: 'Select eligible resources' }),
+        page.getByRole('heading', { name: 'People', exact: true }),
     ).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
@@ -84,13 +83,14 @@ test('office dispatch desk preserves schedule context and separates operational 
         .locator('input[type="checkbox"]:enabled[aria-describedby]')
         .first()
         .check();
-    await page.getByRole('button', { name: /Assign 1 resource/i }).click();
+    await page
+        .getByRole('region', { name: 'Assignment summary' })
+        .getByRole('button', { name: 'Save assignment' })
+        .click();
     await expect(
         page.getByText(/Resources were assigned to|Assignments were updated/i),
     ).toBeVisible();
-    await page
-        .getByRole('link', { name: 'Back to dispatch workspace' })
-        .click();
+    await page.getByRole('link', { name: 'Dispatch desk' }).click();
     await expect(page.getByLabel('Search dispatches')).toHaveValue(
         'R6-BROWSER-001',
     );
@@ -150,7 +150,7 @@ test('office dispatch desk preserves schedule context and separates operational 
     await views.getByRole('button', { name: /^In progress/ }).click();
     await expect(
         page
-            .getByRole('complementary', { name: 'Dispatch list' })
+            .getByRole('region', { name: 'Dispatch list' })
             .getByText('R6-BROWSER-002'),
     ).toBeVisible();
     await views.getByRole('button', { name: /^History/ }).click();

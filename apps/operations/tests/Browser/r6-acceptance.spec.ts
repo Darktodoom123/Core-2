@@ -11,7 +11,7 @@ async function requestFreshDispatchRecommendation(
         waitUntil: 'domcontentloaded',
     });
     const requestButton = page.getByRole('button', {
-        name: 'Request AI assistance',
+        name: 'Suggest a crew',
     });
     await expect(requestButton).toBeVisible();
 
@@ -636,7 +636,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await expect(main).toBeFocused();
     });
 
-    test('assignment workspace presents a guided setup flow and review rail', async ({
+    test('assignment workspace shows readiness and keeps one primary action on phone', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
@@ -645,79 +645,35 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
         await page.goto(`/operations/dispatch-jobs/${fixtures.job_id}`);
 
-        await expect(
-            page.getByRole('heading', {
-                name: 'Prepare this dispatch for activation',
-            }),
-        ).toBeVisible();
-        await expect(
-            page.getByRole('navigation', {
-                name: 'Dispatch setup progress',
-            }),
-        ).toBeVisible();
-        await page
-            .getByRole('button', {
-                name: /Next: Select resources|2.*Assign resources/i,
-            })
-            .first()
-            .click();
-        await expect(
-            page.getByRole('heading', {
-                name: /Resource selection|Draft resource selection|Assigned resources/i,
-            }),
-        ).toBeVisible();
-        const continueBtn = page.getByRole('button', {
-            name: 'Select resources to continue',
+        const readiness = page.getByRole('region', {
+            name: 'Readiness checks',
         });
+        await expect(readiness).toBeVisible();
+        await expect(readiness.getByRole('listitem')).toHaveCount(3);
+        await expect(
+            page.getByRole('region', { name: 'Assignment summary' }),
+        ).toBeAttached();
 
-        if (await continueBtn.isVisible()) {
-            await expect(continueBtn).toBeDisabled();
-        }
-
-        await expect(page.locator('#dispatch-activation')).toBeVisible();
-        await expect(page.locator('#dispatch-activation')).not.toHaveAttribute(
-            'open',
+        // Below 1024px the fixed bar holds the only primary action; the
+        // summary card's own button is hidden at this width.
+        const bar = page.locator('#mobile-assignment-action-bar');
+        await expect(bar).toBeVisible();
+        await expect(bar.getByRole('button')).toHaveCount(1);
+        await expect(bar.getByRole('button')).toHaveText(
+            /Select crew and equipment|Save assignment|Activate dispatch/,
         );
         await expect(
-            page.locator('#dispatch-activation').getByRole('button', {
-                name: 'Activate dispatch',
-            }),
+            page
+                .getByRole('region', { name: 'Assignment summary' })
+                .getByRole('button', {
+                    name: /Select crew and equipment|Save assignment|Activate dispatch/,
+                }),
         ).toBeHidden();
-        await expect(
-            page.getByRole('region', {
-                name: 'Dispatch setup stage summaries',
-            }),
-        ).toBeVisible();
-        await expect(
-            page.locator('#mobile-assignment-action-bar button'),
-        ).toBeVisible();
-        await expect(
-            page.locator('#mobile-assignment-action-bar button'),
-        ).toContainText(
-            /Select resources|Assign resources|Activate dispatch|Review .*blocker|Review activation/,
-        );
-        await expect(
-            page.locator('#mobile-assignment-action-bar'),
-        ).toBeVisible();
+
         await expect(page.locator('#administrative-actions')).toBeVisible();
         await expect(
             page.locator('#administrative-actions'),
         ).not.toHaveAttribute('open');
-
-        await page.locator('#dispatch-activation > summary').click();
-        await expect(page.locator('#dispatch-activation')).toHaveAttribute(
-            'open',
-            '',
-        );
-        await expect(
-            page.locator('#dispatch-activation').getByRole('button', {
-                name: 'Activate dispatch',
-            }),
-        ).toBeVisible();
-        await page.locator('#dispatch-activation > summary').click();
-        await expect(page.locator('#dispatch-activation')).not.toHaveAttribute(
-            'open',
-        );
 
         await page.locator('#administrative-actions > summary').click();
         await expect(
@@ -761,12 +717,6 @@ test.describe('R6 deterministic authenticated acceptance', () => {
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
         await page.goto(`/operations/dispatch-jobs/${fixtures.job_id}`);
-        await page
-            .getByRole('button', {
-                name: /Next: Select resources|2.*Assign resources/i,
-            })
-            .first()
-            .click();
 
         await expect(
             page
@@ -780,19 +730,23 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await expect(page.getByLabel('Filter personnel type')).toHaveValue(
             'driver',
         );
-        await expect(
-            page.getByRole('group', { name: 'Drivers' }),
-        ).toBeVisible();
+        // A category with candidates is its own group; an empty one is named
+        // in a single sentence.
+        const category = (label: string) =>
+            page
+                .getByRole('group', { name: label })
+                .or(
+                    page.getByText(
+                        `No ${label.toLowerCase()} are available for this window.`,
+                    ),
+                );
+        await expect(category('Drivers')).toBeVisible();
 
         const assetFilter = page.getByLabel('Filter asset type');
         await assetFilter.selectOption('vehicle');
-        await expect(
-            page.getByRole('group', { name: 'Vehicles' }),
-        ).toBeVisible();
+        await expect(category('Vehicles')).toBeVisible();
         await assetFilter.selectOption('tower_crane');
-        await expect(
-            page.getByRole('group', { name: 'Tower cranes' }),
-        ).toBeVisible();
+        await expect(category('Tower cranes')).toBeVisible();
         await expect(
             page.getByText(/Show eligible only \(.*on this page\)/).first(),
         ).toBeVisible();
@@ -817,14 +771,10 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         );
         await assignResources.click();
         await expect(
-            page.getByRole('heading', {
-                name: 'Prepare this dispatch for activation',
-            }),
+            page.getByRole('region', { name: 'Readiness checks' }),
         ).toBeVisible();
 
-        await page
-            .getByRole('link', { name: 'Back to dispatch workspace' })
-            .click();
+        await page.getByRole('link', { name: 'Dispatch desk' }).click();
         await expect(page).toHaveURL(/dispatch_workspace=classic/);
         await expect(page).toHaveURL(/view=dispatch/);
     });
@@ -934,9 +884,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             .click();
         await expect(page).toHaveURL(/\/operations\/dispatch-jobs\/\d+/);
         await expect(
-            page.getByRole('heading', {
-                name: 'Prepare this dispatch for activation',
-            }),
+            page.getByRole('region', { name: 'Readiness checks' }),
         ).toBeVisible();
     });
 
@@ -979,20 +927,19 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             await page.goto(`/operations/dispatch-jobs/${fixtures.job_id}`);
 
             await expect(
-                page.getByRole('heading', {
-                    name: 'Prepare this dispatch for activation',
-                }),
+                page.getByRole('region', { name: 'Readiness checks' }),
             ).toBeVisible();
             await expect(
-                page.locator('#dispatch-activation > summary'),
-            ).toBeVisible();
+                page.getByRole('region', { name: 'Assignment summary' }),
+            ).toBeAttached();
 
             const documentWidth = await page.evaluate(
                 () => document.documentElement.scrollWidth,
             );
             expect(documentWidth).toBeLessThanOrEqual(width + 10);
 
-            if (width < 1280) {
+            // Below 1024px the action moves to the fixed bar.
+            if (width < 1024) {
                 await expect(
                     page.locator('#mobile-assignment-action-bar'),
                 ).toBeVisible();
@@ -1000,6 +947,13 @@ test.describe('R6 deterministic authenticated acceptance', () => {
                 await expect(
                     page.locator('#mobile-assignment-action-bar'),
                 ).toBeHidden();
+                await expect(
+                    page
+                        .getByRole('region', { name: 'Assignment summary' })
+                        .getByRole('button', {
+                            name: /Select crew and equipment|Save assignment|Activate dispatch/,
+                        }),
+                ).toBeVisible();
             }
         }
 
@@ -1018,19 +972,15 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             `/operations/dispatch-jobs/${fixtures.activation_job_id}`,
         );
 
+        const summary = page.getByRole('region', {
+            name: 'Assignment summary',
+        });
         await expect(
-            page.locator('#mobile-assignment-action-bar'),
-        ).toContainText(/Activate dispatch|Review .*blocker|Review activation/);
-        await expect(
-            page.getByRole('heading', { name: 'Assigned resources' }),
-        ).toBeVisible();
-        await expect(page.getByText('2 resources assigned')).toBeVisible();
-        await expect(page.getByText('1 assigned', { exact: true })).toHaveCount(
-            2,
-        );
+            summary.locator('[data-assignment-state="saved"]'),
+        ).toHaveCount(2);
 
         const actionBar = page.locator('#mobile-assignment-action-bar');
-        await expect(actionBar).toContainText('Ready for activation.');
+        await expect(actionBar).toContainText('Saved');
         await expect(
             actionBar.getByRole('button', { name: 'Activate dispatch' }),
         ).toBeVisible();

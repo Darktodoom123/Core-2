@@ -1,0 +1,134 @@
+import { Link } from '@inertiajs/react';
+import { AlertTriangle, CheckCircle2, Circle, CircleDot } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import type { CheckState, ReadinessCheck } from './next-action';
+
+const STATE_TEXT: Record<CheckState, string> = {
+    missing: 'Not done',
+    selected: 'Selected, not saved',
+    done: 'Done',
+    blocked: 'Blocked',
+};
+
+const TARGETS: Record<ReadinessCheck['id'], string> = {
+    crew: '#crew-candidates',
+    equipment: '#equipment-candidates',
+    before: '#assignment-summary',
+};
+
+function StateIcon({ state }: { state: CheckState }) {
+    const className = 'mt-0.5 size-4 shrink-0';
+
+    switch (state) {
+        case 'done':
+            return (
+                <CheckCircle2
+                    className={cn(className, 'text-success-strong')}
+                    aria-hidden="true"
+                />
+            );
+        case 'selected':
+            return (
+                <CircleDot
+                    className={cn(className, 'text-warning-strong')}
+                    aria-hidden="true"
+                />
+            );
+        case 'blocked':
+            return (
+                <AlertTriangle
+                    className={cn(className, 'text-warning-strong')}
+                    aria-hidden="true"
+                />
+            );
+        default:
+            return (
+                <Circle
+                    className={cn(className, 'text-ink-soft')}
+                    aria-hidden="true"
+                />
+            );
+    }
+}
+
+/**
+ * Crew, Equipment and Before activation in one row: one answer to "what is
+ * blocking this job?". Each check links to where it is fixed: on the job page
+ * itself, or on the job page at `pageHref` when shown elsewhere.
+ */
+export function ReadinessChecks({
+    checks,
+    pageHref = '',
+    stacked = false,
+}: {
+    checks: ReadinessCheck[];
+    pageHref?: string;
+    /** One check per line, for narrow panels. */
+    stacked?: boolean;
+}) {
+    return (
+        <section aria-label="Readiness checks">
+            <ul
+                className={cn(
+                    'grid gap-2',
+                    stacked
+                        ? 'grid-cols-1'
+                        : 'grid-cols-2 min-[760px]:grid-cols-3',
+                )}
+            >
+                {checks.map((check) => (
+                    <li
+                        key={check.id}
+                        data-check={check.id}
+                        data-state={check.state}
+                        className={cn(
+                            'flex min-w-0 items-start gap-2 rounded-lg border px-3 py-2.5',
+                            check.id === 'before' &&
+                                !stacked &&
+                                'col-span-2 min-[760px]:col-span-1',
+                            check.state === 'done' &&
+                                'border-success/30 bg-success-soft/40',
+                            (check.state === 'selected' ||
+                                check.state === 'blocked') &&
+                                'border-warning/40 bg-warning-soft/50',
+                            check.state === 'missing' &&
+                                'border-line bg-surface',
+                        )}
+                    >
+                        <StateIcon state={check.state} />
+                        <div className="min-w-0">
+                            <a
+                                href={`${pageHref}${TARGETS[check.id]}`}
+                                className="text-sm font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                            >
+                                {check.title}
+                                <span className="sr-only">
+                                    : {STATE_TEXT[check.state]}
+                                </span>
+                            </a>
+                            <p
+                                className={cn(
+                                    'mt-0.5 text-[0.8125rem] leading-5',
+                                    check.state === 'selected' ||
+                                        check.state === 'blocked'
+                                        ? 'text-warning-strong'
+                                        : 'text-ink-soft',
+                                )}
+                            >
+                                {check.detail}
+                            </p>
+                            {check.fix && (
+                                <Link
+                                    href={check.fix.href}
+                                    className="mt-1 inline-flex text-xs font-semibold text-brand-strong underline underline-offset-2 hover:no-underline"
+                                >
+                                    {check.fix.label}
+                                </Link>
+                            )}
+                        </div>
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}

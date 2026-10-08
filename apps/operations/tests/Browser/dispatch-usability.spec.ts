@@ -15,10 +15,8 @@ test('history searches beyond 100 records and restores mobile selection, focus a
     await page.goto(
         '/?view=dispatch&dispatch_view=history&dispatch_q=DESK-HISTORY',
     );
-    await expect(
-        page.getByText('102 dispatches found · Page 1 of 5'),
-    ).toBeVisible();
-    const list = page.getByRole('complementary', { name: 'Dispatch list' });
+    await expect(page.getByText('1–25 of 102', { exact: true })).toBeVisible();
+    const list = page.getByRole('region', { name: 'Dispatch list' });
     await expect(list.getByRole('button')).toHaveCount(25);
     const row = list.getByRole('button').nth(12);
     await row.scrollIntoViewIfNeeded();
@@ -43,11 +41,9 @@ test('history searches beyond 100 records and restores mobile selection, focus a
     // The same return path survives visiting the separate detail page.
     await page.locator(`#${rowId}`).press('Enter');
     await page
-        .getByRole('link', { name: 'View dispatch context', exact: true })
+        .getByRole('link', { name: 'Open dispatch', exact: true })
         .click();
-    await page
-        .getByRole('link', { name: 'Back to dispatch workspace' })
-        .click();
+    await page.getByRole('link', { name: 'Dispatch desk' }).click();
     await expect(
         page.getByRole('button', { name: 'Back to results' }),
     ).toBeVisible();
@@ -61,13 +57,10 @@ test('history searches beyond 100 records and restores mobile selection, focus a
     );
 
     await page.getByRole('button', { name: 'Next page', exact: true }).click();
-    await expect(
-        page.getByText('102 dispatches found · Page 2 of 5'),
-    ).toBeVisible();
+    await expect(page.getByText('26–50 of 102', { exact: true })).toBeVisible();
+    await expect(page.getByText('Page 2 of 5', { exact: true })).toBeVisible();
     await page.getByLabel('Search dispatches').fill('DESK-HISTORY-OLDEST');
-    await expect(
-        page.getByText('1 dispatch found · Page 1 of 1'),
-    ).toBeVisible();
+    await expect(page.getByText('1 dispatch', { exact: true })).toBeVisible();
     await expect(
         list.getByRole('button', { name: /DESK-HISTORY-OLDEST/ }),
     ).toBeVisible();
@@ -89,9 +82,12 @@ test('resource inspection preserves desktop context and search recovers from fai
     await page.goto(
         '/?view=dispatch&dispatch_view=history&dispatch_q=DESK-HISTORY-OLDEST',
     );
-    await expect(
-        page.getByText('1 dispatch found · Page 1 of 1'),
-    ).toBeVisible();
+    await expect(page.getByText('1 dispatch', { exact: true })).toBeVisible();
+    // Nothing opens until a dispatch is selected.
+    await page
+        .getByRole('region', { name: 'Dispatch list' })
+        .getByRole('button', { name: /DESK-HISTORY-OLDEST/ })
+        .click();
     const navigation = page.getByRole('navigation', {
         name: 'Dispatch work views',
     });
@@ -129,11 +125,11 @@ test('resource inspection preserves desktop context and search recovers from fai
     await page.unroute('**/operations/dispatch-desk/jobs?**');
     await page.getByRole('button', { name: 'Retry search' }).click();
     await expect(
-        page.getByText('0 dispatches found · Page 1 of 1'),
+        page.getByText('No dispatches match these filters', { exact: true }),
     ).toBeVisible();
-    await expect(
-        page.getByText('No dispatches match', { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText(/Dispatch search could not load/)).toHaveCount(
+        0,
+    );
     await page.setViewportSize({ width: 640, height: 800 });
     const size = await page
         .locator('.workspace-width-contained')

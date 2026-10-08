@@ -24,6 +24,7 @@ export function CurrentAssignments({
     assetPage,
     onAssignResources,
     advicePrefill,
+    embedded,
 }: {
     job: DispatchDetailPageProps['job'];
     capabilities: DispatchDetailPageProps['capabilities'];
@@ -35,6 +36,11 @@ export function CurrentAssignments({
     assetPage?: CandidatePageViewModel<AssetCandidateViewModel>;
     onAssignResources?: () => void;
     advicePrefill?: DispatchDetailPageProps['advice_prefill'];
+    /**
+     * Render only the saved rows of one kind, tagged "Saved", for the job
+     * page's assignment summary card. Reassign and End work the same way.
+     */
+    embedded?: 'personnel' | 'asset';
 }) {
     const assignmentCount =
         job.personnel_assignments.length + job.asset_assignments.length;
@@ -52,7 +58,8 @@ export function CurrentAssignments({
         : null;
     const advisedAssignment =
         advicePrefill?.action === 'reassign' &&
-        advicePrefill.replace_assignment_id !== null
+        advicePrefill.replace_assignment_id !== null &&
+        (embedded === undefined || advicePrefill.resource_kind === embedded)
             ? (advicePrefill.resource_kind === 'personnel'
                   ? job.personnel_assignments
                   : job.asset_assignments
@@ -117,6 +124,139 @@ export function CurrentAssignments({
             },
         );
     };
+
+    const reassignmentModal = activeReassignmentTarget && (
+        <ReassignmentModal
+            job={job}
+            target={activeReassignmentTarget}
+            advicePrefill={advicePrefill}
+            personnelCandidates={
+                advicePrefill?.action === 'reassign' &&
+                advicePrefill.resource_kind === 'personnel' &&
+                !('code' in advicePrefill.candidate)
+                    ? [
+                          advicePrefill.candidate,
+                          ...personnelCandidates.filter(
+                              (candidate) =>
+                                  candidate.id !== advicePrefill.candidate.id,
+                          ),
+                      ]
+                    : personnelCandidates
+            }
+            assetCandidates={
+                advicePrefill?.action === 'reassign' &&
+                advicePrefill.resource_kind === 'asset' &&
+                'code' in advicePrefill.candidate
+                    ? [
+                          advicePrefill.candidate,
+                          ...assetCandidates.filter(
+                              (candidate) =>
+                                  candidate.id !== advicePrefill.candidate.id,
+                          ),
+                      ]
+                    : assetCandidates
+            }
+            personnelPage={personnelPage}
+            assetPage={assetPage}
+            onClose={() => {
+                setReassignmentTarget(null);
+                setDismissedAdvice(adviceKey);
+            }}
+        />
+    );
+
+    if (embedded !== undefined) {
+        const rows =
+            embedded === 'personnel'
+                ? job.personnel_assignments.map((assignment) => ({
+                      id: assignment.id,
+                      title: assignment.name,
+                      meta: `${humanize(assignment.type)} · ${assignment.response_status.label}`,
+                      target: {
+                          kind: 'personnel' as const,
+                          id: assignment.id,
+                          name: assignment.name,
+                          type: assignment.type,
+                      },
+                  }))
+                : job.asset_assignments.map((assignment) => ({
+                      id: assignment.id,
+                      title: assignment.code,
+                      meta: assignment.name || humanize(assignment.type),
+                      target: {
+                          kind: 'asset' as const,
+                          id: assignment.id,
+                          name: assignment.code,
+                          type: assignment.type,
+                      },
+                  }));
+
+        if (rows.length === 0) {
+            return reassignmentModal || null;
+        }
+
+        return (
+            <>
+                <ul className="divide-y divide-line">
+                    {rows.map((row) => {
+                        const isSubmittingThis = submittingId === row.id;
+
+                        return (
+                            <li
+                                key={`${embedded}-${row.id}`}
+                                data-assignment-state="saved"
+                                className="flex min-h-row flex-wrap items-center gap-x-2 gap-y-1 py-1.5"
+                            >
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-sm font-medium text-ink">
+                                        {row.title}
+                                    </span>
+                                    <span className="block truncate text-xs text-ink-soft">
+                                        {row.meta}
+                                    </span>
+                                </span>
+                                <span className="rounded-md bg-success-soft px-1.5 py-0.5 text-xs font-semibold text-success-strong">
+                                    Saved
+                                </span>
+                                {capabilities.reassign_resources && (
+                                    <span className="flex items-center">
+                                        <Button
+                                            size="sm"
+                                            variant="quiet"
+                                            disabled={isSubmittingThis}
+                                            onClick={() =>
+                                                setReassignmentTarget(
+                                                    row.target,
+                                                )
+                                            }
+                                            aria-label={`Reassign ${row.title}`}
+                                        >
+                                            Reassign
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="quiet"
+                                            disabled={isSubmittingThis}
+                                            aria-busy={isSubmittingThis}
+                                            aria-label={`End ${row.title}`}
+                                            onClick={() =>
+                                                embedded === 'personnel'
+                                                    ? handleEndPersonnel(row.id)
+                                                    : handleEndAsset(row.id)
+                                            }
+                                        >
+                                            End
+                                        </Button>
+                                    </span>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+                {reassignmentModal}
+            </>
+        );
+    }
 
     return (
         <Panel className="overflow-hidden">
@@ -376,47 +516,7 @@ export function CurrentAssignments({
                 </div>
             )}
 
-            {activeReassignmentTarget && (
-                <ReassignmentModal
-                    job={job}
-                    target={activeReassignmentTarget}
-                    advicePrefill={advicePrefill}
-                    personnelCandidates={
-                        advicePrefill?.action === 'reassign' &&
-                        advicePrefill.resource_kind === 'personnel' &&
-                        !('code' in advicePrefill.candidate)
-                            ? [
-                                  advicePrefill.candidate,
-                                  ...personnelCandidates.filter(
-                                      (candidate) =>
-                                          candidate.id !==
-                                          advicePrefill.candidate.id,
-                                  ),
-                              ]
-                            : personnelCandidates
-                    }
-                    assetCandidates={
-                        advicePrefill?.action === 'reassign' &&
-                        advicePrefill.resource_kind === 'asset' &&
-                        'code' in advicePrefill.candidate
-                            ? [
-                                  advicePrefill.candidate,
-                                  ...assetCandidates.filter(
-                                      (candidate) =>
-                                          candidate.id !==
-                                          advicePrefill.candidate.id,
-                                  ),
-                              ]
-                            : assetCandidates
-                    }
-                    personnelPage={personnelPage}
-                    assetPage={assetPage}
-                    onClose={() => {
-                        setReassignmentTarget(null);
-                        setDismissedAdvice(adviceKey);
-                    }}
-                />
-            )}
+            {reassignmentModal}
         </Panel>
     );
 }

@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import { DispatchDesk } from '@/components/workspace/dispatch-desk';
 import {
     deriveDispatchDeskConflicts,
@@ -7,7 +7,6 @@ import {
     jobOverlapsPeriod,
     nextActionForJob,
 } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
-import { DispatchResourceSummary } from '@/components/workspace/dispatch-desk/dispatch-resource-summary';
 import {
     DispatchResources,
     hasResourceOverlap,
@@ -92,43 +91,6 @@ function job(
 }
 
 describe('dispatch resources', () => {
-    it('does not infer equipment operators or coverage from assigned counts', () => {
-        const dispatch = job(1);
-        dispatch.requirements = [];
-        dispatch.asset_assignments = [
-            {
-                id: 1,
-                operational_asset_id: 10,
-                code: 'CRN-10',
-                name: 'Tandem crane',
-                type: 'crane',
-            },
-        ];
-        render(
-            <DispatchResourceSummary
-                job={dispatch}
-                assets={[]}
-                assignmentHref="/operations/dispatch-jobs/1#assignment-summary"
-            />,
-        );
-        expect(
-            screen.getByText('Staffing & equipment needs unconfirmed'),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByText(
-                /Required crew and equipment quantities are not recorded/,
-            ),
-        ).toBeInTheDocument();
-        expect(screen.getByText(/Not confirmed/)).toBeInTheDocument();
-        expect(screen.getByText('No personnel assigned.')).toBeInTheDocument();
-        expect(
-            screen.getByRole('link', { name: 'Review assignments' }),
-        ).toHaveAttribute(
-            'href',
-            '/operations/dispatch-jobs/1#assignment-summary',
-        );
-    });
-
     const assignment = {
         id: 1,
         user_id: 21,
@@ -299,31 +261,27 @@ describe('dispatch resources', () => {
             screen.getByRole('heading', { name: 'People & assets' }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('region', { name: 'Crew & equipment' }),
-        ).toBeInTheDocument();
-        expect(
             screen.getByRole('region', { name: 'People & assets' }),
         ).toBeInTheDocument();
-        expect(
-            screen.getByRole('heading', { name: 'Assigned personnel' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('heading', { name: 'Assigned equipment' }),
-        ).toBeInTheDocument();
-        expect(screen.getByText('CR-21 · Mobile crane')).toBeInTheDocument();
-        const aiAssistanceTarget = document.getElementById(
-            'dispatch-ai-assistance',
-        );
-        const scrollIntoView = vi.fn();
-        aiAssistanceTarget!.scrollIntoView = scrollIntoView;
 
-        fireEvent.click(screen.getByRole('button', { name: 'AI assistance' }));
+        fireEvent.click(screen.getByRole('button', { name: /DSP-1/ }));
 
-        expect(scrollIntoView).toHaveBeenCalledWith({
-            behavior: 'smooth',
-            block: 'start',
+        const checks = within(
+            screen.getByRole('region', { name: 'Dispatch details' }),
+        ).getByRole('region', { name: 'Readiness checks' });
+        expect(within(checks).getByText('Casey Operator')).toBeInTheDocument();
+        expect(within(checks).getByText('CR-21')).toBeInTheDocument();
+        expect(document.getElementById('dispatch-ai-assistance')).toBeNull();
+
+        const assistance = screen.getByRole('button', {
+            name: 'AI assistance',
         });
-        expect(document.activeElement).toBe(aiAssistanceTarget);
+        fireEvent.click(assistance);
+
+        expect(assistance).toHaveAttribute('aria-expanded', 'true');
+        expect(
+            document.getElementById('dispatch-ai-assistance'),
+        ).not.toBeNull();
     });
 });
 
@@ -589,12 +547,21 @@ describe('DispatchDesk', () => {
             screen.getByRole('button', { name: /History/ }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('link', {
-                name: /Review readiness before activation/,
-            }),
-        ).toHaveAttribute(
+            screen.queryByRole('region', { name: 'Dispatch details' }),
+        ).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /DSP-7/ }));
+
+        const panel = screen.getByRole('region', { name: 'Dispatch details' });
+        const open = within(panel).getAllByRole('link', {
+            name: 'Open dispatch',
+        });
+        expect(open).toHaveLength(1);
+        expect(open[0]).toHaveAttribute(
             'href',
-            expect.stringContaining('/operations/dispatch-jobs/7'),
+            expect.stringMatching(
+                /^\/operations\/dispatch-jobs\/7\?.*#assignment-summary$/,
+            ),
         );
     });
 
@@ -642,10 +609,16 @@ describe('DispatchDesk', () => {
         );
 
         expect(
-            screen.getByRole('link', { name: 'Review approval' }),
+            within(
+                screen.getByRole('region', { name: 'Dispatch list' }),
+            ).getByText('Review approval'),
+        ).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /DSP-10/ }));
+        expect(
+            screen.getByRole('link', { name: 'Open dispatch' }),
         ).toHaveAttribute(
             'href',
-            expect.stringContaining('#dispatch-activation'),
+            expect.stringContaining('#assignment-summary'),
         );
     });
 
@@ -761,5 +734,175 @@ describe('DispatchDesk', () => {
             }),
         ).not.toBeInTheDocument();
         expect(screen.queryByRole('form')).not.toBeInTheDocument();
+    });
+
+    it('opens the detail panel only for a selection and hides the status column while it is open', () => {
+        window.history.replaceState({}, '', '/?dispatch_view=schedule');
+        render(
+            <DispatchDesk
+                jobs={[job(7), job(8, 'draft')]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        const list = screen.getByRole('region', { name: 'Dispatch list' });
+        expect(
+            within(list)
+                .getAllByRole('columnheader')
+                .map((header) => header.textContent),
+        ).toEqual(['Time', 'Dispatch', 'Crew', 'Next step', 'Status']);
+        expect(within(list).getAllByText('09:00–11:00')).toHaveLength(2);
+        expect(
+            within(list).getAllByText('Needs crew and equipment'),
+        ).toHaveLength(2);
+
+        fireEvent.click(screen.getByRole('button', { name: /DSP-8/ }));
+
+        expect(window.location.search).toContain('dispatch_job=8');
+        expect(
+            within(list)
+                .getAllByRole('columnheader')
+                .map((header) => header.textContent),
+        ).toEqual(['Time', 'Dispatch', 'Crew', 'Next step']);
+        const panel = screen.getByRole('region', { name: 'Dispatch details' });
+        const checks = within(panel).getByRole('region', {
+            name: 'Readiness checks',
+        });
+        expect(within(checks).getAllByRole('listitem')).toHaveLength(3);
+        expect(within(checks).getByText('Crew')).toBeInTheDocument();
+        expect(within(checks).getByText('Equipment')).toBeInTheDocument();
+        expect(
+            within(checks).getByText('Before activation'),
+        ).toBeInTheDocument();
+        expect(
+            within(panel).getByRole('link', { name: 'Open dispatch' }),
+        ).toBeInTheDocument();
+    });
+
+    it('closes the detail panel and clears the selection from the URL', () => {
+        window.history.replaceState({}, '', '/?dispatch_job=7');
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Close dispatch details' }),
+        );
+
+        expect(
+            screen.queryByRole('region', { name: 'Dispatch details' }),
+        ).not.toBeInTheDocument();
+        expect(window.location.search).not.toContain('dispatch_job');
+    });
+
+    it('explains filtered-out results and clears the filters', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?dispatch_view=schedule&dispatch_q=nothing-matches',
+        );
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                incomingTotal={2}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        expect(
+            screen.getByText('No dispatches match these filters'),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/Nothing scheduled/)).not.toBeInTheDocument();
+        fireEvent.click(
+            within(
+                screen.getByRole('region', { name: 'Dispatch list' }),
+            ).getByRole('button', { name: 'Clear filters' }),
+        );
+
+        expect(window.location.search).not.toContain('dispatch_q');
+        expect(
+            screen.getByRole('button', { name: /DSP-7/ }),
+        ).toBeInTheDocument();
+    });
+
+    it('offers incoming work and today when the selected day is empty', () => {
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const key = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+        window.history.replaceState(
+            {},
+            '',
+            `/?dispatch_view=schedule&dispatch_date=${key}`,
+        );
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                incomingTotal={2}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        const list = screen.getByRole('region', { name: 'Dispatch list' });
+        expect(
+            within(list).getByText(/^Nothing scheduled for Tomorrow, /),
+        ).toBeInTheDocument();
+        fireEvent.click(
+            within(list).getByRole('button', { name: 'Go to today' }),
+        );
+        expect(screen.getByText(/^Today, /)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: /DSP-7/ }),
+        ).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Next day' }));
+        fireEvent.click(
+            within(
+                screen.getByRole('region', { name: 'Dispatch list' }),
+            ).getByRole('button', { name: 'Review incoming work (2)' }),
+        );
+        expect(window.location.search).toContain('dispatch_view=incoming');
+    });
+
+    it('never renders a date in numeric day and month form', () => {
+        window.history.replaceState({}, '', '/?dispatch_job=7');
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        expect(screen.getByText(/^Today, /)).toBeInTheDocument();
+        expect(document.body.textContent).not.toMatch(
+            /\b\d{1,2}[/.-]\d{1,2}([/.-]\d{2,4})?\b/,
+        );
     });
 });

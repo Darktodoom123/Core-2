@@ -1,12 +1,13 @@
 import { Link, router } from '@inertiajs/react';
-import { ArrowLeft } from 'lucide-react';
+import { ChevronLeft, Sparkles } from 'lucide-react';
 import React from 'react';
 import type { MouseEvent } from 'react';
 import { Button } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
-import { formatDateTime } from '@/lib/formatters';
+import { formatWorkWindow } from '@/lib/formatters';
 import type { DispatchDetailPageProps } from '@/types/workspace';
 
+/** Back to the desk, then the job's identity on two short lines. */
 export function DispatchDetailHeader({
     job,
     capabilities,
@@ -18,78 +19,58 @@ export function DispatchDetailHeader({
     returnTo: string;
     onConfirmLeave: (e: MouseEvent<Element>) => void;
 }) {
+    const facts = [
+        job.client,
+        job.site,
+        formatWorkWindow(job.scheduled_start, job.scheduled_end),
+        job.source?.reference
+            ? `${job.source.label} ${job.source.reference}`
+            : null,
+    ].filter((fact): fact is string => Boolean(fact));
+
     return (
         <header className="border-b border-line bg-surface">
-            <div className="mx-auto max-w-[96rem] px-4 py-4 md:px-6">
+            <div className="mx-auto max-w-[96rem] px-4 py-3 md:px-6">
                 <Link
                     href={returnTo}
                     onClick={onConfirmLeave}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                    className="-ml-2 inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-xs font-semibold text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
                 >
-                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                    Back to dispatch workspace
+                    <ChevronLeft className="size-4" aria-hidden="true" />
+                    Dispatch desk
                 </Link>
-                <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                <div className="mt-1 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                     <div className="min-w-0">
-                        <div className="mt-1 flex flex-wrap items-center gap-3">
-                            <h1 className="text-xl font-semibold tracking-[-0.02em] text-ink sm:text-2xl">
-                                {`${job.reference} · ${job.title}`}
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                            <h1 className="text-xl font-semibold text-ink">
+                                {job.reference}{' '}
+                                <span className="font-normal text-ink-soft">
+                                    {job.title}
+                                </span>
                             </h1>
                             <CanonicalStatusBadge status={job.status} />
+                            <CanonicalStatusBadge status={job.priority} />
                         </div>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
-                            <span>
-                                Client:{' '}
-                                <strong className="font-semibold text-ink">
-                                    {job.client}
-                                </strong>
-                            </span>
-                            <span>•</span>
-                            <span>
-                                Site:{' '}
-                                <strong className="font-semibold text-ink">
-                                    {job.site}
-                                </strong>
-                            </span>
-                            {job.scheduled_start && (
-                                <>
-                                    <span>•</span>
-                                    <span>
-                                        Schedule:{' '}
-                                        <strong className="font-medium text-ink">
-                                            {formatDateTime(
-                                                job.scheduled_start,
-                                            )}
-                                        </strong>
-                                    </span>
-                                </>
-                            )}
+                        <p className="mt-0.5 text-[0.8125rem] text-ink-soft">
+                            {facts.join(' · ')}
                         </p>
                     </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        <CanonicalStatusBadge status={job.priority} />
-                        <span className="inline-flex items-center rounded-md border border-line bg-surface-subtle px-2 py-0.5 text-xs font-medium text-ink-soft tabular-nums">
-                            Version {job.version}
-                        </span>
-                        {capabilities.request_gpt_assistance && (
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => {
-                                    router.post(
-                                        '/operations/gpt-recommendations',
-                                        {
-                                            subject_type: 'dispatch_job',
-                                            subject_id: job.id,
-                                            purpose: 'dispatch_assignment',
-                                        },
-                                    );
-                                }}
-                            >
-                                Request AI assistance
-                            </Button>
-                        )}
-                    </div>
+                    {capabilities.request_gpt_assistance && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                                router.post('/operations/gpt-recommendations', {
+                                    subject_type: 'dispatch_job',
+                                    subject_id: job.id,
+                                    purpose: 'dispatch_assignment',
+                                });
+                            }}
+                        >
+                            <Sparkles className="size-4" aria-hidden="true" />
+                            Suggest a crew
+                        </Button>
+                    )}
                 </div>
             </div>
         </header>

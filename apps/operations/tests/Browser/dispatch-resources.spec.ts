@@ -17,17 +17,26 @@ test('office users inspect people and assets and cannot review stale AI advice',
     await page.goto(
         `/?view=dispatch&dispatch_date=${key}&dispatch_q=R6-BROWSER-006`,
     );
-    const summary = page.getByRole('region', { name: 'Crew & equipment' });
-    await expect(summary).toBeVisible({ timeout: 20_000 });
+    // The detail panel opens only for a selected dispatch.
     await expect(
-        summary.getByRole('link', { name: 'Review assignments' }),
+        page.getByRole('region', { name: 'Dispatch details' }),
+    ).toHaveCount(0);
+    await page
+        .getByRole('region', { name: 'Dispatch list' })
+        .getByRole('button', { name: /R6-BROWSER-006/ })
+        .click({ timeout: 20_000 });
+    const summary = page
+        .getByRole('region', { name: 'Dispatch details' })
+        .getByRole('region', { name: 'Readiness checks' });
+    await expect(summary).toBeVisible();
+    // This fixture job has nothing saved yet; each line links to its fix.
+    await expect(
+        summary.getByText('Needs at least one field worker'),
     ).toBeVisible();
-    await expect(
-        page.getByRole('heading', { name: 'Assigned personnel' }),
-    ).toBeVisible({ timeout: 20_000 });
-    await expect(
-        page.getByRole('heading', { name: 'Assigned equipment' }),
-    ).toBeVisible();
+    await expect(summary.getByRole('link', { name: /^Crew/ })).toHaveAttribute(
+        'href',
+        /^\/operations\/dispatch-jobs\/\d+\?return_to=.*#crew-candidates$/,
+    );
     await page
         .getByRole('button', { name: 'People & assets', exact: true })
         .click();
@@ -92,10 +101,10 @@ test('office users inspect people and assets and cannot review stale AI advice',
     await page
         .getByRole('button', { name: 'People & assets', exact: true })
         .click();
-    await page
-        .getByRole('complementary', { name: 'Dispatch list' })
-        .getByRole('button', { name: /R6-BROWSER-006/ })
-        .click();
+    // The dispatch is still selected, so on a phone its panel replaces the list.
+    await expect(
+        page.getByRole('button', { name: 'Back to results' }),
+    ).toBeVisible();
     await expect(summary).toBeVisible();
     const summarySize = await summary.evaluate((element) => ({
         width: element.clientWidth,
@@ -103,8 +112,9 @@ test('office users inspect people and assets and cannot review stale AI advice',
     }));
     expect(summarySize.scroll).toBeLessThanOrEqual(summarySize.width + 1);
     expect(
-        await summary
-            .getByRole('link', { name: 'Review assignments' })
+        await page
+            .getByRole('region', { name: 'Dispatch details' })
+            .getByRole('link', { name: 'Open dispatch' })
             .evaluate((element) => element.getBoundingClientRect().height),
     ).toBeGreaterThanOrEqual(44);
     await page.setViewportSize({ width: 1440, height: 1000 });

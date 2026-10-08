@@ -52,18 +52,13 @@ test.describe('Pure Site-Based Location Picker & Pinning Workflow', () => {
         // 1. Sign in as operations manager
         await signIn(page, fixtures.users.manager, fixtures.password);
 
-        // 2. Navigate to dispatch job detail and switch to Step 1 (Context & Requirements)
+        // 2. Open the dispatch job and its schedule and requirements
         await page.goto(
             `/operations/dispatch-jobs/${fixtures.job_id}#dispatch-context`,
         );
 
-        const step1Button = page
-            .getByRole('button', { name: /(Review context|Step 1|Context)/i })
-            .first();
-
-        if (await step1Button.isVisible()) {
-            await step1Button.click();
-        }
+        // Site and schedule details sit in the collapsed "Schedule and requirements" section.
+        await page.locator('#dispatch-details > summary').click();
 
         await expect(page.locator('#dispatch-context')).toBeVisible({
             timeout: 10_000,

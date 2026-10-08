@@ -1,23 +1,9 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
+import { ChevronDown } from 'lucide-react';
+import React, { useEffect } from 'react';
 import {
-    AlertTriangle,
-    ArrowLeft,
-    ArrowRight,
-    CheckCircle2,
-    ShieldCheck,
-    Truck,
-    Users,
-} from 'lucide-react';
-import React, { useEffect, useState } from 'react';
-import {
-    ActivationPanel,
-    ActivationPrerequisiteChecklist,
     AssetCandidates,
-    AssignmentFlowHeader,
-    AssignmentNextAction,
-    AssignmentSelectionSummary,
-    AssignmentStageSummaries,
-    CurrentAssignments,
+    AssignmentSummary,
     DispatchAlertBanners,
     DispatchContext,
     DispatchDetailHeader,
@@ -25,13 +11,17 @@ import {
     LifecycleControlsPanel,
     MobileAssignmentActionBar,
     PersonnelCandidates,
-    ResourcePicker,
+    ReadinessChecks,
+    deriveNextAction,
+    deriveReadiness,
+    describeNeeds,
+    firstErrorMessage,
     getSafeReturnTo,
-    isAssignmentSuccessFlash,
+    useActivation,
     useDispatchAssignment,
 } from '@/components/dispatch-detail';
 import { ResourceRequirementEditor } from '@/components/dispatch-resource-requirements/requirement-editor';
-import { Button, EmptyState, Panel } from '@/components/ui';
+import { Button, SectionCard, SectionCardHeader } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type {
     CandidatePageViewModel,
@@ -39,6 +29,8 @@ import type {
     DispatchDetailPageProps,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+
+const ASSIGNMENT_FORM_ID = 'assignment-selection-form';
 
 export default function DispatchDetail({
     job,
@@ -58,6 +50,16 @@ export default function DispatchDetail({
     );
     const assetCandidates =
         candidateData<AssetCandidateViewModel>(assetCandidatePage);
+    const personnelPage = isCandidatePage<PersonnelCandidateViewModel>(
+        personnelCandidatePage,
+    )
+        ? personnelCandidatePage
+        : undefined;
+    const assetPage = isCandidatePage<AssetCandidateViewModel>(
+        assetCandidatePage,
+    )
+        ? assetCandidatePage
+        : undefined;
     const candidatesReady =
         !capabilities.view_assignment_candidates ||
         (hasCandidateData(personnelCandidatePage) &&
@@ -74,32 +76,16 @@ export default function DispatchDetail({
         failedCandidateProps.length > 0
             ? failedCandidateProps
             : ['personnel_candidates', 'asset_candidates'];
-    const candidatesStale =
-        candidatesReady &&
-        [personnelCandidatePage, assetCandidatePage].some((value) => {
-            const version = candidatePageVersion(value);
-
-            return version !== null && version !== job.version;
-        });
+    const evaluatedVersion = [personnelCandidatePage, assetCandidatePage]
+        .map(candidatePageVersion)
+        .find((version) => version !== null && version !== job.version);
+    const candidatesStale = candidatesReady && evaluatedVersion !== undefined;
     const candidateError =
         candidatePageError(personnelCandidatePage) ??
         candidatePageError(assetCandidatePage);
-    const hasCurrentAssignments =
-        job.personnel_assignments.length + job.asset_assignments.length > 0;
-    // Saved crew or equipment means the next step is activation.
-    const initialStep: 1 | 2 | 3 =
-        job.status.value === 'pending_approval' ||
-        job.status.value === 'scheduled' ||
-        hasCurrentAssignments
-            ? 3
-            : 2;
 
     const {
         form,
-        activeStep,
-        setActiveStep,
-        selectedCount,
-        hasPendingSelections,
         selectedPersonnelCandidates,
         selectedAssetCandidates,
         personnelCandidatesForConsumers,
@@ -116,16 +102,12 @@ export default function DispatchDetail({
             personnel: personnelCandidates,
             assets: assetCandidates,
         },
-        initialStep,
+        2,
         job.version,
         advice_prefill,
     );
-    const [assignmentPickerOpen, setAssignmentPickerOpen] = useState(
-        Boolean(advice_prefill?.action === 'assign'),
-    );
+    const activationRequest = useActivation(job);
 
-    const assignmentSaved = isAssignmentSuccessFlash(flash);
-    const hasAssignmentNextAction = assignmentSaved || hasCurrentAssignments;
     const contextKey = `dispatch-project-return:${job.id}`;
     let storedContext: string | null = null;
 
@@ -183,59 +165,36 @@ export default function DispatchDetail({
     );
     const officeExecution = execution ?? null;
 
-    useEffect(() => {
-        const handleHashChange = () => {
-            const hash = window.location.hash;
-
-            if (hash === '#dispatch-context' || hash === '#step-1') {
-                setActiveStep(1);
-            } else if (hash === '#dispatch-activation' || hash === '#step-3') {
-                setActiveStep(3);
-            } else if (hash === '#step-2' || hash === '#assignment-summary') {
-                setActiveStep(2);
-            }
-        };
-
-        const initialHashFrame = window.requestAnimationFrame(() => {
-            handleHashChange();
-
-            if (window.location.hash === '#assignment-summary') {
-                document
-                    .getElementById('assignment-summary')
-                    ?.scrollIntoView({ block: 'start' });
-            }
-        });
-        window.addEventListener('hashchange', handleHashChange);
-
-        return () => {
-            window.cancelAnimationFrame(initialHashFrame);
-            window.removeEventListener('hashchange', handleHashChange);
-        };
-    }, [setActiveStep]);
-
-    const handleMobileActivationAction = () => {
-        const activationPanel = document.getElementById(
-            'dispatch-activation',
-        ) as HTMLDetailsElement | null;
-        const activationButton = document.getElementById(
-            `dispatch-activate-${job.id}`,
-        ) as HTMLButtonElement | null;
-
-        activationPanel?.setAttribute('open', '');
-
-        if (activation.ready && capabilities.activate) {
-            activationButton?.click();
-
-            return;
-        }
-
-        activationPanel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        window.requestAnimationFrame(() => {
-            activationPanel
-                ?.querySelector<HTMLButtonElement>('button')
-                ?.focus();
-        });
+    const picked = {
+        personnel: selectedPersonnelCandidates.map(
+            (candidate) => candidate.name,
+        ),
+        assets: selectedAssetCandidates.map((candidate) => candidate.code),
     };
+    const readiness = deriveReadiness({ job, activation, picked });
+    const nextAction = deriveNextAction({
+        job,
+        activation,
+        capabilities,
+        picked,
+    });
+    const savedNames = [
+        ...job.personnel_assignments.map((assignment) => assignment.name),
+        ...job.asset_assignments.map((assignment) => assignment.code),
+    ];
+    const pickedNames = [...picked.personnel, ...picked.assets];
+    const showActionBar =
+        officeExecution === null &&
+        (capabilities.assign_resources || capabilities.activate);
+    const reloadCandidates = () =>
+        router.reload({
+            only: reloadCandidateProps,
+            preserveUrl: true,
+            preserveErrors: true,
+        });
+    const showRequirements =
+        !project_context &&
+        (job.source === null || ['manual', 'direct'].includes(job.source.type));
 
     return (
         <>
@@ -261,10 +220,15 @@ export default function DispatchDetail({
                     id="dispatch-detail-main"
                     tabIndex={-1}
                     className={cn(
-                        'mx-auto max-w-[96rem] space-y-5 px-4 py-5 outline-none md:px-6 md:py-6',
-                        officeExecution === null &&
-                            'pb-[calc(7rem+env(safe-area-inset-bottom))] xl:pb-6',
+                        'mx-auto max-w-[96rem] space-y-4 px-4 py-4 outline-none md:px-6',
+                        showActionBar &&
+                            'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6',
                     )}
+                    style={
+                        showActionBar
+                            ? { scrollPaddingBottom: '6rem' }
+                            : undefined
+                    }
                 >
                     <DispatchAlertBanners
                         flash={flash}
@@ -273,23 +237,20 @@ export default function DispatchDetail({
                     {advice_notice && (
                         <p
                             role="alert"
-                            className="border-warning-subtle rounded-lg border bg-warning-soft p-3 text-sm text-warning-strong"
+                            className="rounded-lg border border-info/40 bg-info-soft p-3 text-sm text-info-strong"
                         >
                             {advice_notice}
                         </p>
                     )}
 
                     {project_context && (
-                        <Panel className="flex flex-wrap items-center justify-between gap-3 p-4">
-                            <div>
-                                <p className="text-xs font-semibold text-ink-soft">
-                                    Core 1 work context
-                                </p>
-                                <p className="mt-1 text-sm font-semibold text-ink">
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+                            <div className="min-w-0">
+                                <p className="text-sm font-semibold text-ink">
                                     {project_context.name} ·{' '}
                                     {project_context.phase}
                                 </p>
-                                <p className="mt-1 text-sm text-ink-soft">
+                                <p className="mt-0.5 text-[0.8125rem] text-ink-soft">
                                     This Core 2 record manages operational
                                     resource coverage. Change its crew there;
                                     the confirmed baseline must cover it before
@@ -302,7 +263,7 @@ export default function DispatchDetail({
                             >
                                 Return to resource coverage
                             </Link>
-                        </Panel>
+                        </div>
                     )}
 
                     {officeExecution !== null ? (
@@ -313,20 +274,8 @@ export default function DispatchDetail({
                                 capabilities={capabilities}
                                 personnelCandidates={personnelCandidates}
                                 assetCandidates={assetCandidates}
-                                personnelPage={
-                                    isCandidatePage<PersonnelCandidateViewModel>(
-                                        personnelCandidatePage,
-                                    )
-                                        ? personnelCandidatePage
-                                        : undefined
-                                }
-                                assetPage={
-                                    isCandidatePage<AssetCandidateViewModel>(
-                                        assetCandidatePage,
-                                    )
-                                        ? assetCandidatePage
-                                        : undefined
-                                }
+                                personnelPage={personnelPage}
+                                assetPage={assetPage}
                             />
                             <LifecycleControlsPanel
                                 key={`lifecycle-${job.version}`}
@@ -336,679 +285,182 @@ export default function DispatchDetail({
                         </>
                     ) : (
                         <>
-                            <AssignmentFlowHeader
-                                job={job}
-                                activation={activation}
-                                selectedPersonnelCount={
-                                    form.data.personnel.length
-                                }
-                                selectedAssetCount={form.data.assets.length}
-                                canActivate={capabilities.activate}
-                                canAssignResources={
-                                    capabilities.assign_resources
-                                }
-                                hasPendingSelections={hasPendingSelections}
-                                activeStep={activeStep}
-                                onSelectStep={(step) => setActiveStep(step)}
-                            />
+                            <ReadinessChecks checks={readiness} />
 
-                            <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]">
-                                <div className="min-w-0 space-y-5">
-                                    {/* STEP 1: REVIEW CONTEXT */}
-                                    {activeStep === 1 && (
-                                        <div className="animate-in fade-in space-y-5 duration-150">
-                                            <div className="flex items-center justify-between border-b border-line pb-3">
-                                                <div>
-                                                    <h2 className="mt-1 text-xl font-semibold text-ink">
-                                                        Review schedule and
-                                                        requirements
-                                                    </h2>
-                                                    <p className="mt-0.5 text-xs text-ink-soft">
-                                                        Inspect the scheduled
-                                                        window, site location,
-                                                        client instructions, and
-                                                        fulfillment scope.
-                                                    </p>
-                                                </div>
-                                            </div>
-
-                                            <DispatchContext job={job} />
-                                            {!project_context &&
-                                                (job.source === null ||
-                                                    [
-                                                        'manual',
-                                                        'direct',
-                                                    ].includes(
-                                                        job.source.type,
-                                                    )) && (
-                                                    <ResourceRequirementEditor
-                                                        key={`${job.id}:${job.version}`}
-                                                        job={job}
-                                                        canEdit={Boolean(
-                                                            capabilities.update_requirements,
-                                                        )}
-                                                    />
-                                                )}
-
-                                            <div className="flex items-center justify-between rounded-xl border border-line bg-surface p-4 shadow-2xs">
-                                                <Link
-                                                    href={backToOrigin}
-                                                    onClick={confirmLeave}
-                                                    className="inline-flex min-h-9 items-center gap-2 rounded-md px-3 text-xs font-semibold text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+                                <div className="min-w-0 space-y-4">
+                                    {projectCoverageOnly ? (
+                                        <p className="rounded-lg border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
+                                            Crew for this shift is managed in
+                                            its resource coverage record. Use
+                                            Return to resource coverage above to
+                                            change it.
+                                        </p>
+                                    ) : !capabilities.view_assignment_candidates ? (
+                                        <p className="rounded-lg border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
+                                            You can view this dispatch but not
+                                            choose its crew or equipment.
+                                        </p>
+                                    ) : !candidatesReady ? (
+                                        <CandidateDeferredState
+                                            error={candidateError}
+                                            onRetry={reloadCandidates}
+                                        />
+                                    ) : (
+                                        <form
+                                            id={ASSIGNMENT_FORM_ID}
+                                            onSubmit={submit}
+                                            className="space-y-4"
+                                            noValidate
+                                            aria-busy={form.processing}
+                                        >
+                                            {candidatesStale && (
+                                                <div
+                                                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning-strong"
+                                                    role="alert"
                                                 >
-                                                    <ArrowLeft className="h-3.5 w-3.5" />
-                                                    Back to dispatch workspace
-                                                </Link>
-                                                {projectCoverageOnly ? (
-                                                    <Link
-                                                        href={coverageReturnTo}
-                                                        onClick={confirmLeave}
-                                                        className="inline-flex min-h-9 items-center gap-2 rounded-md bg-brand px-3 text-xs font-semibold text-brand-contrast transition-colors hover:bg-brand/90 focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                                                    >
-                                                        Return to resource
-                                                        coverage
-                                                        <ArrowRight className="h-3.5 w-3.5" />
-                                                    </Link>
-                                                ) : (
+                                                    <span>
+                                                        Availability was checked
+                                                        for version{' '}
+                                                        {evaluatedVersion}; this
+                                                        dispatch is now version{' '}
+                                                        {job.version}.
+                                                    </span>
                                                     <Button
                                                         type="button"
-                                                        variant="primary"
-                                                        onClick={() =>
-                                                            setActiveStep(2)
+                                                        size="sm"
+                                                        variant="secondary"
+                                                        onClick={
+                                                            reloadCandidates
                                                         }
                                                     >
-                                                        Next: Select resources
-                                                        <ArrowRight className="h-3.5 w-3.5" />
+                                                        Refresh
                                                     </Button>
-                                                )}
-                                            </div>
-                                        </div>
+                                                </div>
+                                            )}
+                                            <SectionCard id="crew-candidates">
+                                                <SectionCardHeader
+                                                    title="People"
+                                                    description={`This job needs ${describeNeeds(job, 'personnel')}`}
+                                                />
+                                                <PersonnelCandidates
+                                                    candidates={
+                                                        personnelCandidates
+                                                    }
+                                                    onCandidatesSeen={
+                                                        rememberPersonnelCandidates
+                                                    }
+                                                    selectedIds={form.data.personnel.map(
+                                                        (assignment) =>
+                                                            assignment.user_id,
+                                                    )}
+                                                    canAssign={
+                                                        capabilities.assign_resources
+                                                    }
+                                                    onToggle={togglePersonnel}
+                                                    page={personnelPage}
+                                                />
+                                            </SectionCard>
+                                            <SectionCard id="equipment-candidates">
+                                                <SectionCardHeader
+                                                    title="Equipment"
+                                                    description={`This job needs ${describeNeeds(job, 'assets')}`}
+                                                />
+                                                <AssetCandidates
+                                                    candidates={assetCandidates}
+                                                    onCandidatesSeen={
+                                                        rememberAssetCandidates
+                                                    }
+                                                    selectedIds={form.data.assets.map(
+                                                        (assignment) =>
+                                                            assignment.operational_asset_id,
+                                                    )}
+                                                    canAssign={
+                                                        capabilities.assign_resources
+                                                    }
+                                                    onToggle={toggleAsset}
+                                                    assetCatalogAccess={{
+                                                        fleet: canViewFleetAssets,
+                                                        equipment:
+                                                            canViewEquipmentAssets,
+                                                    }}
+                                                    page={assetPage}
+                                                />
+                                            </SectionCard>
+                                        </form>
                                     )}
 
-                                    {/* STEP 2: CHOOSE ELIGIBLE RESOURCES */}
-                                    {activeStep === 2 && (
-                                        <div className="animate-in fade-in space-y-5 duration-150">
-                                            {projectCoverageOnly ? (
-                                                <Panel>
-                                                    <EmptyState
-                                                        icon={ShieldCheck}
-                                                        title="Resource coverage is managed from the coverage record"
-                                                        message="This linked shift inherits its baseline, reservations, and crew rules from the Core 2 resource coverage record. Return there to fill or review operational coverage."
-                                                        primaryAction={
-                                                            <Link
-                                                                href={
-                                                                    coverageReturnTo
-                                                                }
-                                                                onClick={
-                                                                    confirmLeave
-                                                                }
-                                                                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-4 text-sm font-semibold text-brand-contrast"
-                                                            >
-                                                                Return to
-                                                                resource
-                                                                coverage
-                                                            </Link>
-                                                        }
-                                                    />
-                                                </Panel>
-                                            ) : capabilities.view_assignment_candidates ? (
-                                                candidatesReady ? (
-                                                    <form
-                                                        id="assignment-selection-form"
-                                                        onSubmit={submit}
-                                                        className="space-y-6"
-                                                        noValidate
-                                                        aria-busy={
-                                                            form.processing
-                                                        }
-                                                    >
-                                                        {candidatesStale && (
-                                                            <div
-                                                                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning-strong"
-                                                                role="alert"
-                                                            >
-                                                                <span>
-                                                                    The dispatch
-                                                                    changed
-                                                                    while these
-                                                                    candidates
-                                                                    were being
-                                                                    evaluated.
-                                                                    Refresh
-                                                                    before
-                                                                    selecting
-                                                                    resources.
-                                                                </span>
-                                                                <Button
-                                                                    type="button"
-                                                                    variant="secondary"
-                                                                    onClick={() =>
-                                                                        router.reload(
-                                                                            {
-                                                                                only: reloadCandidateProps,
-                                                                                preserveUrl: true,
-                                                                                preserveErrors: true,
-                                                                            },
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    Refresh
-                                                                    candidates
-                                                                </Button>
-                                                            </div>
-                                                        )}
-                                                        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                                                            <div>
-                                                                <h2 className="mt-1 text-xl font-semibold text-ink">
-                                                                    Select
-                                                                    eligible
-                                                                    resources
-                                                                </h2>
-                                                                <p className="mt-0.5 max-w-3xl text-xs leading-5 text-ink-soft">
-                                                                    Select the
-                                                                    people and
-                                                                    assets for
-                                                                    this
-                                                                    dispatch.
-                                                                    Eligibility
-                                                                    is checked
-                                                                    for this
-                                                                    scheduled
-                                                                    window and
-                                                                    checked
-                                                                    again when
-                                                                    you save.
-                                                                </p>
-                                                            </div>
-                                                            <a
-                                                                href="#assignment-summary"
-                                                                onClick={() => {
-                                                                    setActiveStep(
-                                                                        2,
-                                                                    );
-
-                                                                    if (
-                                                                        window
-                                                                            .location
-                                                                            .hash ===
-                                                                        '#assignment-summary'
-                                                                    ) {
-                                                                        document
-                                                                            .getElementById(
-                                                                                'assignment-summary',
-                                                                            )
-                                                                            ?.scrollIntoView(
-                                                                                {
-                                                                                    behavior:
-                                                                                        'smooth',
-                                                                                    block: 'start',
-                                                                                },
-                                                                            );
-                                                                    }
-                                                                }}
-                                                                className="inline-flex min-h-9 items-center gap-1.5 self-start rounded-md px-2.5 text-xs font-semibold text-brand-strong transition-colors hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden sm:self-auto"
-                                                            >
-                                                                Review selection
-                                                                <ArrowRight
-                                                                    className="h-3.5 w-3.5"
-                                                                    aria-hidden="true"
-                                                                />
-                                                            </a>
-                                                        </div>
-
-                                                        <section
-                                                            aria-labelledby="personnel-heading"
-                                                            className="space-y-3"
-                                                        >
-                                                            <div className="flex items-center justify-between gap-3 border-b border-line pb-2">
-                                                                <div>
-                                                                    <h3
-                                                                        id="personnel-heading"
-                                                                        className="font-semibold text-ink"
-                                                                    >
-                                                                        People
-                                                                    </h3>
-                                                                    <p className="mt-0.5 text-xs text-ink-soft">
-                                                                        Field
-                                                                        workers
-                                                                        and
-                                                                        certified
-                                                                        operators
-                                                                        who can
-                                                                        respond
-                                                                        to this
-                                                                        assignment.
-                                                                    </p>
-                                                                </div>
-                                                                <Users
-                                                                    className="h-5 w-5 shrink-0 text-ink-soft"
-                                                                    aria-hidden="true"
-                                                                />
-                                                            </div>
-                                                            <PersonnelCandidates
-                                                                candidates={
-                                                                    personnelCandidates
-                                                                }
-                                                                onCandidatesSeen={
-                                                                    rememberPersonnelCandidates
-                                                                }
-                                                                selectedIds={form.data.personnel.map(
-                                                                    (
-                                                                        assignment,
-                                                                    ) =>
-                                                                        assignment.user_id,
-                                                                )}
-                                                                canAssign={
-                                                                    capabilities.assign_resources
-                                                                }
-                                                                onToggle={
-                                                                    togglePersonnel
-                                                                }
-                                                                page={
-                                                                    isCandidatePage<PersonnelCandidateViewModel>(
-                                                                        personnelCandidatePage,
-                                                                    )
-                                                                        ? personnelCandidatePage
-                                                                        : undefined
-                                                                }
-                                                            />
-                                                        </section>
-
-                                                        <section
-                                                            aria-labelledby="asset-heading"
-                                                            className="space-y-3"
-                                                        >
-                                                            <div className="flex items-center justify-between gap-3 border-b border-line pb-2">
-                                                                <div>
-                                                                    <h3
-                                                                        id="asset-heading"
-                                                                        className="font-semibold text-ink"
-                                                                    >
-                                                                        Assets
-                                                                    </h3>
-                                                                    <p className="mt-0.5 text-xs text-ink-soft">
-                                                                        Fleet
-                                                                        vehicles,
-                                                                        cranes,
-                                                                        tower
-                                                                        cranes,
-                                                                        and
-                                                                        equipment
-                                                                        ready
-                                                                        for the
-                                                                        window.
-                                                                    </p>
-                                                                </div>
-                                                                <Truck
-                                                                    className="h-5 w-5 shrink-0 text-ink-soft"
-                                                                    aria-hidden="true"
-                                                                />
-                                                            </div>
-                                                            <AssetCandidates
-                                                                candidates={
-                                                                    assetCandidates
-                                                                }
-                                                                onCandidatesSeen={
-                                                                    rememberAssetCandidates
-                                                                }
-                                                                selectedIds={form.data.assets.map(
-                                                                    (
-                                                                        assignment,
-                                                                    ) =>
-                                                                        assignment.operational_asset_id,
-                                                                )}
-                                                                canAssign={
-                                                                    capabilities.assign_resources
-                                                                }
-                                                                onToggle={
-                                                                    toggleAsset
-                                                                }
-                                                                assetCatalogAccess={{
-                                                                    fleet: canViewFleetAssets,
-                                                                    equipment:
-                                                                        canViewEquipmentAssets,
-                                                                }}
-                                                                page={
-                                                                    isCandidatePage<AssetCandidateViewModel>(
-                                                                        assetCandidatePage,
-                                                                    )
-                                                                        ? assetCandidatePage
-                                                                        : undefined
-                                                                }
-                                                            />
-                                                        </section>
-
-                                                        <ResourcePicker
-                                                            key={`assignment-picker-${assignmentPickerOpen ? 'open' : 'closed'}`}
-                                                            open={
-                                                                assignmentPickerOpen &&
-                                                                !assignmentSaved
-                                                            }
-                                                            mode="initial"
-                                                            job={job}
-                                                            personnelCandidates={
-                                                                personnelCandidatesForConsumers
-                                                            }
-                                                            assetCandidates={
-                                                                assetCandidatesForConsumers
-                                                            }
-                                                            personnelPage={
-                                                                isCandidatePage<PersonnelCandidateViewModel>(
-                                                                    personnelCandidatePage,
-                                                                )
-                                                                    ? personnelCandidatePage
-                                                                    : undefined
-                                                            }
-                                                            assetPage={
-                                                                isCandidatePage<AssetCandidateViewModel>(
-                                                                    assetCandidatePage,
-                                                                )
-                                                                    ? assetCandidatePage
-                                                                    : undefined
-                                                            }
-                                                            selectedPersonnelIds={form.data.personnel.map(
-                                                                (assignment) =>
-                                                                    assignment.user_id,
-                                                            )}
-                                                            selectedAssetIds={form.data.assets.map(
-                                                                (assignment) =>
-                                                                    assignment.operational_asset_id,
-                                                            )}
-                                                            canSelect={
-                                                                capabilities.assign_resources &&
-                                                                !candidatesStale
-                                                            }
-                                                            onTogglePersonnel={
-                                                                togglePersonnel
-                                                            }
-                                                            onToggleAsset={
-                                                                toggleAsset
-                                                            }
-                                                            onClose={() =>
-                                                                setAssignmentPickerOpen(
-                                                                    false,
-                                                                )
-                                                            }
-                                                            onConfirm={() =>
-                                                                undefined
-                                                            }
-                                                            submitting={
-                                                                form.processing
-                                                            }
-                                                            error={firstErrorMessage(
-                                                                form.errors
-                                                                    .personnel,
-                                                                form.errors
-                                                                    .assets,
-                                                            )}
-                                                            confirmFormId="assignment-selection-form"
-                                                        />
-
-                                                        <div className="flex items-center justify-between rounded-xl border border-line bg-surface p-4 shadow-2xs">
-                                                            <Button
-                                                                type="button"
-                                                                variant="secondary"
-                                                                onClick={() =>
-                                                                    setActiveStep(
-                                                                        1,
-                                                                    )
-                                                                }
-                                                            >
-                                                                <ArrowLeft className="h-4 w-4" />
-                                                                Previous: Review
-                                                                context
-                                                            </Button>
-                                                            <Button
-                                                                type="button"
-                                                                variant="primary"
-                                                                onClick={() =>
-                                                                    setActiveStep(
-                                                                        3,
-                                                                    )
-                                                                }
-                                                            >
-                                                                Next: Review
-                                                                readiness
-                                                                <ArrowRight className="h-4 w-4" />
-                                                            </Button>
-                                                        </div>
-                                                    </form>
-                                                ) : (
-                                                    <CandidateDeferredState
-                                                        error={candidateError}
-                                                        onRetry={() =>
-                                                            router.reload({
-                                                                only: reloadCandidateProps,
-                                                                preserveUrl: true,
-                                                                preserveErrors: true,
-                                                            })
-                                                        }
-                                                    />
-                                                )
-                                            ) : (
-                                                <Panel>
-                                                    <EmptyState
-                                                        icon={ShieldCheck}
-                                                        title="Assignment pool is restricted"
-                                                        message="Your role can review resources already assigned to this dispatch, but it cannot discover other personnel, credentials, or asset availability."
-                                                    />
-                                                </Panel>
+                                    <details
+                                        id="dispatch-details"
+                                        className="group rounded-xl border border-line bg-surface"
+                                    >
+                                        <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden [&::-webkit-details-marker]:hidden">
+                                            Schedule and requirements
+                                            <ChevronDown
+                                                className="size-4 text-ink-soft transition-transform group-open:rotate-180"
+                                                aria-hidden="true"
+                                            />
+                                        </summary>
+                                        <div className="space-y-4 border-t border-line p-4">
+                                            <DispatchContext job={job} />
+                                            {showRequirements && (
+                                                <ResourceRequirementEditor
+                                                    key={`${job.id}:${job.version}`}
+                                                    job={job}
+                                                    canEdit={Boolean(
+                                                        capabilities.update_requirements,
+                                                    )}
+                                                />
                                             )}
                                         </div>
-                                    )}
-
-                                    {/* STEP 3: ACTIVATION */}
-                                    {activeStep === 3 && (
-                                        <div className="animate-in fade-in space-y-5 duration-150">
-                                            <div className="flex items-center justify-between border-b border-line pb-3">
-                                                <div>
-                                                    <h2 className="mt-1 text-xl font-semibold text-ink">
-                                                        Review readiness and
-                                                        activate dispatch
-                                                    </h2>
-                                                    <p className="mt-0.5 text-xs text-ink-soft">
-                                                        Verify all operational
-                                                        prerequisites and safety
-                                                        certifications before
-                                                        field dispatch.
-                                                    </p>
-                                                </div>
-                                            </div>
-
-                                            <div className="space-y-4 rounded-xl border border-line bg-surface p-5 shadow-2xs">
-                                                <h3 className="text-base font-semibold text-ink">
-                                                    Activation checks
-                                                </h3>
-                                                <ActivationPrerequisiteChecklist
-                                                    job={job}
-                                                />
-
-                                                {activation.blockers.length >
-                                                    0 && (
-                                                    <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning-soft/30 p-3">
-                                                        <p className="text-xs font-semibold text-warning-strong">
-                                                            Blocking activation
-                                                            reasons
-                                                        </p>
-                                                        <ul className="space-y-1 text-xs text-warning-strong">
-                                                            {activation.blockers.map(
-                                                                (blocker) => (
-                                                                    <li
-                                                                        key={
-                                                                            blocker
-                                                                        }
-                                                                        className="flex items-start gap-2"
-                                                                    >
-                                                                        <AlertTriangle
-                                                                            className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                                                            aria-hidden="true"
-                                                                        />
-                                                                        <span>
-                                                                            {
-                                                                                blocker
-                                                                            }
-                                                                        </span>
-                                                                    </li>
-                                                                ),
-                                                            )}
-                                                        </ul>
-                                                    </div>
-                                                )}
-                                            </div>
-
-                                            <div className="flex items-center justify-between rounded-xl border border-line bg-surface p-4 shadow-2xs">
-                                                <Button
-                                                    type="button"
-                                                    variant="secondary"
-                                                    onClick={() =>
-                                                        setActiveStep(2)
-                                                    }
-                                                >
-                                                    <ArrowLeft className="h-4 w-4" />
-                                                    Previous: Select resources
-                                                </Button>
-                                                {activation.ready &&
-                                                capabilities.activate ? (
-                                                    <Button
-                                                        type="button"
-                                                        variant="primary"
-                                                        className="bg-success-strong text-white hover:bg-success"
-                                                        onClick={() => {
-                                                            const activationButton =
-                                                                document.getElementById(
-                                                                    `dispatch-activate-${job.id}`,
-                                                                ) as HTMLButtonElement | null;
-                                                            activationButton?.click();
-                                                        }}
-                                                    >
-                                                        <CheckCircle2 className="h-4 w-4" />
-                                                        Activate dispatch now
-                                                    </Button>
-                                                ) : (
-                                                    <span className="text-xs font-semibold text-warning-strong">
-                                                        {activation.blockers
-                                                            .length > 0
-                                                            ? `${activation.blockers.length} blocker(s) remaining`
-                                                            : 'Resources needed before activation'}
-                                                    </span>
-                                                )}
-                                            </div>
-                                        </div>
-                                    )}
+                                    </details>
                                 </div>
 
-                                <aside className="min-w-0 space-y-5 xl:self-start">
-                                    <AssignmentSelectionSummary
-                                        formId={
-                                            capabilities.view_assignment_candidates
-                                                ? 'assignment-selection-form'
-                                                : undefined
-                                        }
-                                        personnel={selectedPersonnelCandidates}
-                                        assets={selectedAssetCandidates}
-                                        selectedCount={selectedCount}
-                                        processing={form.processing}
-                                        canAssign={
-                                            capabilities.assign_resources
-                                        }
-                                        currentPersonnelCount={
-                                            job.personnel_assignments.length
-                                        }
-                                        currentAssetCount={
-                                            job.asset_assignments.length
-                                        }
-                                        currentPersonnel={
-                                            job.personnel_assignments
-                                        }
-                                        currentAssets={job.asset_assignments}
-                                    />
-                                    {hasAssignmentNextAction && (
-                                        <AssignmentNextAction
-                                            activation={activation}
-                                            canActivate={capabilities.activate}
-                                            assignmentSaved={assignmentSaved}
-                                        />
-                                    )}
-                                    {capabilities.view_assignment_candidates && (
-                                        <MobileAssignmentActionBar
-                                            formId="assignment-selection-form"
-                                            selectedCount={selectedCount}
-                                            processing={form.processing}
-                                            canAssign={
-                                                capabilities.assign_resources
-                                            }
-                                            assignmentSaved={
-                                                hasAssignmentNextAction
-                                            }
-                                            assignmentSavedThisVisit={
-                                                assignmentSaved
-                                            }
-                                            activation={activation}
-                                            canActivate={capabilities.activate}
-                                            jobId={job.id}
-                                            onActivationAction={
-                                                handleMobileActivationAction
-                                            }
-                                        />
-                                    )}
-                                    <CurrentAssignments
-                                        advicePrefill={advice_prefill}
+                                <aside className="min-w-0 space-y-4 lg:sticky lg:top-4">
+                                    <AssignmentSummary
                                         job={job}
                                         capabilities={capabilities}
-                                        hasPendingSelections={
-                                            hasPendingSelections
+                                        blockers={activation.blockers}
+                                        action={nextAction}
+                                        activation={activationRequest}
+                                        formId={ASSIGNMENT_FORM_ID}
+                                        saving={form.processing}
+                                        selectedPersonnel={
+                                            selectedPersonnelCandidates
                                         }
-                                        pendingSelectionCount={selectedCount}
+                                        selectedAssets={selectedAssetCandidates}
+                                        onRemovePersonnel={togglePersonnel}
+                                        onRemoveAsset={toggleAsset}
                                         personnelCandidates={
                                             personnelCandidatesForConsumers
                                         }
                                         assetCandidates={
                                             assetCandidatesForConsumers
                                         }
-                                        personnelPage={
-                                            isCandidatePage<PersonnelCandidateViewModel>(
-                                                personnelCandidatePage,
-                                            )
-                                                ? personnelCandidatePage
-                                                : undefined
-                                        }
-                                        assetPage={
-                                            isCandidatePage<AssetCandidateViewModel>(
-                                                assetCandidatePage,
-                                            )
-                                                ? assetCandidatePage
-                                                : undefined
-                                        }
-                                        onAssignResources={() => {
-                                            setActiveStep(2);
-                                            setAssignmentPickerOpen(true);
-                                        }}
+                                        personnelPage={personnelPage}
+                                        assetPage={assetPage}
+                                        advicePrefill={advice_prefill}
                                     />
-                                    {capabilities.activate && (
-                                        <ActivationPanel
-                                            key={job.version}
-                                            job={job}
-                                            activation={activation}
-                                        />
-                                    )}
+                                    <LifecycleControlsPanel
+                                        key={`lifecycle-${job.version}`}
+                                        job={job}
+                                        capabilities={capabilities}
+                                    />
                                 </aside>
                             </div>
-                            <AssignmentStageSummaries
-                                activation={activation}
-                                canActivate={capabilities.activate}
-                                onSelectStep={(step) => {
-                                    setActiveStep(step);
-
-                                    if (step === 2) {
-                                        setAssignmentPickerOpen(true);
-                                    }
-                                }}
-                            />
-                            <LifecycleControlsPanel
-                                key={`lifecycle-${job.version}`}
-                                job={job}
-                                capabilities={capabilities}
-                            />
+                            {showActionBar && (
+                                <MobileAssignmentActionBar
+                                    action={nextAction}
+                                    formId={ASSIGNMENT_FORM_ID}
+                                    saving={form.processing}
+                                    activation={activationRequest}
+                                    selection={(pickedNames.length > 0
+                                        ? pickedNames
+                                        : savedNames
+                                    ).join(', ')}
+                                    saved={pickedNames.length === 0}
+                                />
+                            )}
                         </>
                     )}
                 </main>
@@ -1067,38 +519,6 @@ function candidatePageError(value: unknown): string | null {
         : null;
 }
 
-function firstErrorMessage(...values: unknown[]): string | null {
-    for (const value of values) {
-        const message = errorMessage(value);
-
-        if (message) {
-            return message;
-        }
-    }
-
-    return null;
-}
-
-function errorMessage(value: unknown): string | null {
-    if (typeof value === 'string') {
-        return value;
-    }
-
-    if (Array.isArray(value)) {
-        const messages = value
-            .map((item) => errorMessage(item))
-            .filter((item): item is string => Boolean(item));
-
-        return messages.length ? messages.join(' ') : null;
-    }
-
-    if (value && typeof value === 'object') {
-        return firstErrorMessage(...Object.values(value));
-    }
-
-    return null;
-}
-
 function CandidateDeferredState({
     error,
     onRetry,
@@ -1106,38 +526,36 @@ function CandidateDeferredState({
     error: string | null;
     onRetry: () => void;
 }) {
-    return (
-        <Panel>
+    if (error !== null) {
+        return (
             <div
-                className="space-y-3 p-5"
-                aria-busy={error === null}
-                aria-live="polite"
+                role="alert"
+                className="space-y-2 rounded-xl border border-danger/30 bg-surface p-4"
             >
-                {error === null ? (
-                    <>
-                        <div className="h-5 w-48 animate-pulse rounded bg-surface-subtle" />
-                        <div className="h-4 w-72 animate-pulse rounded bg-surface-subtle" />
-                        <p className="sr-only">
-                            Loading candidate evaluations.
-                        </p>
-                    </>
-                ) : (
-                    <>
-                        <p className="font-semibold text-danger">{error}</p>
-                        <p className="text-sm text-ink-soft">
-                            No resource is selectable until the server completes
-                            its authoritative evaluation.
-                        </p>
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={onRetry}
-                        >
-                            Retry evaluation
-                        </Button>
-                    </>
-                )}
+                <p className="font-semibold text-danger">
+                    Couldn't load candidates. Nothing you saved is lost.
+                </p>
+                <p className="text-sm text-ink-soft">{error}</p>
+                <Button type="button" variant="secondary" onClick={onRetry}>
+                    Retry
+                </Button>
             </div>
-        </Panel>
+        );
+    }
+
+    return (
+        <div
+            className="space-y-2 rounded-xl border border-line bg-surface p-4"
+            aria-busy="true"
+            aria-live="polite"
+        >
+            {[0, 1, 2, 3].map((row) => (
+                <div
+                    key={row}
+                    className="h-row animate-pulse rounded-lg bg-surface-subtle motion-reduce:animate-none"
+                />
+            ))}
+            <p className="sr-only">Loading candidates…</p>
+        </div>
     );
 }

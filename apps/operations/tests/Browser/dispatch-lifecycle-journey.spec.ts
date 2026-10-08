@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { browserFixtures, signIn } from './browser-fixtures';
 
 test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
-    test('Dispatcher Journey: Candidate review, eligibility badges, qualification details, and assignment submission', async ({
+    test('Dispatcher Journey: candidates show whether they can be assigned, and a saved selection is tagged Saved', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
@@ -13,70 +13,58 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
             `/operations/dispatch-jobs/${fixtures.assignment_review_job_id}`,
         );
 
-        // 1. Verify workspace headers and flow setup
+        // 1. Readiness sits above the candidate lists and the summary.
         await expect(
-            page.getByRole('heading', {
-                name: 'Prepare this dispatch for activation',
-            }),
-        ).toBeVisible();
-        // Saved assignments may open readiness; explicitly enter resource review.
-        await page
-            .getByRole('button', { name: /Step 2 .*Assign resources/ })
-            .click();
-        await expect(
-            page.getByRole('heading', { name: 'Select eligible resources' }),
+            page.getByRole('region', { name: 'Readiness checks' }),
         ).toBeVisible();
         await expect(
-            page.getByRole('heading', { name: 'Resource selection' }),
+            page.getByRole('heading', { name: 'People', exact: true }),
         ).toBeVisible();
+        await expect(
+            page.getByRole('heading', { name: 'Equipment', exact: true }),
+        ).toBeVisible();
+        const summary = page.getByRole('region', {
+            name: 'Assignment summary',
+        });
+        await expect(summary).toBeVisible();
 
-        // 2. Verify candidate cards have eligibility indicators
-        await expect(
-            page.getByRole('heading', { name: 'People' }),
-        ).toBeVisible();
-        await expect(
-            page.getByRole('heading', { name: 'Assets', exact: true }),
-        ).toBeVisible();
+        // 2. Candidates state whether they can be assigned.
+        await expect(page.getByText('Can assign').first()).toBeVisible();
 
-        // Check for presence of eligibility badges
-        const eligibleBadges = page.getByText('Eligible');
-        await expect(eligibleBadges.first()).toBeVisible();
-
-        // 3. Selection of candidates
+        // 3. Select the first assignable candidate.
         const checkboxes = page.locator(
             'input[type="checkbox"]:enabled[aria-describedby]',
         );
-        const availableCount = await checkboxes.count();
-        expect(availableCount).toBeGreaterThan(0);
-
-        // Select the first eligible candidate
+        expect(await checkboxes.count()).toBeGreaterThan(0);
         await checkboxes.first().check();
 
-        // 4. Verify real-time assignment summary updates
-        await expect(page.getByText('1 new resource selected')).toBeVisible();
+        // 4. The summary tags it Selected and the one action becomes Save assignment.
         await expect(
-            page.getByRole('heading', { name: 'Draft resource selection' }),
-        ).toBeVisible();
-        await expect(page.getByText('Pending changes')).toBeVisible();
-        await expect(page.getByText('1 selected but not saved')).toBeVisible();
-
-        // 5. Submit assignment
-        const assignButton = page.getByRole('button', {
-            name: /Assign 1 resource/i,
+            summary.locator('[data-assignment-state="selected"]'),
+        ).toHaveCount(1);
+        await expect(
+            page.locator('[data-state="selected"]').first(),
+        ).toContainText('not saved');
+        const saveButton = summary.getByRole('button', {
+            name: 'Save assignment',
         });
-        await expect(assignButton).toBeEnabled();
-        await assignButton.click();
+        await expect(saveButton).toBeEnabled();
 
-        // 6. Verify success confirmation flash
+        // 5. Save.
+        await saveButton.click();
+
+        // 6. The saved item is tagged Saved and nothing stays selected.
         await expect(
             page.getByText(
                 /Resources were assigned to|Assignments were updated/i,
             ),
         ).toBeVisible();
         await expect(
-            page.getByRole('heading', { name: 'Assigned resources' }),
-        ).toBeVisible();
-        await expect(page.getByText('Currently assigned')).toBeVisible();
+            summary.locator('[data-assignment-state="saved"]').first(),
+        ).toContainText('Saved');
+        await expect(
+            summary.locator('[data-assignment-state="selected"]'),
+        ).toHaveCount(0);
 
         // 7. Verify accessibility
         const results = await new AxeBuilder({ page })

@@ -68,8 +68,8 @@ Locally, all accounts use the local development password. On the live site, `man
 ## Live script
 
 1. **Web, as `manager`:** Dispatch workspace → **Incoming work** → open `SR-C1-2026-1001` → **Review** → **Check for duplicates** → set the dispatch reference and times → **Create draft dispatch**.
-2. **Link the crew and the unit:** click **Assign resources**. Under People, **Select** BJ Bello. Under Assets, **Select** a mobile crane (for example `MOB-CRN-401`); this links the unit to the job. Then click **Assign selected resources**. Before this step, BJ's phone shows **No unit assigned**. That is expected.
-3. **Activate:** saving the assignment opens the activation step; no approval is needed. **Review readiness and activate** → **Activate dispatch**.
+2. **Link the crew and the unit:** on the dispatch page, under **People** tick BJ Bello; under **Equipment** tick a mobile crane (for example `MOB-CRN-401`); this links the unit to the job. Then click **Save assignment**. Before this step, BJ's phone shows **No unit assigned**. That is expected.
+3. **Activate:** no approval is needed. Click **Activate dispatch**.
 4. **Phone, as `operator` (BJ):** Home now shows the linked crane instead of **No unit assigned**. **Hours of Service** → start shift → **Start Pre-Trip DVIR Inspection** → **Dispatch → Respond** → **Accept Dispatch** → hold **Start Transit** → hold **Arrived On Site** → **Begin Work** → **Complete Job** → client signs.
 5. **Core 4 on the phone:** the **Documents** tile shows BJ's licences. After the crane is linked, it also shows that crane's permits.
 6. **Web, as `manager`:** **Job reports** → **Approve Report**. The job moves to History.

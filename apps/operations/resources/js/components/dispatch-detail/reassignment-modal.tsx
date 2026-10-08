@@ -119,7 +119,6 @@ export function ReassignmentModal({
         <ResourcePicker
             key={`${target.kind}-${target.id}`}
             open
-            mode="replacement"
             job={job}
             target={target}
             initialReplacementCandidate={
