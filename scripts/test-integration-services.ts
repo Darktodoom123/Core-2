@@ -965,7 +965,8 @@ try {
 } finally {
     if (stackAttempted) {
         try {
-            await compose(['down', '--remove-orphans'], 120_000);
+            // The project name is unique per run, so this only removes this run's volumes.
+            await compose(['down', '--volumes', '--remove-orphans'], 120_000);
         } catch (error) {
             console.error(
                 `Unable to tear down isolated Compose project ${projectName}: ${redact(String(error))}`,
