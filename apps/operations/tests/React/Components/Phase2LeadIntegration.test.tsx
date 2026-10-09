@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
@@ -334,7 +334,7 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
             />,
         );
 
-        // Tracking section renders FleetSurface with live map on top and asset registry available
+        // The tracking section opens Fleet on its map; the asset detail is one click away.
         expect(
             screen.getByRole('heading', {
                 level: 1,
@@ -345,6 +345,9 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
             await screen.findByTestId('live-tracking-map'),
         ).toBeInTheDocument();
         expect(screen.getByText('Fleet map')).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Open CRN-701 details' }),
+        );
         expect(
             screen.getByRole('heading', { level: 2, name: /CRN-701/ }),
         ).toBeInTheDocument();
@@ -372,6 +375,8 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
             }),
         ).toBeInTheDocument();
         expect(screen.getByText('FUEL-2026-0001')).toBeInTheDocument();
+        // The purpose is part of the request detail, opened from its row.
+        fireEvent.click(screen.getByRole('button', { name: /FUEL-2026-0001/ }));
         expect(
             screen.getAllByText('Site lifting generator refueling').length,
         ).toBeGreaterThanOrEqual(1);

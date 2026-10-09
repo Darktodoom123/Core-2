@@ -510,24 +510,30 @@ async function assertResponsiveContract(
         await expect(navigation).toHaveCSS('position', 'fixed');
     }
 
+    // Page headers are a single wrapping row: the title stays whole and on
+    // screen, and nothing beside it pushes it out at any width.
     const heading = page.locator('#workspace-content h1').first();
     await expect(heading).toBeVisible();
-    const headingLayout = await heading.evaluate((element) => {
-        let container = element.parentElement;
+    const headingFit = await heading.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
 
-        while (
-            container &&
-            (getComputedStyle(container).display !== 'flex' ||
-                !container.classList.contains('flex-col'))
-        ) {
-            container = container.parentElement;
-        }
-
-        return container ? getComputedStyle(container).flexDirection : null;
+        return {
+            left: rect.left,
+            right: rect.right,
+            clipped: element.scrollWidth > element.clientWidth + 1,
+        };
     });
 
     expect(
-        headingLayout,
-        `${surface.id}@${viewport.width}: heading layout`,
-    ).toBe(viewport.width < 1024 ? 'column' : 'row');
+        headingFit.left,
+        `${surface.id}@${viewport.width}: heading left edge`,
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+        headingFit.right,
+        `${surface.id}@${viewport.width}: heading right edge`,
+    ).toBeLessThanOrEqual(viewport.width + 1);
+    expect(
+        headingFit.clipped,
+        `${surface.id}@${viewport.width}: heading clipped`,
+    ).toBe(false);
 }

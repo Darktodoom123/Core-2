@@ -1,6 +1,6 @@
 # Whole-web sidebar and user flows
 
-Last reviewed: 2026-10-07.
+Last reviewed: 2026-10-09.
 
 This maps the **routed** Core 2 web workspace at `/` and `/operations`, including every standard sidebar item and shared header destination for the two office roles: System Administrator and Operations Manager. Operators use only the native field app: the web refuses their sign-in and ends any existing Operator web session (`EnsureWebWorkspaceRole`). Riggers are non-software workforce crew: they have no web or mobile login journey. The separate [Operations Manager web audit](operations-manager-web-user-flow.md) gives the deeper dispatch-to-closeout journey and manager findings.
 
@@ -41,7 +41,7 @@ The table reflects the two office roles, not custom permissions. Operators have 
 | --- | :---: | :---: | --- |
 | Operation Dashboard | ✓ | ✓ | Role-specific overview and next actions. |
 | Dispatch workspace | ✓ | ✓ | Office dispatch desk. |
-| Fleet & Equipment | ✓ | ✓ | Asset list/map/detail scoped by permissions. |
+| Fleet & Equipment | ✓ | ✓ | Asset list (map on request) and detail, scoped by permissions. |
 | Fuel Management | ✓ | ✓ | Office review of requests that Operators submit and record in the field app. |
 | Job reports | — | ✓ | Manager reviews (approves or sends back) reports that Operators file in the field app. Administrators have no Job reports item and cannot file, edit, or review reports (`JobReportPolicy`). |
 | Archived dispatches | ✓ | — | Search and inspect archived/cancelled jobs; authorized restore. |
@@ -58,7 +58,7 @@ The table reflects the two office roles, not custom permissions. Operators have 
 | **Operation Dashboard** → action card or schedule item | Administrator checks service health, users, audit, AI and operations; Manager triages SOS, blocked assets, approvals and fuel. | Use the relevant section's Back control or sidebar Dashboard. Dashboard cards can open only a broad section; linked-record gaps are documented below and in the manager audit. |
 | **Dispatch workspace** → Incoming work / Schedule / In progress / History | Office role reviews Core 1 handoff or direct intake, plans and assigns resources, activates, monitors field work and reviews history. Schedule → Resource coverage handles phases and shifts. | Desk URL preserves its filters, page, selected job and date; detail uses `return_to`. Failed search has an explicit limited-snapshot warning and Retry. See [office dispatch flow](dispatch-workspace.md). |
 | **Fleet & Equipment** → asset list/map → asset detail | Inspect recorded location freshness, DVIR, inspections, maintenance and dispatch readiness; authorized users can record maintenance or release after clearance. | Back to fleet list on narrow screens; search/category live in URL. Missing location is labelled unavailable. A dashboard blocked-unit action does not preselect the asset. |
-| **Fuel Management** → Requests & Approvals / Fuel Logs / Consumption | Review/approve/reject/verify as permitted, record refueling if permitted, inspect anomalies and receipt exceptions. | Contextual Back to queue/logs/consumption within the section. Validation errors stay on the form. A dashboard fuel action does not preselect its request. |
+| **Fuel Management** → Requests / Fuel logs / Consumption | Pick a row to open the request beside the list; approve, reject (with a note) or verify there as permitted. Inspect anomalies and receipt exceptions. Stage counts cover every request. | **Close request details**, or **Back to results** on a phone. The tab, stage, search, page and open request stay in the URL. Validation errors stay on the form. A dashboard fuel action does not preselect its request. |
 | **Job reports** → report queue → report detail | Operations Manager approves or rejects a submitted report with reason (administrators are refused by `JobReportPolicy`), or exports permitted records. | Back to reports queue on narrow screens; search and status filters remain within the section. Rejected reports retain the reason for resubmission. |
 | **Archived dispatches** → archived row | Administrator reviews reference, client, status, cancellation/archive reason and timestamp; restores when permitted. | Remain in archive after action. Search is local to the loaded archive sample; see W2. |
 | **GPT AI Advisory** → recommendation history/detail or governance | Administrator inspects pending, accepted, rejected, stale or failed recommendations; can retry permitted failures and review governance telemetry/circuit breaker. | Stay in governance list/detail. A selected recommendation ID supports deep linking; failed telemetry fetch shows retry before circuit-breaker action. Advice never directly changes dispatch without normal validation. |

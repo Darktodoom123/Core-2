@@ -380,7 +380,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             ).toBeNull();
         });
 
-        it('passes the selected asset category through to the synchronized Fleet map', () => {
+        it('passes the selected asset category through to the synchronized Fleet map', async () => {
             render(
                 <FleetSurface
                     assets={[
@@ -403,10 +403,11 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 }),
             );
 
-            expect(screen.getByTestId('live-tracking-map')).toHaveAttribute(
-                'data-category-filter',
-                'mobile_cranes',
-            );
+            fireEvent.click(screen.getByRole('button', { name: 'Show map' }));
+
+            expect(
+                await screen.findByTestId('live-tracking-map'),
+            ).toHaveAttribute('data-category-filter', 'mobile_cranes');
         });
 
         it('distinguishes tower cranes, mobile cranes, and heavy equipment', () => {
@@ -456,7 +457,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             ).toBeInTheDocument();
         });
 
-        it('renders live fleet map on top and keeps asset registry and detail pane synchronized', () => {
+        it('keeps the selected asset when switching to the map and back', async () => {
             const assets = [
                 createAsset(1, 'CRN-001', 'crane'),
                 createAsset(2, 'TRK-002', 'truck'),
@@ -474,31 +475,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 />,
             );
 
-            // Fleet map is prominently rendered on top by default
-            expect(screen.getByText('Fleet map')).toBeInTheDocument();
-            expect(screen.getAllByText(/2 mapped/).length).toBeGreaterThan(0);
-
-            // Both map and registry are simultaneously present
-            expect(
-                screen.getAllByText('CRN-001').length,
-            ).toBeGreaterThanOrEqual(1);
-            expect(
-                screen.getByRole('heading', {
-                    level: 2,
-                    name: 'Asset CRN-001',
-                }),
-            ).toBeInTheDocument();
-
-            // Initial selectedLocationId on map corresponds to first selected asset (asset 1 -> location id 501)
-            const mapMock = screen.getByTestId('live-tracking-map');
-            expect(mapMock).toHaveAttribute('data-selected-location-id', '501');
-
-            // Select second asset in queue
-            const secondAssetRow = screen.getByText('TRK-002');
-            fireEvent.click(secondAssetRow);
-
-            // Map selection immediately syncs to second asset (asset 2 -> location id 502)
-            expect(mapMock).toHaveAttribute('data-selected-location-id', '502');
+            fireEvent.click(screen.getByText('TRK-002'));
             expect(
                 screen.getByRole('heading', {
                     level: 2,
@@ -506,20 +483,24 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 }),
             ).toBeInTheDocument();
 
-            // Map toolbar has a collapsible toggle
-            const collapseMapBtn = screen.getByRole('button', {
-                name: /collapse fleet map/i,
-            });
-            fireEvent.click(collapseMapBtn);
-            expect(
-                screen.queryByTestId('live-tracking-map'),
-            ).not.toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: 'Show map' }));
 
-            const showMapBtn = screen.getByRole('button', {
-                name: /show map/i,
-            });
-            fireEvent.click(showMapBtn);
-            expect(screen.getByTestId('live-tracking-map')).toBeInTheDocument();
+            // asset 2 -> location id 502
+            expect(
+                await screen.findByTestId('live-tracking-map'),
+            ).toHaveAttribute('data-selected-location-id', '502');
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Open TRK-002 details' }),
+            );
+
+            expect(screen.queryByTestId('live-tracking-map')).toBeNull();
+            expect(
+                screen.getByRole('heading', {
+                    level: 2,
+                    name: 'Asset TRK-002',
+                }),
+            ).toBeInTheDocument();
         });
 
         it('explains when an available asset still needs an inspection before dispatch', () => {
@@ -1211,8 +1192,10 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 screen.getAllByText('Not dispatchable').length,
             ).toBeGreaterThan(0);
             expect(
-                screen.getByText('1 open maintenance order(s) block dispatch.'),
-            ).toBeInTheDocument();
+                screen.getAllByText(
+                    '1 open maintenance order(s) block dispatch.',
+                ).length,
+            ).toBeGreaterThan(0);
         });
 
         it('allows recording a new safety inspection', () => {
@@ -1925,7 +1908,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             const fleetList = () =>
                 screen.getByRole('list', { name: 'Fleet assets' });
 
-            // Compact registry filter renders with the accurate unique-asset count
+            // The chip carries the accurate unique-asset count
             expect(
                 screen.getByRole('button', {
                     name: /needs attention \(4\)/i,
@@ -1934,7 +1917,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
 
             const openTriageMenu = () => {
                 const trigger = screen.getByRole('button', {
-                    name: /needs attention \(4\)/i,
+                    name: 'Exceptions',
                 });
 
                 if (trigger.getAttribute('aria-expanded') !== 'true') {
@@ -2251,7 +2234,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             // 1. Activate blocking_orders triage filter -> excludes CRN-001
             fireEvent.click(
                 screen.getByRole('button', {
-                    name: /needs attention \(2\)/i,
+                    name: 'Exceptions',
                 }),
             );
             fireEvent.click(
@@ -2531,7 +2514,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             expect(within(list).queryByText(/CRN-OK.*expire/)).toBeNull();
         });
 
-        it('filters the fleet list from the permit renewal counts', () => {
+        it('filters the fleet list from the permit chips and exceptions', () => {
             render(
                 <FleetSurface
                     assets={[
@@ -2543,21 +2526,21 @@ describe('FleetSurface & Modular Fleet Components', () => {
                     capabilities={createCapabilities()}
                 />,
             );
-            const renewals = screen.getByRole('region', {
-                name: 'Permit renewals',
-            });
-
-            expect(renewals.textContent).toMatch(
-                /1 of 4 assets fully compliant/,
-            );
-
             fireEvent.click(
-                within(renewals).getByRole('button', {
-                    name: /expired or revoked/i,
-                }),
+                screen.getByRole('button', { name: 'Missing permits (1)' }),
             );
 
             const list = screen.getByRole('list', { name: 'Fleet assets' });
+            expect(within(list).getByText('CRN-MISS')).toBeInTheDocument();
+            expect(within(list).queryByText('CRN-EXP')).toBeNull();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Exceptions' }));
+            fireEvent.click(
+                screen.getByRole('menuitemcheckbox', {
+                    name: /permit expired \(1\)/i,
+                }),
+            );
+
             expect(within(list).getByText('CRN-EXP')).toBeInTheDocument();
             expect(within(list).queryByText('CRN-SOON')).toBeNull();
             expect(within(list).queryByText('CRN-OK')).toBeNull();
@@ -2639,5 +2622,219 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 }),
             ).toBeInTheDocument();
         });
+    });
+});
+
+describe('Fleet workbench (UI Phase 4)', () => {
+    beforeEach(() => {
+        mockPageUrl = '/operations?view=assets';
+        window.history.replaceState({}, '', '/?view=assets');
+    });
+
+    const missingPermits = {
+        permit_compliance: {
+            state: 'missing',
+            blocks_dispatch: true,
+            items: [
+                {
+                    category: 'registrations',
+                    label: 'Registration / LTO',
+                    state: 'missing',
+                    blocks_dispatch: true,
+                },
+            ],
+        } as unknown as AssetPermitComplianceViewModel,
+    };
+
+    it('shows the list first and the map only on request', async () => {
+        render(
+            <FleetSurface
+                assets={[
+                    createAsset(1, 'CRN-001', 'crane'),
+                    createAsset(2, 'TRK-002', 'truck'),
+                ]}
+                locations={[createLocation(1, 'fresh')]}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        expect(screen.queryByTestId('live-tracking-map')).toBeNull();
+        expect(
+            screen.getByRole('list', { name: 'Fleet assets' }),
+        ).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Show map' }));
+
+        expect(
+            await screen.findByTestId('live-tracking-map'),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole('list', { name: 'Fleet assets' })).toBeNull();
+        expect(window.location.search).toContain('asset_view=map');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Show list' }));
+
+        expect(screen.queryByTestId('live-tracking-map')).toBeNull();
+        expect(window.location.search).not.toContain('asset_view');
+    });
+
+    it('opens on the map when the tracking section asks for it', async () => {
+        render(
+            <FleetSurface
+                assets={[createAsset(1, 'CRN-001', 'crane')]}
+                locations={[createLocation(1, 'fresh')]}
+                capabilities={createCapabilities()}
+                initialViewMode="map"
+            />,
+        );
+
+        expect(
+            await screen.findByTestId('live-tracking-map'),
+        ).toBeInTheDocument();
+    });
+
+    it('filters with counted chips instead of permit summary cards', () => {
+        render(
+            <FleetSurface
+                assets={[
+                    createAsset(1, 'CRN-001', 'crane'),
+                    createAsset(2, 'TRK-002', 'truck', 'available', {
+                        ...missingPermits,
+                        is_dispatchable: false,
+                    }),
+                    createAsset(3, 'CRN-003', 'crane', 'maintenance'),
+                ]}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        expect(screen.queryByText('Permit renewals')).toBeNull();
+        const chips = screen.getByRole('group', { name: 'Fleet filters' });
+        const all = within(chips).getByRole('button', { name: 'All (3)' });
+        const attention = within(chips).getByRole('button', {
+            name: 'Needs attention (2)',
+        });
+        const permits = within(chips).getByRole('button', {
+            name: 'Missing permits (1)',
+        });
+        expect(all).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.click(permits);
+
+        expect(permits).toHaveAttribute('aria-pressed', 'true');
+        const list = screen.getByRole('list', { name: 'Fleet assets' });
+        expect(within(list).getByText('TRK-002')).toBeInTheDocument();
+        expect(within(list).queryByText('CRN-001')).toBeNull();
+
+        fireEvent.click(attention);
+
+        expect(within(list).getByText('TRK-002')).toBeInTheDocument();
+        expect(within(list).getByText('CRN-003')).toBeInTheDocument();
+        expect(within(list).queryByText('CRN-001')).toBeNull();
+
+        fireEvent.click(all);
+
+        expect(within(list).getByText('CRN-001')).toBeInTheDocument();
+    });
+
+    it('leads the detail with each blocker and the action that fixes it', () => {
+        const blocked = createAsset(4, 'TRK-004', 'truck', 'available', {
+            is_dispatchable: false,
+            dispatchability: {
+                is_dispatchable: false,
+                blockers: [
+                    {
+                        code: 'inspection',
+                        label: 'Workshop inspection required before activation',
+                        detail: 'A completed passing workshop inspection is required before activation.',
+                    },
+                    {
+                        code: 'maintenance',
+                        label: 'Dispatch-blocking maintenance is open',
+                        detail: '1 open maintenance order(s) block dispatch.',
+                    },
+                ],
+            },
+        });
+
+        render(
+            <FleetDetailPane
+                asset={blocked}
+                assetLocation={null}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        const blockers = screen.getByRole('region', {
+            name: 'Why TRK-004 cannot be dispatched',
+        });
+        expect(
+            within(blockers).getByText(
+                'Workshop inspection required before activation',
+            ),
+        ).toBeInTheDocument();
+
+        fireEvent.click(
+            within(blockers).getByRole('button', { name: 'View work orders' }),
+        );
+        expect(
+            screen.getByRole('tab', { name: /Work Orders/ }),
+        ).toHaveAttribute('aria-selected', 'true');
+
+        fireEvent.click(
+            within(blockers).getByRole('button', { name: 'Record inspection' }),
+        );
+        expect(
+            screen.getByRole('tab', { name: /Inspections/ }),
+        ).toHaveAttribute('aria-selected', 'true');
+        expect(
+            screen.getByRole('dialog', { name: 'Record workshop inspection' }),
+        ).toBeInTheDocument();
+    });
+
+    it('offers to view inspections when the role cannot record one, and shows no blockers for a ready asset', () => {
+        const blocked = createAsset(5, 'TRK-005', 'truck', 'available', {
+            is_dispatchable: false,
+            dispatchability: {
+                is_dispatchable: false,
+                blockers: [
+                    {
+                        code: 'inspection',
+                        label: 'Workshop inspection required before activation',
+                        detail: 'Required before activation.',
+                    },
+                ],
+            },
+        });
+        const { rerender } = render(
+            <FleetDetailPane
+                asset={blocked}
+                assetLocation={null}
+                capabilities={createCapabilities({ inspect_asset: false })}
+            />,
+        );
+
+        const blockers = screen.getByRole('region', {
+            name: 'Why TRK-005 cannot be dispatched',
+        });
+        expect(
+            within(blockers).queryByRole('button', {
+                name: 'Record inspection',
+            }),
+        ).toBeNull();
+        expect(
+            within(blockers).getByRole('button', { name: 'View inspections' }),
+        ).toBeInTheDocument();
+
+        rerender(
+            <FleetDetailPane
+                asset={createAsset(6, 'CRN-006', 'crane')}
+                assetLocation={null}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('region', { name: /cannot be dispatched/ }),
+        ).toBeNull();
     });
 });

@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -318,7 +319,6 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
                     capabilities={createCapabilities()}
                 />,
             );
-            await screen.findByTestId('live-tracking-map');
 
             // Initially CRN-001 is selected
             expect(
@@ -380,51 +380,62 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
             ).toBeInTheDocument();
         });
 
-        it('FuelSurface: completely clears detail pane to EmptyState on zero search or status matches', () => {
+        it('FuelSurface: closes the detail when the server returns no matches, and offers to clear filters', () => {
+            window.history.replaceState({}, '', '/?view=fuel&fuel_request=1');
             const requests = [
                 createFuelRequest(1, 'submitted'),
                 createFuelRequest(2, 'forwarded'),
             ];
 
-            render(
+            const { rerender } = render(
                 <FuelSurface
                     requests={requests}
                     capabilities={createCapabilities()}
                 />,
             );
 
-            // Initially request 1 is selected
-            expect(screen.getByText(/Ref: FUEL-1/i)).toBeInTheDocument();
+            // The request named in the URL is open
+            expect(
+                screen.getByRole('region', { name: 'Fuel request details' }),
+            ).toHaveTextContent('FUEL-1');
 
-            // Filter to "Logged (0)"
-            const loggedBtn = screen.getByRole('button', {
-                name: /logged \(0\)/i,
-            });
-            fireEvent.click(loggedBtn);
+            // Filter to "Logged (0)"; the server answers with no requests
+            fireEvent.click(
+                screen.getByRole('button', { name: /logged \(0\)/i }),
+            );
+            rerender(
+                <FuelSurface
+                    requests={[]}
+                    capabilities={createCapabilities()}
+                />,
+            );
 
             // Invariant: FUEL-1 must NOT persist as a zombie!
-            expect(screen.queryByText(/Ref: FUEL-1/i)).not.toBeInTheDocument();
             expect(
-                screen.getByText('No matching fuel requests'),
+                screen.queryByRole('region', { name: 'Fuel request details' }),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.getByText('No requests match these filters'),
             ).toBeInTheDocument();
+            expect(vi.mocked(router.get).mock.calls.at(-1)?.[0]).not.toContain(
+                'fuel_request',
+            );
 
-            // Clear search/filter restores selection
+            // Clearing asks the server for every request again
             fireEvent.click(
                 screen.getByRole('button', { name: /clear filters/i }),
             );
-            expect(screen.getByText(/Ref: FUEL-1/i)).toBeInTheDocument();
-
-            // Adversarial query that matches nothing
-            const searchInput = screen.getByPlaceholderText(
-                /search reference, asset/i,
+            rerender(
+                <FuelSurface
+                    requests={requests}
+                    capabilities={createCapabilities()}
+                />,
             );
-            fireEvent.change(searchInput, {
-                target: { value: 'DOES_NOT_EXIST_9999' },
-            });
-            expect(screen.queryByText(/Ref: FUEL-1/i)).not.toBeInTheDocument();
+            expect(screen.getByText('FUEL-1')).toBeInTheDocument();
             expect(
-                screen.getByText('No matching fuel requests'),
-            ).toBeInTheDocument();
+                screen.queryByRole('region', { name: 'Fuel request details' }),
+            ).not.toBeInTheDocument();
+            window.history.replaceState({}, '', '/');
         });
 
         it('ReportsSurface: completely clears detail pane to EmptyState on zero filter matches', () => {
@@ -633,12 +644,19 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
                     assets={[asset]}
                     locations={[loc]}
                     capabilities={createCapabilities()}
+                    initialViewMode="map"
                 />,
             );
 
             // The map shows an accessible failure state while the rest of fleet stays usable.
             expect(await screen.findByRole('alert')).toBeInTheDocument();
             expect(screen.getByText('Map unavailable')).toBeInTheDocument();
+
+            // The selected asset still opens from the broken map.
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Open CRN-001 details' }),
+            );
+            expect(screen.queryByText('Map unavailable')).toBeNull();
 
             // Invariant: Asset registry and detail pane are fully interactive
             expect(
@@ -666,14 +684,10 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
                 }),
             ).toBeInTheDocument();
 
-            // User can collapse the broken map using the toggle
-            const hideMapBtn = screen.getByRole('button', {
-                name: /collapse fleet map/i,
-            });
-            fireEvent.click(hideMapBtn);
+            // The list stays the way back from the map.
             expect(
-                screen.queryByText('Map unavailable'),
-            ).not.toBeInTheDocument();
+                screen.getByRole('list', { name: 'Fleet assets' }),
+            ).toBeInTheDocument();
 
             consoleErrorSpy.mockRestore();
         });
@@ -737,15 +751,15 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
 
             // Select second request
             fireEvent.click(screen.getByText('FUEL-2'));
+            const list = screen.getByRole('region', { name: 'Fuel requests' });
+            expect(list).toHaveClass('hidden');
 
-            // Mobile back button is visible
-            const backBtn = screen.getByRole('button', {
-                name: /back to fuel queue/i,
-            });
-            expect(backBtn).toBeInTheDocument();
-
-            // Click back
-            fireEvent.click(backBtn);
+            // Back returns to the list, which shows again on phones
+            fireEvent.click(
+                screen.getByRole('button', { name: /back to results/i }),
+            );
+            expect(list).not.toHaveClass('hidden');
+            window.history.replaceState({}, '', '/');
         });
 
         it('ReportsSurface: mobile detail toggle provides clean navigation back to queue', () => {

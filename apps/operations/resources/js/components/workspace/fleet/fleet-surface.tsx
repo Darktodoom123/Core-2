@@ -1,24 +1,19 @@
 import { usePage } from '@inertiajs/react';
-import { Truck } from 'lucide-react';
+import { List, Map as MapIcon, Truck } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
-import {
-    Button,
-    EmptyState,
-    InlineNotice,
-    PageHeading,
-    Panel,
-} from '@/components/ui';
+import { Button, EmptyState, InlineNotice, Panel } from '@/components/ui';
+import { FilterBar } from '@/components/ui/surface';
 import {
     classifyFleetAsset,
     isFleetAssetCategory,
 } from '@/components/workspace/fleet/fleet-asset-classification';
 import { FleetDetailPane } from '@/components/workspace/fleet/fleet-detail-pane';
 import { FleetMapView } from '@/components/workspace/fleet/fleet-map-view';
-import { FleetPermitRenewals } from '@/components/workspace/fleet/fleet-permit-renewals';
 import type { FleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
 import { getFleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
 import type { FleetCategoryFilter } from '@/components/workspace/fleet/fleet-queue';
 import { FleetQueue } from '@/components/workspace/fleet/fleet-queue';
+import { FleetTriageBar } from '@/components/workspace/fleet/fleet-triage-bar';
 import type { FleetTriageException } from '@/components/workspace/fleet/fleet-triage-bar';
 import { cn } from '@/lib/utils';
 import type {
@@ -60,14 +55,45 @@ const PERMIT_FILTER_ISSUE = {
     permit_missing: 'missing',
 } as const satisfies Partial<Record<FleetTriageException, FleetPermitIssue>>;
 
+/** The exception menu's filters, plus the "Needs attention" chip. */
+type FleetAttentionFilter = FleetTriageException | 'needs_attention';
+
+type FleetViewMode = 'list' | 'map';
+
 interface FleetFilterUrlState {
     search: string;
     category: FleetCategoryFilter;
+    view: FleetViewMode | null;
+}
+
+function hasDvirDefect(asset: AssetViewModel): boolean {
+    return Boolean(
+        asset.latest_dvir &&
+        (asset.latest_dvir.has_defects ||
+            asset.latest_dvir.critical_defects_count > 0 ||
+            asset.latest_dvir.status === 'critical_defect' ||
+            asset.latest_dvir.status === 'defect_flagged'),
+    );
+}
+
+/** Anything a manager should act on before this asset can work. */
+function needsAttention(asset: AssetViewModel, isStale: boolean): boolean {
+    const permitIssue = getFleetPermitIssue(asset);
+
+    return Boolean(
+        asset.lockout?.is_locked_out ||
+        asset.blocking_work_orders_count > 0 ||
+        hasDvirDefect(asset) ||
+        isStale ||
+        permitIssue === 'expired' ||
+        permitIssue === 'expiring' ||
+        asset.permit_compliance?.blocks_dispatch,
+    );
 }
 
 function readFleetFilterFromUrl(url: string | undefined): FleetFilterUrlState {
     if (!url) {
-        return { search: '', category: 'all' };
+        return { search: '', category: 'all', view: null };
     }
 
     try {
@@ -78,8 +104,10 @@ function readFleetFilterFromUrl(url: string | undefined): FleetFilterUrlState {
                 : window.location.origin,
         );
         const category = parsed.searchParams.get('asset_category');
+        const view = parsed.searchParams.get('asset_view');
 
         return {
+            view: view === 'map' || view === 'list' ? view : null,
             search: parsed.searchParams.get('asset_search') ?? '',
             category: FLEET_FILTER_VALUES.includes(
                 category as FleetCategoryFilter,
@@ -88,7 +116,7 @@ function readFleetFilterFromUrl(url: string | undefined): FleetFilterUrlState {
                 : 'all',
         };
     } catch {
-        return { search: '', category: 'all' };
+        return { search: '', category: 'all', view: null };
     }
 }
 
@@ -99,9 +127,15 @@ export function FleetSurface({
     activeSosIncidents = [],
     capabilities,
     onSectionChange,
+    initialViewMode = 'list',
 }: FleetSurfaceProps) {
     const page = usePage();
-    const initialFleetFilter = readFleetFilterFromUrl(page.url);
+    const initialFleetFilter = readFleetFilterFromUrl(
+        typeof window === 'undefined' ? page.url : window.location.href,
+    );
+    const [viewMode, setViewMode] = useState<FleetViewMode>(
+        initialFleetFilter.view ?? initialViewMode,
+    );
     const [searchQuery, setSearchQuery] = useState(initialFleetFilter.search);
     const [categoryFilter, setCategoryFilter] = useState<FleetCategoryFilter>(
         initialFleetFilter.category,
@@ -111,7 +145,7 @@ export function FleetSurface({
         : null;
 
     const [triageFilter, setTriageFilter] =
-        useState<FleetTriageException | null>(null);
+        useState<FleetAttentionFilter | null>(null);
     const [selectedAssetId, setSelectedAssetId] = useState<number | null>(
         assets.length > 0 ? assets[0].id : null,
     );
@@ -120,6 +154,7 @@ export function FleetSurface({
     const syncFleetFilterUrl = (
         nextSearch: string,
         nextCategory: FleetCategoryFilter,
+        nextView: FleetViewMode = viewMode,
     ) => {
         if (typeof window === 'undefined') {
             return;
@@ -137,6 +172,13 @@ export function FleetSurface({
             url.searchParams.set('asset_category', nextCategory);
         } else {
             url.searchParams.delete('asset_category');
+        }
+
+        // The tracking section opens on the map, so its list view is explicit.
+        if (nextView !== initialViewMode) {
+            url.searchParams.set('asset_view', nextView);
+        } else {
+            url.searchParams.delete('asset_view');
         }
 
         window.history.replaceState(
@@ -258,13 +300,7 @@ export function FleetSurface({
                 blocking_orders += 1;
             }
 
-            if (
-                asset.latest_dvir &&
-                (asset.latest_dvir.has_defects ||
-                    asset.latest_dvir.critical_defects_count > 0 ||
-                    asset.latest_dvir.status === 'critical_defect' ||
-                    asset.latest_dvir.status === 'defect_flagged')
-            ) {
+            if (hasDvirDefect(asset)) {
                 dvir_defects += 1;
             }
 
@@ -275,19 +311,7 @@ export function FleetSurface({
                 stale_gps += 1;
             }
 
-            if (
-                asset.lockout?.is_locked_out ||
-                asset.blocking_work_orders_count > 0 ||
-                (asset.latest_dvir &&
-                    (asset.latest_dvir.has_defects ||
-                        asset.latest_dvir.critical_defects_count > 0 ||
-                        asset.latest_dvir.status === 'critical_defect' ||
-                        asset.latest_dvir.status === 'defect_flagged')) ||
-                isStale ||
-                permitIssue === 'expired' ||
-                permitIssue === 'expiring' ||
-                asset.permit_compliance?.blocks_dispatch
-            ) {
+            if (needsAttention(asset, isStale)) {
                 needs_attention += 1;
             }
         }
@@ -352,7 +376,13 @@ export function FleetSurface({
                 return false;
             }
 
-            if (triageFilter === 'lockouts') {
+            if (triageFilter === 'needs_attention') {
+                const loc = locations.find((l) => l.asset?.id === asset.id);
+
+                if (!needsAttention(asset, loc?.freshness_status === 'stale')) {
+                    return false;
+                }
+            } else if (triageFilter === 'lockouts') {
                 if (!asset.lockout?.is_locked_out) {
                     return false;
                 }
@@ -361,15 +391,7 @@ export function FleetSurface({
                     return false;
                 }
             } else if (triageFilter === 'dvir_defects') {
-                const hasDefect = Boolean(
-                    asset.latest_dvir &&
-                    (asset.latest_dvir.has_defects ||
-                        asset.latest_dvir.critical_defects_count > 0 ||
-                        asset.latest_dvir.status === 'critical_defect' ||
-                        asset.latest_dvir.status === 'defect_flagged'),
-                );
-
-                if (!hasDefect) {
+                if (!hasDvirDefect(asset)) {
                     return false;
                 }
             } else if (triageFilter === 'stale_gps') {
@@ -436,12 +458,9 @@ export function FleetSurface({
         }
     };
 
-    const handleViewFullTracking = () => {
-        const mapElement = document.getElementById('fleet-live-map');
-
-        if (mapElement) {
-            mapElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+    const changeView = (next: FleetViewMode) => {
+        setViewMode(next);
+        syncFleetFilterUrl(searchQuery, categoryFilter, next);
     };
 
     const handleClearFilters = () => {
@@ -451,48 +470,127 @@ export function FleetSurface({
         syncFleetFilterUrl('', 'all');
     };
 
+    const chips: Array<{
+        label: string;
+        value: FleetAttentionFilter | null;
+        count: number;
+    }> = [
+        { label: 'All', value: null, count: counts.total },
+        {
+            label: 'Needs attention',
+            value: 'needs_attention',
+            count: triageCounts.needs_attention,
+        },
+        {
+            label: 'Missing permits',
+            value: 'permit_missing',
+            count: triageCounts.permit_missing,
+        },
+    ];
+
     return (
         <div>
-            <PageHeading
-                title="Fleet & Equipment"
-                description="Asset types, GPS freshness, dispatch readiness, specifications, inspections, and maintenance work orders."
-            />
-            <div className="space-y-6 p-4 md:p-6">
-                {/* Live Fleet GIS Map prominently positioned on top */}
-                <FleetMapView
-                    locations={locations}
-                    categoryFilter={mapCategoryFilter}
-                    activeSosIncidents={activeSosIncidents}
-                    onSectionChange={onSectionChange}
-                    selectedLocationId={selectedAssetLocation?.id ?? null}
-                    onSelectedLocationChange={handleLocationSelect}
-                    compact={true}
-                    showLocationList={true}
-                    collapsible={true}
-                />
-
-                {assetsTotal !== undefined && assetsTotal > assets.length && (
-                    <InlineNotice tone="info" title="Fleet list truncated">
-                        Showing the first{' '}
-                        <span className="font-semibold tabular-nums">
-                            {assets.length}
-                        </span>{' '}
-                        of{' '}
-                        <span className="font-semibold tabular-nums">
-                            {assetsTotal}
-                        </span>{' '}
-                        fleet assets. Newer assets may not be listed — use the
-                        search field to find a specific asset.
-                    </InlineNotice>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3 sm:px-5 lg:px-7">
+                <h1 className="text-lg font-semibold tracking-[-0.01em] text-ink">
+                    Fleet &amp; Equipment
+                </h1>
+                <Button
+                    variant="secondary"
+                    className="min-h-11 lg:min-h-9"
+                    onClick={() =>
+                        changeView(viewMode === 'list' ? 'map' : 'list')
+                    }
+                >
+                    {viewMode === 'list' ? (
+                        <MapIcon className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                        <List className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    {viewMode === 'list' ? 'Show map' : 'Show list'}
+                </Button>
+            </div>
+            {viewMode === 'list' && assets.length > 0 && (
+                <FilterBar
+                    label="Fleet filters"
+                    className="px-4 sm:px-5 lg:px-7"
+                >
+                    {chips.map((chip) => (
+                        <Button
+                            key={chip.label}
+                            size="sm"
+                            variant={
+                                triageFilter === chip.value
+                                    ? 'primary'
+                                    : 'secondary'
+                            }
+                            aria-pressed={triageFilter === chip.value}
+                            className="h-9 text-xs font-medium"
+                            onClick={() => setTriageFilter(chip.value)}
+                        >
+                            {`${chip.label} (${chip.count})`}
+                        </Button>
+                    ))}
+                    <FleetTriageBar
+                        activeFilter={
+                            triageFilter === 'needs_attention' ||
+                            triageFilter === 'permit_missing'
+                                ? null
+                                : triageFilter
+                        }
+                        onFilterChange={setTriageFilter}
+                        counts={triageCounts}
+                    />
+                </FilterBar>
+            )}
+            <div className="space-y-4 p-4 md:p-6">
+                {viewMode === 'map' && (
+                    <FleetMapView
+                        locations={locations}
+                        categoryFilter={mapCategoryFilter}
+                        activeSosIncidents={activeSosIncidents}
+                        onSectionChange={onSectionChange}
+                        selectedLocationId={selectedAssetLocation?.id ?? null}
+                        onSelectedLocationChange={handleLocationSelect}
+                        compact={true}
+                        showLocationList={true}
+                        collapsible={false}
+                    />
+                )}
+                {viewMode === 'map' && selectedAsset && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm">
+                        <span className="text-ink">
+                            <span className="font-semibold">
+                                {selectedAsset.code}
+                            </span>{' '}
+                            {selectedAsset.name}
+                        </span>
+                        <Button
+                            variant="secondary"
+                            onClick={() => changeView('list')}
+                        >
+                            {`Open ${selectedAsset.code} details`}
+                        </Button>
+                    </div>
                 )}
 
-                <FleetPermitRenewals
-                    assets={assets}
-                    activeFilter={triageFilter}
-                    onFilterChange={setTriageFilter}
-                />
+                {viewMode === 'list' &&
+                    assetsTotal !== undefined &&
+                    assetsTotal > assets.length && (
+                        <InlineNotice tone="info" title="Fleet list truncated">
+                            Showing the first{' '}
+                            <span className="font-semibold tabular-nums">
+                                {assets.length}
+                            </span>{' '}
+                            of{' '}
+                            <span className="font-semibold tabular-nums">
+                                {assetsTotal}
+                            </span>{' '}
+                            fleet assets. Newer assets may not be listed — use
+                            the search field to find a specific asset.
+                        </InlineNotice>
+                    )}
 
-                {assets.length === 0 ? (
+                {viewMode === 'map' ? null : assets.length === 0 ? (
                     <Panel>
                         <EmptyState
                             icon={Truck}
@@ -501,7 +599,7 @@ export function FleetSurface({
                         />
                     </Panel>
                 ) : (
-                    <div className="grid scroll-mt-24 gap-6 lg:h-[calc(100dvh-7rem)] lg:min-h-96 lg:grid-cols-12">
+                    <div className="grid scroll-mt-24 gap-4 lg:h-[calc(100dvh-12rem)] lg:min-h-96 lg:grid-cols-12">
                         {/* Queue Column */}
                         <div
                             className={cn(
@@ -522,9 +620,6 @@ export function FleetSurface({
                                 }
                                 counts={counts}
                                 onClearFilters={handleClearFilters}
-                                triageFilter={triageFilter}
-                                onTriageFilterChange={setTriageFilter}
-                                triageCounts={triageCounts}
                             />
                         </div>
 
@@ -561,8 +656,8 @@ export function FleetSurface({
                                         assetLocation={selectedAssetLocation}
                                         activeSosIncidents={activeSosIncidents}
                                         capabilities={capabilities}
-                                        onViewFullTracking={
-                                            handleViewFullTracking
+                                        onViewFullTracking={() =>
+                                            changeView('map')
                                         }
                                         onBackToList={() =>
                                             setIsMobileDetailOpen(false)

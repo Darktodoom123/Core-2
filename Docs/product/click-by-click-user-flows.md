@@ -1,6 +1,6 @@
 # Click-by-click user flows: Operations Manager and Operator
 
-Last reviewed: 2026-10-07.
+Last reviewed: 2026-10-09.
 
 This guide shows what each role clicks in the current app, one step at a time. Button names in **bold** are the labels in the code. The Operations Manager works in the **web workspace**. The Operator works mainly in the **native field app** (`packages/field-mobile`).
 
@@ -100,8 +100,8 @@ Dispatches no longer need approval. An approval request now appears only when so
 ### A8. Fix a blocked asset (Fleet & Equipment)
 
 1. In the sidebar, click **Fleet & Equipment**.
-2. Use the triage bar (**Lockouts**, **Blocking orders**, **Permit expired**, **Stale GPS**) or search to find the unit. Click it.
-3. Review the **Latest field DVIR** and **Walkaround Photos**.
+2. The list opens first; **Show map** switches to the map. Narrow the list with **Needs attention** or **Missing permits**, the **Exceptions** menu (**Lockouts**, **Blocking orders**, **Permit expired**, **Stale GPS**), or search. Click the unit.
+3. The top of the detail names each reason it cannot be dispatched, with its fix: **Record inspection**, **View work orders**, **View permits** or **Change status**. Review the **Latest field DVIR** and **Walkaround Photos**.
 4. Under maintenance, click **Open maintenance work order**. Describe the issue and whether it blocks dispatch. Click **Create work order**.
 5. After the repair, click **Record repair**. Fill in **Work performed** and **Parts used**. Click **Record repair completion**.
 6. Under inspections, click **Record workshop inspection**. Choose the post-repair inspection type and **Passed**. Click **Save inspection record**.
@@ -120,12 +120,12 @@ SOS is behind `SOS_ENABLED`. Follow the [SOS runbook](../runbooks/field-emergenc
 
 ### A10. Review fuel requests
 
-1. In the sidebar, click **Fuel Management**.
-2. Click a request marked **Awaiting decision**.
-3. Click **Review Decision**. Add a **Decision note**. Click **Approve Request** or **Reject Request**.
-4. After the operator refuels, open the request and click **Verify Allocation**.
-5. For a log without a receipt, open **Receipt review** and click **Mark exception reviewed**.
-6. Use the **Fuel Logs** and **Consumption** tabs to check litres and **Anomalies**.
+1. In the sidebar, click **Fuel Management**. The **Requests** tab opens with one chip per stage, such as **Pending review (2)**. The counts cover every request, not only the loaded page.
+2. Click **Pending review**, then click a request row. Its detail opens beside the list; on a phone it replaces the list, with **Back to results**.
+3. Click **Approve request**, or type a **Note for the requester** and click **Reject request**. A rejection needs the note. You cannot decide a request you made yourself.
+4. When a request is **Approved**, open it and click **Verify allocation**. The operator then refuels and logs it in the field app.
+5. Open **Fuel logs**. Click **Receipt review**, open the log, and click **Mark exception reviewed**.
+6. Open **Consumption** to compare burn rates with each unit's baseline. Click **Anomalies** to see only flagged logs. If a unit has no baseline or earlier meter reading, the tab says there is not enough data yet.
 
 ### A11. Review the job report and close the job
 

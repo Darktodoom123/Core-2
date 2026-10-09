@@ -1,3 +1,3 @@
 export { FuelSurface } from './fuel-surface';
-export { FuelRequestCard } from './fuel-request-card';
+export { FuelRequestDetail } from './fuel-request-detail';
 export { FuelVarianceBadge } from './fuel-variance-badge';

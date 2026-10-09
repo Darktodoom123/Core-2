@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetDetailPane } from '@/components/workspace/fleet/fleet-detail-pane';
 import { FleetQueue } from '@/components/workspace/fleet/fleet-queue';
-import { FuelRequestCard } from '@/components/workspace/fuel/fuel-request-card';
+import { FuelRequestDetail } from '@/components/workspace/fuel/fuel-request-detail';
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
 import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import type {
@@ -250,7 +250,7 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
             const onTransition = vi.fn();
 
             render(
-                <FuelRequestCard
+                <FuelRequestDetail
                     request={approvedRequest}
                     capabilities={createCapabilities({
                         verify_fuel: true,
@@ -289,11 +289,11 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
             logs: [],
         };
 
-        it('disables approve and reject buttons and displays self-review forbidden warning when currentUserId === requester.id', () => {
+        it('hides approve and reject and explains the self-review block when currentUserId === requester.id', () => {
             mockAuthUser = { id: 42, name: 'Self Operator' };
 
             render(
-                <FuelRequestCard
+                <FuelRequestDetail
                     request={forwardedRequest}
                     capabilities={createCapabilities({ approve_fuel: true })}
                     onTransition={vi.fn()}
@@ -301,28 +301,16 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 />,
             );
 
-            // Open decision box
-            fireEvent.click(
-                screen.getByRole('button', { name: /review decision/i }),
+            // The requester sees why they cannot decide, and no decision buttons.
+            expect(screen.getByTestId('self-review-guard')).toHaveTextContent(
+                /another manager has to approve or reject it/i,
             );
-
-            // Self review forbidden banner
             expect(
-                screen.getByText('Self-Review Forbidden'),
-            ).toBeInTheDocument();
+                screen.queryByRole('button', { name: /approve request/i }),
+            ).not.toBeInTheDocument();
             expect(
-                screen.getByText(
-                    /requester cannot approve or reject their own request/i,
-                ),
-            ).toBeInTheDocument();
-
-            // Both action buttons disabled
-            expect(
-                screen.getByRole('button', { name: /approve request/i }),
-            ).toBeDisabled();
-            expect(
-                screen.getByRole('button', { name: /reject request/i }),
-            ).toBeDisabled();
+                screen.queryByRole('button', { name: /reject request/i }),
+            ).not.toBeInTheDocument();
         });
     });
 
@@ -371,6 +359,11 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 },
             ];
 
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
+            );
             render(
                 <FuelSurface
                     requests={requests}
@@ -378,21 +371,19 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 />,
             );
 
-            // Total requested: 500 + 300 = 800
-            expect(screen.getByText('Requested Litres')).toBeInTheDocument();
-            expect(screen.getByText('800')).toBeInTheDocument();
+            // Dispensed litres come from the log, never from the request.
+            const consumption = screen.getByRole('region', {
+                name: 'Fuel consumption',
+            });
+            expect(consumption).toHaveTextContent('290 L');
+            expect(consumption).not.toHaveTextContent('800');
 
-            // Total dispensed: 290
-            expect(screen.getByText('Dispensed Litres')).toBeInTheDocument();
-            expect(screen.getByText('290')).toBeInTheDocument();
-
-            // Missing consumption baseline -> "Not enough data to assess consumption"
+            // Missing consumption baseline -> "Not enough data yet"
+            expect(screen.getByText(/Not enough data yet/)).toBeInTheDocument();
             expect(
-                screen.getByText('Not enough data to assess consumption'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText(/All within baseline burn rate/i),
+                screen.queryByText(/within the baseline/i),
             ).not.toBeInTheDocument();
+            window.history.replaceState({}, '', '/');
         });
     });
 

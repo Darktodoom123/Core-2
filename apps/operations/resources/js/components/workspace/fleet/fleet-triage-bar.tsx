@@ -158,13 +158,7 @@ export function FleetTriageBar({
                     className="h-3.5 w-3.5 shrink-0"
                     aria-hidden="true"
                 />
-                <span>
-                    Needs attention (
-                    <span className="tabular-nums">
-                        {counts.needs_attention}
-                    </span>
-                    )
-                </span>
+                <span>Exceptions</span>
                 <ChevronDown
                     className={cn(
                         'h-3.5 w-3.5 shrink-0 transition-transform',

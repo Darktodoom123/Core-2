@@ -32,6 +32,8 @@ export interface FleetInspectionsSectionProps {
     asset: AssetViewModel;
     canInspect: boolean;
     onViewDvir?: (dvir: DvirInspectionViewModel) => void;
+    /** Each new value opens the record form, for example from a blocker. */
+    openFormRequest?: number;
 }
 
 type DvirHistoryFilter = 'all' | 'needs_attention' | 'pre_trip' | 'post_trip';
@@ -141,9 +143,22 @@ export function FleetInspectionsSection({
     asset,
     canInspect,
     onViewDvir,
+    openFormRequest = 0,
 }: FleetInspectionsSectionProps) {
-    const [showForm, setShowForm] = useState(false);
+    const [showForm, setShowForm] = useState(openFormRequest > 0);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
+    const [handledFormRequest, setHandledFormRequest] =
+        useState(openFormRequest);
+
+    if (openFormRequest !== handledFormRequest) {
+        setHandledFormRequest(openFormRequest);
+
+        if (openFormRequest > 0) {
+            setSuccessMessage(null);
+            setShowForm(true);
+        }
+    }
+
     const form = useForm<{
         type: InspectionTypeValue | '';
         result: InspectionResultValue | '';

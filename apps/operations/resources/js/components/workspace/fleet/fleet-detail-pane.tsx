@@ -23,6 +23,7 @@ import { Button, Panel } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { DvirWalkaroundModal } from '@/components/workspace/fleet/dvir-walkaround-modal';
 import { getFleetAssetCategoryLabel } from '@/components/workspace/fleet/fleet-asset-classification';
+import { FleetBlockerStrip } from '@/components/workspace/fleet/fleet-blocker-strip';
 import {
     FleetPill,
     FleetSectionHeader,
@@ -111,6 +112,7 @@ export function FleetDetailPane({
     onBackToList,
 }: FleetDetailPaneProps) {
     const [activeTab, setActiveTab] = useState<DetailTab>('overview');
+    const [inspectionRequest, setInspectionRequest] = useState(0);
 
     const [showDvirModal, setShowDvirModal] = useState(false);
     const [selectedDvir, setSelectedDvir] = useState<
@@ -462,6 +464,16 @@ export function FleetDetailPane({
                     className="w-full @3xl:w-auto @3xl:justify-end"
                 />
             </div>
+
+            <FleetBlockerStrip
+                asset={asset}
+                capabilities={capabilities}
+                onOpenTab={setActiveTab}
+                onRecordInspection={() => {
+                    setActiveTab('inspections');
+                    setInspectionRequest((count) => count + 1);
+                }}
+            />
 
             {showLockdownModal && (
                 <div
@@ -1548,6 +1560,7 @@ export function FleetDetailPane({
                         key={asset.id}
                         asset={asset}
                         canInspect={capabilities.inspect_asset}
+                        openFormRequest={inspectionRequest}
                         onViewDvir={(dvir) => {
                             setSelectedDvir(dvir);
                             setShowDvirModal(true);

@@ -1,6 +1,6 @@
 # Operations Manager web user flow
 
-Last reviewed: 2026-10-07.
+Last reviewed: 2026-10-09.
 
 This maps the **current routed Operations workspace** for an account with the standard Operations Manager role. It covers the whole manager web journey, from sign-in and daily triage through dispatch closeout. Sections appear according to server permissions; account administration and audit history belong to other permissions. Core 1 owns commercial service, rental, and project transactions. Core 2 owns operational intake, resource coverage, assignment, safety, execution, and reporting.
 
@@ -45,7 +45,7 @@ The dashboard is the daily decision hub. Its action queue prioritizes unresolved
 | **Dispatch workspace → In progress** | What has the field actually recorded? | Monitor status events, reports, assignments and authorized shared location, with capture and receipt times. Respond to rejection, delay, safety issue or resource change through the permitted controls. |
 | **Dispatch workspace → History** | What was the recorded outcome? | Search and page through completed or cancelled dispatches and inspect their outcome. |
 | **Fleet & Equipment** | Is each vehicle or machine dispatchable? | Inspect status, DVIR evidence, blocking work and location; record inspection or maintenance action; return an asset to service only after clearance. An unsafe asset stays unavailable to assignment. |
-| **Fuel Management** | Which requests and fuel records need a decision? | Review or reject submitted requests, verify approved work, inspect refueling logs, anomalies and missing receipt exceptions. The requester cannot review their own request. |
+| **Fuel Management** | Which requests and fuel records need a decision? | **Requests**, **Fuel logs** and **Consumption** tabs. Stage chips, search and pages are applied by the server, so counts and the "1–25 of 102 requests" line cover every request. Pick a row to open it beside the list, then approve, reject (with a note) or verify there. Inspect refueling logs, anomalies and missing receipt exceptions. The requester cannot review their own request. |
 | **SOS banner and responder queue** | Is a field worker in immediate danger? | When enabled, acknowledge an incident, coordinate response, and resolve or cancel it with an audited outcome. Unacknowledged incidents escalate to company contacts at the configured deadline. |
 | **Job reports** | Is the field report complete and credible? | Review submitted work evidence, approve or return for rework, and export permitted reports. |
 | **Notifications and account settings** | What changed, and is my account secure? | Open a notification's related work; manage profile, password, two-step sign-in, sessions and trusted devices from account settings; sign out. |
@@ -107,14 +107,14 @@ Field status progression, DVIR walkaround, HoS duty logging, refueling and SOS i
 | Dashboard → **Open incident** | SOS responder queue; acknowledge and resolve/cancel with recorded outcome | Workspace navigation → Dashboard | SOS opens its queue; the dashboard banner stays available while incidents are active. |
 | Dashboard → **Review unit** | Fleet & Equipment; inspect asset, safety block and work orders | **Back to fleet list** on narrow layouts, or workspace navigation → Dashboard | The target **asset ID is not passed**. The manager must locate the unit again, and it may be outside the current fleet page. |
 | Dashboard → **Review approval** | Direct dispatch detail. The detail page no longer has an approval panel; decide a pending reassignment approval from the dispatch desk's **Needs attention** queue | **Dispatch desk** | Direct detail link identifies the job. The return destination defaults to dispatch unless a `return_to` context was supplied. |
-| Dashboard → **Review request** or **Review fuel logs** | Fuel Management; find request, decision, log or exception | **Back to fuel queue**, **Fuel Logs**, or **Consumption** within Fuel; workspace navigation → Dashboard | The dashboard does not pass the request or log ID. Fuel preserves its internal list origin after a request is selected. |
+| Dashboard → **Review request** or **Review fuel logs** | Fuel Management; find request, decision, log or exception | **Close request details** (desktop) or **Back to results** (phone); workspace navigation → Dashboard | The dashboard does not pass the request or log ID. The tab, stage, search, page and open request are kept in the URL (`fuel_tab`, `fuel_status`, `fuel_search`, `fuel_page`, `fuel_request`). |
 | Dashboard → scheduled job reference | Direct dispatch detail; review next operational action | **Dispatch desk** | Job ID is carried; the dashboard date/filter context is not. |
 | Dispatch → **Incoming work** → handoff | Source review, possible draft review, then conversion to dispatch | Back to incoming queue or Schedule | Server-paginated incoming results; direct intake warns before discarding unsaved details. |
 | Dispatch → **Schedule** → job row | A detail panel beside the list (readiness lines and **Open dispatch**) → separate detail page for assignment and activation | **Back to results** on phones; **Dispatch desk** from detail | Desk URL preserves date, view, source, search, page and selected job; list scroll and focus restoration are implemented for the desk. |
 | Dispatch → **Resource coverage** → linked shift | Linked dispatch detail | **Return to resource coverage** | Return URL carries coverage context, phase and timeline state. |
 | Dispatch → **In progress** → job | Field execution view with status, reports, location and resources | Return to dispatch desk/history using the supplied return URL | Missing field evidence is shown as missing; capture and receipt times are distinct. |
-| Fleet → asset list/map selection | Asset detail, inspection, maintenance, DVIR and location | **Back to fleet list** on narrow layouts | Fleet search/category are URL parameters; selected asset is local component state. |
-| Fuel → request/log selection | Request detail, review decision or receipt exception | Contextual **Back to…** action | Internal return target is tracked for logs/consumption; cross-section source is not. |
+| Fleet → asset list (or **Show map**) → asset | Asset detail led by its dispatch blockers and their fixes, then inspection, maintenance, DVIR and location | **Back to fleet list** on narrow layouts; **Open … details** from the map | Fleet search, category and list/map view (`asset_view`) are URL parameters; selected asset is local component state. |
+| Fuel → request/log selection | Request detail beside the list, on the same tab | **Close request details** or **Back to results**; focus returns to the row | A log opens its request without leaving **Fuel logs** or **Consumption**. Cross-section source is not tracked. |
 | Job reports → report selection | Report detail; approve or reject with reason | **Back to reports queue** on narrow layouts | Selection is local; report search/filter determines the visible queue. |
 | Notification center → alert | Destination section for dispatch, fuel, safety or SOS | Workspace navigation or browser Back | Notification routing carries a **section only**, not the linked dispatch/request/incident record. |
 
@@ -151,7 +151,7 @@ This is a **static code and document audit** of the routed manager web app. It c
 - Dispatch desk search gives explicit page scope, a stale/snapshot warning and a retry action. Its detail URL and phone **Back to results** path preserve more context than generic cross-section links.
 - The manager approval path shows requester and proposed changes, requires a reason and enforces independent review on the server.
 - Field execution separates planned information from actual reported status and location timestamps; missing evidence is described rather than filled in.
-- Fleet, Fuel and Reports each have a narrow-screen list-to-detail return control. Fuel also remembers whether the request was opened from logs or consumption.
+- Fleet, Fuel and Reports each have a narrow-screen list-to-detail return control. Fuel opens a log's request on the same tab, so there is no tab to return to.
 
 ### Release verification to perform after fixing A1–A4
 

@@ -43,7 +43,7 @@ async function signInAsBrowserManager(page: Page): Promise<void> {
 async function openTelemetryWorkspace(page: Page): Promise<void> {
     await stubMapProvider(page);
     await signInAsBrowserManager(page);
-    await page.goto('/?view=assets');
+    await page.goto('/?view=assets&asset_view=map');
 
     await expect(
         page.getByRole('heading', {
@@ -51,12 +51,6 @@ async function openTelemetryWorkspace(page: Page): Promise<void> {
             exact: true,
         }),
     ).toBeVisible({ timeout: 30_000 });
-
-    const showMapButton = page.getByRole('button', { name: 'Show Map' });
-
-    if (await showMapButton.isVisible()) {
-        await showMapButton.click();
-    }
 
     await expect(page.getByTestId('live-tracking-map')).toBeVisible({
         timeout: 30_000,

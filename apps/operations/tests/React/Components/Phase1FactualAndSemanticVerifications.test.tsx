@@ -1,4 +1,5 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { router } from '@inertiajs/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetAssetCard } from '@/components/workspace/fleet/fleet-asset-card';
@@ -407,7 +408,7 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
     });
 
     describe('Verification 4: Fuel requests distinguish requested volume from dispensed fuel logs, and verified vs logged stages are distinct', () => {
-        it('computes and labels Requested Litres distinctly from dispensed logs and separates verified and logged stages', () => {
+        it('counts each stage separately and labels requested litres distinctly from dispensed logs', () => {
             const fuelRequests: FuelRequestViewModel[] = [
                 {
                     id: 1,
@@ -479,54 +480,53 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 />,
             );
 
-            // KPI strip verification:
-            // 1. Pending: 1
-            expect(screen.getByText('Pending Review')).toBeInTheDocument();
-            // 2. Approved: 1
-            expect(
-                screen.getAllByText('Approved').length,
-            ).toBeGreaterThanOrEqual(1);
-            // 3. Verified: 1
-            expect(
-                screen.getAllByText('Verified').length,
-            ).toBeGreaterThanOrEqual(1);
-            // 4. Logged: 1
-            expect(screen.getAllByText('Logged').length).toBeGreaterThanOrEqual(
-                1,
+            // Each stage has its own counted chip.
+            for (const name of [
+                'Pending review (1)',
+                'Approved (1)',
+                'Verified (1)',
+                'Logged (1)',
+            ]) {
+                expect(
+                    screen.getByRole('button', { name }),
+                ).toBeInTheDocument();
+            }
+
+            // Verified and logged are separate server filters.
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Verified (1)' }),
             );
-            // 5. Requested Litres: 1,050 (100+250+300+400)
-            expect(screen.getByText('Requested Litres')).toBeInTheDocument();
-            expect(screen.getByText('1,050')).toBeInTheDocument();
+            expect(router.get).toHaveBeenLastCalledWith(
+                expect.stringContaining('fuel_status=verified'),
+                {},
+                expect.anything(),
+            );
+            fireEvent.click(screen.getByRole('button', { name: 'Logged (1)' }));
+            expect(router.get).toHaveBeenLastCalledWith(
+                expect.stringContaining('fuel_status=logged'),
+                {},
+                expect.anything(),
+            );
 
-            // Distinct filter buttons
-            const verifiedFilterBtn = screen.getByRole('button', {
-                name: /verified \(1\)/i,
+            // The request keeps requested and dispensed litres apart.
+            fireEvent.click(
+                screen.getByRole('button', { name: /FUEL-REQ-004/ }),
+            );
+            const detail = screen.getByRole('region', {
+                name: 'Fuel request details',
             });
-            const loggedFilterBtn = screen.getByRole('button', {
-                name: /logged \(1\)/i,
-            });
-            expect(verifiedFilterBtn).toBeInTheDocument();
-            expect(loggedFilterBtn).toBeInTheDocument();
-
-            // Click "Verified (1)" filter: shows FUEL-REQ-003, excludes FUEL-REQ-004
-            fireEvent.click(verifiedFilterBtn);
-            expect(screen.getByText('FUEL-REQ-003')).toBeInTheDocument();
-            expect(screen.queryByText('FUEL-REQ-004')).not.toBeInTheDocument();
-
-            // Click "Logged (1)" filter: shows FUEL-REQ-004, excludes FUEL-REQ-003
-            fireEvent.click(loggedFilterBtn);
-            expect(screen.getByText('FUEL-REQ-004')).toBeInTheDocument();
-            expect(screen.queryByText('FUEL-REQ-003')).not.toBeInTheDocument();
-
-            // In request card: Requested quantity is explicitly labeled "Requested"
             expect(
-                screen.getByText('Requested').parentElement,
-            ).toHaveTextContent('400');
+                within(detail).getByText('Requested').nextSibling,
+            ).toHaveTextContent('400 L');
+            expect(
+                within(detail).getByText('Dispensed').nextSibling,
+            ).toHaveTextContent('380 L');
+            window.history.replaceState({}, '', '/');
         });
     });
 
-    describe('Verification 5: In absence of baseline consumption data or prior meter logs, "Not enough data to assess consumption" is displayed', () => {
-        it('renders "Not enough data to assess consumption" when no evaluated logs exist', () => {
+    describe('Verification 5: In absence of baseline consumption data or prior meter logs, Consumption says there is not enough data yet', () => {
+        it('says there are no fuel logs yet when nothing has been logged', () => {
             const fuelRequestsWithoutLogs: FuelRequestViewModel[] = [
                 {
                     id: 1,
@@ -542,6 +542,11 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 },
             ];
 
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
+            );
             render(
                 <FuelSurface
                     requests={fuelRequestsWithoutLogs}
@@ -549,15 +554,13 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 />,
             );
 
+            expect(screen.getByText('No fuel logs yet')).toBeInTheDocument();
             expect(
-                screen.getByText('Not enough data to assess consumption'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText('All within baseline burn rate'),
+                screen.queryByText(/within the baseline/),
             ).not.toBeInTheDocument();
         });
 
-        it('renders "Not enough data to assess consumption" when logs exist but effective_burn_rate is null', () => {
+        it('says there is not enough data yet when logs exist but effective_burn_rate is null', () => {
             const fuelRequestsWithUncalculatedLog: FuelRequestViewModel[] = [
                 {
                     id: 2,
@@ -589,6 +592,11 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 },
             ];
 
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
+            );
             render(
                 <FuelSurface
                     requests={fuelRequestsWithUncalculatedLog}
@@ -596,15 +604,13 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 />,
             );
 
+            expect(screen.getByText(/Not enough data yet/)).toBeInTheDocument();
             expect(
-                screen.getByText('Not enough data to assess consumption'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText('All within baseline burn rate'),
+                screen.queryByText(/within the baseline/),
             ).not.toBeInTheDocument();
         });
 
-        it('renders "All evaluated logs within baseline burn rate" only when evaluated logs exist and have zero anomalies', () => {
+        it('says all evaluated logs are within the baseline only when evaluated logs exist and have zero anomalies', () => {
             const fuelRequestsWithEvaluatedLog: FuelRequestViewModel[] = [
                 {
                     id: 3,
@@ -636,6 +642,11 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 },
             ];
 
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
+            );
             render(
                 <FuelSurface
                     requests={fuelRequestsWithEvaluatedLog}
@@ -644,13 +655,12 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             );
 
             expect(
-                screen.getByText(
-                    'All evaluated logs within baseline burn rate',
-                ),
+                screen.getByText('All evaluated logs are within the baseline'),
             ).toBeInTheDocument();
             expect(
-                screen.queryByText('Not enough data to assess consumption'),
+                screen.queryByText(/Not enough data yet/),
             ).not.toBeInTheDocument();
+            window.history.replaceState({}, '', '/');
         });
     });
 
