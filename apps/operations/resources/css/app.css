@@ -36,6 +36,7 @@
     --color-danger-strong: var(--color-danger-strong);
     --color-danger-soft: var(--color-danger-soft);
     --color-danger-contrast: var(--color-danger-contrast);
+    --color-danger-solid: var(--color-danger-solid);
     --color-info: var(--color-info);
     --color-info-strong: var(--color-info-strong);
     --color-info-soft: var(--color-info-soft);
@@ -111,6 +112,8 @@
     --color-danger-strong: oklch(0.45 0.18 27);
     --color-danger-soft: oklch(0.96 0.035 27);
     --color-danger-contrast: oklch(0.99 0.005 80);
+    /* A red fill that carries danger-contrast text (emergency strips). */
+    --color-danger-solid: oklch(0.5 0.2 27);
     --color-info: oklch(0.55 0.14 250);
     --color-info-strong: oklch(0.38 0.105 250);
     --color-info-soft: oklch(0.95 0.035 250);
@@ -149,6 +152,9 @@
     --color-danger-strong: oklch(0.72 0.18 27);
     --color-danger-soft: rgba(239, 68, 68, 0.15);
     --color-danger-contrast: #ffffff;
+    /* The dark danger is light enough for red text on dark surfaces, so
+       white text on it falls below 4.5:1; fills use the deep red instead. */
+    --color-danger-solid: oklch(0.5 0.2 27);
     --color-info: oklch(0.65 0.14 250);
     --color-info-strong: oklch(0.75 0.12 250);
     --color-info-soft: rgba(59, 130, 246, 0.15);

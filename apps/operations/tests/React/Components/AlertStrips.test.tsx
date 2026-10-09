@@ -208,7 +208,7 @@ describe('SOS strip', () => {
         expect(strip).toHaveTextContent('SOS: Site accident');
         expect(strip).toHaveTextContent('Browser Crane Operator · Pier 4 yard');
         expect(strip).toHaveTextContent('escalated, not acknowledged');
-        expect(strip).toHaveClass('bg-danger', 'min-h-11');
+        expect(strip).toHaveClass('bg-danger-solid', 'min-h-11');
         expect(
             screen.queryByRole('button', { name: /dismiss|close/i }),
         ).not.toBeInTheDocument();

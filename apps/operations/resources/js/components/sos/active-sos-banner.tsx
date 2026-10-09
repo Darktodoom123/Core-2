@@ -91,7 +91,7 @@ export function ActiveSosBanner({
             </div>
             <section
                 aria-label="Unresolved emergency"
-                className="z-20 flex min-h-11 items-center gap-3 bg-danger px-4 py-1.5 text-danger-contrast max-[839px]:sticky max-[839px]:top-[4.5rem] md:px-6"
+                className="z-20 flex min-h-11 items-center gap-3 bg-danger-solid px-4 py-1.5 text-danger-contrast max-[839px]:sticky max-[839px]:top-[4.5rem] md:px-6"
             >
                 <Siren className="size-5 shrink-0" aria-hidden="true" />
                 <p className="min-w-0 flex-1 text-sm leading-5">
@@ -108,7 +108,7 @@ export function ActiveSosBanner({
                 <button
                     type="button"
                     onClick={onOpenQueue}
-                    className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-white px-3 text-sm font-semibold text-danger-strong transition-colors hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-danger focus-visible:outline-none lg:min-h-9"
+                    className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-white px-3 text-sm font-semibold text-danger-strong transition-colors hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-danger-solid focus-visible:outline-none lg:min-h-9 dark:text-danger-solid"
                 >
                     {incidents.length === 1
                         ? 'Open incident'

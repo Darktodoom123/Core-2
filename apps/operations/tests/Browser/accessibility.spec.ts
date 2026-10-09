@@ -116,4 +116,34 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
             .analyze();
         expect(results.violations).toEqual([]);
     });
+
+    test('dark mode keeps the workspace shell, emergency banner and tracking strip readable', async ({
+        page,
+    }) => {
+        await page.addInitScript(() =>
+            window.localStorage.setItem('core2-theme-preference', 'dark'),
+        );
+        const fixtures = browserFixtures();
+        await signIn(page, fixtures.users.manager, fixtures.password);
+
+        // Fuel shows the full shell, the fixture's active SOS and the tracking
+        // outage strip, with section content that already passes on its own.
+        for (const width of [1366, 390]) {
+            await page.setViewportSize({ width, height: 844 });
+            await page.goto('/?view=fuel');
+            await expect(page.locator('html')).toHaveClass(/dark/);
+            await expect(
+                page.getByRole('region', { name: 'Unresolved emergency' }),
+            ).toBeVisible();
+            await expect(
+                page.getByRole('status').filter({ hasText: 'Live tracking' }),
+            ).toBeVisible();
+            const results = await new AxeBuilder({ page })
+                .withRules(['color-contrast'])
+                .analyze();
+            expect(results.violations, `dark contrast at ${width}px`).toEqual(
+                [],
+            );
+        }
+    });
 });

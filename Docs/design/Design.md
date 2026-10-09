@@ -1,6 +1,6 @@
 # Core Transaction 2 — Product Design
 
-**Last updated:** 2026-10-08  
+**Last updated:** 2026-10-09  
 **Authority:** Canonical product and interface design specification; informed by the current workspace and interactive prototype. The native Android field client follows [mobile.md](mobile.md), which extends this file and takes precedence for native-specific decisions.
 
 ## Experience direction
@@ -108,7 +108,10 @@ route.
   brand gold, with explicit state text and icons. Use readable dark-orange text
   on light warning surfaces and pale orange text in dark mode.
 - Cobalt: optional informational or data-series accent, not the primary brand.
-- Red: blocked, critical, or destructive.
+- Red: blocked, critical, or destructive. Red fills that carry white text,
+  such as the emergency strip, use `danger-solid`. In dark mode the `danger`
+  red is lightened so red text reads on dark surfaces, and white text on it
+  would fall below 4.5:1.
 - Green: confirmed, available, or synchronized.
 
 The shared gold family replaces the previous yellow, amber, and orange palette
