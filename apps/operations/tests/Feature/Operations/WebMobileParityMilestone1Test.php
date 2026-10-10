@@ -11,7 +11,6 @@ use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetStatus;
@@ -225,7 +224,6 @@ test('OperationsWorkspaceViewModel serializes JobReport signer and cross-referen
         'dispatch_job_id' => $job->id,
         'author_id' => $author->id,
         'work_summary' => 'Completed crane lift operations.',
-        'status' => JobReportStatus::Submitted,
         'signer_name' => 'Maria Client Rep',
         'signer_role' => 'Site Engineer',
         'signed_at' => now(),

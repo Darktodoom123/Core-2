@@ -20,7 +20,6 @@ use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
 use App\Platform\Identity\Support\Username;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Enums\ReportExportStatus;
 use App\Platform\Reporting\Enums\ReportExportType;
 use App\Platform\Reporting\Models\JobReport;
@@ -145,7 +144,6 @@ final class BrowserAcceptanceSeeder extends Seeder
             'ended_at' => now()->subMinutes(10),
             'work_summary' => 'Browser fixture report for authorized download coverage.',
             'remarks' => 'Deterministic local browser evidence.',
-            'status' => JobReportStatus::Submitted,
             'submitted_at' => now()->subMinutes(5),
         ]);
 

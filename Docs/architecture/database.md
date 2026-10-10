@@ -68,7 +68,7 @@ erDiagram
     USERS ||--o{ FUEL_REQUESTS : requests
     FUEL_REQUESTS ||--o{ FUEL_LOGS : produces
     USERS ||--o{ LOCATION_UPDATES : shares
-    DISPATCH_JOBS ||--o{ JOB_REPORTS : documents
+    DISPATCH_JOBS ||--o| JOB_REPORTS : documents
     JOB_REPORTS ||--o{ ATTACHMENTS : owns
     USERS ||--o{ AUDIT_EVENTS : acts
     USERS ||--o{ DVIR_INSPECTIONS : inspects
@@ -156,20 +156,20 @@ collision behavior.
 - `location_updates`: user, optional asset/job, coordinates, accuracy, speed, sharing, source, capture/receive times. Freshness is exposed by the model; the scheduled `location:prune` command clears coordinates older than 30 days while retaining non-coordinate metadata.
 - `gpt_recommendations`: polymorphic subject, requester/decider, context hash, automation hash, recommendation payload, conflicts, model metadata, lifecycle, usage and expiry. Includes 15-minute recommendation expiry and circuit breaker integration.
 - `gpt_recommendation_metrics`: stores safe aggregate operational metrics, cascading with 90-day recommendation pruning.
-- `job_reports`: dispatch, author, work interval, summary, status, `ending_meter_value`, `meter_type`, `latitude`, `longitude`, `rejection_reason`, `resubmitted_count`, and submission time.
+- `job_reports`: one completion record per dispatch job (unique `dispatch_job_id`): author, work interval, summary, remarks, `ending_meter_value`, `meter_type`, `latitude`, `longitude`, signer name/role/time, device save time (`recorded_at`, used to refuse older versions replayed late), and server save time. Review status, rejection reason and resubmission count were removed by `2026_10_10_100000_make_job_reports_one_record_per_job`.
 - `attachments`: polymorphic owner, private storage metadata, MIME, size, checksum (SHA-256) and retention. Accepted limits are 15 MiB/file, 10 files/owner.
 - `report_exports`: creator, report type, format (CSV/PDF), status, attempts, error, file path, download token, expired_at.
 - `notifications`: recipient, optional dispatch, status/data/read time, with authorized list and mark-read routes.
 - `command_logs`: authenticated user, command UUID, action, payload hash, expected version, response/status, and replayable response payload for idempotent command processing. A 5xx answer (for example, `503` while the Tracking service is down) is not stored and its writes are rolled back, so a retry under the same command UUID runs again instead of replaying the refusal.
 - `audit_events`: actor, polymorphic subject, action, before/after JSON, reason, request ID, IP and occurrence time.
 
-### Module 6: Driver Vehicle Inspection Report (DVIR) tables
+### Driver Vehicle Inspection Report (DVIR) tables (feature of Module 3: Fleet Management)
 
 - `dvir_inspections`: inspection record, inspector/operator ID (`user_id`), asset ID (`operational_asset_id`), linked dispatch job ID (`dispatch_job_id`), inspection type (`inspection_type`: `pre_trip`, `post_trip`), asset code/name, inspector name, starting/ending odometer km, engine hours, `has_defects` boolean flag, `critical_defects_count`, `signature_captured` flag, remarks, and `completed_at` timestamp.
 - `dvir_inspection_checks`: parent DVIR inspection ID (`dvir_inspection_id`), external ID, component category, check label, status (`good`, `attention`, `critical`, `pending`), status label, notes, and sort order.
 - `dvir_inspection_photos`: linked DVIR inspection ID (`dvir_inspection_id`), exterior camera angle (`front`, `back`, `driver_side`, `passenger_side`), storage disk, file path, original filename, mime type, byte size, SHA-256 checksum, caption, and upload timestamp.
 
-### Module 7: Hours of Service (HoS) tables
+### Hours of Service (HoS) tables (feature of Module 2: Assign Driver/Operator and Equipment)
 
 - `operator_shifts`: driver/operator ID (`user_id`), assigned asset ID (`operational_asset_id`), linked dispatch job ID (`dispatch_job_id`), shift status (`active`, `completed`, `cancelled`), `started_at`, `ended_at`, cumulative `operating_minutes`, `driving_minutes`, `standby_minutes`, `break_minutes`, `is_certified` boolean, `certified_at` timestamp, certification statement, remarks, and partial unique index on `(user_id, status)` for active shifts.
 - `operator_duty_logs`: shift ID (`operator_shift_id`), user ID (`user_id`), per-event equipment/job links (`operational_asset_id`, `dispatch_job_id`), previous/new duty status (`previous_duty_status`, `duty_status`: `operating`, `driving`, `standby`, `on_break`, `off_duty`), standby reason (`standby_reason`), `is_demurrage_billable` boolean flag for client delay billing, interval bounds (`started_at`, `ended_at`, `duration_minutes`), event occurrence and server acceptance timestamps (`occurred_at`, `accepted_at`), and the event location snapshot (`latitude`, `longitude`, `accuracy_metres`, `location_observed_at`, `location_source`, `location_freshness`, `location_name`). Open intervals are unique per shift; the server closes the previous interval at the next event occurrence and never reopens a completed shift for a delayed event.
@@ -178,7 +178,7 @@ HOS event coordinates are intentionally stored with the accepted duty record bec
 
 Operator HOS minutes remain canonical on `operator_shifts` and `CalculateHosClocksQuery`. Equipment-linked duty intervals are reported separately; an estimated equipment-use total is emitted only when an explicit equipment-kind policy names the statuses that count. Official meter readings remain sourced from the existing authorized meter-reading or telemetry workflows and are never modified by duty selections.
 
-### Module 8: Rental tables
+### Rental flow tables (inbound business flow, not a module)
 
 The following five tables are implemented operational mirrors for the partial backend/API slice:
 
@@ -188,9 +188,9 @@ The following five tables are implemented operational mirrors for the partial ba
 - `rental_checkouts`: one row per reservation through a unique reservation key, actor/time, nullable legacy `condition_before` JSON, and notes.
 - `rental_returns`: one row per reservation through a unique reservation key, actor/time, nullable legacy `condition_after` JSON, and damage notes.
 
-### Modules 10-11: Dispatch V2, Reference Sequences, and SOS Safety Tables
+### Dispatch V2, reference sequence, and Emergency SOS tables
 
-The Dispatch V2 persistence foundation, monotonic reference sequence generator, and SOS emergency response system complete the operational catalog:
+The Dispatch V2 persistence foundation and monotonic reference sequence generator belong to Module 1 (Dispatch Job and Scheduling). Emergency SOS is a cross-cutting platform service (`app/Platform/Safety/`), not a module. Their tables complete the operational catalog:
 
 - `dispatch_handoffs`: inbound operational handoff envelope, external reference, payload hash, and legacy dispatch job link.
 - `dispatch_execution_attempts`: versioned attempt lifecycle (`draft` -> `dispatched` -> `en_route` -> `arrived` -> `working` -> `completed`/`cancelled`), correlation ID, and designated lead link.

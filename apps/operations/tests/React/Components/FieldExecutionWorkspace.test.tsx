@@ -45,7 +45,7 @@ const execution = {
         planned_coordinates: null,
         latest_location: null,
     },
-    reports: [],
+    completion_record: null,
     activity: [],
 } satisfies NonNullable<DispatchDetailPageProps['execution']>;
 
@@ -276,5 +276,78 @@ describe('FieldExecutionWorkspace', () => {
         expect(
             screen.getByRole('link', { name: 'Delays (1)' }),
         ).toHaveAttribute('href', '#reported-delays');
+    });
+
+    it('shows the completion record with meter, sign-off and a link to the full record', () => {
+        render(
+            <FieldExecutionWorkspace
+                job={job}
+                execution={{
+                    ...execution,
+                    status: { value: 'completed', label: 'Completed' },
+                    completion_record: {
+                        id: 31,
+                        author: { id: 9, name: 'Assigned Operator' },
+                        submitted_at: '2026-09-08T05:00:00Z',
+                        work_summary: 'Set two girders on pier 4.',
+                        remarks: null,
+                        ending_meter_value: 1250,
+                        meter_type: 'hour_meter',
+                        signer_name: 'Engr. Cruz',
+                        signer_role: 'Site engineer',
+                        signed_at: '2026-09-08T04:55:00Z',
+                        attachments_count: 2,
+                    },
+                }}
+                capabilities={capabilities}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+
+        const panel = screen
+            .getByRole('heading', { name: 'Completion record' })
+            .closest('section, div[id="completion-record"]') as HTMLElement;
+        expect(panel).toHaveTextContent('1,250 hrs');
+        expect(panel).toHaveTextContent('Engr. Cruz, Site engineer');
+        expect(panel).toHaveTextContent('2 attached');
+        expect(panel).toHaveTextContent('Set two girders on pier 4.');
+        expect(
+            screen.getByRole('link', { name: 'Open the full record' }),
+        ).toHaveAttribute('href', '/operations?view=reports&job_report=31');
+        expect(
+            screen.getByRole('link', { name: 'Completion record' }),
+        ).toHaveAttribute('href', '#completion-record');
+        expect(
+            screen.queryByRole('button', { name: /approve/i }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('says when a completed job has no completion record, and stays quiet while work is under way', () => {
+        const { unmount } = render(
+            <FieldExecutionWorkspace
+                job={job}
+                execution={{
+                    ...execution,
+                    status: { value: 'completed', label: 'Completed' },
+                }}
+                capabilities={capabilities}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+        expect(screen.getByText('No completion record')).toBeInTheDocument();
+        unmount();
+
+        render(
+            <FieldExecutionWorkspace
+                job={job}
+                execution={execution}
+                capabilities={capabilities}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+        expect(screen.queryByText('No completion record')).toBeNull();
     });
 });

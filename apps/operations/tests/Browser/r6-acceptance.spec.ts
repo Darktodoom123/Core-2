@@ -76,9 +76,9 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await expect(
             page.getByRole('heading', { name: /Job reports/i }),
         ).toBeVisible();
-        await page.getByRole('button', { name: /Export Records/i }).click();
+        await page.getByRole('button', { name: /Export records/i }).click();
         const exportDialog = page.getByRole('dialog', {
-            name: 'Export Operational Records',
+            name: 'Export records',
         });
         await expect(exportDialog).toBeVisible();
         const restrictedExportRow = exportDialog

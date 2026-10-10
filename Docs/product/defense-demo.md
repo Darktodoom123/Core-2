@@ -1,5 +1,7 @@
 # Defense demo scenario
 
+> **Historical (2026-10-10).** The defense has taken place. Job report review was later replaced by one completion record per job with no approval; see the [job completion record plan](../plans/job-completion-record-plan.md). Steps below that approve or review a job report describe the system as it was demonstrated.
+
 `DefenseDemoSeeder` is opt-in, restricted to local/testing, and is not part of `DatabaseSeeder`. It drives seven Core 1 service requests through the real dispatch actions and stops each one at a different lifecycle stage, so the full flow can be presented live.
 
 It seeds into the normal local database and only adds records (`DEF-*` cranes, demo usernames, `SR-C1-2026-01xx` / `DSP-2026-01xx` references), so existing data is untouched.

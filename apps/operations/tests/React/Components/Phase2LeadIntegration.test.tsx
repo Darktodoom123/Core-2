@@ -128,7 +128,7 @@ function createCapabilities(
             max_count: 5,
             accepted_mime_types: ['image/jpeg', 'application/pdf'],
         },
-        review_job_report: true,
+        view_asset_reports: true,
         export_reports: true,
         manage_notifications: true,
         view_archive: true,
@@ -243,7 +243,6 @@ function createFuelRequest(
 
 function createJobReport(
     id: number,
-    status: 'draft' | 'submitted' | 'approved' | 'rejected',
     overrides: Partial<JobReportViewModel> = {},
 ): JobReportViewModel {
     return {
@@ -257,10 +256,6 @@ function createJobReport(
         author: {
             id: 4,
             name: 'Alex Rivera',
-        },
-        status: {
-            value: status,
-            label: status.toUpperCase(),
         },
         work_summary: 'Completed section 3 assembly without incident.',
         remarks: 'Weather was clear and wind was below threshold.',
@@ -394,7 +389,7 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
     });
 
     it('cleanly renders ReportsSurface when section="reports" with honest evidence labels', () => {
-        const report = createJobReport(1, 'submitted');
+        const report = createJobReport(1);
         render(
             <LiveWorkspaceSection
                 section="reports"
@@ -411,7 +406,7 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         expect(
             screen.getByRole('heading', {
                 level: 1,
-                name: /job reports/i,
+                name: /completion records/i,
             }),
         ).toBeInTheDocument();
         expect(
@@ -420,17 +415,17 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         expect(
             screen.getAllByText('Tower Crane Erection').length,
         ).toBeGreaterThanOrEqual(1);
+        // The work summary is part of the report detail, opened from its row.
+        fireEvent.click(screen.getByRole('button', { name: /DISP-2026-0891/ }));
         expect(
-            screen.getAllByText(
-                'Completed section 3 assembly without incident.',
-            ).length,
-        ).toBeGreaterThanOrEqual(1);
+            screen.getByRole('region', { name: 'Completion record details' }),
+        ).toHaveTextContent('Completed section 3 assembly without incident.');
     });
 
     it('seamlessly transitions between sections without cross-contamination or memory leaks', () => {
         const asset = createAsset(1, 'CRN-999', 'crane');
         const fuelReq = createFuelRequest(1, 'approved');
-        const report = createJobReport(1, 'submitted');
+        const report = createJobReport(1);
 
         const { rerender } = render(
             <LiveWorkspaceSection
@@ -490,7 +485,7 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         expect(
             screen.getByRole('heading', {
                 level: 1,
-                name: /job reports/i,
+                name: /completion records/i,
             }),
         ).toBeInTheDocument();
         expect(

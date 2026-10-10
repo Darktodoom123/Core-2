@@ -212,8 +212,8 @@ for Core 1 commercial transaction boundaries.
 - **BR-067:** GPT recommendations use `gpt-6-luna`, expire after 15 minutes,
   fail closed, and must remain within the accepted token, cost, latency, and
   rate limits.
-- **BR-068:** Job reports record work interval, summary, ending meter value/type, and job site geocoordinates at submission.
-- **BR-069:** Rejected job reports require a managerial `rejection_reason`. Resubmission increments `resubmitted_count` and resets status to `submitted` for re-review.
+- **BR-068:** Each dispatch job has at most one completion record (`job_reports`, unique per job). The crew saves it when they complete the job: work summary, optional remarks, ending meter value/type, optional files, and an optional site sign-off (signer name, role and time). Sending it again updates the same record. A command sent again with the same command id returns its first answer and changes nothing. A version recorded on a device (`recorded_at`) before the stored one is not applied; it is kept in the audit trail (`job_report.stale_version_ignored`). A file already on the record is not attached again.
+- **BR-069:** A completion record has no review, approval or rejection. The operator's `completed` status transition completes the job; the record never changes job status. An ending meter reading higher than the asset meter updates the asset; a lower reading stays on the record and is flagged in the audit trail (`job_report.meter_below_current`).
 
 ## SOS Emergency Response System
 

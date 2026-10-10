@@ -111,7 +111,7 @@ function seedAssetWeek(): array
 
     JobReport::query()->create([
         'dispatch_job_id' => $job->id, 'author_id' => $operator->id,
-        'work_summary' => 'Set two girders on pier 4', 'status' => 'submitted',
+        'work_summary' => 'Set two girders on pier 4',
         'started_at' => Carbon::parse('2026-09-22 00:30:00', 'UTC'),
         'ended_at' => Carbon::parse('2026-09-22 05:00:00', 'UTC'),
         'submitted_at' => Carbon::parse('2026-09-22 06:00:00', 'UTC'),

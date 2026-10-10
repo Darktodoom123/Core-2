@@ -148,7 +148,7 @@ describe('Requirement 1: Valid Sanctum Bearer Token & Full Payload', function ()
         // Response shape verification
         $response->assertJsonPath('data.dispatch_job_id', $job->id)
             ->assertJsonPath('data.work_summary', $payload['work_summary'])
-            ->assertJsonPath('data.status', 'submitted')
+            ->assertJsonMissingPath('data.status')
             ->assertJsonPath('data.ending_meter_value', 1428.5);
 
         // Verify digital signature columns in response if serialized
@@ -165,7 +165,6 @@ describe('Requirement 1: Valid Sanctum Bearer Token & Full Payload', function ()
             'author_id' => $operator->id,
             'signer_name' => 'Engr. Roberto Cruz',
             'signer_role' => 'Site Safety Director',
-            'status' => 'submitted',
         ]);
 
         $savedReport = JobReport::where('dispatch_job_id', $job->id)->firstOrFail();
@@ -582,33 +581,6 @@ describe('Advanced Adversarial Stress & Integrity', function (): void {
         $savedReport = JobReport::where('dispatch_job_id', $job->id)->firstOrFail();
         expect($savedReport->signer_name)->toBe($xssName)
             ->and($savedReport->signer_role)->toBe($xssRole);
-    });
-
-    it('handles draft submissions without prematurely advancing asset meters', function (): void {
-        $dispatcher = createStressUser(RoleName::OperationsManager);
-        $operator = createStressUser(RoleName::CraneOperator);
-        $crane = createStressAsset(['meter_value' => 1420.50]);
-        $job = createStressJob($dispatcher);
-
-        assignWorkerToStressJob($job, $operator, $dispatcher);
-        assignAssetToStressJob($job, $crane, $dispatcher);
-
-        $token = $operator->createToken('Mobile Token')->plainTextToken;
-
-        $response = $this->withToken($token)->postJson('/api/v1/job-reports', [
-            'dispatch_job_id' => $job->id,
-            'work_summary' => 'Draft shift log - work ongoing.',
-            'ending_meter_value' => 1430.00,
-            'meter_type' => 'hour_meter',
-            'is_draft' => true,
-        ]);
-
-        $response->assertStatus(201)
-            ->assertJsonPath('data.status', 'draft');
-
-        // Asset meter MUST NOT be advanced by draft report
-        $crane->refresh();
-        expect((float) $crane->meter_value)->toBe(1420.50);
     });
 
     it('verifies index and show API routes for job reports with Sanctum token', function (): void {

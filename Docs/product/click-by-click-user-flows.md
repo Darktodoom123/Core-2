@@ -21,7 +21,7 @@ sequenceDiagram
     O->>S: Accept Dispatch (or Decline with reason)
     O->>S: Start Transit → Arrived On Site → Begin Work → Complete Job
     O->>S: Job report with signature
-    M->>S: Approve Report (or Reject Report)
+    M->>S: Approve report (or Send back for rework)
     O->>S: Post-trip DVIR, end shift
 ```
 
@@ -127,14 +127,15 @@ SOS is behind `SOS_ENABLED`. Follow the [SOS runbook](../runbooks/field-emergenc
 5. Open **Fuel logs**. Click **Receipt review**, open the log, and click **Mark exception reviewed**.
 6. Open **Consumption** to compare burn rates with each unit's baseline. Click **Anomalies** to see only flagged logs. If a unit has no baseline or earlier meter reading, the tab says there is not enough data yet.
 
-### A11. Review the job report and close the job
+### A11. Check the completion record
 
-1. In the sidebar, click **Job reports**.
-2. Click a report marked **Pending Review**.
-3. Check the work summary, times, meter reading, GPS stamp, delays and signature.
-4. Under **Manager Review Decision**, click **Approve Report**. To send it back, click **Reject Report** and give a reason. The operator sees **Needs Rework**.
-5. To export, click **Export Records** and choose **CSV** or **PDF**.
-6. In **Dispatch workspace**, click the **History** tab to confirm the result.
+The operator completes the job in the field app; there is nothing to approve.
+
+1. Open the dispatch. Its **Completion record** panel shows the ending meter, client sign-off, files and the work done. If the job is completed without one, the panel says so.
+2. To see every record, click **Completion records** in the sidebar and search by job, title, crew or text. Click a row to open it beside the list; on a phone it replaces the list, with **Back to results**.
+3. Check the elapsed time, ending meter, site check-in, sign-off, work summary, delays, linked inspections and fuel, and files. If it says **No client sign-off recorded**, check the paper ticket or delivery slip.
+4. For one record, use the **PDF** or **CSV** link at the bottom of its detail. For many, click **Export records** in the toolbar.
+5. In **Dispatch workspace**, click the **History** tab to confirm the job is completed.
 
 ### A12. Finish the day
 
@@ -193,7 +194,7 @@ You cannot start work until this passes.
    2. Type the signer's full name and choose the role (for example **Client Representative**).
    3. Have them sign. Use undo or clear if needed.
    4. Tap confirm to sign and complete the job.
-8. The job moves to **History**. The manager reviews the report. If it comes back as **Needs Rework**, fix it and resubmit.
+8. The job moves to **History** with its completion record. There is no review step; if something in the record is wrong, tell the manager.
 
 > If you see **Refresh and review**, the job changed on the server. Refresh and check it before tapping again. Actions made offline are saved first and sent when you reconnect. The status pill shows **Waiting to sync**, **Syncing** or **Needs attention**.
 

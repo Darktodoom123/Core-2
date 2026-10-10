@@ -12,7 +12,6 @@ use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -167,7 +166,6 @@ it('Gate 5: completes job report, records audit trail, and notifies operations',
     // Verify Audit Event
     $report = JobReport::query()->where('dispatch_job_id', $job->id)->first();
     expect($report)->not->toBeNull();
-    expect($report->status)->toBe(JobReportStatus::Submitted);
 
     $audit = AuditEvent::query()
         ->where('subject_type', $report->getMorphClass())

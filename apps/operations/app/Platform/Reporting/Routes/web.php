@@ -24,7 +24,6 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->group(funct
         });
         Route::get('/reports/asset-weekly', [AssetWeeklyReportController::class, 'show'])->name('operations.reports.asset-weekly');
         Route::get('/job-reports/{jobReport}', [JobReportController::class, 'show']);
-        Route::post('/job-reports/{jobReport}/review', [JobReportController::class, 'review']);
         Route::get('/reports/daily-summary', [OperationsSummaryController::class, 'dailySummary']);
         Route::get('/reports/weekly-fuel-summary', [OperationsSummaryController::class, 'weeklyFuelSummary']);
 

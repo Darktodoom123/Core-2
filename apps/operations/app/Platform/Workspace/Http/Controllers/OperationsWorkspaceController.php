@@ -55,7 +55,7 @@ final class OperationsWorkspaceController extends Controller
         'tracking' => ['assets', 'assets_total', 'locations'],
         'fuel' => ['fuelRequests', 'fuelRequests_total', 'fuelRequests_stats', 'fuelRequests_pagination', 'assets', 'assets_total'],
         'approvals' => ['approvals'],
-        'reports' => ['jobReports', 'jobReports_total', 'jobReports_stats', 'jobReports_pagination', 'reportExports', 'jobs'],
+        'reports' => ['jobReports', 'jobReports_total', 'jobReports_pagination', 'reportExports', 'jobs'],
         'notifications' => ['notifications', 'notifications_total', 'notifications_has_more'],
         'archive' => ['archivedJobs'],
         'gpt-recommendations' => ['gptRecommendations', 'gptRecommendationHistory_pagination', 'gptSelectedRecommendation', 'jobs'],
@@ -93,10 +93,9 @@ final class OperationsWorkspaceController extends Controller
             'per_page' => $request->integer('fuel_per_page') ?: 25,
         ];
 
-        /** @var array{search?: string|null, status?: string|null, job_id?: int|null, page?: int|null, per_page?: int|null} $reportFilters */
+        /** @var array{search?: string|null, job_id?: int|null, page?: int|null, per_page?: int|null} $reportFilters */
         $reportFilters = [
             'search' => $request->query('report_search') ?? ($initialSection === 'reports' ? ($request->query('search') ?? $request->query('q')) : null),
-            'status' => $request->query('report_status') ?? ($initialSection === 'reports' ? $request->query('status') : null),
             'job_id' => $request->integer('job_id') ?: ($request->integer('dispatch_id') ?: null),
             'page' => $request->integer('report_page') ?: ($initialSection === 'reports' ? $request->integer('page', 1) : 1),
             'per_page' => $request->integer('report_per_page') ?: 25,
@@ -259,7 +258,6 @@ final class OperationsWorkspaceController extends Controller
                 return [
                     'jobReports' => OperationsWorkspaceViewModel::jobReports($reportPaginator->getCollection()),
                     'jobReports_total' => $reportPaginator->total(),
-                    'jobReports_stats' => app(WorkspaceJobReportsQuery::class)->stats($user, $reportFilters),
                     'jobReports_pagination' => [
                         'current_page' => $reportPaginator->currentPage(),
                         'last_page' => $reportPaginator->lastPage(),
@@ -382,13 +380,12 @@ final class OperationsWorkspaceController extends Controller
             'users' => OperationsWorkspaceViewModel::users($this->fetchUsers($user)),
             'gptRecommendations' => OperationsWorkspaceViewModel::gptRecommendations($this->fetchGptRecommendations($user)),
             'jobReports' => OperationsWorkspaceViewModel::jobReports($this->fetchJobReports($user)),
-            'jobReports_total' => app(WorkspaceJobReportsQuery::class)->stats($user, $reportFilters)['total'],
-            'jobReports_stats' => app(WorkspaceJobReportsQuery::class)->stats($user, $reportFilters),
+            'jobReports_total' => app(WorkspaceJobReportsQuery::class)->count($user, $reportFilters),
             'jobReports_pagination' => [
                 'current_page' => 1,
                 'last_page' => 1,
                 'per_page' => 25,
-                'total' => app(WorkspaceJobReportsQuery::class)->stats($user, $reportFilters)['total'],
+                'total' => app(WorkspaceJobReportsQuery::class)->count($user, $reportFilters),
             ],
             'reportExports' => OperationsWorkspaceViewModel::reportExports($this->fetchReportExports($user), $user),
             'notifications' => OperationsWorkspaceViewModel::notifications($this->fetchNotifications($user)),

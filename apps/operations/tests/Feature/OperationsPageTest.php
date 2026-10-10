@@ -122,7 +122,7 @@ it('serves canonical live dispatch view models and capability navigation', funct
             ->where('navigation.3.id', 'fuel')
             ->where('navigation.3.label', 'Fuel Management')
             ->where('navigation.4.id', 'reports')
-            ->where('navigation.4.label', 'Job reports')
+            ->where('navigation.4.label', 'Completion records')
             ->where('navigation', fn ($navigation): bool => ! collect($navigation)->contains('id', 'users'))
             ->where('capabilities.create_dispatch', true)
             ->where('capabilities.create_client', true)

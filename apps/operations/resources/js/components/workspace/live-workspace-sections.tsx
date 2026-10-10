@@ -14,7 +14,6 @@ import type {
     FuelRequestStatsViewModel,
     FuelRequestViewModel,
     GptRecommendationViewModel,
-    JobReportStatsViewModel,
     JobReportViewModel,
     LocationUpdateViewModel,
     NotificationViewModel,
@@ -40,7 +39,6 @@ export function LiveWorkspaceSection({
     capabilities,
     jobReports = [],
     jobReportsTotal,
-    jobReportsStats,
     jobReportsPagination,
     reportExports = [],
     notifications = [],
@@ -68,7 +66,6 @@ export function LiveWorkspaceSection({
     capabilities: WorkspaceCapabilities;
     jobReports?: JobReportViewModel[];
     jobReportsTotal?: number;
-    jobReportsStats?: JobReportStatsViewModel;
     jobReportsPagination?: PaginationMeta;
     reportExports?: ReportExportViewModel[];
     notifications?: NotificationViewModel[];
@@ -133,7 +130,6 @@ export function LiveWorkspaceSection({
                     exports={reportExports}
                     capabilities={capabilities}
                     total={jobReportsTotal}
-                    serverStats={jobReportsStats}
                     pagination={jobReportsPagination}
                 />
             );

@@ -14,7 +14,6 @@ use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetStatus;
@@ -246,7 +245,6 @@ test('OperationsWorkspaceViewModel serializes Job Reports with signatures, delay
     $report = JobReport::query()->create([
         'dispatch_job_id' => $job->id,
         'author_id' => $author->id,
-        'status' => JobReportStatus::Submitted,
         'work_summary' => 'Completed excavation on Pier 3 foundation according to civil engineering drawings.',
         'ending_meter_value' => 450.5,
         'meter_type' => 'engine_hours',

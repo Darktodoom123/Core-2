@@ -149,7 +149,7 @@ function createCapabilities(
             max_count: 5,
             accepted_mime_types: ['image/jpeg', 'application/pdf'],
         },
-        review_job_report: true,
+        view_asset_reports: true,
         export_reports: true,
         manage_notifications: true,
         view_archive: true,
@@ -265,7 +265,6 @@ function createFuelRequest(
 
 function createReport(
     id: number,
-    statusValue: 'submitted' | 'approved' | 'rejected' | 'draft',
     workSummary: string,
     overrides: Partial<JobReportViewModel> = {},
 ): JobReportViewModel {
@@ -280,10 +279,6 @@ function createReport(
         author: {
             id: 200 + id,
             name: `Operator ${id}`,
-        },
-        status: {
-            value: statusValue,
-            label: statusValue.toUpperCase(),
         },
         work_summary: workSummary,
         remarks: `Remarks for ${id}`,
@@ -438,139 +433,61 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
             window.history.replaceState({}, '', '/');
         });
 
-        it('ReportsSurface: completely clears detail pane to EmptyState on zero filter matches', () => {
+        it('ReportsSurface: closes the open report when the server returns no matches', () => {
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=reports&report_search=Task&job_report=1',
+            );
             const reports = [
-                createReport(1, 'submitted', 'Task Alpha'),
-                createReport(2, 'submitted', 'Task Beta'),
+                createReport(1, 'Task Alpha'),
+                createReport(2, 'Task Beta'),
             ];
 
-            render(
+            const { rerender } = render(
                 <ReportsSurface
                     reports={reports}
                     exports={[]}
                     capabilities={createCapabilities()}
                 />,
             );
-
-            // Initially Report 1 is active
             expect(
-                screen.getByRole('link', { name: 'JOB-1001' }),
-            ).toBeInTheDocument();
+                screen.getByRole('region', {
+                    name: 'Completion record details',
+                }),
+            ).toHaveTextContent('Task Alpha');
 
-            // Filter to Approved (0)
-            const approvedBtn = screen.getByRole('button', {
-                name: /approved reports \(0\)/i,
-            });
-            fireEvent.click(approvedBtn);
+            // A later answer for the search no longer holds the open record.
+            rerender(
+                <ReportsSurface
+                    reports={[]}
+                    exports={[]}
+                    capabilities={createCapabilities()}
+                />,
+            );
 
             // Invariant: ZERO zombie detail view for Report 1
             expect(
-                screen.queryByRole('link', { name: 'JOB-1001' }),
+                screen.queryByRole('region', {
+                    name: 'Completion record details',
+                }),
             ).not.toBeInTheDocument();
-            expect(screen.getByText('No matching reports')).toBeInTheDocument();
+            expect(
+                screen.getByText('No records match this search'),
+            ).toBeInTheDocument();
+            window.history.replaceState({}, '', '/');
         });
     });
 
-    describe('Edge Case 2: Switching selected records in Job Reports resets draft notes, rejection reasons, and form validation errors', () => {
-        it('clears draft rejection note and validation errors when alternating between reports', () => {
-            const reports = [
-                createReport(
-                    10,
-                    'submitted',
-                    'Erection of mobile tower at Sector 7',
-                ),
-                createReport(
-                    20,
-                    'submitted',
-                    'Excavation trench backfill at Sector 8',
-                ),
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            // Active is Report 10
-            expect(
-                screen.getByRole('link', { name: 'JOB-1010' }),
-            ).toBeInTheDocument();
-
-            const getReasonInput = () =>
-                screen.getByPlaceholderText(
-                    /review decision notes, quality checks, or rejection reason/i,
-                ) as HTMLInputElement;
-
-            // Attempt to reject without reason -> triggers validation error
-            const rejectBtn = screen.getByRole('button', {
-                name: /reject report/i,
-            });
-            fireEvent.click(rejectBtn);
-
-            expect(
-                screen.getByText(
-                    'A reason is required when rejecting a report.',
-                ),
-            ).toBeInTheDocument();
-
-            // Type a draft note in Report 10
-            fireEvent.change(getReasonInput(), {
-                target: { value: 'Report 10: Missing operator signoff.' },
-            });
-            expect(getReasonInput().value).toBe(
-                'Report 10: Missing operator signoff.',
-            );
-
-            // Now switch to Report 20
-            const report20Btn = screen.getByRole('button', {
-                name: /Excavation trench backfill at Sector 8/i,
-            });
-            fireEvent.click(report20Btn);
-
-            // Invariant: Report 20 is active, reason input is PRISTINE EMPTY, and error is GONE
-            expect(
-                screen.getByRole('link', { name: 'JOB-1020' }),
-            ).toBeInTheDocument();
-            expect(getReasonInput().value).toBe('');
-            expect(
-                screen.queryByText(
-                    'A reason is required when rejecting a report.',
-                ),
-            ).not.toBeInTheDocument();
-
-            // Type note for Report 20
-            fireEvent.change(getReasonInput(), {
-                target: { value: 'Report 20: Incomplete log.' },
-            });
-            expect(getReasonInput().value).toBe('Report 20: Incomplete log.');
-
-            // Switch back to Report 10 -> fresh mount, input is PRISTINE EMPTY
-            const report10Btn = screen.getByRole('button', {
-                name: /Erection of mobile tower at Sector 7/i,
-            });
-            fireEvent.click(report10Btn);
-            expect(
-                screen.getByRole('link', { name: 'JOB-1010' }),
-            ).toBeInTheDocument();
-            expect(getReasonInput().value).toBe('');
-            expect(
-                screen.queryByText(
-                    'A reason is required when rejecting a report.',
-                ),
-            ).not.toBeInTheDocument();
-        });
-
+    describe('Edge Case 2: Switching completion records leaks no server errors', () => {
         it('does not leak server validation errors or open global submit drawer when switching reports', () => {
             mockPageErrors = {
                 reason: 'The decision reason must not exceed 255 characters.',
             };
 
             const reports = [
-                createReport(1, 'submitted', 'Task 1'),
-                createReport(2, 'submitted', 'Task 2'),
+                createReport(1, 'Task 1'),
+                createReport(2, 'Task 2'),
             ];
 
             render(
@@ -587,7 +504,8 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
             ).not.toBeInTheDocument();
 
             // Switching reports keeps submit modal closed
-            fireEvent.click(screen.getByRole('button', { name: /Task 2/i }));
+            fireEvent.click(screen.getByRole('button', { name: /JOB-1001/ }));
+            fireEvent.click(screen.getByRole('button', { name: /JOB-1002/ }));
             expect(
                 screen.queryByText('Submit Job Completion Report'),
             ).not.toBeInTheDocument();
@@ -763,31 +681,28 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
         });
 
         it('ReportsSurface: mobile detail toggle provides clean navigation back to queue', () => {
-            const reports = [
-                createReport(1, 'submitted', 'Task 1 summary'),
-                createReport(2, 'submitted', 'Task 2 summary'),
-            ];
-
             render(
                 <ReportsSurface
-                    reports={reports}
+                    reports={[
+                        createReport(1, 'Task 1 summary'),
+                        createReport(2, 'Task 2 summary'),
+                    ]}
                     exports={[]}
                     capabilities={createCapabilities()}
                 />,
             );
 
-            // Select Report 2
-            fireEvent.click(
-                screen.getByRole('button', { name: /Task 2 summary/i }),
-            );
-
-            // "Back to reports queue" is present
-            const backBtn = screen.getByRole('button', {
-                name: /back to reports queue/i,
+            fireEvent.click(screen.getByRole('button', { name: /JOB-1002/ }));
+            const list = screen.getByRole('region', {
+                name: 'Completion record list',
             });
-            expect(backBtn).toBeInTheDocument();
+            expect(list).toHaveClass('hidden');
 
-            fireEvent.click(backBtn);
+            fireEvent.click(
+                screen.getByRole('button', { name: /back to results/i }),
+            );
+            expect(list).not.toHaveClass('hidden');
+            window.history.replaceState({}, '', '/');
         });
     });
 });

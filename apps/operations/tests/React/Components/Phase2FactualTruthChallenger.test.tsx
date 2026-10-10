@@ -108,7 +108,7 @@ function createCapabilities(
             max_count: 5,
             accepted_mime_types: ['image/jpeg', 'application/pdf'],
         },
-        review_job_report: true,
+        view_asset_reports: true,
         export_reports: true,
         manage_notifications: true,
         view_archive: true,
@@ -397,7 +397,6 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 title: 'Adversarial Report Test',
             },
             author: { id: 88, name: 'Operator Jack' },
-            status: { value: 'submitted', label: 'SUBMITTED' },
             work_summary: 'Erected crane section',
             remarks: null,
             started_at: '2026-09-01T08:00:00Z',
@@ -434,27 +433,21 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 />,
             );
 
-            // Attachment count
-            expect(screen.getByText('1 attachments')).toBeInTheDocument();
-            expect(
-                screen.queryByText(/verified attachments/i),
-            ).not.toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: /JOB-501/ }));
+            const detail = screen.getByRole('region', {
+                name: 'Completion record details',
+            });
 
-            // Checksum status
-            expect(
-                screen.getByText('SHA-256 Checksums Recorded'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText(/SHA-256 Checksums Validated/i),
-            ).not.toBeInTheDocument();
+            // Files are listed with their recorded checksum, never "verified"
+            expect(detail).toHaveTextContent('Files (1)');
+            expect(detail).toHaveTextContent('SHA-256');
+            expect(detail).not.toHaveTextContent(/verified|validated/i);
 
-            // Client sign-off missing -> "Client Sign-Off: Not recorded"
-            expect(
-                screen.getByText('Client Sign-Off: Not recorded'),
-            ).toBeInTheDocument();
+            // Client sign-off missing -> the warning is shown
+            expect(detail).toHaveTextContent('No client sign-off recorded.');
         });
 
-        it('strictly labels duration as "Elapsed Time", not billable or productive hours', () => {
+        it('strictly labels duration as elapsed time, not billable or productive hours', () => {
             render(
                 <ReportsSurface
                     reports={[report]}
@@ -463,8 +456,12 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 />,
             );
 
-            expect(screen.getByText('Elapsed Time:')).toBeInTheDocument();
-            expect(screen.getByText('6h 15m')).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: /JOB-501/ }));
+            const detail = screen.getByRole('region', {
+                name: 'Completion record details',
+            });
+
+            expect(detail).toHaveTextContent('Elapsed6h 15m');
             expect(
                 screen.queryByText(/billable hours/i),
             ).not.toBeInTheDocument();

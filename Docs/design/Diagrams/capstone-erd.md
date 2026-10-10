@@ -78,7 +78,7 @@ The three software roles are held through the permission model. Separate adminis
 erDiagram
     clients ||--o{ service_requests : client_id
     service_requests o|--o{ dispatch_jobs : service_request_id
-    dispatch_jobs ||--o{ job_reports : dispatch_job_id
+    dispatch_jobs ||--o| job_reports : dispatch_job_id
     users ||--o{ job_reports : author_id
     users ||--o| personnel_profiles : user_id
     users ||--o{ personnel_credentials : user_id
@@ -141,10 +141,10 @@ erDiagram
     }
     job_reports {
         bigint id PK
-        bigint dispatch_job_id FK
+        bigint dispatch_job_id FK, UK
         bigint author_id FK
         string work_summary
-        string status
+        double ending_meter_value
     }
     users {
         bigint id PK

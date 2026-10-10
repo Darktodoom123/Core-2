@@ -1,15 +1,10 @@
 <?php
 
-use App\Modules\Dispatch\Enums\DispatchPriority;
-use App\Modules\Dispatch\Enums\DispatchStatus;
-use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
-use App\Platform\Reporting\Models\JobReport;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
@@ -150,47 +145,6 @@ describe('Empirical Challenger: 5-Stage State Machine & Factual Truth Invariants
         $fuel->refresh();
         expect($fuel->status)->toBe(FuelRequestStatus::Approved)
             ->and($fuel->approved_by)->toBe($independentManager->id);
-    });
-
-    test('job report author cannot self-review or self-approve own report', function () {
-        $managerAuthor = advUser(RoleName::OperationsManager);
-        $independentManager = advUser(RoleName::OperationsManager);
-
-        $job = DispatchJob::query()->create([
-            'reference' => 'DSP-ADV-REPORT',
-            'client' => 'Client X',
-            'title' => 'Report Title',
-            'site' => 'Site X',
-            'status' => DispatchStatus::Working,
-            'priority' => DispatchPriority::Routine,
-            'scheduled_start' => now()->subHour(),
-            'scheduled_end' => now()->addHours(2),
-            'created_by' => $managerAuthor->id,
-            'version' => 1,
-        ]);
-
-        $report = JobReport::query()->create([
-            'dispatch_job_id' => $job->id,
-            'author_id' => $managerAuthor->id,
-            'started_at' => now()->subHour(),
-            'ended_at' => now(),
-            'work_summary' => 'Manager executed report',
-            'status' => JobReportStatus::Submitted,
-            'submitted_at' => now(),
-        ]);
-
-        // Author manager attempts self-review -> 403
-        $this->actingAs($managerAuthor, 'web')->post("/operations/job-reports/{$report->id}/review", [
-            'status' => 'approved',
-        ])->assertStatus(403);
-
-        // Independent manager approves -> 302
-        $this->actingAs($independentManager, 'web')->post("/operations/job-reports/{$report->id}/review", [
-            'status' => 'approved',
-        ])->assertRedirect('/');
-
-        $report->refresh();
-        expect($report->status)->toBe(JobReportStatus::Approved);
     });
 
     test('state machine rejects all invalid jumps across every lifecycle stage', function () {

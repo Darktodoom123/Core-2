@@ -287,11 +287,13 @@ describe.each(MODES)('Dispatch history (%s)', (mode, theme: ThemeColors) => {
                     ],
                     report: {
                         id: 9,
-                        status: 'rejected',
-                        status_label: 'Rejected',
                         work_summary: 'Set four girders.',
                         remarks: null,
-                        rejection_reason: 'Missing meter reading',
+                        ending_meter_value: 1250,
+                        meter_type: 'hour_meter',
+                        signer_name: 'Engr. Cruz',
+                        signer_role: 'Site engineer',
+                        signed_at: '2026-09-26T12:05:00Z',
                         submitted_at: '2026-09-26T12:10:00Z',
                     },
                 },
@@ -309,7 +311,10 @@ describe.each(MODES)('Dispatch history (%s)', (mode, theme: ThemeColors) => {
         expect(within(sheet).getAllByText(/^Sep 26/).length).toBeGreaterThan(0);
         expect(within(sheet).getByText(/About 20 min/)).toBeTruthy();
         expect(within(sheet).getByText('Set four girders.')).toBeTruthy();
-        expect(within(sheet).getByText(/Missing meter reading/)).toBeTruthy();
+        expect(within(sheet).getByText('Ending meter: 1,250 hrs')).toBeTruthy();
+        expect(
+            within(sheet).getByText('Signed off by Engr. Cruz, Site engineer'),
+        ).toBeTruthy();
 
         for (const id of ['job-directions-btn-21', 'report-delay-btn-21']) {
             expect(within(sheet).queryByTestId(id)).toBeNull();
@@ -346,7 +351,7 @@ describe.each(MODES)('Dispatch history (%s)', (mode, theme: ThemeColors) => {
         ).toBeTruthy();
         expect(
             within(sheet).getByText(
-                'You did not submit a job report for this job',
+                'You did not save a completion record for this job',
             ),
         ).toBeTruthy();
         expect(

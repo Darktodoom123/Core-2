@@ -16,6 +16,8 @@ The Core Transaction 2 Operations service (`apps/operations`) is structured as a
 | `apps/operations/app/Modules/CraneEquipment` | Crane/equipment specifications, certifications, load capacities, rigging gear inspections, and pre-use safety |
 | `apps/operations/app/Modules/Fuel` | Fuel-request lifecycle, independent approval, and verified fuel logs |
 
+Core 2 has exactly five modules. Everything else is a feature. DVIR and Hours of Service have their own folders under `app/Modules/` for code organization, but they are features of Fleet Management and Assign Driver/Operator and Equipment, not separate modules.
+
 ### Inbound Business Flow Adapters (Core 1 Ingestion)
 | Path | Flow Adapter Scope |
 | --- | --- |
@@ -25,7 +27,7 @@ The Core Transaction 2 Operations service (`apps/operations`) is structured as a
 | Path | Platform Scope |
 | --- | --- |
 | `apps/operations/app/Shared/Assets` | Shared asset registry kernel, inspections, and maintenance persistence |
-| `apps/operations/app/Platform/Sos` | SOS emergency response system: floating distress jewel, cradle notch, Reverb WebSocket broadcast, responder escalation and resolution |
+| `apps/operations/app/Platform/Safety` | Emergency SOS feature (not a module): floating distress jewel, cradle notch, Reverb WebSocket broadcast, responder escalation and resolution |
 | `apps/operations/app/Platform` | Identity, audit, attachments, notifications, reporting, tracking client, GPT, idempotency, and workspace composition |
 
 Fleet and Crane/Equipment intentionally share the asset kernel while their

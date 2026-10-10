@@ -32,9 +32,9 @@ use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
 use App\Platform\Notifications\Models\Notification;
+use App\Platform\Reporting\AssetWeekly\AssetWeeklyReportBuilder;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Reporting\Models\ReportExport;
-use App\Platform\Reporting\Policies\JobReportPolicy;
 use App\Platform\Tracking\Data\LatestLocationDto;
 use App\Platform\Tracking\Models\LocationUpdate;
 use App\Shared\Assets\Enums\AssetCategory;
@@ -1046,12 +1046,12 @@ final class OperationsWorkspaceViewModel
             ],
             [
                 'id' => 'reports',
-                'label' => 'Job reports',
+                'label' => 'Completion records',
                 'permissions' => [
                     PermissionName::ReportsViewAll,
                     PermissionName::ReportsViewDispatch,
                 ],
-                // Managers review field reports; administrators stay out of that workflow.
+                // Field completion records are for operations; administrators stay out of them.
                 'hidden_for' => [RoleName::SystemAdministrator],
             ],
             [
@@ -1125,7 +1125,7 @@ final class OperationsWorkspaceViewModel
                 'max_count' => (int) config('attachments.max_count_per_owner'),
                 'accepted_mime_types' => array_keys(config('attachments.mime_extensions', [])),
             ],
-            'review_job_report' => JobReportPolicy::canReviewReports($user),
+            'view_asset_reports' => AssetWeeklyReportBuilder::canView($user),
             'export_reports' => $user->can(PermissionName::ReportsExport->value),
             'manage_notifications' => true,
             'view_archive' => $user->can(PermissionName::ArchiveManage->value),
@@ -1673,19 +1673,13 @@ final class OperationsWorkspaceViewModel
                     'id' => (int) $report->author->getKey(),
                     'name' => $report->author->name,
                 ] : null,
-                'status' => [
-                    'value' => $report->status->value,
-                    'label' => $report->status->label(),
-                ],
                 'work_summary' => $report->work_summary,
                 'remarks' => $report->remarks,
-                'rejection_reason' => $report->rejection_reason,
                 'ending_meter_value' => $report->ending_meter_value !== null ? (float) $report->ending_meter_value : null,
                 'meter_type' => $report->meter_type,
                 'latitude' => $report->latitude !== null ? (float) $report->latitude : null,
                 'longitude' => $report->longitude !== null ? (float) $report->longitude : null,
                 'place' => self::placeFrom($places, $report->latitude, $report->longitude),
-                'resubmitted_count' => (int) $report->resubmitted_count,
                 'started_at' => $report->started_at?->toIso8601String(),
                 'ended_at' => $report->ended_at?->toIso8601String(),
                 'submitted_at' => $report->submitted_at?->toIso8601String(),

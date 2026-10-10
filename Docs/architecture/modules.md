@@ -122,7 +122,7 @@ Core Transaction 2 is structured as a two-service monorepo:
     - **SOS Emergency Response System** (`SosResponderController`, `SosConfigurationController`, `Api/V1/SosIncidentController`, Models: `SosIncident`, `SosIncidentRecipient`, `SosEmergencyContact`, `SosDeliveryAttempt`, Event: `SosIncidentChanged`, Jobs: `DeliverSosEscalationJob`, `SweepSosEscalationsJob`).
   - `Tracking/`: `TrackingClientInterface`, `HttpTrackingClient`, `FakeTrackingClient`, `DatabaseTrackingClient`, `LocationController`, `LocationUpdateController`. Serves as BFF proxy and integration adapter to the Tracking microservice.
   - `Weather/`: `LocationWeatherController`, `LocationWeatherService` (`/api/v1/telemetry/weather`). External Tomorrow.io weather & masthead wind telemetry adapter.
-  - `Reporting/` & `Attachments/`: `JobReportController` (with meter/geo telemetry & resubmissions), `ReportExportController`, `AttachmentController`, Models: `JobReport`, `ReportExport`, `Attachment`.
+  - `Reporting/` & `Attachments/`: `JobReportController` (one completion record per job, with meter and sign-off), `ReportExportController`, `AttachmentController`, Models: `JobReport`, `ReportExport`, `Attachment`.
   - `Workspace/`: `OperationsWorkspaceController`, `AdminOverrideController` (break-glass emergency abort, asset safety lockdown), `SystemHealthController`, Event: `WorkspaceUpdated`, ViewModels: `OperationsWorkspaceViewModel`.
   - `Notifications/`: `NotificationController`, Model: `Notification`, Job: `SendQueuedNotificationJob`.
   - `Gpt/`: `GptRecommendationController`, Proactive Dispatch Advisory Drawer, Models: `GptRecommendation`, `GptRecommendationMetric`, Jobs: `GenerateGptRecommendationJob`, `PruneGptRecommendationsJob`.
@@ -163,7 +163,7 @@ Core Transaction 2 is structured as a two-service monorepo:
 - `schedule-board-week-view.tsx` & `schedule-board-month-view.tsx`: Multi-scale schedule calendar boards.
 - `project-planning-workspace.tsx` & `project-planning/`: Resource coverage timeline, phase reservations, weekly shift rostering, and allocation preview.
 - `tracking-workspace-section.tsx`: Real-time MapLibre tracking, weather telemetry, and fleet telemetry view.
-- `reports-workspace-section.tsx`: Job reports, SHA-256 attachment verification, and manager approval.
+- `reports-workspace-section.tsx`: Completion records (read-only list and detail with SHA-256 checksums, PDF/CSV export) and the asset weekly report.
 - `notifications-workspace-section.tsx` & `notification-center-popover.tsx`: Multi-category notification center.
 - `exports-workspace-section.tsx`: Asynchronous CSV/PDF data exports manager.
 - `gpt-workspace-section.tsx` & `dispatch-gpt-advisory.tsx` / `dispatch-advisory-card.tsx`: AI advisory reviews, recommendation confidence, resource commitments, and one-click acceptance.

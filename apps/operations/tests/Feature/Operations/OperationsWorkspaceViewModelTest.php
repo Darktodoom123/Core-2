@@ -20,7 +20,6 @@ use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Workspace\Queries\WorkspaceAssetsQuery;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
@@ -411,7 +410,6 @@ it('maps job report delay logs with standby demurrage details and fallback cross
         'dispatch_job_id' => $job->id,
         'author_id' => $author->id,
         'work_summary' => 'Positioned first two spans of concrete girders.',
-        'status' => JobReportStatus::Submitted,
         'signer_name' => 'Engr. Roberto Santos',
         'signer_role' => 'Project Quality Inspector',
         'signed_at' => now(),
@@ -509,7 +507,6 @@ it('faithfully preserves null coordinates in job reports for honest UI fallback'
         'dispatch_job_id' => $job->id,
         'author_id' => $author->id,
         'work_summary' => 'Report with unrecorded location coordinates',
-        'status' => JobReportStatus::Submitted,
         'latitude' => null,
         'longitude' => null,
         'started_at' => null,

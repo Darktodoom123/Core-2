@@ -131,7 +131,6 @@ export interface AssetWeeklyReport {
         id: number;
         job_reference: string | null;
         author: string | null;
-        status: string;
         duration_minutes: number | null;
         ending_meter_value: number | null;
         meter_unit: string | null;
@@ -442,7 +441,7 @@ export function AssetWeeklyReportView({
                     <EmptyState
                         icon={Truck}
                         title="Choose an asset"
-                        message="See one crane or truck's week: fuel dispensed and cost, who operated it and when, jobs, job reports, inspections and work orders — then download it as PDF or CSV."
+                        message="See one crane or truck's week: fuel dispensed and cost, who operated it and when, jobs, completion records, inspections and work orders — then download it as PDF or CSV."
                     />
                 </Panel>
             ) : (
@@ -865,26 +864,24 @@ export function AssetWeeklyReportBody({
 
             <Section
                 icon={<FileText className="h-4 w-4" />}
-                title="Job reports"
+                title="Completion records"
                 count={report.job_reports.length}
             >
                 <DataTable
-                    empty="No job reports filed for this asset's jobs this week."
+                    empty="No completion records for this asset's jobs this week."
                     headers={[
                         '#',
                         'Job',
                         'Author',
-                        'Status',
                         'Duration',
                         'Sign-off',
                         'Work summary',
                     ]}
-                    numeric={[4]}
+                    numeric={[3]}
                     rows={report.job_reports.map((r) => [
                         r.id,
                         r.job_reference ?? EMPTY,
                         r.author ?? EMPTY,
-                        r.status,
                         hours(r.duration_minutes),
                         r.signer_name ?? EMPTY,
                         <span key="w" className="line-clamp-2">

@@ -10,7 +10,6 @@ use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Geocoding\Services\PlaceNameResolver;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -49,7 +48,7 @@ final class DispatchExecutionViewModel
             ->get(['id', 'after', 'occurred_at']);
 
         $milestones = self::milestones($statusEvents);
-        $reports = self::reports($job, $user);
+        $record = self::completionRecord($job, $user);
         $delays = self::delays($job, $user);
         $location = self::latestLocation($job, $user);
 
@@ -60,7 +59,7 @@ final class DispatchExecutionViewModel
             ],
             'updated_at' => $job->updated_at?->toIso8601String(),
             'milestones' => $milestones,
-            'issues' => self::issues($reports, $delays),
+            'issues' => self::issues($delays),
             'site' => [
                 'name' => $job->site,
                 'notes' => $job->site_notes,
@@ -71,10 +70,10 @@ final class DispatchExecutionViewModel
                 ],
                 'latest_location' => $location,
             ],
-            'reports' => $reports,
+            'completion_record' => $record,
             'delays' => $delays,
             'handoff_evidence' => self::handoffEvidence($job, $user),
-            'activity' => self::activity($milestones, $reports, $location, $delays),
+            'activity' => self::activity($milestones, $record, $location, $delays),
         ];
     }
 
@@ -128,49 +127,44 @@ final class DispatchExecutionViewModel
         return in_array($status, [...self::ACTIVE_STATUSES, DispatchStatus::Completed], true);
     }
 
-    /** @return list<array<string, mixed>> */
-    private static function reports(DispatchJob $job, User $user): array
+    /**
+     * The job's completion record, when the viewer may see it.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function completionRecord(DispatchJob $job, User $user): ?array
     {
         if (! Gate::forUser($user)->allows('viewAny', JobReport::class)) {
-            return [];
+            return null;
         }
 
-        /** @var list<array<string, mixed>> $reports */
-        $reports = [];
-        $records = JobReport::query()
+        $report = JobReport::query()
             ->visibleTo($user)
             ->where('dispatch_job_id', $job->getKey())
-            ->whereIn('status', [
-                JobReportStatus::Submitted->value,
-                JobReportStatus::Approved->value,
-                JobReportStatus::Rejected->value,
-            ])
-            ->latest('submitted_at')
-            ->latest('created_at')
-            ->limit(10)
-            ->get(['id', 'status', 'started_at', 'ended_at', 'submitted_at', 'work_summary', 'remarks', 'latitude', 'longitude']);
+            ->with('author:id,name')
+            ->withCount('attachments')
+            ->first();
 
-        foreach ($records as $report) {
-            $reports[] = [
-                'id' => (int) $report->getKey(),
-                'status' => [
-                    'value' => $report->status->value,
-                    'label' => $report->status->label(),
-                ],
-                'started_at' => $report->started_at?->toIso8601String(),
-                'ended_at' => $report->ended_at?->toIso8601String(),
-                'submitted_at' => $report->submitted_at?->toIso8601String(),
-                'work_summary' => $report->work_summary,
-                'remarks' => $report->remarks,
-                'coordinates' => $report->latitude === null || $report->longitude === null ? null : [
-                    'latitude' => (float) $report->latitude,
-                    'longitude' => (float) $report->longitude,
-                    'place' => app(PlaceNameResolver::class)->describe($report->latitude, $report->longitude),
-                ],
-            ];
+        if ($report === null) {
+            return null;
         }
 
-        return $reports;
+        return [
+            'id' => (int) $report->getKey(),
+            'author' => $report->author === null ? null : [
+                'id' => (int) $report->author->id,
+                'name' => $report->author->name,
+            ],
+            'submitted_at' => $report->submitted_at?->toIso8601String(),
+            'work_summary' => $report->work_summary,
+            'remarks' => $report->remarks,
+            'ending_meter_value' => $report->ending_meter_value,
+            'meter_type' => $report->meter_type,
+            'signer_name' => $report->signer_name,
+            'signer_role' => $report->signer_role,
+            'signed_at' => $report->signed_at?->toIso8601String(),
+            'attachments_count' => (int) $report->getAttribute('attachments_count'),
+        ];
     }
 
     /** @return array<string, mixed>|null */
@@ -210,26 +204,13 @@ final class DispatchExecutionViewModel
         ];
     }
 
-    /** @param list<array<string, mixed>> $reports
-     * @param  list<array<string, mixed>>  $delays
+    /** @param list<array<string, mixed>> $delays
      * @return list<array{kind: string, title: string, detail: string}>
      */
-    private static function issues(array $reports, array $delays = []): array
+    private static function issues(array $delays): array
     {
         /** @var list<array{kind: string, title: string, detail: string}> $issues */
         $issues = [];
-
-        foreach ($reports as $report) {
-            if (($report['status']['value'] ?? null) !== JobReportStatus::Rejected->value) {
-                continue;
-            }
-
-            $issues[] = [
-                'kind' => 'report',
-                'title' => 'Field report needs attention',
-                'detail' => 'A submitted field report was rejected and needs follow-up in the reports workspace.',
-            ];
-        }
 
         foreach ($delays as $delay) {
             $reason = $delay['reason_label'] ?? $delay['reason'] ?? 'Delay';
@@ -285,12 +266,12 @@ final class DispatchExecutionViewModel
     }
 
     /** @param list<array<string, mixed>> $milestones
-     * @param  list<array<string, mixed>>  $reports
+     * @param  array<string, mixed>|null  $record
      * @param  array<string, mixed>|null  $location
      * @param  list<array<string, mixed>>  $delays
      * @return list<array<string, mixed>>
      */
-    private static function activity(array $milestones, array $reports, ?array $location, array $delays = []): array
+    private static function activity(array $milestones, ?array $record, ?array $location, array $delays = []): array
     {
         /** @var list<array<string, mixed>> $activity */
         $activity = [];
@@ -315,13 +296,13 @@ final class DispatchExecutionViewModel
             ];
         }
 
-        foreach ($reports as $report) {
+        if ($record !== null) {
             $activity[] = [
-                'id' => 'report-'.$report['id'],
+                'id' => 'report-'.$record['id'],
                 'kind' => 'report',
-                'title' => 'Field report '.$report['status']['label'],
-                'detail' => trim((string) ($report['work_summary'] ?? '')) ?: 'A field report was recorded for this dispatch.',
-                'recorded_at' => $report['submitted_at'] ?? $report['ended_at'] ?? $report['started_at'],
+                'title' => 'Completion record saved',
+                'detail' => trim((string) ($record['work_summary'] ?? '')) ?: 'The crew recorded how the job finished.',
+                'recorded_at' => $record['submitted_at'],
             ];
         }
 

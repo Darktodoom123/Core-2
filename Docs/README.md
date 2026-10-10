@@ -127,7 +127,8 @@ Strategic planning documents, feature roadmaps, and UX plans:
 | Document | Status | Scope |
 | :--- | :--- | :--- |
 | [Roadmap.md](plans/Roadmap.md) | Active | Feature delivery sequence and outcome gates. |
-| [fleet-fuel-reports-ux-plan.md](plans/fleet-fuel-reports-ux-plan.md) | Active | Web UX plan for Fleet, Fuel, and Job Reports parity. |
+| [fleet-fuel-reports-ux-plan.md](plans/fleet-fuel-reports-ux-plan.md) | Active | Web UX plan for Fleet, Fuel, and Job Reports parity; its job report review section is superseded by the completion record plan. |
+| [job-completion-record-plan.md](plans/job-completion-record-plan.md) | Implemented | One completion record per dispatch job in place of the approve/reject job report. |
 | [fuel-management-ui-ux-plan.md](plans/fuel-management-ui-ux-plan.md) | Proposed | Connected mobile fuel request, receipt, and web Fuel Management screen plan with concept images. |
 | [employee-asset-picker-design.md](plans/employee-asset-picker-design.md) | Active | Dispatch resource assignment picker design. |
 | [resource-picker-refinement.md](plans/resource-picker-refinement.md) | Active | Candidate filtering and conflict detection UX. |

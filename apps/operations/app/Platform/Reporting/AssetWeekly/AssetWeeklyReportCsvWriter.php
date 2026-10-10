@@ -110,8 +110,8 @@ final class AssetWeeklyReportCsvWriter
             $job['reference'], $job['title'], $job['client'], $job['site'], $job['status'], $job['scheduled_start'], $job['scheduled_end'],
         ], $report['jobs']));
 
-        $this->section($handle, 'Job Reports', ['Report ID', 'Job', 'Author', 'Status', 'Started At', 'Ended At', 'Duration (Minutes)', 'Ending Meter', 'Meter Unit', 'Client Sign-Off', 'Submitted At', 'Work Summary'], array_map(fn (array $r) => [
-            $r['id'], $r['job_reference'], $r['author'], $r['status'], $r['started_at'], $r['ended_at'], $r['duration_minutes'],
+        $this->section($handle, 'Job Reports', ['Report ID', 'Job', 'Author', 'Started At', 'Ended At', 'Duration (Minutes)', 'Ending Meter', 'Meter Unit', 'Client Sign-Off', 'Submitted At', 'Work Summary'], array_map(fn (array $r) => [
+            $r['id'], $r['job_reference'], $r['author'], $r['started_at'], $r['ended_at'], $r['duration_minutes'],
             $r['ending_meter_value'], $r['meter_unit'], $r['signer_name'], $r['submitted_at'], $r['work_summary'],
         ], $report['job_reports']));
 

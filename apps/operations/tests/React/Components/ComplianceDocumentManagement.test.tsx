@@ -89,7 +89,7 @@ const defaultCapabilities: WorkspaceCapabilities = {
         max_count: 5,
         accepted_mime_types: ['application/pdf', 'image/jpeg', 'image/png'],
     },
-    review_job_report: false,
+    view_asset_reports: false,
     manage_notifications: false,
     view_archive: false,
     restore_dispatch: false,

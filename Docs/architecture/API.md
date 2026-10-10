@@ -287,7 +287,7 @@ duplicating the shared asset registry commands:
 | GET | `/operations/equipment/assets` | Equipment own/all visibility | Cranes and equipment only |
 | GET | `/operations/equipment/assets/{operationalAsset}` | Equipment own/all visibility | One crane or equipment record only |
 
-### Module 6: Rental Management
+### Rental operations flow (inbound business flow, not a module)
 
 These session-authenticated routes are implemented backend/API slices. They
 reuse the existing client, operational-asset, permission, transaction, and
@@ -367,11 +367,11 @@ The credential and asset-document write routes above are a temporary stand-in un
 
 | Method | Path | Purpose | Response style |
 | --- | --- | --- | --- |
-| GET | `/operations/job-reports` | Scoped paginated reports | Transitional JSON |
-| POST | `/operations/job-reports` | Submit report with optional validated attachments, meter readings & coordinates | Redirect/flash or JSON |
-| GET | `/operations/job-reports/{jobReport}` | View one authorized report and attachments | Transitional JSON |
-| POST/PUT | `/operations/job-reports/{jobReport}/resubmit` | Resubmit previously rejected report with corrections | Redirect/flash or JSON |
-| POST | `/operations/job-reports/{jobReport}/review` | Approve or reject a submitted report with reason | Redirect/flash or JSON |
+| GET | `/operations/job-reports` | Scoped paginated completion records | Transitional JSON |
+| GET | `/operations/job-reports/{jobReport}` | View one authorized completion record and attachments | Transitional JSON |
+| GET | `/operations/job-reports/{jobReport}/pdf` | One completion record as a PDF | PDF |
+| GET | `/operations/job-reports/packet.pdf` | Up to 50 completion records, one per page | PDF |
+| POST | `/api/v1/job-reports` | Field app saves the job's completion record (summary, meter, sign-off, optional files); a second call for the same job updates it. Idempotent on `Idempotency-Key`/`command_id`. `recorded_at` is the device save time: an older version than the stored one is not applied (`200`, `applied: false`). Files already on the record are skipped | JSON `201` (`applied: true`) or `200` (`applied: false`) |
 | POST | `/operations/attachments` | Upload a private, validated attachment (SHA-256 hash, max 15 MiB) | Redirect/flash or JSON |
 | GET | `/operations/attachments/{attachment}/download` | Authorized, audited private download | Streamed file |
 | POST | `/operations/reports/exports` | Queue a scoped CSV/PDF export | Redirect/flash |

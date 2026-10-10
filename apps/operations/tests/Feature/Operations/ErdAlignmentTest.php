@@ -130,7 +130,7 @@ it('stores personnel availability and verified credentials through administratio
         ->and($driver->personnelCredentials()->validAt(now())->count())->toBe(1);
 });
 
-it('relates final job reports to private attachment metadata', function () {
+it('relates a job completion record to private attachment metadata', function () {
     $dispatcher = User::factory()->create();
     $job = DispatchJob::query()->create([
         'reference' => 'DSP-REPORT-1',
@@ -147,7 +147,6 @@ it('relates final job reports to private attachment metadata', function () {
         'dispatch_job_id' => $job->id,
         'author_id' => $dispatcher->id,
         'work_summary' => 'Lift completed safely.',
-        'status' => 'submitted',
         'submitted_at' => now(),
     ]);
     $report->attachments()->create([
@@ -161,7 +160,7 @@ it('relates final job reports to private attachment metadata', function () {
         'checksum_sha256' => str_repeat('a', 64),
     ]);
 
-    expect($job->reports)->toHaveCount(1)
+    expect($job->report?->is($report))->toBeTrue()
         ->and($report->attachments)->toHaveCount(1)
         ->and($report->attachments->first()?->disk)->toBe('private');
 });

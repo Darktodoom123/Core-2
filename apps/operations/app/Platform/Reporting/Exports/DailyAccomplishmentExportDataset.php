@@ -30,7 +30,6 @@ final class DailyAccomplishmentExportDataset extends AbstractReportExportDataset
             'Lead Foreman / Operator',
             'Operating Hours',
             'Work & Lift Accomplishment Summary',
-            'Status',
             'Date Submitted',
         ];
     }
@@ -53,7 +52,6 @@ final class DailyAccomplishmentExportDataset extends AbstractReportExportDataset
                 $report->author?->name,
                 $hours > 0 ? "{$hours} hrs" : 'Not recorded',
                 $report->work_summary,
-                strtoupper($report->status->value),
                 $report->submitted_at?->toIso8601String() ?? $report->created_at?->toIso8601String(),
             ];
         }

@@ -70,7 +70,6 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
     reports: [
         'jobReports',
         'jobReports_total',
-        'jobReports_stats',
         'jobReports_pagination',
         'reportExports',
         'jobs',
@@ -738,7 +737,6 @@ export default function Workspace(props: WorkspacePageProps) {
                         capabilities={props.capabilities}
                         jobReports={props.jobReports}
                         jobReportsTotal={props.jobReports_total}
-                        jobReportsStats={props.jobReports_stats}
                         jobReportsPagination={props.jobReports_pagination}
                         reportExports={props.reportExports}
                         notifications={props.notifications}

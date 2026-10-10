@@ -17,12 +17,12 @@ flowchart TD
     E -->|Unsafe or unavailable asset| G[Fleet & Equipment]
     E -->|Fuel decision or exception| H[Fuel Management]
     E -->|Emergency| I[SOS queue]
-    E -->|Report awaiting review| J[Job reports]
+    E -->|Completion record| J[Completion records]
     E -->|Notification| K[Notification center]
     F --> L[Prepare and activate dispatch]
     G --> L
     L --> M[Monitor field execution]
-    M --> N[Review job report and recorded outcome]
+    M --> N[Check completion record and recorded outcome]
     N --> O[Dispatch History]
     H --> D
     I --> D
@@ -47,7 +47,7 @@ The dashboard is the daily decision hub. Its action queue prioritizes unresolved
 | **Fleet & Equipment** | Is each vehicle or machine dispatchable? | Inspect status, DVIR evidence, blocking work and location; record inspection or maintenance action; return an asset to service only after clearance. An unsafe asset stays unavailable to assignment. |
 | **Fuel Management** | Which requests and fuel records need a decision? | **Requests**, **Fuel logs** and **Consumption** tabs. Stage chips, search and pages are applied by the server, so counts and the "1–25 of 102 requests" line cover every request. Pick a row to open it beside the list, then approve, reject (with a note) or verify there. Inspect refueling logs, anomalies and missing receipt exceptions. The requester cannot review their own request. |
 | **SOS banner and responder queue** | Is a field worker in immediate danger? | When enabled, acknowledge an incident, coordinate response, and resolve or cancel it with an audited outcome. Unacknowledged incidents escalate to company contacts at the configured deadline. |
-| **Job reports** | Is the field report complete and credible? | Review submitted work evidence, approve or return for rework, and export permitted reports. |
+| **Completion records** | Is the crew's record complete and credible? | One record per job, saved when the crew completes it; there is no approval. Search and pages are applied by the server, so the "1–25 of 40 records" line covers every record. Pick a row to open it beside the list. Export permitted records from the toolbar. |
 | **Notifications and account settings** | What changed, and is my account secure? | Open a notification's related work; manage profile, password, two-step sign-in, sessions and trusted devices from account settings; sign out. |
 
 ## Primary dispatch path
@@ -96,8 +96,8 @@ Field status progression, DVIR walkaround, HoS duty logging, refueling and SOS i
 7. **Plan coverage.** In **Schedule**, select the date and job. For a long-running project, use **Resource coverage** to create phases, reserve equipment, confirm the baseline and fill shifts. Return from a linked dispatch to the selected coverage context.
 8. **Prepare the job.** Open the selected dispatch, review schedule and requirements, choose qualified people and safe equipment, save the assignments, then resolve any readiness blockers. If the candidate list is empty, change the schedule/resource plan or resolve the underlying credential, overlap or safety condition; do not bypass server checks.
 9. **Activate.** Review the saved readiness state. Activate only after server revalidation. On a stale version or conflicting resource, refresh and review the changed job before trying again.
-10. **Follow the field.** In **In progress**, open **Field execution** to inspect reported status, delays, recent job reports, assigned resources and shared location timestamps. Missing or stale telemetry is not proof of arrival or a live position. Reassign or escalate through the permitted controls when the field rejects work or reports a blocker.
-11. **Close the loop.** Review the submitted **Job report**, approve it or return it for rework, and use **History** to confirm the recorded dispatch outcome. Export operational records when needed. A rejected report requires field correction; it does not erase the dispatch history.
+10. **Follow the field.** In **In progress**, open **Field execution** to inspect reported status, delays, the completion record, assigned resources and shared location timestamps. Missing or stale telemetry is not proof of arrival or a live position. Reassign or escalate through the permitted controls when the field rejects work or reports a blocker.
+11. **Close the loop.** Check the job's **Completion record** (ending meter, sign-off, files) on the dispatch page, and use **History** to confirm the recorded dispatch outcome. Export operational records when needed. A missing sign-off or a meter reading below the asset meter is a follow-up with the crew; it does not change the dispatch history.
 12. **Finish the shift.** Review remaining notifications and account security as needed, then sign out.
 
 ## Screen-level paths and return routes
@@ -115,7 +115,7 @@ Field status progression, DVIR walkaround, HoS duty logging, refueling and SOS i
 | Dispatch → **In progress** → job | Field execution view with status, reports, location and resources | Return to dispatch desk/history using the supplied return URL | Missing field evidence is shown as missing; capture and receipt times are distinct. |
 | Fleet → asset list (or **Show map**) → asset | Asset detail led by its dispatch blockers and their fixes, then inspection, maintenance, DVIR and location | **Back to fleet list** on narrow layouts; **Open … details** from the map | Fleet search, category and list/map view (`asset_view`) are URL parameters; selected asset is local component state. |
 | Fuel → request/log selection | Request detail beside the list, on the same tab | **Close request details** or **Back to results**; focus returns to the row | A log opens its request without leaving **Fuel logs** or **Consumption**. Cross-section source is not tracked. |
-| Job reports → report selection | Report detail; approve or reject with reason | **Back to reports queue** on narrow layouts | Selection is local; report search/filter determines the visible queue. |
+| Completion records → record selection | Record detail beside the list | **Close record details** (desktop) or **Back to results** (phone); focus returns to the row | Search, page and the open record stay in the URL (`report_search`, `report_page`, `job_report`). |
 | Notification center → alert | Destination section for dispatch, fuel, safety or SOS | Workspace navigation or browser Back | Notification routing carries a **section only**, not the linked dispatch/request/incident record. |
 
 ## Decision, loading and error-state coverage
@@ -131,7 +131,7 @@ Field status progression, DVIR walkaround, HoS duty logging, refueling and SOS i
 | Reassignment approval rejected | A reason is required; the original crew and equipment stay assigned. | Revise the reassignment or keep the current resources. |
 | Dispatch version changed | Server rejects stale mutation; the detail workflow calls for refresh and review. | Re-read assignments and readiness before resubmitting. |
 | No recent field location/report/status evidence | Field execution distinguishes unrecorded evidence and location capture/receipt times. | Contact the field or wait for sync; do not infer status or ETA from the planned route. |
-| Report rejected | Report retains the rejection reason and returns to the field for rework. | Review the resubmission rather than treating the job as lacking a recorded outcome. |
+| Completed without a record | The dispatch page says the job has no completion record. | Ask the crew for the ending meter and sign-off; the job stays completed. |
 | SOS unavailable in production | SOS remains behind `SOS_ENABLED=false` pending runbook gates. | Follow the organization's external emergency procedure; the web flow cannot be relied upon until enabled and drilled. |
 
 ## UX audit findings and action order

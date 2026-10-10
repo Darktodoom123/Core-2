@@ -11,7 +11,6 @@ use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -361,13 +360,12 @@ it('Tier 1: R4 Job Completion Report - accepts Sanctum Bearer token and persists
     $response->assertCreated()
         ->assertJsonPath('data.dispatch_job_id', $job->id)
         ->assertJsonPath('data.work_summary', 'Tandem lift structural steel beam erection completed.')
-        ->assertJsonPath('data.status', 'submitted');
+        ->assertJsonMissingPath('data.status');
 
     // Verify database persistence
     $report = JobReport::where('dispatch_job_id', $job->id)->first();
     expect($report)->not()->toBeNull()
         ->and($report?->author_id)->toBe($operator->id)
-        ->and($report?->status)->toBe(JobReportStatus::Submitted)
         ->and((float) $report?->ending_meter_value)->toBe(1428.50);
 
     // Verify digital signature columns if present on model
@@ -819,13 +817,12 @@ it('Tier 4: Real-World Scenario - executes complete operator lifecycle: login ->
 
     $reportResponse->assertCreated()
         ->assertJsonPath('data.dispatch_job_id', $job->id)
-        ->assertJsonPath('data.status', 'submitted');
+        ->assertJsonMissingPath('data.status');
 
     // Step 8: Final forensic verification of database state
     $this->assertDatabaseHas('job_reports', [
         'dispatch_job_id' => $job->id,
         'author_id' => $primaryOperator->id,
-        'status' => 'submitted',
     ]);
 
     $this->assertDatabaseHas('audit_events', [

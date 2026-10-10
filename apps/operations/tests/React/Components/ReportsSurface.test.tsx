@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { router } from '@inertiajs/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
@@ -79,7 +80,9 @@ vi.mock('@inertiajs/react', () => {
             patch: vi.fn(),
             delete: vi.fn(),
             reload: vi.fn(),
-            replace: vi.fn(),
+            replace: vi.fn(({ url }: { url: string }) => {
+                window.history.replaceState(window.history.state, '', url);
+            }),
         },
         Link: ({ children, href, ...props }: any) =>
             React.createElement('a', { href, ...props }, children),
@@ -115,7 +118,7 @@ function createCapabilities(
             max_count: 5,
             accepted_mime_types: ['image/jpeg', 'application/pdf'],
         },
-        review_job_report: true,
+        view_asset_reports: true,
         export_reports: true,
         manage_notifications: true,
         view_archive: true,
@@ -128,7 +131,6 @@ function createCapabilities(
 
 function createReport(
     id: number,
-    statusValue: 'submitted' | 'approved' | 'rejected' | 'draft',
     workSummary: string,
     overrides: Partial<JobReportViewModel> = {},
 ): JobReportViewModel {
@@ -143,10 +145,6 @@ function createReport(
         author: {
             id: 200 + id,
             name: `Operator ${id}`,
-        },
-        status: {
-            value: statusValue,
-            label: statusValue.toUpperCase(),
         },
         work_summary: workSummary,
         remarks: `Remarks for ${id}`,
@@ -167,423 +165,294 @@ function createReport(
     };
 }
 
-describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
+function lastVisitUrl(): URL {
+    const calls = vi.mocked(router.get).mock.calls;
+
+    return new URL(calls[calls.length - 1][0] as string, 'http://localhost');
+}
+
+function renderReports(
+    reports: JobReportViewModel[],
+    props: Partial<Parameters<typeof ReportsSurface>[0]> = {},
+) {
+    return render(
+        <ReportsSurface
+            reports={reports}
+            exports={[]}
+            capabilities={createCapabilities()}
+            {...props}
+        />,
+    );
+}
+
+function openReport(reference: string) {
+    fireEvent.click(
+        screen.getByRole('button', { name: new RegExp(reference) }),
+    );
+
+    return screen.getByRole('region', { name: 'Completion record details' });
+}
+
+const SAMPLE = [
+    createReport(1, 'Erection of tower crane mast'),
+    createReport(2, 'Precast wall placement'),
+    createReport(3, 'Steel beam tandem lift', {
+        signer_name: null,
+        signer_role: null,
+        signed_at: null,
+    }),
+];
+
+describe('Completion records workbench', () => {
     beforeEach(() => {
         mockPageErrors = {};
-        window.history.replaceState({}, '', '/operations');
+        window.history.replaceState({}, '', '/?view=reports');
         vi.clearAllMocks();
     });
 
-    describe('1. Operate-Mode Review Queue & Filter Modernization', () => {
-        it('renders calm Operate-mode header and removes marketing 4-card KPI strip in favor of counted status filters', () => {
-            const reports: JobReportViewModel[] = [
-                createReport(1, 'submitted', 'Erection of tower crane mast'),
-                createReport(2, 'approved', 'Precast wall placement'),
-                createReport(3, 'rejected', 'Steel beam tandem lift'),
-                createReport(4, 'draft', 'Draft inspection notes'),
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            // Title is calm "Job reports" (not marketing "Job reports & field verification")
-            expect(
-                screen.getByRole('heading', { level: 1, name: 'Job reports' }),
-            ).toBeInTheDocument();
-
-            // 4-card KPI template is eliminated; replaced with dense scope summary strip
-            expect(
-                screen.getByLabelText('Loaded reports scope summary'),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByText('Showing 4 of 4 loaded'),
-            ).toBeInTheDocument();
-
-            // Counted status filters are present and display exact counts
-            expect(
-                screen.getByRole('button', { name: /all reports \(4\)/i }),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByRole('button', { name: /draft reports \(1\)/i }),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByRole('button', { name: /pending.*\(1\)/i }),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByRole('button', { name: /approved reports \(1\)/i }),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByRole('button', {
-                    name: /needs rework reports \(1\)/i,
-                }),
-            ).toBeInTheDocument();
+    it('lists completion records with no status filters and states the range plainly', () => {
+        renderReports(SAMPLE, {
+            pagination: {
+                current_page: 1,
+                last_page: 2,
+                per_page: 25,
+                total: 40,
+            },
         });
 
-        it('omits Drafts filter pill when there are 0 draft reports', () => {
-            const reports: JobReportViewModel[] = [
-                createReport(1, 'submitted', 'Erection of tower crane mast'),
-                createReport(2, 'approved', 'Precast wall placement'),
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            expect(
-                screen.queryByRole('button', { name: /draft reports/i }),
-            ).not.toBeInTheDocument();
-        });
-
-        it('filters the queue list when status filter pills are clicked', () => {
-            const reports: JobReportViewModel[] = [
-                createReport(1, 'submitted', 'Submitted report task'),
-                createReport(2, 'approved', 'Approved report task'),
-                createReport(3, 'rejected', 'Rejected report task'),
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            // Click "Approved" filter
-            const approvedBtn = screen.getByRole('button', {
-                name: /approved reports/i,
-            });
-            fireEvent.click(approvedBtn);
-
-            // Queue should only show approved report (visible in queue row and active detail pane)
-            expect(
-                screen.getAllByText('Approved report task').length,
-            ).toBeGreaterThanOrEqual(1);
-            expect(
-                screen.queryByText('Submitted report task'),
-            ).not.toBeInTheDocument();
-            expect(
-                screen.queryByText('Rejected report task'),
-            ).not.toBeInTheDocument();
-            expect(screen.getByText('Report Queue (1)')).toBeInTheDocument();
-        });
-
-        it('supports mobile view switching with "Back to reports queue" button', () => {
-            const reports: JobReportViewModel[] = [
-                createReport(1, 'submitted', 'Task 1 summary'),
-                createReport(2, 'submitted', 'Task 2 summary'),
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            // Click Report 2 button in queue
-            const report2Btn = screen.getByRole('button', {
-                name: /Task 2 summary/i,
-            });
-            fireEvent.click(report2Btn);
-
-            // "Back to reports queue" button should be rendered for mobile layouts
-            const backBtn = screen.getByRole('button', {
-                name: /back to reports queue/i,
-            });
-            expect(backBtn).toBeInTheDocument();
-
-            // Clicking back returns to queue
-            fireEvent.click(backBtn);
-        });
+        expect(
+            screen.getByRole('heading', {
+                level: 1,
+                name: 'Completion records',
+            }),
+        ).toBeInTheDocument();
+        const filters = screen.getByRole('group', { name: 'Report filters' });
+        expect(
+            within(filters).queryByRole('button', {
+                name: /Pending review|Approved|Needs rework|Drafts/,
+            }),
+        ).toBeNull();
+        expect(screen.getByText('1–25 of 40 records')).toBeInTheDocument();
     });
 
-    describe('2. Evidence & Fact Truthfulness', () => {
-        it('labels attachments truthfully and never claims they are "verified attachments"', () => {
-            const attachments: AttachmentViewModel[] = [
-                {
-                    id: 501,
-                    kind: 'site_photo',
-                    original_filename: 'crane_rigging_inspection.jpg',
-                    size_bytes: 204800,
-                    mime_type: 'image/jpeg',
-                    checksum_sha256:
-                        '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
-                    download_url: '/storage/attachments/501.jpg',
+    it("shows each record's client sign-off in the list", () => {
+        renderReports(SAMPLE);
+        const list = screen.getByRole('region', {
+            name: 'Completion record list',
+        });
+
+        expect(list).toHaveTextContent('Engr. Roberto Silva');
+        expect(list).toHaveTextContent('No client sign-off');
+    });
+
+    it('restores search and the open record from the URL and drops the retired status filter', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=reports&report_status=approved&report_search=JOB&job_report=2',
+        );
+
+        renderReports(SAMPLE);
+
+        expect(
+            screen.getByRole('searchbox', {
+                name: 'Search completion records',
+            }),
+        ).toHaveValue('JOB');
+        expect(
+            screen.getByRole('region', { name: 'Completion record details' }),
+        ).toHaveTextContent('Precast wall placement');
+        expect(router.get).not.toHaveBeenCalled();
+
+        // The retired status filter is ignored, then dropped on the next change.
+        openReport('JOB-1001');
+        expect(window.location.search).toContain('job_report=1');
+        expect(window.location.search).not.toContain('report_status');
+    });
+
+    it('searches on the server once typing stops', () => {
+        vi.useFakeTimers();
+
+        try {
+            renderReports(SAMPLE);
+            fireEvent.change(
+                screen.getByRole('searchbox', {
+                    name: 'Search completion records',
+                }),
+                { target: { value: 'tower' } },
+            );
+            expect(router.get).not.toHaveBeenCalled();
+
+            act(() => {
+                vi.advanceTimersByTime(400);
+            });
+
+            expect(lastVisitUrl().searchParams.get('report_search')).toBe(
+                'tower',
+            );
+            expect(lastVisitUrl().searchParams.get('view')).toBe('reports');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('opens a record only when it is picked, and closes it again', () => {
+        renderReports(SAMPLE);
+
+        expect(
+            screen.queryByRole('region', { name: 'Completion record details' }),
+        ).toBeNull();
+
+        const detail = openReport('JOB-1002');
+        expect(
+            within(detail).getByRole('heading', {
+                level: 2,
+                name: 'Job Title 2',
+            }),
+        ).toBeInTheDocument();
+        expect(window.location.search).toContain('job_report=2');
+
+        fireEvent.click(
+            within(detail).getByRole('button', {
+                name: 'Close record details',
+            }),
+        );
+        expect(
+            screen.queryByRole('region', { name: 'Completion record details' }),
+        ).toBeNull();
+        expect(window.location.search).not.toContain('job_report');
+    });
+
+    it('has no review step: no approve, send-back or status badge', () => {
+        renderReports(SAMPLE);
+        const detail = openReport('JOB-1001');
+
+        expect(
+            within(detail).queryByRole('button', {
+                name: /approve|send back|rework/i,
+            }),
+        ).toBeNull();
+        expect(
+            within(detail).queryByRole('textbox', { name: /note/i }),
+        ).toBeNull();
+        expect(detail).not.toHaveTextContent(/submitted|approved|rejected/i);
+        expect(router.post).not.toHaveBeenCalled();
+    });
+
+    it('warns when no client sign-off was recorded and shows one that was', () => {
+        renderReports(SAMPLE);
+
+        let detail = openReport('JOB-1003');
+        expect(detail).toHaveTextContent(
+            'No client sign-off recorded. Check the paper ticket or delivery slip.',
+        );
+
+        detail = openReport('JOB-1001');
+        expect(detail).toHaveTextContent(
+            'Engr. Roberto Silva, Site General Contractor',
+        );
+        expect(detail).not.toHaveTextContent(/ready for billing|review/i);
+    });
+
+    it('shows elapsed time and the ending meter with its unit', () => {
+        renderReports([
+            createReport(1, 'Hoist with an hour meter', {
+                ending_meter_value: 1250,
+                meter_type: 'hour_meter',
+            }),
+        ]);
+        const detail = openReport('JOB-1001');
+
+        expect(within(detail).getByText('Elapsed')).toBeInTheDocument();
+        expect(detail).toHaveTextContent('6h 30m');
+        expect(detail).toHaveTextContent('1,250 hrs');
+        expect(detail).not.toHaveTextContent(/billable hours|productive/i);
+    });
+
+    it('lists files with a download link and their recorded checksum', () => {
+        renderReports([
+            createReport(1, 'Crane load test', {
+                attachments: [
+                    {
+                        id: 501,
+                        kind: 'site_photo',
+                        original_filename: 'crane_rigging.jpg',
+                        size_bytes: 204800,
+                        mime_type: 'image/jpeg',
+                        checksum_sha256:
+                            '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+                        download_url: '/storage/attachments/501.jpg',
+                    } as AttachmentViewModel,
+                ],
+            }),
+        ]);
+        const detail = openReport('JOB-1001');
+
+        expect(within(detail).getByText('Files (1)')).toBeInTheDocument();
+        expect(
+            within(detail).getByRole('link', {
+                name: 'Download crane_rigging.jpg',
+            }),
+        ).toHaveAttribute('href', '/storage/attachments/501.jpg');
+        expect(detail).toHaveTextContent('SHA-256 9f86d08188');
+        expect(detail).not.toHaveTextContent(/verified/i);
+    });
+
+    it('lists delays, linked inspections and fuel in the detail', () => {
+        renderReports([
+            createReport(1, 'Lift with standby', {
+                delay_logs: [
+                    {
+                        id: 9,
+                        duty_status: 'standby',
+                        standby_reason: 'waiting_for_client',
+                        is_demurrage_billable: true,
+                        started_at: '2026-09-01T09:00:00Z',
+                        ended_at: '2026-09-01T09:45:00Z',
+                        duration_minutes: 45,
+                    },
+                ],
+                cross_references: {
+                    associated_dvirs: [
+                        {
+                            id: 3,
+                            reference: 'DVIR-3',
+                            has_defects: true,
+                        },
+                    ],
+                    associated_fuel_requests: [
+                        {
+                            id: 4,
+                            reference: 'FR-0192',
+                            quantity_litres: '180',
+                        },
+                    ],
                 },
-            ];
+            }),
+        ]);
+        const detail = openReport('JOB-1001');
 
-            const reports: JobReportViewModel[] = [
-                createReport(1, 'submitted', 'Crane load test completed', {
-                    attachments,
-                }),
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            // Detail section says "Private Attachments (1)", NOT "verified attachments"
-            expect(
-                screen.getByText('Private Attachments (1)'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText(/verified attachments/i),
-            ).not.toBeInTheDocument();
-
-            // Checksum status is honestly labeled "SHA-256 Checksums Recorded"
-            expect(
-                screen.getByText('SHA-256 Checksums Recorded'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText(/SHA-256 Checksums Validated/i),
-            ).not.toBeInTheDocument();
-
-            // Scope strip displays "1 attachments"
-            expect(screen.getByText('1 attachments')).toBeInTheDocument();
-        });
-
-        it('renders customer digital sign-off as recorded metadata, distinguishing it from office billing approval', () => {
-            const reports: JobReportViewModel[] = [
-                createReport(1, 'submitted', 'Excavation completed', {
-                    signer_name: 'Engr. Maria Santos',
-                    signer_role: 'Project Quality Inspector',
-                    signed_at: '2026-09-02T16:00:00Z',
-                    latitude: 14.58,
-                    longitude: 121.0,
-                }),
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            // Renders recorded metadata card
-            expect(
-                screen.getByText('Recorded Client Sign-Off'),
-            ).toBeInTheDocument();
-            expect(screen.getByText('Engr. Maria Santos')).toBeInTheDocument();
-            expect(
-                screen.getByText('Project Quality Inspector'),
-            ).toBeInTheDocument();
-            expect(screen.getByText('Sign-Off Recorded')).toBeInTheDocument();
-            expect(
-                screen.getByText('Field receipt; distinct from office review'),
-            ).toBeInTheDocument();
-
-            // Does not claim billing readiness or unpersisted signature image
-            expect(
-                screen.queryByText(/signature image stored/i),
-            ).not.toBeInTheDocument();
-            expect(
-                screen.queryByText(/ready for billing/i),
-            ).not.toBeInTheDocument();
-        });
-
-        it('renders "Client Sign-Off: Not recorded" when sign-off metadata is absent', () => {
-            const reports: JobReportViewModel[] = [
-                createReport(1, 'submitted', 'Paving operations', {
-                    signer_name: null,
-                    signer_role: null,
-                    signed_at: null,
-                }),
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            expect(
-                screen.getByText('Client Sign-Off: Not recorded'),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByText(
-                    /submitted from the field without recorded client sign-off metadata/i,
-                ),
-            ).toBeInTheDocument();
-        });
-
-        it('strictly labels work duration as "Elapsed Time", not billable/productive hours', () => {
-            const reports: JobReportViewModel[] = [
-                createReport(1, 'submitted', 'Column casting', {
-                    started_at: '2026-09-01T08:00:00Z',
-                    ended_at: '2026-09-01T14:30:00Z',
-                }),
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            expect(screen.getByText('Elapsed Time:')).toBeInTheDocument();
-            expect(screen.getByText('6h 30m')).toBeInTheDocument();
-            expect(
-                screen.queryByText(/productive hours/i),
-            ).not.toBeInTheDocument();
-            expect(
-                screen.queryByText(/billable hours/i),
-            ).not.toBeInTheDocument();
-        });
-
-        it('has search placeholder that accurately names all queried backend fields', () => {
-            render(
-                <ReportsSurface
-                    reports={[]}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            const searchInput = screen.getByPlaceholderText(
-                'Search by job reference, title, author, or report text…',
-            );
-            expect(searchInput).toBeInTheDocument();
-        });
+        expect(detail).toHaveTextContent('waiting for client, 45 min');
+        expect(detail).toHaveTextContent('billable demurrage');
+        expect(detail).toHaveTextContent('DVIR-3 (defect flagged)');
+        expect(detail).toHaveTextContent('FR-0192 (180 L)');
     });
 
-    describe('3. Record-Level State Isolation & Zombie Prevention', () => {
-        it('isolates review notes per report with fresh mounting via key={selectedReport.id}', () => {
-            const reports: JobReportViewModel[] = [
-                createReport(101, 'submitted', 'Job 101 execution summary'),
-                createReport(102, 'submitted', 'Job 102 execution summary'),
-            ];
+    it('offers PDF and CSV as plain downloads', () => {
+        renderReports(SAMPLE);
+        const detail = openReport('JOB-1001');
 
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            // Report 101 is selected
-            const reasonInput = screen.getByPlaceholderText(
-                /review decision notes, quality checks, or rejection reason/i,
-            ) as HTMLInputElement;
-            expect(reasonInput.value).toBe('');
-
-            // Type note for 101
-            fireEvent.change(reasonInput, {
-                target: { value: 'Missing crane log sheet' },
-            });
-            expect(reasonInput.value).toBe('Missing crane log sheet');
-
-            // Switch to Report 102
-            fireEvent.click(
-                screen.getByRole('button', {
-                    name: /Job 102 execution summary/i,
-                }),
-            );
-
-            // Report 102 must have a clean, isolated empty note input
-            const reasonInputReport102 = screen.getByPlaceholderText(
-                /review decision notes, quality checks, or rejection reason/i,
-            ) as HTMLInputElement;
-            expect(reasonInputReport102.value).toBe('');
-            expect(reasonInputReport102.value).not.toContain(
-                'Missing crane log sheet',
-            );
-        });
-
-        it('clears rejection validation error immediately upon switching reports', () => {
-            const reports: JobReportViewModel[] = [
-                createReport(101, 'submitted', 'Job 101 execution summary'),
-                createReport(102, 'submitted', 'Job 102 execution summary'),
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            // Reject without reason triggers client error
-            fireEvent.click(
-                screen.getByRole('button', { name: /reject report/i }),
-            );
-            expect(
-                screen.getByText(
-                    'A reason is required when rejecting a report.',
-                ),
-            ).toBeInTheDocument();
-
-            // Switch to Report 102 -> Error does not bleed over
-            fireEvent.click(
-                screen.getByRole('button', {
-                    name: /Job 102 execution summary/i,
-                }),
-            );
-            expect(
-                screen.queryByText(
-                    'A reason is required when rejecting a report.',
-                ),
-            ).not.toBeInTheDocument();
-        });
-
-        it('guarantees zero zombie detail panes when active report is filtered out', () => {
-            const reports: JobReportViewModel[] = [
-                createReport(101, 'submitted', 'Report 101 is pending'),
-                createReport(102, 'approved', 'Report 102 is approved'),
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            expect(
-                screen.getByRole('link', { name: 'JOB-1101' }),
-            ).toBeInTheDocument();
-
-            // Filter to Approved -> Report 101 is excluded
-            fireEvent.click(
-                screen.getByRole('button', { name: /approved reports/i }),
-            );
-
-            // Invariant check: Report 101 detail is immediately cleared/replaced by Report 102
-            expect(
-                screen.queryByRole('link', { name: 'JOB-1101' }),
-            ).not.toBeInTheDocument();
-            expect(
-                screen.getByRole('link', { name: 'JOB-1102' }),
-            ).toBeInTheDocument();
-        });
+        expect(
+            within(detail).getByRole('link', { name: 'PDF' }),
+        ).toHaveAttribute('href', '/operations/job-reports/1/pdf');
+        expect(
+            within(detail).getByRole('button', { name: 'CSV' }),
+        ).toBeInTheDocument();
     });
 
-    describe('4. Operational Workflow Preservation', () => {
-        it('opens export modal when "Export Records" button is clicked', () => {
-            const exportsList: ReportExportViewModel[] = [
+    it('opens the export dialog from the toolbar', () => {
+        renderReports(SAMPLE, {
+            exports: [
                 {
                     id: 1,
                     export_type: 'job_reports',
@@ -595,56 +464,100 @@ describe('ReportsSurface Phase 2 Modernization & Truthfulness Suite', () => {
                     file_size_bytes: 1024,
                     created_at: '2026-09-01T10:00:00Z',
                     expires_at: '2026-09-08T10:00:00Z',
-                } as any,
-            ];
-
-            render(
-                <ReportsSurface
-                    reports={[]}
-                    exports={exportsList}
-                    capabilities={createCapabilities({ export_reports: true })}
-                />,
-            );
-
-            const exportBtn = screen.getByRole('button', {
-                name: /export records/i,
-            });
-            fireEvent.click(exportBtn);
-
-            expect(
-                screen.getByText('Export Operational Records'),
-            ).toBeInTheDocument();
+                } as unknown as ReportExportViewModel,
+            ],
         });
 
-        it('does not open the submit report drawer when review rejection validation fails', () => {
-            const reports: JobReportViewModel[] = [
-                createReport(101, 'submitted', 'Single report under review'),
-            ];
+        fireEvent.click(
+            within(
+                screen.getByRole('group', { name: 'Report filters' }),
+            ).getByRole('button', { name: 'Export records (1 ready)' }),
+        );
+        expect(
+            screen.getByRole('dialog', { name: 'Export records' }),
+        ).toBeInTheDocument();
+    });
 
-            render(
-                <ReportsSurface
-                    reports={reports}
-                    exports={[]}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            // Attempt to reject with empty reason
-            fireEvent.click(
-                screen.getByRole('button', { name: /reject report/i }),
-            );
-
-            // Review rejection error is present in review section
-            expect(
-                screen.getByText(
-                    'A reason is required when rejecting a report.',
-                ),
-            ).toBeInTheDocument();
-
-            // Submit form drawer MUST NOT open
-            expect(
-                screen.queryByText('Submit Job Completion Report'),
-            ).not.toBeInTheDocument();
+    it('hides export from people who cannot export', () => {
+        renderReports(SAMPLE, {
+            capabilities: createCapabilities({ export_reports: false }),
         });
+
+        expect(
+            screen.queryByRole('button', { name: /Export records/ }),
+        ).toBeNull();
+    });
+
+    it('shows the asset weekly tab only to people who can open asset reports', () => {
+        const { unmount } = renderReports(SAMPLE);
+        expect(
+            screen.getByRole('tab', { name: 'Asset weekly report' }),
+        ).toBeInTheDocument();
+        unmount();
+
+        renderReports(SAMPLE, {
+            capabilities: createCapabilities({ view_asset_reports: false }),
+        });
+        expect(
+            screen.queryByRole('tab', { name: 'Asset weekly report' }),
+        ).toBeNull();
+    });
+
+    it('gives each empty list one cause and one way on', () => {
+        const { unmount } = renderReports([]);
+        expect(
+            screen.getByText('No completion records yet'),
+        ).toBeInTheDocument();
+        unmount();
+
+        window.history.replaceState({}, '', '/?view=reports&report_search=zzz');
+        renderReports([]);
+        expect(
+            screen.getByText('No records match this search'),
+        ).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+        expect(lastVisitUrl().searchParams.has('report_search')).toBe(false);
+    });
+
+    it('moves between pages on the server', () => {
+        renderReports(SAMPLE, {
+            pagination: {
+                current_page: 1,
+                last_page: 2,
+                per_page: 25,
+                total: 40,
+            },
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        expect(lastVisitUrl().searchParams.get('report_page')).toBe('2');
+    });
+
+    it('replaces the list with the record on phones and goes back', () => {
+        renderReports(SAMPLE);
+        openReport('JOB-1002');
+
+        const list = screen.getByRole('region', {
+            name: 'Completion record list',
+        });
+        expect(list).toHaveClass('hidden');
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Back to results' }),
+        );
+        expect(list).not.toHaveClass('hidden');
+    });
+
+    it('words the dates in the list', () => {
+        renderReports([
+            ...SAMPLE,
+            createReport(4, 'Saved without a time', { submitted_at: null }),
+        ]);
+        const list = screen.getByRole('region', {
+            name: 'Completion record list',
+        });
+
+        expect(list).toHaveTextContent(/Tue 1 Sep 2026|Tue 1 Sep/);
+        expect(list).toHaveTextContent('Time not recorded');
+        expect(list.textContent).not.toMatch(/\d{1,2}\/\d{1,2}\//);
     });
 });

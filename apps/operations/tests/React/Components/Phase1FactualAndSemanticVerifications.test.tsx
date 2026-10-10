@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetAssetCard } from '@/components/workspace/fleet/fleet-asset-card';
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
 import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
-import { JobReportSignatureCard } from '@/components/workspace/reports/job-report-signature-card';
 import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import { setCachedLocationName } from '@/services/reverse-geocoder';
 import type {
@@ -121,7 +120,7 @@ function createCapabilities(
             max_count: 5,
             accepted_mime_types: ['image/jpeg', 'application/pdf'],
         },
-        review_job_report: true,
+        view_asset_reports: true,
         export_reports: true,
         manage_notifications: true,
         view_archive: true,
@@ -198,6 +197,30 @@ function createLocation(
         freshness_status: freshness,
         ...overrides,
     };
+}
+
+function reportFor(overrides: Partial<JobReportViewModel>): JobReportViewModel {
+    return {
+        id: 77,
+        dispatch_job_id: 1077,
+        job: { id: 1077, reference: 'JOB-77', title: 'Sign-off check' },
+        author: { id: 277, name: 'Operator 77' },
+        work_summary: 'Lift completed',
+        remarks: null,
+        started_at: '2026-09-06T08:00:00Z',
+        ended_at: '2026-09-06T12:00:00Z',
+        submitted_at: '2026-09-06T12:30:00Z',
+        attachments: [],
+        ...overrides,
+    };
+}
+
+function openReportDetail(reference: string) {
+    fireEvent.click(
+        screen.getByRole('button', { name: new RegExp(reference) }),
+    );
+
+    return screen.getByRole('region', { name: 'Completion record details' });
 }
 
 describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () => {
@@ -313,38 +336,48 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             expect(screen.queryByText(/Base Yard/i)).not.toBeInTheDocument();
         });
 
-        it('renders "Location not recorded" in JobReportSignatureCard when latitude/longitude are null', () => {
+        it('says the site check-in is not recorded when a signed report has no coordinates', () => {
             render(
-                <JobReportSignatureCard
-                    signerName="John Doe"
-                    signerRole="Site Supervisor"
-                    signedAt="2026-09-06T15:00:00Z"
-                    latitude={null}
-                    longitude={null}
+                <ReportsSurface
+                    reports={[
+                        reportFor({
+                            signer_name: 'John Doe',
+                            signer_role: 'Site Supervisor',
+                            signed_at: '2026-09-06T15:00:00Z',
+                            latitude: null,
+                            longitude: null,
+                        }),
+                    ]}
+                    exports={[]}
+                    capabilities={createCapabilities()}
                 />,
             );
+            const detail = openReportDetail('JOB-77');
 
-            expect(
-                screen.getByText('Location not recorded'),
-            ).toBeInTheDocument();
-            expect(screen.queryByText(/Base Yard/i)).not.toBeInTheDocument();
-            expect(
-                screen.queryByText(/GPS coordinates verified/i),
-            ).not.toBeInTheDocument();
+            expect(detail).toHaveTextContent('Site check-inNot recorded');
+            expect(detail).toHaveTextContent('John Doe, Site Supervisor');
+            expect(detail).not.toHaveTextContent(/Base Yard/i);
+            expect(detail).not.toHaveTextContent(/GPS coordinates verified/i);
         });
 
-        it('renders "Client Sign-Off: Not recorded" when sign-off metadata is missing', () => {
+        it('says no client sign-off is recorded when sign-off metadata is missing', () => {
             render(
-                <JobReportSignatureCard
-                    signerName={null}
-                    signerRole={null}
-                    signedAt={null}
+                <ReportsSurface
+                    reports={[
+                        reportFor({
+                            signer_name: null,
+                            signer_role: null,
+                            signed_at: null,
+                        }),
+                    ]}
+                    exports={[]}
+                    capabilities={createCapabilities()}
                 />,
             );
 
-            expect(
-                screen.getByText('Client Sign-Off: Not recorded'),
-            ).toBeInTheDocument();
+            expect(openReportDetail('JOB-77')).toHaveTextContent(
+                'No client sign-off recorded.',
+            );
         });
     });
 
@@ -664,8 +697,8 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
         });
     });
 
-    describe('Verification 6: Empty job reports state "No job reports in loaded scope" rather than "All reports verified"', () => {
-        it('renders honest empty states and descriptions in ReportsSurface when reports array is empty', () => {
+    describe('Verification 6: Empty job reports say there are none yet rather than "All reports verified"', () => {
+        it('renders an honest empty state in ReportsSurface when reports array is empty', () => {
             render(
                 <ReportsSurface
                     reports={[]}
@@ -674,32 +707,15 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 />,
             );
 
-            // Empty state heading must state "No job reports in loaded scope"
             expect(
-                screen.getByText('No job reports in loaded scope'),
+                screen.getByText('No completion records yet'),
             ).toBeInTheDocument();
             expect(
                 screen.queryByText(/All field reports verified & signed off/i),
             ).not.toBeInTheDocument();
-
-            // Stat descriptions must be honest about scope
-            expect(
-                screen.getByText('No pending submissions in loaded scope'),
-            ).toBeInTheDocument();
             expect(
                 screen.queryByText(/All submissions up to date/i),
             ).not.toBeInTheDocument();
-
-            expect(
-                screen.getByText('Loaded in current scope'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText(/Logged across active fleet/i),
-            ).not.toBeInTheDocument();
-
-            expect(
-                screen.getByText('Approved by operations review'),
-            ).toBeInTheDocument();
             expect(
                 screen.queryByText(/ready for billing/i),
             ).not.toBeInTheDocument();
@@ -712,7 +728,6 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                     dispatch_job_id: 1099,
                     job: { id: 1099, reference: 'JOB-99', title: 'Test Job' },
                     author: { id: 299, name: 'Operator 99' },
-                    status: { value: 'submitted', label: 'SUBMITTED' },
                     work_summary: 'Work done with photos',
                     remarks: null,
                     started_at: '2026-09-06T08:00:00Z',
@@ -740,11 +755,10 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 />,
             );
 
-            // Must say "1 attachments", NOT "1 verified attachments"
-            expect(screen.getByText('1 attachments')).toBeInTheDocument();
-            expect(
-                screen.queryByText(/verified attachments/i),
-            ).not.toBeInTheDocument();
+            // Files are listed as files, never as "verified attachments"
+            const detail = openReportDetail('JOB-99');
+            expect(detail).toHaveTextContent('Files (1)');
+            expect(detail).not.toHaveTextContent(/verified/i);
         });
     });
 });

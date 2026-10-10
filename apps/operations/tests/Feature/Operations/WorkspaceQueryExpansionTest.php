@@ -10,7 +10,6 @@ use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Workspace\Queries\WorkspaceAssetsQuery;
 use App\Platform\Workspace\Queries\WorkspaceFuelRequestsQuery;
@@ -226,69 +225,47 @@ it('paginates fuel requests beyond 100 records and computes truthful stage count
     expect($anomalyRes->total())->toBe(1);
 });
 
-it('paginates job reports beyond 100 records and isolates statistics accurately', function (): void {
+it('paginates completion records beyond 100 and counts every one', function (): void {
     $manager = User::factory()->create();
     $manager->syncRoles([RoleName::OperationsManager->value]);
 
     $author = User::factory()->create(['name' => 'Reporting Tech One']);
     $author->syncRoles([RoleName::CraneOperator->value]);
 
-    $job = DispatchJob::query()->create([
-        'reference' => 'DSP-2026-999',
-        'client' => 'Test Client',
-        'title' => 'Test Dispatch Job',
-        'site' => 'Site A',
-        'status' => DispatchStatus::Draft,
-        'priority' => DispatchPriority::Routine,
-        'scheduled_start' => now()->addHour(),
-        'scheduled_end' => now()->addHours(4),
-        'created_by' => $manager->id,
-        'version' => 1,
-    ]);
-
-    // Create 105 job reports
+    // One completion record per job, so 105 records need 105 jobs.
     for ($i = 1; $i <= 105; $i++) {
-        $status = match ($i % 4) {
-            0 => JobReportStatus::Draft,
-            1 => JobReportStatus::Submitted,
-            2 => JobReportStatus::Approved,
-            default => JobReportStatus::Rejected,
-        };
+        $job = DispatchJob::query()->create([
+            'reference' => sprintf('DSP-2026-9%03d', $i),
+            'client' => 'Test Client',
+            'title' => 'Test Dispatch Job',
+            'site' => 'Site A',
+            'status' => DispatchStatus::Completed,
+            'priority' => DispatchPriority::Routine,
+            'scheduled_start' => now()->subHours(4),
+            'scheduled_end' => now()->subHour(),
+            'created_by' => $manager->id,
+            'version' => 1,
+        ]);
 
         JobReport::query()->create([
             'dispatch_job_id' => $job->id,
             'author_id' => $author->id,
             'work_summary' => "Completed field inspection stage {$i}",
-            'status' => $status,
-            'submitted_at' => $status === JobReportStatus::Draft ? null : now()->subMinutes(120 - $i),
+            'submitted_at' => now()->subMinutes(120 - $i),
             'created_at' => now()->subMinutes(120 - $i),
         ]);
     }
 
     $query = app(WorkspaceJobReportsQuery::class);
 
-    // Page 1 (25 items)
     $page1 = $query->paginate($manager, ['page' => 1, 'per_page' => 25]);
-    expect($page1->total())->toBe(105);
-    expect($page1->count())->toBe(25);
+    expect($page1->total())->toBe(105)
+        ->and($page1->count())->toBe(25);
 
-    // Page 5 (items 101 to 105)
     $page5 = $query->paginate($manager, ['page' => 5, 'per_page' => 25]);
-    expect($page5->count())->toBe(5);
+    expect($page5->count())->toBe(5)
+        ->and($query->count($manager))->toBe(105);
 
-    // Stats
-    $stats = $query->stats($manager);
-    expect($stats['total'])->toBe(105);
-    expect($stats['draft'])->toBe(26);
-    expect($stats['submitted'])->toBe(27);
-    expect($stats['approved'])->toBe(26);
-    expect($stats['rejected'])->toBe(26);
-
-    // Filter by status
-    $submittedReports = $query->paginate($manager, ['status' => 'submitted']);
-    expect($submittedReports->total())->toBe(27);
-
-    // Search by summary text
     $search = $query->paginate($manager, ['search' => 'stage 42']);
     expect($search->total())->toBe(1);
 });
@@ -315,7 +292,6 @@ it('supports Inertia partial reload for companion props on operations workspace'
         'dispatch_job_id' => $job->id,
         'author_id' => $author->id,
         'work_summary' => 'Partial reload verification report',
-        'status' => JobReportStatus::Submitted,
         'submitted_at' => now(),
     ]);
 
@@ -327,15 +303,15 @@ it('supports Inertia partial reload for companion props on operations workspace'
             'X-Inertia' => 'true',
             'X-Inertia-Version' => $version,
             'X-Inertia-Partial-Component' => 'workspace',
-            'X-Inertia-Partial-Data' => 'jobReports,jobReports_total,jobReports_stats,jobReports_pagination',
+            'X-Inertia-Partial-Data' => 'jobReports,jobReports_total,jobReports_pagination',
         ])
         ->get('/operations?view=reports');
 
     $response->assertOk();
     $page = $response->json();
 
-    expect($page['props'])->toHaveKeys(['jobReports', 'jobReports_total', 'jobReports_stats', 'jobReports_pagination']);
+    expect($page['props'])->toHaveKeys(['jobReports', 'jobReports_total', 'jobReports_pagination'])
+        ->and($page['props'])->not->toHaveKey('jobReports_stats');
     expect($page['props']['jobReports_total'])->toBe(1);
-    expect($page['props']['jobReports_stats']['submitted'])->toBe(1);
     expect($page['props']['jobReports_pagination']['current_page'])->toBe(1);
 });

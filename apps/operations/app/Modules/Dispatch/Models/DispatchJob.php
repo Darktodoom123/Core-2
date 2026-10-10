@@ -162,10 +162,14 @@ class DispatchJob extends Model
         return $this->hasMany(ApprovalRequest::class, 'subject_id')->where('subject_type', $this->getMorphClass());
     }
 
-    /** @return HasMany<JobReport, $this> */
-    public function reports(): HasMany
+    /**
+     * The job's one completion record.
+     *
+     * @return HasOne<JobReport, $this>
+     */
+    public function report(): HasOne
     {
-        return $this->hasMany(JobReport::class);
+        return $this->hasOne(JobReport::class);
     }
 
     /** @return HasMany<DvirInspection, $this> */

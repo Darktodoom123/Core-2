@@ -3,7 +3,6 @@
 namespace App\Platform\Notifications;
 
 use App\Modules\Dispatch\Models\DispatchJob;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
@@ -32,8 +31,7 @@ class DispatchCompletionNotification extends Notification
             'job_report_id' => $this->report?->id,
             'reference' => $this->job->reference,
             'title' => $this->job->title,
-            'report_status' => $this->report?->status instanceof JobReportStatus ? $this->report->status->value : (string) $this->report?->status,
-            'message' => "Dispatch job {$this->job->reference} has been completed/reported.",
+            'message' => "Dispatch job {$this->job->reference} has a completion record.",
         ];
     }
 }

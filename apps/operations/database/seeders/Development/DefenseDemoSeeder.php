@@ -27,7 +27,6 @@ use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Identity\Support\Username;
-use App\Platform\Reporting\Actions\ReviewJobReport;
 use App\Platform\Reporting\Actions\SubmitJobReport;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -45,7 +44,7 @@ use LogicException;
  *
  * Seven Core 1 service requests are driven through the real domain actions, each one stopped at a
  * different stage so the whole lifecycle can be shown live: intake → convert → link assets →
- * activation → field execution (DVIR, HoS, fuel) → job report → supervisory close-out.
+ * activation → field execution (DVIR, HoS, fuel) → completion record → job completed.
  *
  * See Docs/product/defense-demo.md for the walkthrough.
  */
@@ -92,7 +91,7 @@ final class DefenseDemoSeeder extends Seeder
 
                 // Ordered oldest-first so every step happens "in time" for the audit trail.
                 $this->stage7ClosedOut($anchor);
-                $this->stage6AwaitingReportReview($anchor);
+                $this->stage6CompletionRecorded($anchor);
                 $this->stage5WorkingOnSite($anchor);
                 $this->stage4AwaitingOperatorAcceptance($anchor);
                 $this->stage3ReadyToActivate($anchor);
@@ -111,7 +110,7 @@ final class DefenseDemoSeeder extends Seeder
     // Stages (newest at the bottom of the desk queue, oldest closed out)
     // ---------------------------------------------------------------------
 
-    /** Stage 7 — the full reference run, completed and approved five days ago. */
+    /** Stage 7 — the full reference run, completed five days ago. */
     private function stage7ClosedOut(Carbon $anchor): void
     {
         $start = $anchor->copy()->subDays(5)->setTime(7, 0);
@@ -161,7 +160,7 @@ final class DefenseDemoSeeder extends Seeder
 
         $end = $start->copy()->addHours(9);
         $this->at($end->copy()->subMinutes(10));
-        $report = app(SubmitJobReport::class)->execute($operator, [
+        app(SubmitJobReport::class)->execute($operator, [
             'dispatch_job_id' => $job->id,
             'started_at' => $start->copy()->addHour()->toIso8601String(),
             'ended_at' => $end->copy()->subMinutes(15)->toIso8601String(),
@@ -175,16 +174,15 @@ final class DefenseDemoSeeder extends Seeder
             'signer_role' => 'Site Project Engineer',
             'signed_at' => $end->copy()->subMinutes(12)->toIso8601String(),
         ]);
+        $this->at($end->copy()->subMinutes(5));
+        $this->move($job, $operator, DispatchStatus::Completed);
 
         $this->at($end->copy()->addMinutes(5));
         app(CertifyAndCompleteShiftAction::class)->execute($operator, 'I certify that my duty log for this shift is true and correct.', 'Shift closed after panel erection.', $crane->id, $job->id);
-
-        $this->at($end->copy()->addHours(2));
-        app(ReviewJobReport::class)->execute($this->approver, $report, 'approved', 'Signed off by client engineer; meters and fuel reconcile.');
     }
 
-    /** Stage 6 — work finished this morning, job report waiting for the manager's review. */
-    private function stage6AwaitingReportReview(Carbon $anchor): void
+    /** Stage 6 — work finished this morning: the completion record is saved, the job not yet closed. */
+    private function stage6CompletionRecorded(Carbon $anchor): void
     {
         $start = $anchor->copy()->subHours(7);
         $operator = $this->crew['operator.jvillanueva'];

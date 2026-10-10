@@ -182,13 +182,16 @@ export interface JobHistoryDelay {
     reported_at: string;
 }
 
+/** The operator's completion record for a finished job; there is no review. */
 export interface JobHistoryReport {
     id: number;
-    status: 'draft' | 'submitted' | 'approved' | 'rejected';
-    status_label: string;
     work_summary: string;
     remarks: string | null;
-    rejection_reason: string | null;
+    ending_meter_value: number | null;
+    meter_type: string | null;
+    signer_name: string | null;
+    signer_role: string | null;
+    signed_at: string | null;
     submitted_at: string | null;
 }
 
@@ -424,6 +427,8 @@ export interface RentalHandoverCommandPayload {
 
 export interface JobReportCommandPayload {
     dispatch_job_id: number;
+    /** When the operator saved this version; a later-arriving older version is not applied. */
+    recorded_at?: string;
     work_summary: string;
     remarks?: string | null;
     started_at?: string | null;

@@ -21,6 +21,7 @@ import type {
     DispatchDetailPageProps,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+import { CompletionRecordPanel } from './completion-record-panel';
 import { CurrentAssignments } from './current-assignments';
 
 export function FieldExecutionWorkspace({
@@ -81,6 +82,14 @@ export function FieldExecutionWorkspace({
                         className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
                     >
                         Evidence
+                    </a>
+                )}
+                {execution.completion_record && (
+                    <a
+                        href="#completion-record"
+                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                    >
+                        Completion record
                     </a>
                 )}
                 {execution.delays && execution.delays.length > 0 && (
@@ -312,6 +321,10 @@ export function FieldExecutionWorkspace({
                 </aside>
 
                 <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
+                    <CompletionRecordPanel
+                        record={execution.completion_record}
+                        finished={execution.status.value === 'completed'}
+                    />
                     <ReportedDelays delays={execution.delays} />
                     <SiteEvidence execution={execution} />
                     <ExecutionActivity activity={execution.activity} />

@@ -164,7 +164,7 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
     - `GET /api/v1/dispatch-jobs` returns live jobs only; `?scope=history` returns the operator's finished jobs from the last 30 days (`?days=` up to 90), newest first, paginated.
     - A job is in an operator's history only if they were still assigned when it finished. Declined jobs and jobs they were reassigned off are excluded.
     - Dispatch shows **Needs Response · Active · History**. Home, the Dispatch badge and location sharing use live jobs only; the unit's position is never sent against a finished job.
-    - Opening a finished job (`GET /api/v1/dispatch-jobs/{id}/history`) shows the status steps the server recorded with their times, the job's delays, and the operator's own job report. Steps the server never recorded are left out, not inferred.
+    - Opening a finished job (`GET /api/v1/dispatch-jobs/{id}/history`) shows the status steps the server recorded with their times, the job's delays, and the operator's own completion record (summary, ending meter and sign-off; there is no review status). Steps the server never recorded are left out, not inferred.
     - A finish time is shown only when the server recorded one; otherwise the card shows the scheduled date, labelled as such.
 - **DVIR:** History lists server inspections from the last 30 days. It starts empty, never shows sample records, and marks an inspection saved on the phone as _Saved on this phone_ until the server returns it.
 - **Fuel:** Requests read **Ready to refuel · In progress · Finished**, where finished means `logged`, `rejected` or `withdrawn`.

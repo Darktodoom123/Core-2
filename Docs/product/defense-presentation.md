@@ -1,5 +1,7 @@
 # Defense presentation: BJ walkthrough
 
+> **Historical (2026-10-10).** The defense has taken place. Job report review was later replaced by one completion record per job with no approval; see the [job completion record plan](../plans/job-completion-record-plan.md). Steps below that approve or review a job report describe the system as it was demonstrated.
+
 `DefensePresentationSeeder` prepares one live walkthrough. The Operations Manager (`manager`) turns a Core 1 service request into a dispatch, links BJ (username `operator`) and a crane, and activates it. BJ then completes the job in the field app. The seeder is opt-in and not part of `DatabaseSeeder`. It runs freely in local and testing; on a live server it needs `DEMO_SEED=true` (see [On the live site](#on-the-live-site-hostforge)).
 
 ## What the normal local seed already has

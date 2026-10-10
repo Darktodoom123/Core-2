@@ -108,10 +108,10 @@ Core Transaction 2 delivers the complete operational backbone for heavy equipmen
   - Proactive background suggestions for complete, scheduled jobs with missing resources or blocking resource conflicts, using the authorized dispatch creator and existing quotas.
   - Strict 15-minute expiration countdown, $0.05 cost budget cap, and token telemetry tracking.
   - Human-in-the-loop confirmation modals with explicit plan application notices.
-- **Job Reports & Private Attachments**:
-  - Operator field work summaries, hours logged, and completion sign-offs.
+- **Completion Records & Private Attachments**:
+  - One completion record per job, saved by the crew when they complete it: work summary, ending meter, and site sign-off.
   - Private multi-file upload (up to 10 files, 15 MiB per file) with SHA-256 cryptographic checksums and signed download links.
-  - Managerial approval, rejection workflows, and resubmission tracking.
+  - No approval step: the record is evidence on the job, shown on the dispatch page and in the Completion records list.
 - **Notification Center & Asynchronous Data Exports**:
   - Multi-category event routing (`dispatch.*`, `safety.*`, `fuel.*`, `system.*`) with WCAG AA compliant visual tones.
   - Asynchronous background worker export for CSV and PDF formats across Dispatches, Reports, Assets, Fuel, Maintenance, and Audit logs.

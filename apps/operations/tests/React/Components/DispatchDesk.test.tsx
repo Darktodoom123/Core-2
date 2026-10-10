@@ -46,7 +46,7 @@ function capabilities(
             max_count: 1,
             accepted_mime_types: [],
         },
-        review_job_report: false,
+        view_asset_reports: false,
         export_reports: false,
         manage_notifications: false,
         view_archive: false,

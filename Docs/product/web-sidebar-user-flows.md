@@ -43,7 +43,7 @@ The table reflects the two office roles, not custom permissions. Operators have 
 | Dispatch workspace | ✓ | ✓ | Office dispatch desk. |
 | Fleet & Equipment | ✓ | ✓ | Asset list (map on request) and detail, scoped by permissions. |
 | Fuel Management | ✓ | ✓ | Office review of requests that Operators submit and record in the field app. |
-| Job reports | — | ✓ | Manager reviews (approves or sends back) reports that Operators file in the field app. Administrators have no Job reports item and cannot file, edit, or review reports (`JobReportPolicy`). |
+| Completion records | — | ✓ | Manager reads the one completion record per job that Operators save in the field app when they complete it; there is no approval. Administrators have no Completion records item and cannot file records (`JobReportPolicy`). |
 | Archived dispatches | ✓ | — | Search and inspect archived/cancelled jobs; authorized restore. |
 | GPT AI Advisory | ✓ | — | Recommendation lifecycle, governance telemetry and circuit-breaker controls. |
 | Users & access | ✓ | — | Account management and personnel credentials. |
@@ -59,7 +59,7 @@ The table reflects the two office roles, not custom permissions. Operators have 
 | **Dispatch workspace** → Incoming work / Schedule / In progress / History | Office role reviews Core 1 handoff or direct intake, plans and assigns resources, activates, monitors field work and reviews history. Schedule → Resource coverage handles phases and shifts. | Desk URL preserves its filters, page, selected job and date; detail uses `return_to`. Failed search has an explicit limited-snapshot warning and Retry. See [office dispatch flow](dispatch-workspace.md). |
 | **Fleet & Equipment** → asset list/map → asset detail | Inspect recorded location freshness, DVIR, inspections, maintenance and dispatch readiness; authorized users can record maintenance or release after clearance. | Back to fleet list on narrow screens; search/category live in URL. Missing location is labelled unavailable. A dashboard blocked-unit action does not preselect the asset. |
 | **Fuel Management** → Requests / Fuel logs / Consumption | Pick a row to open the request beside the list; approve, reject (with a note) or verify there as permitted. Inspect anomalies and receipt exceptions. Stage counts cover every request. | **Close request details**, or **Back to results** on a phone. The tab, stage, search, page and open request stay in the URL. Validation errors stay on the form. A dashboard fuel action does not preselect its request. |
-| **Job reports** → report queue → report detail | Operations Manager approves or rejects a submitted report with reason (administrators are refused by `JobReportPolicy`), or exports permitted records. | Back to reports queue on narrow screens; search and status filters remain within the section. Rejected reports retain the reason for resubmission. |
+| **Completion records** → record list → record detail | Operations Manager reads a job's completion record (ending meter, sign-off, files) or exports permitted records from the toolbar. The asset weekly report is a second tab. | **Close record details**, or **Back to results** on a phone. Search, page and the open record stay in the URL. An `exports` link opens Completion records, or the audit trail for administrators. |
 | **Archived dispatches** → archived row | Administrator reviews reference, client, status, cancellation/archive reason and timestamp; restores when permitted. | Remain in archive after action. Search is local to the loaded archive sample; see W2. |
 | **GPT AI Advisory** → recommendation history/detail or governance | Administrator inspects pending, accepted, rejected, stale or failed recommendations; can retry permitted failures and review governance telemetry/circuit breaker. | Stay in governance list/detail. A selected recommendation ID supports deep linking; failed telemetry fetch shows retry before circuit-breaker action. Advice never directly changes dispatch without normal validation. |
 | **Users & access** → Accounts / Personnel credentials | Administrator searches software accounts, creates one of the three interactive roles, changes role or active state, resets password, reviews sign-in activity; credentials are managed in the other tab. | Return to account list or switch tabs. Riggers should appear as workforce personnel profiles, without an account; current candidate/credential paths are partly user-linked (W3). |
@@ -76,7 +76,7 @@ Sign in → **Operation Dashboard** "Needs your attention" list (degraded subsys
 
 ### Operations Manager
 
-Sign in → Dashboard triage → Dispatch intake/schedule/resource coverage → assign → activate → monitor field execution → Fleet/Fuel/Safety decisions → review Job reports and Dispatch History → notifications and sign out. See the [detailed manager flow and audit](operations-manager-web-user-flow.md).
+Sign in → Dashboard triage → Dispatch intake/schedule/resource coverage → assign → activate → monitor field execution → Fleet/Fuel/Safety decisions → check completion records and Dispatch History → notifications and sign out. See the [detailed manager flow and audit](operations-manager-web-user-flow.md).
 
 ### Operator
 

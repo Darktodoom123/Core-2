@@ -11,7 +11,6 @@ use App\Modules\Dispatch\Models\DispatchJobDelay;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use Carbon\CarbonInterface;
 use Database\Seeders\RolePermissionSeeder;
@@ -99,7 +98,6 @@ it('shows the operator what happened on their finished job', function (): void {
     JobReport::query()->create([
         'dispatch_job_id' => $job->id,
         'author_id' => $worker->id,
-        'status' => JobReportStatus::Submitted,
         'work_summary' => 'Set four girders.',
         'submitted_at' => now()->subMinutes(5),
     ]);
@@ -112,7 +110,9 @@ it('shows the operator what happened on their finished job', function (): void {
         ->assertJsonPath('data.delays.0.estimated_minutes', 20)
         ->assertJsonPath('data.delays.0.notes', 'Escort late')
         ->assertJsonPath('data.delays.0.reason_label', 'Escort vehicle late')
+        // Deprecated fields stay for older field-app builds.
         ->assertJsonPath('data.report.status', 'submitted')
+        ->assertJsonPath('data.report.rejection_reason', null)
         ->assertJsonPath('data.report.work_summary', 'Set four girders.');
 
     expect(collect($response->json('data.timeline'))->pluck('status')->all())
@@ -135,7 +135,7 @@ it('only shows steps the server recorded, never filling gaps', function (): void
         ->toBe(['completed']);
 });
 
-it('does not show another author\'s report', function (): void {
+it('shows the job completion record to the crew even when a crew-mate saved it', function (): void {
     $worker = detailOperator();
     $other = detailOperator();
     $job = detailJob($worker, DispatchStatus::Completed);
@@ -143,15 +143,15 @@ it('does not show another author\'s report', function (): void {
     JobReport::query()->create([
         'dispatch_job_id' => $job->id,
         'author_id' => $other->id,
-        'status' => JobReportStatus::Submitted,
-        'work_summary' => 'Not yours.',
+        'work_summary' => 'Saved by the other operator.',
         'submitted_at' => now(),
     ]);
 
+    // One record per job: hiding it would invite a second operator to overwrite it.
     $this->withToken($worker->createToken('m')->plainTextToken)
         ->getJson("/api/v1/dispatch-jobs/{$job->id}/history")
         ->assertOk()
-        ->assertJsonPath('data.report', null);
+        ->assertJsonPath('data.report.work_summary', 'Saved by the other operator.');
 });
 
 it('hides the detail from anyone whose history the job is not in', function (): void {

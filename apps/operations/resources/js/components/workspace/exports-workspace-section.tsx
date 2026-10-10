@@ -35,14 +35,11 @@ export function ExportsSurface({
     exports = [],
     capabilities,
     embedded = false,
-    defaultStatus = '',
 }: {
     exports?: ReportExportViewModel[];
     capabilities: WorkspaceCapabilities;
     /** Compact layout for use inside the reports export dialog. */
     embedded?: boolean;
-    /** Pre-selects the job report status filter on new requests. */
-    defaultStatus?: string;
 }) {
     const [showExportModal, setShowExportModal] = useState(false);
     const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -196,10 +193,7 @@ export function ExportsSurface({
 
             {/* Export Request Modal */}
             {showExportModal && (
-                <RequestExportForm
-                    defaultStatus={defaultStatus}
-                    onDone={() => setShowExportModal(false)}
-                />
+                <RequestExportForm onDone={() => setShowExportModal(false)} />
             )}
 
             {/* Exports Table */}
@@ -419,30 +413,16 @@ const DATE_PRESETS: Array<{
     { label: 'All time', range: () => ({ from: '', to: '' }) },
 ];
 
-function RequestExportForm({
-    onDone,
-    defaultStatus = '',
-}: {
-    onDone: () => void;
-    defaultStatus?: string;
-}) {
+function RequestExportForm({ onDone }: { onDone: () => void }) {
     const form = useForm({
         export_type: 'job_reports',
         format: 'csv',
-        status: defaultStatus,
         date_from: '',
         date_to: '',
     });
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
-        form.transform((data) => {
-            const { status, ...rest } = data;
-
-            return rest.export_type === 'job_reports' && status
-                ? { ...rest, status }
-                : rest;
-        });
         form.post('/operations/reports/exports', {
             preserveScroll: true,
             onSuccess: () => {
@@ -488,7 +468,9 @@ function RequestExportForm({
                             className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm focus:border-brand-strong focus:outline-none"
                             required
                         >
-                            <option value="job_reports">Job Reports</option>
+                            <option value="job_reports">
+                                Completion Records
+                            </option>
                             <option value="dispatches">
                                 Dispatch Lifecycle
                             </option>
@@ -540,36 +522,6 @@ function RequestExportForm({
                         )}
                     </div>
                 </div>
-
-                {form.data.export_type === 'job_reports' && (
-                    <div>
-                        <label
-                            htmlFor="export-status"
-                            className="block text-xs font-semibold text-ink uppercase"
-                        >
-                            Report Status
-                        </label>
-                        <select
-                            id="export-status"
-                            value={form.data.status}
-                            onChange={(e) =>
-                                form.setData('status', e.target.value)
-                            }
-                            className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm focus:border-brand-strong focus:outline-none sm:w-1/2"
-                        >
-                            <option value="">All statuses</option>
-                            <option value="draft">Drafts</option>
-                            <option value="submitted">Pending review</option>
-                            <option value="approved">Approved</option>
-                            <option value="rejected">Needs rework</option>
-                        </select>
-                        {form.errors.status && (
-                            <p className="mt-1 text-xs text-danger">
-                                {form.errors.status}
-                            </p>
-                        )}
-                    </div>
-                )}
 
                 <div
                     className="flex flex-wrap items-center gap-1.5"

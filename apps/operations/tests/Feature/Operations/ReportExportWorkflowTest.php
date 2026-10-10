@@ -64,7 +64,6 @@ function createExportReport(User $author, string $summary, CarbonInterface $crea
         'dispatch_job_id' => $job->id,
         'author_id' => $author->id,
         'work_summary' => $summary,
-        'status' => 'submitted',
     ]);
     $report->forceFill(['created_at' => $createdAt, 'updated_at' => $createdAt])->saveQuietly();
 
@@ -86,27 +85,45 @@ function createQueuedExport(User $user, ReportExportType $type, string $format):
 
 function createExportReportsInBulk(User $author, int $count): void
 {
-    $job = DispatchJob::query()->create([
-        'reference' => 'BULK-'.uniqid(),
-        'client' => 'Export Client',
-        'title' => 'Bulk export job',
-        'site' => 'Export site',
-        'status' => DispatchStatus::Draft,
-        'priority' => DispatchPriority::Routine,
-        'scheduled_start' => now()->addDay(),
-        'scheduled_end' => now()->addDay()->addHour(),
-        'created_by' => $author->id,
-        'version' => 1,
-    ]);
     $timestamp = now()->toDateTimeString();
+    $prefix = 'BULK-'.uniqid().'-';
+    $jobs = [];
+
+    // A job has one completion record, so each row needs its own job.
+    for ($index = 1; $index <= $count; $index++) {
+        $jobs[] = [
+            'reference' => $prefix.$index,
+            'client' => 'Export Client',
+            'title' => 'Bulk export job',
+            'site' => 'Export site',
+            'status' => DispatchStatus::Draft->value,
+            'priority' => DispatchPriority::Routine->value,
+            'scheduled_start' => now()->addDay()->toDateTimeString(),
+            'scheduled_end' => now()->addDay()->addHour()->toDateTimeString(),
+            'created_by' => $author->id,
+            'version' => 1,
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ];
+
+        if (count($jobs) === 500) {
+            DB::table('dispatch_jobs')->insert($jobs);
+            $jobs = [];
+        }
+    }
+
+    if ($jobs !== []) {
+        DB::table('dispatch_jobs')->insert($jobs);
+    }
+
+    $jobIds = DB::table('dispatch_jobs')->where('reference', 'like', $prefix.'%')->orderBy('id')->pluck('id');
     $rows = [];
 
-    for ($index = 1; $index <= $count; $index++) {
+    foreach ($jobIds as $index => $jobId) {
         $rows[] = [
-            'dispatch_job_id' => $job->id,
+            'dispatch_job_id' => $jobId,
             'author_id' => $author->id,
-            'work_summary' => 'Representative export row '.$index,
-            'status' => 'submitted',
+            'work_summary' => 'Representative export row '.($index + 1),
             'created_at' => $timestamp,
             'updated_at' => $timestamp,
         ];
@@ -225,45 +242,24 @@ it('allows authorized manager to request report export and queues generation job
     expect(AuditEvent::query()->where('action', 'report_export.requested')->exists())->toBeTrue();
 });
 
-it('stores the job report status filter and ignores it for other datasets', function (): void {
-    Queue::fake();
-
+it('exports completion record duration, meter, sign-off, and attachment counts', function (): void {
     $manager = createExportUser(RoleName::OperationsManager);
-
-    $this->actingAs($manager)
-        ->post('/operations/reports/exports', ['export_type' => 'job_reports', 'format' => 'csv', 'status' => 'approved'])
-        ->assertRedirect();
-    $this->actingAs($manager)
-        ->post('/operations/reports/exports', ['export_type' => 'dispatches', 'format' => 'csv', 'status' => 'approved'])
-        ->assertRedirect();
-    $this->actingAs($manager)
-        ->post('/operations/reports/exports', ['export_type' => 'job_reports', 'format' => 'csv', 'status' => 'bogus'])
-        ->assertSessionHasErrors('status');
-
-    expect(ReportExport::query()->where('export_type', ReportExportType::JobReports)->sole()->filters)->toBe(['status' => 'approved'])
-        ->and(ReportExport::query()->where('export_type', ReportExportType::Dispatches)->sole()->filters)->toBe([]);
-});
-
-it('exports job report duration, meter, sign-off, and attachment counts filtered by status', function (): void {
-    $manager = createExportUser(RoleName::OperationsManager);
-    $approved = createExportReport($manager, 'Approved lift', now());
-    $approved->forceFill([
-        'status' => 'approved',
+    $recorded = createExportReport($manager, 'Recorded lift', now());
+    $recorded->forceFill([
         'started_at' => now()->subHours(3),
         'ended_at' => now()->subHours(3)->addMinutes(150),
         'ending_meter_value' => 4520,
         'meter_type' => 'engine_hours',
         'signer_name' => 'Engr. Santos',
     ])->saveQuietly();
-    createExportReport($manager, 'Pending lift', now());
 
     $dataset = app(ReportExportCatalog::class)->dataset(ReportExportType::JobReports);
-    $rows = iterator_to_array($dataset->rows($manager, ['status' => 'approved']), false);
+    $rows = iterator_to_array($dataset->rows($manager, []), false);
     $row = array_combine($dataset->headers(), $rows[0]);
 
     expect($rows)->toHaveCount(1)
-        ->and($row['Work Summary'])->toBe('Approved lift')
-        ->and($row['Status'])->toBe('Approved')
+        ->and($dataset->headers())->not->toContain('Status')
+        ->and($row['Work Summary'])->toBe('Recorded lift')
         ->and($row['Duration (Minutes)'])->toBe(150)
         ->and($row['Meter Unit'])->toBe('hrs')
         ->and($row['Client Sign-Off'])->toBe('Engr. Santos')

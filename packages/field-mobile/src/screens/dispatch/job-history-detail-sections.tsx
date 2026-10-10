@@ -103,6 +103,18 @@ export const HistoryDelays: React.FC<{ delays: JobHistoryDelay[] }> = ({
     );
 };
 
+const meterLabel = (report: JobHistoryReport): string | null => {
+    if (report.ending_meter_value === null) {
+        return null;
+    }
+
+    const hours =
+        report.meter_type === 'engine_hours' ||
+        report.meter_type === 'hour_meter';
+
+    return `Ending meter: ${report.ending_meter_value.toLocaleString('en-US')} ${hours ? 'hrs' : 'km'}`;
+};
+
 export const HistoryReport: React.FC<{ report: JobHistoryReport | null }> = ({
     report,
 }) => {
@@ -111,35 +123,25 @@ export const HistoryReport: React.FC<{ report: JobHistoryReport | null }> = ({
 
     if (!report) {
         return (
-            <Section title="YOUR JOB REPORT">
+            <Section title="YOUR COMPLETION RECORD">
                 <Text style={styles.muted}>
-                    You did not submit a job report for this job
+                    You did not save a completion record for this job
                 </Text>
             </Section>
         );
     }
 
-    const isRejected = report.status === 'rejected';
+    const meter = meterLabel(report);
+    const signer = [report.signer_name, report.signer_role]
+        .filter(Boolean)
+        .join(', ');
 
     return (
-        <Section title="YOUR JOB REPORT">
+        <Section title="YOUR COMPLETION RECORD">
             <View style={styles.reportHeader}>
-                <Icon
-                    color={
-                        isRejected
-                            ? theme.warningOrangeText
-                            : theme.textSecondary
-                    }
-                    name={isRejected ? 'alert' : 'file-text'}
-                    size={16}
-                />
-                <Text
-                    style={[
-                        styles.strong,
-                        isRejected && { color: theme.warningOrangeText },
-                    ]}
-                >
-                    {report.status_label}
+                <Icon color={theme.textSecondary} name="file-text" size={16} />
+                <Text style={styles.strong}>
+                    Saved
                     {report.submitted_at
                         ? ` · ${historyTime(report.submitted_at)}`
                         : ''}
@@ -153,11 +155,10 @@ export const HistoryReport: React.FC<{ report: JobHistoryReport | null }> = ({
                     {report.remarks}
                 </Text>
             ) : null}
-            {isRejected && report.rejection_reason ? (
-                <Text style={[styles.body, { color: theme.warningOrangeText }]}>
-                    Returned: {report.rejection_reason}
-                </Text>
-            ) : null}
+            {meter ? <Text style={styles.body}>{meter}</Text> : null}
+            <Text style={styles.muted}>
+                {signer ? `Signed off by ${signer}` : 'No client sign-off'}
+            </Text>
         </Section>
     );
 };

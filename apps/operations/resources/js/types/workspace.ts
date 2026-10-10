@@ -886,6 +886,7 @@ export interface AttachmentViewModel {
     download_url: string;
 }
 
+/** A job's one completion record, saved by the crew when they complete it. */
 export interface JobReportViewModel {
     id: number;
     dispatch_job_id: number;
@@ -898,16 +899,13 @@ export interface JobReportViewModel {
         id: number;
         name: string;
     } | null;
-    status: StatusViewModel<'draft' | 'submitted' | 'approved' | 'rejected'>;
     work_summary: string;
     remarks: string | null;
-    rejection_reason?: string | null;
     ending_meter_value?: number | null;
     meter_type?: string | null;
     latitude?: number | null;
     longitude?: number | null;
     place?: PlaceViewModel | null;
-    resubmitted_count?: number;
     started_at: string | null;
     ended_at: string | null;
     submitted_at: string | null;
@@ -1035,7 +1033,7 @@ export interface WorkspaceCapabilities {
         max_count: number;
         accepted_mime_types: string[];
     };
-    review_job_report: boolean;
+    view_asset_reports: boolean;
     export_reports: boolean;
     manage_notifications: boolean;
     view_archive: boolean;
@@ -1246,14 +1244,6 @@ export interface FuelRequestStatsViewModel {
     receipt_review?: number;
 }
 
-export interface JobReportStatsViewModel {
-    total: number;
-    draft: number;
-    submitted: number;
-    approved: number;
-    rejected: number;
-}
-
 export interface WorkspacePageProps {
     jobs?: DispatchJobViewModel[];
     clients?: ClientViewModel[];
@@ -1277,7 +1267,6 @@ export interface WorkspacePageProps {
     gptSelectedRecommendation?: GptRecommendationViewModel | null;
     jobReports?: JobReportViewModel[];
     jobReports_total?: number;
-    jobReports_stats?: JobReportStatsViewModel;
     jobReports_pagination?: PaginationMeta;
     reportExports?: ReportExportViewModel[];
     notifications?: NotificationViewModel[];
@@ -1455,19 +1444,19 @@ export interface DispatchExecutionLocationViewModel {
     received_at: string | null;
 }
 
-export interface DispatchExecutionReportViewModel {
+/** The crew's completion record for a job, as shown on the dispatch page. */
+export interface DispatchCompletionRecordViewModel {
     id: number;
-    status: StatusViewModel<'submitted' | 'approved' | 'rejected'>;
-    started_at: string | null;
-    ended_at: string | null;
+    author: { id: number; name: string } | null;
     submitted_at: string | null;
     work_summary: string;
     remarks: string | null;
-    coordinates: {
-        latitude: number;
-        longitude: number;
-        place?: PlaceViewModel | null;
-    } | null;
+    ending_meter_value: number | null;
+    meter_type: string | null;
+    signer_name: string | null;
+    signer_role: string | null;
+    signed_at: string | null;
+    attachments_count: number;
 }
 
 export interface DispatchHandoffEvidenceViewModel {
@@ -1545,7 +1534,7 @@ export interface DispatchExecutionViewModel {
         } | null;
         latest_location: DispatchExecutionLocationViewModel | null;
     };
-    reports: DispatchExecutionReportViewModel[];
+    completion_record: DispatchCompletionRecordViewModel | null;
     delays?: DispatchExecutionDelayViewModel[];
     activity: Array<{
         id: string;

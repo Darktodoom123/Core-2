@@ -29,7 +29,7 @@ Final integration evidence must distinguish verified capabilities from gaps:
 - GPT Mini assistance: demonstrate the existing configured dispatch/resource advisory flow, its actual model configuration, and human confirmation. Ordinary fleet, fuel, and report actions must not wait for an AI response. Do not introduce a new AI feature or silently switch models in this UI delivery.
 - Dispatch/resource management: demonstrate an authorized dispatch with actual assigned personnel and equipment; verify links and resource safety checks survive these changes.
 - Mobile and real-time tracking: using the existing mobile application, demonstrate a real assigned-asset location update reaching the web workspace and subsequently displaying delayed/stale state correctly. A seeded marker or manually edited database coordinate does not prove mobile real-time integration.
-- Field service monitoring: demonstrate an actual field report reaching web review with the correct job, author, interval, and evidence, plus the related fuel workflow where supported.
+- Field service monitoring: demonstrate an actual completion record saved from the field app appearing on the dispatch page with the correct job, author, meter, sign-off and evidence, plus the related fuel workflow where supported.
 
 These are integration checks against existing capabilities, not authorization to build missing native/GPT/dispatch features. Record any unavailable device/service or missing capability as a separate capstone gap with evidence. UI delivery may be complete while capstone validation remains incomplete; never label both complete merely because screenshots look correct.
 
@@ -139,6 +139,8 @@ Remove the competing “Review Decision” and “Quick Approve” path in favor
 Sources: `components/workspace/fuel/fuel-surface.tsx`, `fuel-request-card.tsx`, `fuel-log-modal.tsx`, `fuel-variance-badge.tsx`; `app/Modules/Fuel/ViewModels/FuelWorkspaceViewModel.php`, policies, requests, and transition action. Current request payload lacks creation/submission timestamp and per-record actions: these are explicit contract tasks, not guessed UI fields.
 
 ### Job reports
+
+> **Superseded (2026-10-10).** Review, approval, rejection, drafts and resubmission were removed; each job now has one completion record. See the [job completion record plan](../plans/job-completion-record-plan.md). The review-related requirements below are historical.
 
 Primary question: “What work was reported, what evidence supports it, and can I approve it or explain a rejection?” Use counted status filters and the existing queue/detail concept. An authorized reviewer can start at Submitted; other users start at All. Explain an empty Submitted view and provide All, so completed/rejected records remain discoverable.
 
