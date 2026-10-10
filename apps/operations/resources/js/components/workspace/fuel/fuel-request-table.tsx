@@ -1,5 +1,4 @@
 import { AlertTriangle, Fuel, ReceiptText, SearchX } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { Button, EmptyState, Skeleton } from '@/components/ui';
 import {
     Table,
@@ -10,9 +9,10 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
+import { formatWhen } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import type { FuelRequestViewModel, PaginationMeta } from '@/types/workspace';
-import { formatFuelTime, formatLitres, isOpenRequest } from './fuel-helpers';
+import type { FuelRequestViewModel } from '@/types/workspace';
+import { formatLitres, isOpenRequest } from './fuel-helpers';
 
 /** Urgency, deadline and evidence problems, shown under the status. */
 function RowFlags({ request }: { request: FuelRequestViewModel }) {
@@ -46,7 +46,7 @@ function RowFlags({ request }: { request: FuelRequestViewModel }) {
             )}
             {open && request.needed_by && (
                 <span className="text-ink-soft tabular-nums">
-                    Needed by {formatFuelTime(request.needed_by)}
+                    Needed by {formatWhen(request.needed_by)}
                 </span>
             )}
             {anomaly && (
@@ -125,7 +125,7 @@ export function FuelRequestTable({
                                         {request.reference}
                                     </span>
                                     <span className="block text-xs text-ink-soft tabular-nums">
-                                        {formatFuelTime(
+                                        {formatWhen(
                                             request.created_at ??
                                                 request.submitted_at,
                                         )}
@@ -251,66 +251,6 @@ export function FuelListSkeleton() {
                     <Skeleton className="ml-auto h-4 w-20" />
                 </div>
             ))}
-        </div>
-    );
-}
-
-/** "1–25 of 102 requests" with previous and next, or "5 requests" on one page. */
-export function FuelPager({
-    page,
-    shown,
-    pending,
-    onPage,
-    children,
-}: {
-    page: PaginationMeta | undefined;
-    shown: number;
-    pending: boolean;
-    onPage: (page: number) => void;
-    children?: ReactNode;
-}) {
-    const plural = (count: number) =>
-        `${count} request${count === 1 ? '' : 's'}`;
-    const summary = page
-        ? page.last_page > 1
-            ? `${(page.current_page - 1) * page.per_page + 1}–${Math.min(page.current_page * page.per_page, page.total)} of ${page.total} requests`
-            : plural(page.total)
-        : plural(shown);
-
-    return (
-        <div className="flex min-h-row flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-4 py-2 text-xs text-ink-soft sm:px-5 lg:px-7">
-            <span role="status" aria-live="polite">
-                {summary}
-                {children}
-            </span>
-            {page && page.last_page > 1 && (
-                <nav
-                    aria-label="Fuel request pages"
-                    className="flex items-center gap-2"
-                >
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={pending || page.current_page <= 1}
-                        onClick={() => onPage(page.current_page - 1)}
-                    >
-                        Previous page
-                    </Button>
-                    <span className="tabular-nums">
-                        Page {page.current_page} of {page.last_page}
-                    </span>
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={
-                            pending || page.current_page >= page.last_page
-                        }
-                        onClick={() => onPage(page.current_page + 1)}
-                    >
-                        Next page
-                    </Button>
-                </nav>
-            )}
         </div>
     );
 }

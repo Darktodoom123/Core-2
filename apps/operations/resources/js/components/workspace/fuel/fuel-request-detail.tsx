@@ -4,18 +4,13 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
-import { humanize } from '@/lib/formatters';
+import { formatWhen, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
     FuelRequestViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
-import {
-    assetTitle,
-    formatFuelTime,
-    formatLitres,
-    isOpenRequest,
-} from './fuel-helpers';
+import { assetTitle, formatLitres, isOpenRequest } from './fuel-helpers';
 import { FuelLogRecord } from './fuel-log-record';
 import { FuelRequestProgress } from './fuel-request-progress';
 
@@ -347,7 +342,7 @@ export function FuelRequestDetail({
                 </Fact>
                 <Fact label="Requested by">
                     {request.requester.name},{' '}
-                    {formatFuelTime(request.created_at ?? request.submitted_at)}
+                    {formatWhen(request.created_at ?? request.submitted_at)}
                 </Fact>
                 {request.job && (
                     <Fact label="Job">
@@ -356,7 +351,7 @@ export function FuelRequestDetail({
                 )}
                 {request.needed_by && isOpenRequest(request) && (
                     <Fact label="Needed by">
-                        {formatFuelTime(request.needed_by)}
+                        {formatWhen(request.needed_by)}
                     </Fact>
                 )}
                 {hasTank && (
@@ -398,7 +393,7 @@ export function FuelRequestDetail({
                     <p className="font-semibold text-ink">
                         Withdrawn by {request.requester.name}
                         {request.withdrawn_at &&
-                            `, ${formatFuelTime(request.withdrawn_at)}`}
+                            `, ${formatWhen(request.withdrawn_at)}`}
                     </p>
                     <p className="mt-1 text-ink-soft">
                         {request.withdrawal_reason

@@ -105,3 +105,40 @@ export function formatWorkWindow(
         ? `${fromDay}, ${clockTime(from)}–${clockTime(to)}`
         : `${fromDay}, ${clockTime(from)} – ${toDay}, ${clockTime(to)}`;
 }
+
+function dayKey(date: Date): string {
+    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+/**
+ * "Today, 12:40", "Yesterday, 09:15" or "Thu 8 Oct, 12:40"; the year is
+ * added when it is not this year. Never a numeric day and month.
+ */
+export function formatWhen(
+    value: string | null | undefined,
+    now: Date = new Date(),
+): string {
+    if (!value) {
+        return 'Not recorded';
+    }
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return 'Not recorded';
+    }
+
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+
+    const day =
+        dayKey(date) === dayKey(now)
+            ? 'Today'
+            : dayKey(date) === dayKey(yesterday)
+              ? 'Yesterday'
+              : date.getFullYear() === now.getFullYear()
+                ? formatDay(date)
+                : `${formatDay(date)} ${date.getFullYear()}`;
+
+    return `${day}, ${clockTime(date)}`;
+}

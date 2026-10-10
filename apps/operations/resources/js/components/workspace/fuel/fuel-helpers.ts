@@ -1,4 +1,3 @@
-import { clockTime, formatDay } from '@/lib/formatters';
 import type {
     FuelLogViewModel,
     FuelRequestStatsViewModel,
@@ -48,7 +47,7 @@ export interface FuelUrlState {
     status: FuelStatusFilter;
     search: string;
     page: number;
-    requestId: number | null;
+    selectedId: number | null;
 }
 
 const TABS: readonly FuelTab[] = ['requests', 'logs', 'consumption'];
@@ -69,7 +68,7 @@ export function readFuelUrl(href: string): FuelUrlState {
     const status = (params.get('fuel_status') ??
         params.get('status')) as FuelStatusFilter | null;
     const page = Number(params.get('fuel_page') ?? params.get('page'));
-    const requestId = Number(params.get('fuel_request'));
+    const selectedId = Number(params.get('fuel_request'));
 
     return {
         tab: resolvedTab,
@@ -79,8 +78,8 @@ export function readFuelUrl(href: string): FuelUrlState {
                 : defaultFilter(resolvedTab),
         search: params.get('fuel_search') ?? params.get('search') ?? '',
         page: Number.isInteger(page) && page > 1 ? page : 1,
-        requestId:
-            Number.isInteger(requestId) && requestId > 0 ? requestId : null,
+        selectedId:
+            Number.isInteger(selectedId) && selectedId > 0 ? selectedId : null,
     };
 }
 
@@ -96,8 +95,8 @@ export function fuelUrl(state: FuelUrlState, href: string): string {
         ['fuel_page', String(state.page), state.page > 1],
         [
             'fuel_request',
-            String(state.requestId ?? ''),
-            state.requestId !== null,
+            String(state.selectedId ?? ''),
+            state.selectedId !== null,
         ],
     ];
 
@@ -176,43 +175,6 @@ export function assetTitle(request: FuelRequestViewModel): string {
 
 export function isOpenRequest(request: FuelRequestViewModel): boolean {
     return !['logged', 'rejected', 'withdrawn'].includes(request.status.value);
-}
-
-function dayKey(date: Date): string {
-    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-}
-
-/**
- * "Today, 12:40", "Yesterday, 09:15" or "Thu 8 Oct, 12:40"; the year is
- * added when it is not this year. Never a numeric day and month.
- */
-export function formatFuelTime(
-    value: string | null | undefined,
-    now: Date = new Date(),
-): string {
-    if (!value) {
-        return 'Not recorded';
-    }
-
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) {
-        return 'Not recorded';
-    }
-
-    const yesterday = new Date(now);
-    yesterday.setDate(now.getDate() - 1);
-
-    const day =
-        dayKey(date) === dayKey(now)
-            ? 'Today'
-            : dayKey(date) === dayKey(yesterday)
-              ? 'Yesterday'
-              : date.getFullYear() === now.getFullYear()
-                ? formatDay(date)
-                : `${formatDay(date)} ${date.getFullYear()}`;
-
-    return `${day}, ${clockTime(date)}`;
 }
 
 export function formatLitres(value: string | number | null): string {

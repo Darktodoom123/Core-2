@@ -1,7 +1,7 @@
 import { Check, X } from 'lucide-react';
+import { formatWhen } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { FuelRequestViewModel } from '@/types/workspace';
-import { formatFuelTime } from './fuel-helpers';
 
 const STAGES = [
     'Submitted',
@@ -82,7 +82,7 @@ export function FuelRequestProgress({
                             aria-current={
                                 index === current ? 'step' : undefined
                             }
-                            aria-label={`${label}: ${state}${date && (completed || declined) ? `, ${formatFuelTime(date)}` : ''}`}
+                            aria-label={`${label}: ${state}${date && (completed || declined) ? `, ${formatWhen(date)}` : ''}`}
                             className="flex min-w-0 flex-col items-center text-center"
                         >
                             <span

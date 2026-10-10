@@ -13,6 +13,7 @@ import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell'
 import { TrackingStrip } from '@/components/workspace/tracking-strip';
 import { getEcho, reconnectEcho } from '@/echo';
 import { cn } from '@/lib/utils';
+import { resolveRequestedSection } from '@/lib/workspace-section';
 import type {
     RefreshMode,
     RefreshScope,
@@ -532,15 +533,10 @@ export default function Workspace(props: WorkspacePageProps) {
     useEffect(() => {
         const handlePopState = () => {
             const url = new URL(window.location.href);
-            const requested = (url.searchParams.get('view') ||
-                url.searchParams.get('section')) as
-                WorkspaceSection | string | null;
-            const normalized = requested === 'exports' ? 'reports' : requested;
-            const nextSection = props.navigation.some(
-                (item) => item.id === normalized,
-            )
-                ? (normalized as WorkspaceSection)
-                : (props.navigation[0]?.id ?? null);
+            const nextSection = resolveRequestedSection(
+                url.searchParams.get('view') || url.searchParams.get('section'),
+                props.navigation,
+            ) as WorkspaceSection | null;
 
             setSection(nextSection);
 

@@ -7,13 +7,9 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { formatWhen } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import {
-    formatFuelTime,
-    formatLitres,
-    meterReading,
-    receiptState,
-} from './fuel-helpers';
+import { formatLitres, meterReading, receiptState } from './fuel-helpers';
 import type { FuelRecord } from './fuel-helpers';
 
 const RECEIPT_TONES = {
@@ -50,7 +46,7 @@ function RecordButton({
             className="block min-h-11 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
         >
             <span className="block text-sm text-ink tabular-nums">
-                {formatFuelTime(record.log.recorded_at)}
+                {formatWhen(record.log.recorded_at)}
             </span>
             <span className="block font-mono text-xs text-ink-soft">
                 {record.request.reference}

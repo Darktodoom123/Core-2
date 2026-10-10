@@ -4,6 +4,7 @@ import { ChevronLeft, Search } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui';
 import { FilterBar } from '@/components/ui/surface';
+import { ListPager } from '@/components/workspace/list-pager';
 import { cn } from '@/lib/utils';
 import type {
     FuelRequestStatsViewModel,
@@ -29,7 +30,6 @@ import type { FuelReviewDecision } from './fuel-request-detail';
 import {
     FuelEmptyState,
     FuelListSkeleton,
-    FuelPager,
     FuelRequestTable,
 } from './fuel-request-table';
 import type { FuelEmptyCause } from './fuel-request-table';
@@ -65,13 +65,13 @@ export function FuelSurface({
     const query = useFuelQuery();
     const { state } = query;
     const [pendingActionId, setPendingActionId] = useState<string | null>(null);
-    const [mobileDetail, setMobileDetail] = useState(state.requestId !== null);
+    const [mobileDetail, setMobileDetail] = useState(state.selectedId !== null);
     const detailRef = useRef<HTMLDivElement>(null);
 
     const counts = fuelCounts(stats, requests);
     const records = fuelRecords(requests);
     const selected =
-        requests.find((request) => request.id === state.requestId) ?? null;
+        requests.find((request) => request.id === state.selectedId) ?? null;
     const tab = TABS.find((item) => item.value === state.tab) ?? TABS[0];
     const filtered =
         state.status !== defaultFilter(state.tab) || state.search.trim() !== '';
@@ -253,7 +253,9 @@ export function FuelSurface({
                 >
                     {list}
                     {rows > 0 && (
-                        <FuelPager
+                        <ListPager
+                            noun={['request', 'requests']}
+                            label="Fuel request pages"
                             page={pagination}
                             shown={requests.length}
                             pending={query.pending}

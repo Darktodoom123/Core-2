@@ -1,111 +1,38 @@
-import { router } from '@inertiajs/react';
-import { useEffect, useRef, useState } from 'react';
+import { useServerListQuery } from '@/components/workspace/use-server-list-query';
 import {
     defaultFilter,
     FUEL_PROPS,
     fuelUrl,
     readFuelUrl,
 } from './fuel-helpers';
-import type { FuelStatusFilter, FuelTab, FuelUrlState } from './fuel-helpers';
-
-const SEARCH_DELAY_MS = 350;
-
-function currentHref(): string {
-    return typeof window === 'undefined'
-        ? 'http://localhost/'
-        : window.location.href;
-}
+import type { FuelStatusFilter, FuelTab } from './fuel-helpers';
 
 /**
  * The fuel view lives in the URL (tab, stage, search, page and the open
- * request), so a reload or a shared link shows the same list. Stage, search
- * and page are applied by the server, so counts and totals cover every
- * request; opening a request only rewrites the URL.
+ * request). Stage, search and page are applied by the server, so counts and
+ * totals cover every request.
  */
 export function useFuelQuery() {
-    const [state, setState] = useState<FuelUrlState>(() =>
-        readFuelUrl(currentHref()),
-    );
-    const [searchDraft, setSearchDraft] = useState(state.search);
-    const [pending, setPending] = useState(false);
-    const stateRef = useRef(state);
-    const searchTimer = useRef<number | undefined>(undefined);
-
-    const load = (next: FuelUrlState) => {
-        window.clearTimeout(searchTimer.current);
-        stateRef.current = next;
-        setState(next);
-        setSearchDraft(next.search);
-        router.get(
-            fuelUrl(next, currentHref()),
-            {},
-            {
-                only: FUEL_PROPS,
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-                onStart: () => setPending(true),
-                onFinish: () => setPending(false),
-            },
-        );
-    };
-
-    useEffect(() => () => window.clearTimeout(searchTimer.current), []);
-
-    // Search once typing stops; the server matches across every request.
-    const changeSearch = (value: string) => {
-        setSearchDraft(value);
-        window.clearTimeout(searchTimer.current);
-        searchTimer.current = window.setTimeout(() => {
-            if (value.trim() !== stateRef.current.search.trim()) {
-                load({
-                    ...stateRef.current,
-                    search: value,
-                    page: 1,
-                    requestId: null,
-                });
-            }
-        }, SEARCH_DELAY_MS);
-    };
-
-    // A client-side replace keeps Inertia's page URL in step, so a live
-    // refresh (which restores that URL) keeps the open request.
-    const selectRequest = (requestId: number | null) => {
-        const next = { ...stateRef.current, requestId };
-        stateRef.current = next;
-        setState(next);
-        router.replace({
-            url: fuelUrl(next, currentHref()),
-            preserveScroll: true,
-            preserveState: true,
-        });
-    };
+    const list = useServerListQuery({
+        read: readFuelUrl,
+        write: fuelUrl,
+        props: FUEL_PROPS,
+    });
 
     return {
-        state,
-        searchDraft,
-        pending,
-        changeSearch,
-        selectRequest,
-        setStatus: (status: FuelStatusFilter) =>
-            load({ ...stateRef.current, status, page: 1, requestId: null }),
+        state: list.state,
+        searchDraft: list.searchDraft,
+        pending: list.pending,
+        changeSearch: list.changeSearch,
+        selectRequest: list.select,
+        setPage: list.setPage,
+        setStatus: (status: FuelStatusFilter) => list.update({ status }),
         setTab: (tab: FuelTab, status: FuelStatusFilter = defaultFilter(tab)) =>
-            load({
-                ...stateRef.current,
-                tab,
-                status,
-                page: 1,
-                requestId: null,
-            }),
-        setPage: (page: number) =>
-            load({ ...stateRef.current, page, requestId: null }),
+            list.update({ tab, status }),
         clearFilters: () =>
-            load({
-                ...stateRef.current,
-                status: defaultFilter(stateRef.current.tab),
+            list.update({
+                status: defaultFilter(list.current().tab),
                 search: '',
-                page: 1,
-                requestId: null,
             }),
     };
 }

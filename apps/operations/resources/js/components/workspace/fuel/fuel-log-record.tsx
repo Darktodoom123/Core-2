@@ -1,14 +1,10 @@
 import { AlertTriangle, CheckCircle2, ExternalLink, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui';
+import { formatWhen } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { FuelLogViewModel } from '@/types/workspace';
-import {
-    formatFuelTime,
-    formatLitres,
-    formatPeso,
-    meterReading,
-} from './fuel-helpers';
+import { formatLitres, formatPeso, meterReading } from './fuel-helpers';
 import { FuelVarianceBadge } from './fuel-variance-badge';
 
 function ReceiptViewer({
@@ -143,7 +139,7 @@ export function FuelLogRecord({
                 <Row label="Station" value={log.fuel_station || 'On-site'} />
                 <Row
                     label="Logged"
-                    value={`${formatFuelTime(log.recorded_at)}${log.recorded_by ? ` by ${log.recorded_by.name}` : ''}`}
+                    value={`${formatWhen(log.recorded_at)}${log.recorded_by ? ` by ${log.recorded_by.name}` : ''}`}
                 />
             </dl>
 
@@ -237,8 +233,7 @@ export function FuelLogRecord({
                     ) : (
                         log.receipt_reviewed_at && (
                             <p className="text-ink-soft">
-                                Reviewed{' '}
-                                {formatFuelTime(log.receipt_reviewed_at)}
+                                Reviewed {formatWhen(log.receipt_reviewed_at)}
                                 {log.receipt_review_note
                                     ? `: ${log.receipt_review_note}`
                                     : ''}
