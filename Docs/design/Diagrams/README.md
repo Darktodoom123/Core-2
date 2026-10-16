@@ -28,7 +28,7 @@ not independently define product behavior, architecture, or database structure.
 
 The authoritative system description is
 [Architecture.md](../../architecture/Architecture.md). Product behavior is governed by
-[prd.md](../../product/prd.md) and [business_rules.md](../../product/business_rules.md). The
+the [SRS](../../srs/README.md). The
 5 core operational modules and inbound Service/Rental business flows are defined in [modules.md](../../architecture/modules.md).
 
 ## Module and UI/UX map

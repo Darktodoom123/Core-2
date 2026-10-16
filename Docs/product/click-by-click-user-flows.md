@@ -4,7 +4,7 @@ Last reviewed: 2026-10-09.
 
 This guide shows what each role clicks in the current app, one step at a time. Button names in **bold** are the labels in the code. The Operations Manager works in the **web workspace**. The Operator works mainly in the **native field app** (`packages/field-mobile`).
 
-These flows were written from the source code, not from a recorded browser or device session. A button appears only when the user has permission and the record is in the right state. The server checks every action again. For system rules, audit findings and return paths, see the [Operations Manager web flow](operations-manager-web-user-flow.md), the [sidebar flows](web-sidebar-user-flows.md) and [all-role user flows](userflow.md).
+These flows were written from the source code, not from a recorded browser or device session. A button appears only when the user has permission and the record is in the right state. The server checks every action again. For system rules, audit findings and return paths, see the [Operations Manager web flow](operations-manager-web-user-flow.md) and the [sidebar flows](web-sidebar-user-flows.md). Rules are in the [SRS](../srs/README.md).
 
 ## How the two roles work together
 

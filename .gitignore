@@ -109,6 +109,8 @@ Desktop.ini
 !/Docs/references/**
 !/Docs/runbooks/
 !/Docs/runbooks/**
+!/Docs/srs/
+!/Docs/srs/**
 
 # Keep historical and mixed-status planning material workspace-local.
 /Docs/archive/

@@ -71,7 +71,7 @@ Rental, and Project Management and is not built by this project. Only the Core
 2 receiving adapter and downstream delivery/dispatch handoffs are Core 2
 roadmap work; Core 1 commercial screens, contracts, payments, billing, and
 invoicing are outside scope. See [Core 1 involvement in Core 2](../README.md)
-and [Alibaton Business Context and CT2 Scope](../product/alibaton-business-scope.md).
+and [SRS overview](../srs/overview.md).
 
 ## Phase 0 — Baseline decisions
 

@@ -172,4 +172,4 @@ The standard Operations Manager role can work across dispatch, assignments, asse
 - [Dashboard actions](../../apps/operations/resources/js/components/dashboards/manager/manager-action-queue.tsx), [fleet selection](../../apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx), [fuel selection](../../apps/operations/resources/js/components/workspace/fuel/fuel-surface.tsx), and [notification destinations](../../apps/operations/resources/js/components/workspace/notification-center-popover.tsx)
 - [Dispatch desk](../../apps/operations/resources/js/components/workspace/dispatch-desk/dispatch-desk.tsx), [dispatch search recovery](../../apps/operations/resources/js/components/workspace/dispatch-desk/use-dispatch-search.ts), and [detail return path](../../apps/operations/resources/js/pages/dispatch-detail.tsx)
 - [Office dispatch workspace](dispatch-workspace.md) and [resource coverage](dispatch-project-planning.md)
-- [Existing all-role flows](userflow.md) and [SOS runbook](../runbooks/field-emergency-sos.md)
+- [Requirements (SRS)](../srs/README.md) and [SOS runbook](../runbooks/field-emergency-sos.md)

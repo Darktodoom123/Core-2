@@ -1,6 +1,6 @@
 # Core-2 Documentation
 
-Last reviewed: 2026-09-25.
+Last reviewed: 2026-10-16.
 
 Core-2 is organized as an isolated two-service monorepo:
 - `apps/operations/`: Operations Monolith & BFF (Laravel 13, Inertia 3, React 19, Vite 8, Tailwind CSS v4, Pest 4) with dedicated queue workers (`operational`, `ai`, `reports`, `emergency`).
@@ -14,7 +14,7 @@ Core-2 is organized as an isolated two-service monorepo:
 ## 🗂️ Documentation Landscape & Git Tracking Policy
 
 Per the repository's `.gitignore` policy:
-- **Tracked in Git**: `Docs/README.md`, the active documentation under `Docs/product/`, `Docs/architecture/`, `Docs/prds/`, `Docs/design/`, `Docs/microservice/`, `Docs/runbooks/`, and `Docs/references/`, plus the active plans listed below.
+- **Tracked in Git**: `Docs/README.md`, the requirements under `Docs/srs/`, the active documentation under `Docs/product/`, `Docs/architecture/`, `Docs/prds/`, `Docs/design/`, `Docs/microservice/`, `Docs/runbooks/`, and `Docs/references/`, plus the active plans listed below.
 - **Workspace-Local Documentation**: `Docs/archive/`, superseded plans such as `Docs/plans/microservices-migration.md`, and `Docs/AGENTS.md` remain local to the development workspace.
 
 Implementation, manifests, lockfiles, migrations, and passing tests show actual behavior; product documents show intended behavior. Surface material contradictions rather than inventing requirements.
@@ -49,25 +49,34 @@ Technical specifications describing backend patterns, database models, API contr
 | [hr-workforce-integration.md](architecture/hr-workforce-integration.md) | Boundary between enterprise Core HR / Workforce Management and Core-2 Operations. |
 | [ADR-DISPATCH-BACKEND-V2-DOMAIN-CONTRACT.md](architecture/ADR-DISPATCH-BACKEND-V2-DOMAIN-CONTRACT.md) | Architectural Decision Record for Dispatch V2 domain commands, idempotency keys, and audit lineages. |
 
-### 2. Product Requirements & Business Rules (`Docs/product/`)
+### 2. Software Requirements Specification (`Docs/srs/`) — start here
 
-Authoritative product specifications defining commercial boundaries, business rules, and user experiences:
+**The single source of truth for what Core-2 must do.** Every requirement and business rule is written once, with a stable ID and an Implemented / Partial / Planned status checked against the code. Other documents link to it instead of restating rules.
 
 | Document | Purpose & Scope |
 | :--- | :--- |
-| [prd.md](product/prd.md) | Master Product Requirements Document for Core Transaction 2. |
-| [alibaton-business-scope.md](product/alibaton-business-scope.md) | Alibaton commercial business scope, heavy lifting context, and Core 1 vs. Core 2 boundaries. |
-| [business_rules.md](product/business_rules.md) | Statutory DOLE 10h fatigue rules, DVIR safety lockouts, monotonic fuel meters, and demurrage billing. |
-| [features.md](product/features.md) | Functional feature breakdown across all 5 operational modules. |
-| [requirements.md](product/requirements.md) | Detailed functional and non-functional requirements. |
-| [dispatch-workspace.md](product/dispatch-workspace.md) | Live web dispatch operations workspace specification and user flows. |
-| [dispatch-project-planning.md](product/dispatch-project-planning.md) | Multi-phase long-term project planning, phase allocations, and shift rostering. |
-| [core-hr-workforce-boundary.md](product/core-hr-workforce-boundary.md) | Upstream HR employee master vs. Core-2 operational personnel profiles and credentials. |
-| [userflow.md](product/userflow.md) | End-to-end user journey flows across System Administrator, Operations Manager, and Operator roles. |
-| [operations-manager-web-user-flow.md](product/operations-manager-web-user-flow.md) | Current Operations Manager journey across the complete web workspace, with section map, dispatch path, and permission boundaries. |
-| [defense-presentation.md](product/defense-presentation.md) | Opt-in seeder and live script for the defense: Core 1 request → dispatch → BJ completes on the field app, with Core 3 inspections and Core 4 documents. |
+| [srs/README.md](srs/README.md) | How to read and change the SRS, ID scheme, status legend, contents. |
+| [srs/overview.md](srs/overview.md) | Purpose, scope, the five modules, Core 1/3/4/HR/WFM boundaries, roles, constraints, glossary. |
+| [srs/m1-dispatch.md](srs/m1-dispatch.md) … [srs/m5-fuel.md](srs/m5-fuel.md) | One file per module: Dispatch, Assignment (with HoS), Fleet (with DVIR), Crane & Equipment, Fuel. |
+| [srs/shared-services.md](srs/shared-services.md) | Identity, tracking, SOS, AI, completion records, attachments, notifications, exports, audit, Rental flow. |
+| [srs/interfaces.md](srs/interfaces.md) | Web, mobile API, Tracking service, upstream systems, third-party providers. |
+| [srs/non-functional.md](srs/non-functional.md) | Security, rate limits, reliability, offline, performance, retention, accessibility. |
+| [srs/open-issues.md](srs/open-issues.md) | Contradictions and unbuilt claims found during consolidation, awaiting decisions. |
+
+The former `product/prd.md`, `requirements.md`, `features.md`, `business_rules.md`, `alibaton-business-scope.md`, `core-hr-workforce-boundary.md` and `userflow.md` were merged into the SRS on 2026-10-16 and moved to `Docs/archive/requirements-2026-10/`.
+
+### 2a. Screen Behaviour & User Flows (`Docs/product/`)
+
+How the screens and journeys work. Rules come from the SRS; these documents describe the interface.
+
+| Document | Purpose & Scope |
+| :--- | :--- |
+| [dispatch-workspace.md](product/dispatch-workspace.md) | Office dispatch desk behaviour: incoming work, schedule, in progress, history, people & assets, AI panel. |
+| [dispatch-project-planning.md](product/dispatch-project-planning.md) | Resource coverage screens, demo seeder and local preview steps. |
+| [operations-manager-web-user-flow.md](product/operations-manager-web-user-flow.md) | Operations Manager journey across the web workspace, with audit findings A1–A5. |
 | [click-by-click-user-flows.md](product/click-by-click-user-flows.md) | Step-by-step clicks for the Operations Manager (web) and Operator (mobile), using the app's button labels. |
-| [web-sidebar-user-flows.md](product/web-sidebar-user-flows.md) | Whole routed web sidebar for Administrator, Manager, and Operator, with cross-role audit findings. |
+| [web-sidebar-user-flows.md](product/web-sidebar-user-flows.md) | Whole routed web sidebar for Administrator and Manager, with cross-role audit findings. |
+| [defense-presentation.md](product/defense-presentation.md) / [defense-demo.md](product/defense-demo.md) | Opt-in seeders and scripts used for the capstone defense (historical; the defense is complete). |
 
 ### 3. Native Field Mobile Client (`Docs/prds/`)
 

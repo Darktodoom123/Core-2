@@ -5,7 +5,7 @@
 
 This document provides Level 0 (Context Diagram), Level 1 (Modular System DFD), and Level 2 (Detailed Workflow DFDs) data flow diagrams for **Core Transaction 2**. It visualizes how Core 1 sends service and rental handoffs into Core 2, how external entities interact with Core 2 processes, and how transformed data flows reach relational data stores.
 
-For authoritative system definitions, consult [Architecture.md](../../architecture/Architecture.md), [modules.md](../../architecture/modules.md), [business_rules.md](../../product/business_rules.md), and [database.md](../../architecture/database.md).
+For authoritative system definitions, consult [Architecture.md](../../architecture/Architecture.md), [modules.md](../../architecture/modules.md), [SRS](../../srs/README.md), and [database.md](../../architecture/database.md).
 
 ---
 

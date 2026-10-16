@@ -10,7 +10,7 @@
 
 Use Alibaton's public website when preparing equipment examples, choosing relevant construction imagery, and aligning Core-2 with the company's identity. The website presents rental, sales, lifting support, fit-out, and waterproofing activities. [Source: company profile](https://alibaton.com.ph/about/).
 
-Core-2's existing product documents remain authoritative for operational scope. In this workspace, consult `Docs/product/alibaton-business-scope.md` and `Docs/design/Design.md`; these local documents may be absent from a fresh checkout because they are Git-ignored. Core 1 owns commercial and customer transactions; Core-2 processes their operational handoffs. Public quotation and marketing flows do not establish new Core-2 requirements.
+Core-2's existing product documents remain authoritative for operational scope. In this workspace, consult `Docs/srs/overview.md` and `Docs/design/Design.md`. Core 1 owns commercial and customer transactions; Core-2 processes their operational handoffs. Public quotation and marketing flows do not establish new Core-2 requirements.
 
 ## Source map
 

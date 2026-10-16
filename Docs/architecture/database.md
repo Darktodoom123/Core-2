@@ -33,7 +33,7 @@ dropped by `2026_09_25_130000_remove_sales_module.php`, which also converted
 existing sale-sourced dispatches to direct (manual) dispatches. Core 1 itself is outside this repository's scope. The
 Core 2 receiving adapter and delivery handoffs remain unfinished; commercial
 contracts, customer-facing screens, payments, billing, and invoicing remain
-owned by Core 1. See [Alibaton Business Context and CT2 Scope](../product/alibaton-business-scope.md) and
+owned by Core 1. See [SRS overview](../srs/overview.md) and
 [Modular Monolith](./modular-monolith.md).
 
 ### 5 Main Operational Business Modules

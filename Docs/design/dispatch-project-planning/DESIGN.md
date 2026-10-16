@@ -70,7 +70,7 @@ components:
 
 Project plans extends the incumbent Dispatch workspace with an information-rich timeline and focused review surfaces. It retains Instrument Sans, `#FFBF00` gold emphasis, neutral surfaces, and the existing UI primitives. This is a scoped implementation record; [the shared design authority](../Design.md) remains authoritative and unchanged by this document.
 
-The implementation follows the [project planning product specification](../../product/dispatch-project-planning.md) and [workforce boundary](../../product/core-hr-workforce-boundary.md). Runn and Rentman informed functional patterns, not an exact visual comparison or replacement identity. Core 1 project ownership and Workforce Management corporate rosters remain outside this surface.
+The implementation follows the [project planning product specification](../../product/dispatch-project-planning.md) and [workforce boundary](../../srs/interfaces.md). Runn and Rentman informed functional patterns, not an exact visual comparison or replacement identity. Core 1 project ownership and Workforce Management corporate rosters remain outside this surface.
 
 **Key Characteristics:**
 

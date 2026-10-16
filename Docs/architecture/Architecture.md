@@ -45,7 +45,7 @@ Core 2; Core 2 does not receive or fulfill sale handoffs. Rental currently
 exposes a partial backend/API operational flow slice. Core 1 itself is outside this
 repository's implementation scope. The authenticated Core 2 receiving adapter
 and delivery handoffs remain unfinished; Core 1 commercial UI, contracts,
-payments, billing, and invoicing are not Core 2 deliverables. See [Alibaton Business Context and CT2 Scope](../product/alibaton-business-scope.md) and
+payments, billing, and invoicing are not Core 2 deliverables. See [SRS overview](../srs/overview.md) and
 [Modular Monolith](./modular-monolith.md).
 
 ### Core HR and Workforce Management boundary

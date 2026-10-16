@@ -19,7 +19,7 @@ The platform strictly serves **3 User Roles**:
 
 *(Crews are staffed by Operators only; Core-2 has no Rigger role or rigger crew slot.)*
 
-See the [Alibaton business context and CT2 capstone scope](Docs/product/alibaton-business-scope.md) for the commercial transaction boundary.
+See the [SRS overview](Docs/srs/overview.md) for the commercial transaction boundary.
 
 ---
 

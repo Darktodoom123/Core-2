@@ -10,7 +10,7 @@ Project plans URL remains compatible. See [the office workflow](dispatch-workspa
 
 Core 1 remains the project owner. A Core 2 plan records the Core 1 project reference, client, and site for operational planning; creating this record does not create or update a Core 1 commercial project.
 
-Workforce Management owns corporate rosters, rotations, and leave. Core 2 assigns eligible personnel to shifts using currently recorded account status, personnel availability, qualifications, and dispatch commitments. The upstream roster synchronization described in [the workforce boundary](core-hr-workforce-boundary.md) and [integration contract](../architecture/hr-workforce-integration.md) is not implemented by this feature. Crew candidates are Operators from the application's user-linked personnel model.
+Workforce Management owns corporate rosters, rotations, and leave. Core 2 assigns eligible personnel to shifts using currently recorded account status, personnel availability, qualifications, and dispatch commitments. The upstream roster synchronization described in [the workforce boundary](../srs/interfaces.md) and [integration contract](../architecture/hr-workforce-integration.md) is not implemented by this feature. Crew candidates are Operators from the application's user-linked personnel model.
 
 ## Coordinator workflow
 
