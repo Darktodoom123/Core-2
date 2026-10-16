@@ -144,31 +144,6 @@ export interface DispatchSourceViewModel {
     operator_context?: string | null;
 }
 
-export interface UnlinkedHandoffItem {
-    id: number;
-    source_type: 'service' | 'rental';
-    source_label: string;
-    reference: string;
-    client: {
-        id: number;
-        code: string;
-        company_name: string;
-    };
-    title: string;
-    location: string | null;
-    scheduled_date?: string | null;
-    start_date?: string | null;
-    end_date?: string | null;
-    fulfillment_mode?: 'delivery' | 'pickup' | null;
-    requirements?: string[];
-    rental_items?: RentalItemContext[];
-    dispatch_job_id: number | null;
-    matched_draft_job_id?: number | null;
-    matched_draft_reference?: string | null;
-    match_reason?: string | null;
-    reconciliation_status: 'unlinked' | 'matching_draft_found' | 'linked';
-}
-
 export interface DispatchJobViewModel {
     id: number;
     reference: string;

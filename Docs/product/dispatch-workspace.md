@@ -11,9 +11,8 @@ Creating a local coverage record does not create or synchronize a Core 1 project
 1. **Incoming work:** job orders (Core 1 Job Order Registration) and delivery
    rentals (Core 1 Rental Management) wait in a server-paginated list, sorted
    emergencies first, then by requested date, and filterable by type. Opening
-   one shows its Core 1 details read-only, the fleet unit it needs with an
-   operator, and an automatic duplicate hint when a manual draft exists for
-   the same client. **Create dispatch** assigns the reference on the server
+   one shows its Core 1 details read-only and the fleet unit it needs with an
+   operator. **Create dispatch** assigns the reference on the server
    (`DSP-SRV-…` for job orders, `REN-DSP-{id}` for rentals), sends times with
    the browser's offset, and opens
    the Schedule on that day with the new dispatch selected for crew and
@@ -179,8 +178,7 @@ and preparation controls are omitted from this active view.
 
 The initial workspace snapshot still loads at most 100 jobs, prioritizing active
 and preparation work. The paginated desk search removes that limit for finding
-and browsing jobs. Possible matching drafts in reconciliation are identified
-from the loaded job snapshot, so a match outside that snapshot may not be shown.
+and browsing jobs.
 People & assets commitments combine the initial snapshot and the current search
 page and do not
 include Core 1 reservations unless they exist in Core 2's records. Core 1

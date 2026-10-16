@@ -1,5 +1,4 @@
 import type {
-    DispatchJobViewModel,
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
 } from '@/types/workspace';
@@ -46,37 +45,6 @@ export function isIncomingQueuePage(
         Number.isInteger(page.current_page) &&
         Number.isInteger(page.last_page) &&
         Number.isInteger(page.per_page)
-    );
-}
-
-/**
- * A manual draft for the same client may already cover this order.
- * Client-name similarity only flags a possible match; the dispatcher decides.
- */
-export function findPossibleDuplicate(
-    clientName: string,
-    jobs: DispatchJobViewModel[],
-): DispatchJobViewModel | null {
-    const client = clientName.trim().toLowerCase();
-
-    if (client === '') {
-        return null;
-    }
-
-    return (
-        jobs.find((job) => {
-            const isManual =
-                job.source === null ||
-                job.source.type === 'manual' ||
-                job.source.type === 'direct';
-            const jobClient = job.client.trim().toLowerCase();
-
-            return (
-                isManual &&
-                jobClient !== '' &&
-                (jobClient.includes(client) || client.includes(jobClient))
-            );
-        }) ?? null
     );
 }
 

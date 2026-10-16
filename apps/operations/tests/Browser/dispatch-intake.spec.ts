@@ -251,7 +251,7 @@ test.describe('New dispatch direct-intake contract', () => {
         const direct = await openDirectDispatch(page);
 
         // Parent integration contract: this is a subview replacement, not an
-        // appended form below the queue/fallback/reconciliation rows.
+        // appended form below the queue/fallback rows.
         await expect(queueHeading).toBeHidden();
         await expect(flowSteps).toBeHidden();
         await expect(page.getByRole('dialog')).toHaveCount(0);

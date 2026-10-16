@@ -38,7 +38,7 @@ The dashboard is the daily decision hub. Its action queue prioritizes unresolved
 | Web surface | Manager's question | Main path and outcome |
 | --- | --- | --- |
 | **Operation Dashboard** | What needs action now, and what is scheduled today? | Inspect action queue, schedule, fleet readiness, and tracking preview; open the relevant record. |
-| **Dispatch workspace → Incoming work** | Which service request or reserved rental delivery needs operational dispatch? | Review the source record and possible matching draft; convert an eligible handoff, or use **Create direct dispatch** for work without an upstream record. Unmatched handoffs need review. |
+| **Dispatch workspace → Incoming work** | Which service request or reserved rental delivery needs operational dispatch? | Review the source record; convert an eligible handoff, or use **Create direct dispatch** for work without an upstream record. Unmatched handoffs need review. |
 | **Dispatch workspace → Schedule** | Which jobs and resources cover the selected day or period? | Search/filter jobs; inspect schedule, requirements, conflicts and saved assignments; select a job. Use **Resource coverage** for phases, equipment reservations, crew shifts and linked dispatches. |
 | **Selected dispatch → Prepare** | Are qualified people and safe assets assigned? | Set schedule and requirements; stage personnel and assets; inspect eligibility; save assignments; resolve overlaps, maintenance, inspection, credential and coverage blockers. Staged choices are not saved readiness. |
 | **Selected dispatch → Activation** | May this job start now? | Recheck the authoritative readiness state, then activate. No approval is needed for any priority. A stale version requires refresh and review. |
@@ -126,7 +126,6 @@ Field status progression, DVIR walkaround, HoS duty logging, refueling and SOS i
 | No dashboard queue items | Shows **Nothing needs your decision**. | Treat this as no items in the loaded snapshot, not proof that all permitted approvals, fuel requests and blocked assets are clear. **Finding A1.** |
 | Dashboard daily schedule cannot load | Schedule panel shows an error and **Retry**; other dashboard data remains usable. | Retry or open Dispatch workspace before using schedule counts for decisions. |
 | Dispatch search fails | Explicit warning says whether a last loaded page or limited initial snapshot is visible, with **Retry search**. | Do not treat the fallback list or its counts as a complete queue. This is a sound recovery pattern. |
-| Incoming handoff has a possible draft or is unmatched | Handoff review/reconciliation precedes conversion. | Confirm the match or resolve the unmatched source; avoid duplicate dispatches. |
 | No eligible person or asset / safety or overlap conflict | Candidate and readiness views describe eligibility/blockers; server rejects invalid assignment/activation. | Adjust schedule, fix credentials/safety, or choose another candidate; refresh after changes. |
 | Reassignment approval rejected | A reason is required; the original crew and equipment stay assigned. | Revise the reassignment or keep the current resources. |
 | Dispatch version changed | Server rejects stale mutation; the detail workflow calls for refresh and review. | Re-read assignments and readiness before resubmitting. |

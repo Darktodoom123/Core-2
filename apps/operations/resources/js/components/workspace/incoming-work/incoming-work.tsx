@@ -7,7 +7,6 @@ import { cn } from '@/lib/utils';
 import type {
     AssetViewModel,
     ClientViewModel,
-    DispatchJobViewModel,
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
     WorkspaceCapabilities,
@@ -34,7 +33,6 @@ export function IncomingWork({
     assets = [],
     serviceRequests,
     rentalHandoffs,
-    jobs,
     capabilities,
     initialRequestId,
     onIncomingTotalChange,
@@ -44,7 +42,6 @@ export function IncomingWork({
     assets?: AssetViewModel[];
     serviceRequests: ServiceRequestViewModel[];
     rentalHandoffs: RentalDispatchHandoffViewModel[];
-    jobs: DispatchJobViewModel[];
     capabilities: WorkspaceCapabilities;
     initialRequestId?: number | null;
     onIncomingTotalChange?: (total: number) => void;
@@ -252,7 +249,6 @@ export function IncomingWork({
                                 item={selected}
                                 serviceById={serviceById}
                                 rentalById={rentalById}
-                                jobs={jobs}
                                 capabilities={capabilities}
                                 onBack={closeDetail}
                             />
@@ -452,14 +448,12 @@ function SelectedDetail({
     item,
     serviceById,
     rentalById,
-    jobs,
     capabilities,
     onBack,
 }: {
     item: IncomingWorkItem;
     serviceById: Map<number, ServiceRequestViewModel>;
     rentalById: Map<number, RentalDispatchHandoffViewModel>;
-    jobs: DispatchJobViewModel[];
     capabilities: WorkspaceCapabilities;
     onBack: () => void;
 }) {
@@ -469,7 +463,6 @@ function SelectedDetail({
         return request ? (
             <ServiceOrderDetail
                 request={request}
-                jobs={jobs}
                 canConvert={capabilities.convert_service_request}
                 onBack={onBack}
             />
@@ -483,7 +476,6 @@ function SelectedDetail({
     return handoff ? (
         <RentalOrderDetail
             handoff={handoff}
-            jobs={jobs}
             canConvert={capabilities.create_rental_dispatch}
             onBack={onBack}
         />

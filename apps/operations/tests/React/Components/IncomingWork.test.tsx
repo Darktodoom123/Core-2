@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IncomingWork } from '@/components/workspace/incoming-work/incoming-work';
 import type {
     AssetViewModel,
-    DispatchJobViewModel,
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
     WorkspaceCapabilities,
@@ -107,7 +106,6 @@ function renderIncoming(
             clients={[]}
             serviceRequests={[]}
             rentalHandoffs={[]}
-            jobs={[]}
             capabilities={capabilities()}
             {...props}
         />,
@@ -180,9 +178,6 @@ describe('IncomingWork', () => {
             screen.getByText(/update the order in Core 1/i),
         ).toBeInTheDocument();
         expect(
-            screen.getByText(/No existing dispatch looks like this order/i),
-        ).toBeInTheDocument();
-        expect(
             screen.queryByLabelText(/Dispatch reference/i),
         ).not.toBeInTheDocument();
         expect(
@@ -208,26 +203,6 @@ describe('IncomingWork', () => {
             'HEQ-LG-950E · LiuGong 950E Crawler Excavator',
         );
         expect(needs).toHaveTextContent('Operator');
-    });
-
-    it('warns when a manual draft for the same client may already cover the order', async () => {
-        const manualDraft = {
-            id: 7,
-            reference: 'DSP-MAN-2026-004',
-            client: 'Megaworld Tower Builders Inc.',
-            source: null,
-        } as unknown as DispatchJobViewModel;
-
-        renderIncoming({ jobs: [manualDraft] });
-
-        fireEvent.click(await screen.findByText('JO-2026-0201'));
-
-        expect(
-            screen.getByText(/was created by hand for the same client/i),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Open DSP-MAN-2026-004' }),
-        ).toBeInTheDocument();
     });
 
     it('offers the Core 1 simulator only to users who can create service requests', async () => {

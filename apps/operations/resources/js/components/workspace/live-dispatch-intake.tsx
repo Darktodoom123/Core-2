@@ -25,21 +25,17 @@ import { cn } from '@/lib/utils';
 import type {
     AssetViewModel,
     ClientViewModel,
-    DispatchJobViewModel,
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
-    UnlinkedHandoffItem,
     WorkspaceCapabilities,
 } from '@/types/workspace';
 
-export type IntakeMode =
-    'manual' | 'service' | 'rental' | 'reconciliation' | 'client' | null;
+export type IntakeMode = 'manual' | 'service' | 'rental' | 'client' | null;
 
 export function LiveDispatchIntake({
     clients,
     serviceRequests,
     rentalHandoffs = [],
-    jobs = [],
     capabilities,
     initialRequestId,
     initialMode = null,
@@ -53,7 +49,6 @@ export function LiveDispatchIntake({
     clients: ClientViewModel[];
     serviceRequests: ServiceRequestViewModel[];
     rentalHandoffs?: RentalDispatchHandoffViewModel[];
-    jobs?: DispatchJobViewModel[];
     capabilities: WorkspaceCapabilities;
     initialRequestId?: number | null;
     initialMode?: IntakeMode;
@@ -67,7 +62,6 @@ export function LiveDispatchIntake({
     const canCreateManual = capabilities.create_dispatch;
     const canReviewService = capabilities.convert_service_request;
     const canReviewRental = capabilities.create_rental_dispatch;
-    const canReconcile = canReviewService || canReviewRental;
 
     const [queuePage, setQueuePage] = useState(1);
     const [queueRetry, setQueueRetry] = useState(0);
@@ -238,9 +232,6 @@ export function LiveDispatchIntake({
         initialRequestId ? `service-${initialRequestId}` : null,
     );
     const [showClientIntake, setShowClientIntake] = useState(false);
-    const unlinkedCount = showQueueWhenEmpty
-        ? incomingTotalCount
-        : fallbackIncomingItems.length;
 
     const changeQueuePage = (page: number) => {
         setSelectedItemKey(null);
@@ -546,39 +537,6 @@ export function LiveDispatchIntake({
                     )}
                 </div>
 
-                {canReconcile && (
-                    <div className="mt-4 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                            <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-                                Duplicate check
-                            </p>
-                            <p className="mt-1 text-sm text-ink-soft">
-                                Make sure an order was not already dispatched by
-                                hand before you convert it.
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            aria-pressed={mode === 'reconciliation'}
-                            onClick={() => {
-                                setSelectedItemKey(null);
-                                setMode('reconciliation');
-                            }}
-                            className={cn(
-                                'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-left text-xs font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-offset-2 focus-visible:outline-none',
-                                mode === 'reconciliation'
-                                    ? 'border-info-strong bg-info-soft text-info-strong shadow-xs'
-                                    : 'border-line bg-surface text-ink-soft hover:bg-surface-subtle hover:text-ink',
-                            )}
-                        >
-                            <span>Check for duplicates</span>
-                            <span className="rounded-full bg-info px-2 py-0.5 text-[10px] font-bold text-white">
-                                {unlinkedCount} to review
-                            </span>
-                        </button>
-                    </div>
-                )}
-
                 {mode === 'client' && capabilities.create_client && (
                     <ClientIntakeForm onClose={closeWorkflow} />
                 )}
@@ -603,19 +561,6 @@ export function LiveDispatchIntake({
                                 : null
                         }
                         onShowAll={() => setSelectedItemKey(null)}
-                        onClose={closeWorkflow}
-                    />
-                )}
-
-                {mode === 'reconciliation' && canReconcile && (
-                    <ReconciliationQueueSection
-                        serviceRequests={visibleServiceRequests}
-                        rentalHandoffs={visibleRentalHandoffs}
-                        jobs={jobs}
-                        onReviewSource={(source, id) => {
-                            setSelectedItemKey(`${source}-${id}`);
-                            setMode(source);
-                        }}
                         onClose={closeWorkflow}
                     />
                 )}
@@ -1386,261 +1331,6 @@ function RentalIntakeSection({
                             </div>
                         );
                     })}
-                </div>
-            )}
-        </Panel>
-    );
-}
-
-function ReconciliationQueueSection({
-    serviceRequests,
-    rentalHandoffs,
-    jobs,
-    onReviewSource,
-    onClose,
-}: {
-    serviceRequests: ServiceRequestViewModel[];
-    rentalHandoffs: RentalDispatchHandoffViewModel[];
-    jobs: DispatchJobViewModel[];
-    onReviewSource: (source: 'rental', id: number) => void;
-    onClose: () => void;
-}) {
-    const unlinkedItems: UnlinkedHandoffItem[] = useMemo(() => {
-        const list: UnlinkedHandoffItem[] = [];
-
-        for (const sr of serviceRequests) {
-            if (sr.dispatch_jobs_count === 0) {
-                const matchedJob = jobs.find(
-                    (j) =>
-                        (j.source === null ||
-                            j.source.type === 'manual' ||
-                            j.source.type === 'direct') &&
-                        (j.client
-                            .toLowerCase()
-                            .includes(sr.client.company_name.toLowerCase()) ||
-                            sr.client.company_name
-                                .toLowerCase()
-                                .includes(j.client.toLowerCase())),
-                );
-
-                list.push({
-                    id: sr.id,
-                    source_type: 'service',
-                    source_label: 'Service Request',
-                    reference: sr.reference,
-                    client: sr.client,
-                    title: sr.project_name,
-                    location: sr.location,
-                    scheduled_date: sr.scheduled_date,
-                    requirements: sr.requirements,
-                    dispatch_job_id: null,
-                    matched_draft_job_id: matchedJob?.id ?? null,
-                    matched_draft_reference: matchedJob?.reference ?? null,
-                    match_reason: matchedJob
-                        ? `Same client as manual draft ${matchedJob.reference}. Check the site and work before creating another dispatch.`
-                        : null,
-                    reconciliation_status: matchedJob
-                        ? 'matching_draft_found'
-                        : 'unlinked',
-                });
-            }
-        }
-
-        for (const rr of rentalHandoffs) {
-            if (!rr.dispatch_job_id) {
-                const matchedJob = jobs.find(
-                    (j) =>
-                        (j.source === null ||
-                            j.source.type === 'manual' ||
-                            j.source.type === 'direct') &&
-                        (j.client
-                            .toLowerCase()
-                            .includes(rr.client.company_name.toLowerCase()) ||
-                            rr.client.company_name
-                                .toLowerCase()
-                                .includes(j.client.toLowerCase())),
-                );
-
-                list.push({
-                    id: rr.id,
-                    source_type: 'rental',
-                    source_label: 'Rental Reservation',
-                    reference: rr.reference,
-                    client: rr.client,
-                    title: `Rental Delivery for ${rr.client.company_name}`,
-                    location: rr.location,
-                    start_date: rr.start_date,
-                    end_date: rr.end_date,
-                    fulfillment_mode: rr.fulfillment_mode,
-                    dispatch_job_id: null,
-                    matched_draft_job_id: matchedJob?.id ?? null,
-                    matched_draft_reference: matchedJob?.reference ?? null,
-                    match_reason: matchedJob
-                        ? `Same client as manual draft ${matchedJob.reference}. Check the site and work before creating another dispatch.`
-                        : null,
-                    reconciliation_status: matchedJob
-                        ? 'matching_draft_found'
-                        : 'unlinked',
-                });
-            }
-        }
-
-        return list;
-    }, [serviceRequests, rentalHandoffs, jobs]);
-
-    return (
-        <Panel className="mt-4 p-4 md:p-6">
-            <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-info-soft px-2.5 py-0.5 text-xs font-semibold text-info-strong">
-                            Duplicate check
-                        </span>
-                        <span className="rounded bg-black/5 px-2 py-0.5 text-xs font-semibold text-ink">
-                            {unlinkedItems.length} to check
-                        </span>
-                    </div>
-                    <h3 className="mt-2 text-lg font-semibold text-ink">
-                        Check for duplicate dispatches
-                    </h3>
-                    <p className="mt-1 max-w-3xl text-sm leading-6 text-ink-soft">
-                        Before converting a Core 1 order, make sure nobody
-                        already created a dispatch for it by hand. Orders that
-                        look like an existing draft are highlighted.
-                    </p>
-                </div>
-                <Button
-                    size="icon"
-                    variant="quiet"
-                    onClick={onClose}
-                    aria-label="Close duplicate check"
-                >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                </Button>
-            </div>
-
-            {unlinkedItems.length === 0 ? (
-                <EmptyState
-                    compact
-                    icon={CheckCircle2}
-                    title="Nothing to check"
-                    message="Every incoming order already has a dispatch."
-                />
-            ) : (
-                <div className="mt-4 space-y-3">
-                    {unlinkedItems.map((item) => (
-                        <div
-                            key={`${item.source_type}-${item.id}`}
-                            data-reconciliation-item="true"
-                            className={cn(
-                                'rounded-lg border p-4 transition-all',
-                                item.matched_draft_job_id
-                                    ? 'border-info-strong/40 bg-info-soft/30'
-                                    : 'border-line bg-surface',
-                            )}
-                        >
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                                <div>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span
-                                            className={cn(
-                                                'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                                                item.source_type ===
-                                                    'service' &&
-                                                    'bg-brand-soft text-brand-strong',
-                                                item.source_type === 'rental' &&
-                                                    'bg-warning-soft text-warning-strong',
-                                            )}
-                                        >
-                                            {item.source_label}
-                                        </span>
-                                        <span className="text-sm font-bold text-ink">
-                                            {item.reference}
-                                        </span>
-                                        <span className="text-xs text-ink-soft">
-                                            · {item.client.company_name}
-                                        </span>
-                                    </div>
-                                    <p className="mt-1 text-sm font-medium text-ink">
-                                        {item.title}
-                                    </p>
-                                    {item.location && (
-                                        <p className="mt-0.5 text-xs text-ink-soft">
-                                            Location: {item.location}
-                                        </p>
-                                    )}
-                                </div>
-
-                                {item.matched_draft_job_id ? (
-                                    <div className="rounded-md border border-info-strong/30 bg-surface p-2.5 text-xs sm:max-w-xs">
-                                        <div className="font-semibold text-info-strong">
-                                            Possible matching draft
-                                        </div>
-                                        <p className="mt-1 text-ink-soft">
-                                            Draft{' '}
-                                            <strong className="text-ink">
-                                                {item.matched_draft_reference}
-                                            </strong>{' '}
-                                            may be the same job as this order.
-                                        </p>
-                                    </div>
-                                ) : (
-                                    <span className="rounded bg-surface-subtle px-2.5 py-1 text-xs font-medium text-ink-soft">
-                                        No match found
-                                    </span>
-                                )}
-                            </div>
-
-                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-                                <span className="text-xs text-ink-soft">
-                                    {item.match_reason ||
-                                        'Ready to create a dispatch'}
-                                </span>
-                                <div className="flex flex-wrap gap-2">
-                                    {item.matched_draft_job_id && (
-                                        <Button
-                                            size="sm"
-                                            variant="secondary"
-                                            onClick={() => {
-                                                router.visit(
-                                                    `/operations/dispatch-jobs/${item.matched_draft_job_id}`,
-                                                );
-                                            }}
-                                        >
-                                            Review draft{' '}
-                                            {item.matched_draft_reference}
-                                        </Button>
-                                    )}
-                                    {!item.matched_draft_job_id && (
-                                        <Button
-                                            size="sm"
-                                            variant="primary"
-                                            onClick={() => {
-                                                if (
-                                                    item.source_type ===
-                                                    'service'
-                                                ) {
-                                                    router.visit(
-                                                        `/?view=dispatch&serviceRequestId=${item.id}`,
-                                                    );
-                                                } else if (
-                                                    item.source_type ===
-                                                    'rental'
-                                                ) {
-                                                    onReviewSource(
-                                                        'rental',
-                                                        item.id,
-                                                    );
-                                                }
-                                            }}
-                                        >
-                                            Review and create dispatch
-                                        </Button>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                    ))}
                 </div>
             )}
         </Panel>

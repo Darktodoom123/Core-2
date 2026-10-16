@@ -1,37 +1,26 @@
 import { router, useForm } from '@inertiajs/react';
-import {
-    AlertTriangle,
-    ArrowLeft,
-    CheckCircle2,
-    HardHat,
-    Lock,
-    Truck,
-} from 'lucide-react';
+import { ArrowLeft, HardHat, Lock, Truck } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Button, DataPair, DateTimePicker } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { formatDate, formatDateTime, humanize } from '@/lib/formatters';
 import type {
-    DispatchJobViewModel,
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
 } from '@/types/workspace';
 import {
     addHours,
-    findPossibleDuplicate,
     localDateTimeToIso,
     toLocalDateTime,
 } from './incoming-work-helpers';
 
 export function ServiceOrderDetail({
     request,
-    jobs,
     canConvert,
     onBack,
 }: {
     request: ServiceRequestViewModel;
-    jobs: DispatchJobViewModel[];
     canConvert: boolean;
     onBack: () => void;
 }) {
@@ -42,7 +31,6 @@ export function ServiceOrderDetail({
         scheduled_end: addHours(start, 4),
         open_schedule: true,
     });
-    const duplicate = findPossibleDuplicate(request.client.company_name, jobs);
     const complete =
         form.data.scheduled_start !== '' && form.data.scheduled_end !== '';
 
@@ -87,8 +75,6 @@ export function ServiceOrderDetail({
             </Core1Fields>
 
             <EquipmentNeeds items={request.requirements} />
-
-            <DuplicateCheck duplicate={duplicate} />
 
             {canConvert ? (
                 <form
@@ -150,17 +136,14 @@ export function ServiceOrderDetail({
 
 export function RentalOrderDetail({
     handoff,
-    jobs,
     canConvert,
     onBack,
 }: {
     handoff: RentalDispatchHandoffViewModel;
-    jobs: DispatchJobViewModel[];
     canConvert: boolean;
     onBack: () => void;
 }) {
     const [processing, setProcessing] = useState(false);
-    const duplicate = findPossibleDuplicate(handoff.client.company_name, jobs);
     const needs = (handoff.rental_items ?? []).flatMap((item) => [
         item.quantity > 1 ? `${item.quantity} × ${item.name}` : item.name,
         ...(item.operator ? ['Operator'] : []),
@@ -202,8 +185,6 @@ export function RentalOrderDetail({
             </Core1Fields>
 
             <EquipmentNeeds items={needs} />
-
-            <DuplicateCheck duplicate={duplicate} />
 
             {canConvert ? (
                 <div className="mt-5 flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -339,49 +320,6 @@ function Core1Fields({ children }: { children: ReactNode }) {
             </p>
             <dl className="mt-2 divide-y divide-line">{children}</dl>
         </section>
-    );
-}
-
-function DuplicateCheck({
-    duplicate,
-}: {
-    duplicate: DispatchJobViewModel | null;
-}) {
-    if (duplicate === null) {
-        return (
-            <p className="mt-4 flex items-center gap-2 text-sm text-success-strong">
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                No existing dispatch looks like this order.
-            </p>
-        );
-    }
-
-    return (
-        <div
-            className="mt-4 flex flex-col gap-3 rounded-lg bg-warning-soft p-3 text-sm text-ink sm:flex-row sm:items-center sm:justify-between"
-            role="status"
-        >
-            <p className="flex items-start gap-2">
-                <AlertTriangle
-                    className="mt-0.5 h-4 w-4 shrink-0 text-warning-strong"
-                    aria-hidden="true"
-                />
-                <span>
-                    <strong>{duplicate.reference}</strong> was created by hand
-                    for the same client. Check it isn&apos;t the same job before
-                    you continue.
-                </span>
-            </p>
-            <Button
-                size="sm"
-                variant="secondary"
-                onClick={() =>
-                    router.visit(`/operations/dispatch-jobs/${duplicate.id}`)
-                }
-            >
-                Open {duplicate.reference}
-            </Button>
-        </div>
     );
 }
 

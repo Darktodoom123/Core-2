@@ -28,16 +28,15 @@ Core Transaction 2 is structured as a two-service monorepo:
   - Actions: `ActivateDispatchJob`, `CancelDispatchJob`, `ReopenDispatchJob`, `ArchiveDispatchJob`, `RestoreDispatchJob`, `TransitionDispatchJob`, `ConvertServiceRequestToDispatch`, `CreateDispatchFromSource`, `CreateManualDispatchHandoff`, `DecideApprovalRequest`, `RecordTowerCraneShiftLog`.
 - **Services & Queries**:
   - `DispatchOutboxCommandService`: Transactional outbox message recording and reliable delivery.
-  - `DispatchV2ReconciliationService`: Verifies referential integrity and reconciles legacy state.
   - `DispatchV2RolloutService`: Dual-run rollout verification and shadow metrics.
   - `DispatchScheduleQuery`: Schedule overlap and window conflict lookups.
 - **Models**:
-  - `DispatchJob`, `ServiceRequest`, `Client`, `ApprovalRequest`, `DispatchHandoff`, `DispatchExecutionAttempt`, `DispatchPlanVersion`, `DispatchPlanRequirementSlot`, `DispatchPlanApproval`, `DispatchAssignmentOffer`, `DispatchEmergencyOverride`, `DispatchIdempotencyKey`, `DispatchAuditLineage`, `DispatchReconciliationRun`, `DispatchReconciliationFinding`, `DispatchOutboxMessage`.
+  - `DispatchJob`, `ServiceRequest`, `Client`, `ApprovalRequest`, `DispatchHandoff`, `DispatchExecutionAttempt`, `DispatchPlanVersion`, `DispatchPlanRequirementSlot`, `DispatchPlanApproval`, `DispatchAssignmentOffer`, `DispatchEmergencyOverride`, `DispatchIdempotencyKey`, `DispatchAuditLineage`, `DispatchOutboxMessage`.
   - Planning Models: `ProjectPlan`, `ProjectPlanPhase`, `ProjectPlanAllocation`, `ProjectPlanShift`.
 - **Events & Jobs**:
   - Events: `DispatchExecutionTransitioned`, `DispatchOutboxMessageDelivered`.
   - Jobs: `DeliverDispatchOutboxMessage`.
-  - Console: `php artisan dispatch:v2-rollout-status`, `php artisan dispatch:v2-reconcile`.
+  - Console: `php artisan dispatch:v2:status`.
 
 #### 2. Assign Driver/Operator and Equipment (`apps/operations/app/Modules/Assignment/`)
 - **Controllers**:

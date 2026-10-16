@@ -9,8 +9,8 @@ readiness is in [Module 3](m3-fleet.md).
 - **FR-DSP-001** · Partial — The system shall show incoming work from Core 1
   (job orders and delivery rentals) in a server-paginated list (25 per page),
   sorted emergencies first and then by requested date, filterable by type.
-  Opening an item shows its Core 1 details read-only, plus a duplicate hint
-  when a manual draft exists for the same client. *Gap:* Core 1 is not
+  Opening an item shows its Core 1 details read-only. Core-2 does not guess
+  whether an order duplicates a manual draft; the dispatcher checks. *Gap:* Core 1 is not
   connected; `Core1IncomingWorkSeeder` and **Simulate Core 1 order** stand in.
 - **FR-DSP-002** · Implemented (transitional) — Users with
   `dispatch.create` may record a client and a service request (schedule,

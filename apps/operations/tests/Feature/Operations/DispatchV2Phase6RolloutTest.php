@@ -78,65 +78,9 @@ it('gathers comprehensive metrics via DispatchV2MetricsService', function (): vo
     $metricsService = app(DispatchV2MetricsService::class);
     $snapshot = $metricsService->snapshot('operations');
 
-    expect($snapshot)->toHaveKeys(['workspace_key', 'cohort_active', 'v2_commands_enabled', 'telemetry_enabled', 'sunset_date', 'jobs', 'planning', 'outbox', 'reconciliation'])
+    expect($snapshot)->toHaveKeys(['workspace_key', 'cohort_active', 'v2_commands_enabled', 'telemetry_enabled', 'sunset_date', 'jobs', 'planning', 'outbox'])
         ->and($snapshot['cohort_active'])->toBeTrue()
         ->and($snapshot['sunset_date'])->toBe('2027-02-14');
-});
-
-it('reconciles legacy jobs and creates canonical handoffs via dispatch:reconcile command', function (): void {
-    $actor = User::factory()->create();
-    $client = Client::query()->create([
-        'code' => 'CLI-P6-RECONCILE',
-        'company_name' => 'Reconciliation Test Client',
-        'status' => 'active',
-    ]);
-
-    $legacyJob = DispatchJob::query()->create([
-        'reference' => 'P6-LEGACY-JOB-01',
-        'client' => $client->company_name,
-        'title' => 'Legacy Job To Reconcile',
-        'site' => 'Zone 8',
-        'scheduled_start' => now()->addHour(),
-        'scheduled_end' => now()->addHours(2),
-        'priority' => DispatchPriority::Routine,
-        'status' => DispatchStatus::Draft,
-        'created_by' => $actor->id,
-    ]);
-
-    expect(DispatchHandoff::query()->where('legacy_dispatch_job_id', $legacyJob->id)->exists())->toBeFalse();
-
-    $this->artisan('dispatch:reconcile', ['--limit' => 10])
-        ->assertSuccessful();
-
-    expect(DispatchHandoff::query()->where('legacy_dispatch_job_id', $legacyJob->id)->exists())->toBeTrue();
-    $handoff = DispatchHandoff::query()->where('legacy_dispatch_job_id', $legacyJob->id)->firstOrFail();
-    expect($handoff->attempts()->exists())->toBeTrue();
-});
-
-it('respects dry run mode in reconciliation without persisting canonical rows', function (): void {
-    $actor = User::factory()->create();
-    $client = Client::query()->create([
-        'code' => 'CLI-P6-DRYRUN',
-        'company_name' => 'Dry Run Test Client',
-        'status' => 'active',
-    ]);
-
-    $legacyJob = DispatchJob::query()->create([
-        'reference' => 'P6-DRYRUN-JOB-01',
-        'client' => $client->company_name,
-        'title' => 'Dry Run Job',
-        'site' => 'Zone 9',
-        'scheduled_start' => now()->addHour(),
-        'scheduled_end' => now()->addHours(2),
-        'priority' => DispatchPriority::Routine,
-        'status' => DispatchStatus::Draft,
-        'created_by' => $actor->id,
-    ]);
-
-    $this->artisan('dispatch:reconcile', ['--limit' => 10, '--dry-run' => true])
-        ->assertSuccessful();
-
-    expect(DispatchHandoff::query()->where('legacy_dispatch_job_id', $legacyJob->id)->exists())->toBeFalse();
 });
 
 it('demonstrates rollback safeguard when v2_commands_enabled is disabled', function (): void {

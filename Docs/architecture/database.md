@@ -201,8 +201,6 @@ The Dispatch V2 persistence foundation and monotonic reference sequence generato
 - `dispatch_emergency_overrides`: time-bounded, single-use readiness waivers for the two crew blockers. Since 2026-10-07 each row is created already in force (`approved`) by one grant call; `proposed` and `rejected` rows are history.
 - `dispatch_idempotency_keys`: distributed command deduplication ledger with replayable response snapshots.
 - `dispatch_audit_lineage`: causal relational graph connecting audit events to V2 entities.
-- `dispatch_reconciliation_runs`: automated batch runners reconciling legacy V1 states into V2 contracts.
-- `dispatch_reconciliation_findings`: fingerprint-indexed discrepancies detected during reconciliation.
 - `dispatch_outbox_messages`: transactional outbox guaranteeing at-least-once delivery for asynchronous integration events.
 - `dispatch_reference_sequences`: year-scoped atomic counters for monotonic reference generation (`sequence_key`, `year`, `last_value`).
 - `sos_incidents`: high-priority emergency alerts with coordinates (`latitude`, `longitude`), category, escalation timeout, and resolution metadata.

@@ -672,7 +672,6 @@ export function DispatchDesk({
                                 serviceRequests={serviceRequests}
                                 rentalHandoffs={rentalHandoffs}
                                 incomingTotal={incomingTotal}
-                                jobs={jobs}
                                 capabilities={capabilities}
                                 initialMode="manual"
                                 onDirtyChange={setDirectIntakeDirty}
@@ -691,7 +690,6 @@ export function DispatchDesk({
                             assets={assets}
                             serviceRequests={serviceRequests}
                             rentalHandoffs={rentalHandoffs}
-                            jobs={jobs}
                             capabilities={capabilities}
                             initialRequestId={intakeRequestId}
                             onIncomingTotalChange={setIncomingCount}

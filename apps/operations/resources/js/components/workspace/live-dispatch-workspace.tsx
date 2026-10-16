@@ -989,7 +989,6 @@ export function LiveDispatchWorkspace({
                             clients={clients}
                             serviceRequests={serviceRequests}
                             rentalHandoffs={rentalHandoffs}
-                            jobs={jobs}
                             capabilities={capabilities}
                             initialRequestId={initialServiceRequestId}
                             initialMode={
