@@ -1741,6 +1741,113 @@ describe('native application component tree', () => {
         expect(screen.queryByText(/Assigned Unit/)).toBeNull();
     });
 
+    it('opens a pre-trip from Machine profile even after a post-trip was opened', async () => {
+        const previousAppState = AppState.currentState;
+        AppState.currentState = 'active';
+        const linkedJob: DispatchJob = {
+            ...driverJob,
+            status: { value: 'accepted', label: 'Accepted' },
+            my_assignment: {
+                id: 501,
+                response_status: 'accepted',
+                response_status_label: 'Accepted',
+            },
+            asset_assignments: [
+                {
+                    id: 601,
+                    dispatch_job_id: driverJob.id,
+                    operational_asset_id: 701,
+                    asset_code: 'CRN-101',
+                    asset_name: 'Mobile Crane',
+                    asset_kind: 'crane',
+                },
+            ],
+            capabilities: {
+                ...driverJob.capabilities,
+                can_share_location: true,
+            },
+        };
+        const locationSpy = jest
+            .spyOn(nativeLocationAdapter, 'getCurrentLocation')
+            .mockResolvedValue({ latitude: 14.6, longitude: 120.98 });
+        const trackingSpy = jest
+            .spyOn(nativeLocationAdapter, 'getTrackingLocation')
+            .mockResolvedValue({ latitude: 14.6, longitude: 120.98 });
+        const api = createApi({ assignedJobs: [linkedJob] });
+        const activeShift = {
+            shift: null,
+            clocks: {
+                shift_active: true,
+                shift_status: 'active',
+                current_duty_status: 'operating',
+                started_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+                hours_elapsed: 2,
+            },
+        };
+        const serverLink = {
+            id: 1,
+            operational_asset_id: 701,
+            asset_code: 'CRN-101',
+            asset_name: 'Mobile Crane',
+            dispatch_job_id: driverJob.id,
+            linked_at: new Date(Date.now() - 3_600_000).toISOString(),
+            released_at: null,
+            release_reason: null,
+        };
+        const fetchFn = jest.fn(
+            async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url = input.toString();
+
+                if (url.endsWith('/api/v1/hos/current-shift')) {
+                    return jsonResponse(activeShift);
+                }
+
+                if (url.endsWith('/api/v1/unit-link')) {
+                    return jsonResponse({ data: serverLink });
+                }
+
+                return api.fetchFn(input, init);
+            },
+        );
+
+        try {
+            await renderScreen(
+                <App
+                    baseUrl={apiBaseUrl}
+                    fetchFn={fetchFn}
+                    tokenStorage={new TestTokenStorage(rawToken)}
+                />,
+            );
+
+            // End of shift with a linked unit asks for the post-trip first.
+            await fireEvent.press(await screen.findByTestId('tile-hos'));
+            await fireEvent.press(
+                await screen.findByTestId('duty-option-off_duty'),
+            );
+            await fireEvent.press(screen.getByTestId('confirm-hos-btn'));
+            expect(await screen.findByTestId('tab-post-trip')).toHaveProp(
+                'accessibilityState',
+                expect.objectContaining({ selected: true }),
+            );
+
+            await fireEvent.press(screen.getByTestId('dvir-back-button'));
+            await fireEvent.press(await screen.findByTestId('hos-back-btn'));
+            await fireEvent.press(await screen.findByTestId('tile-vehicle'));
+            await fireEvent.press(
+                await screen.findByTestId('machine-report-defect-btn'),
+            );
+
+            expect(await screen.findByTestId('tab-pre-trip')).toHaveProp(
+                'accessibilityState',
+                expect.objectContaining({ selected: true }),
+            );
+        } finally {
+            AppState.currentState = previousAppState;
+            locationSpy.mockRestore();
+            trackingSpy.mockRestore();
+        }
+    });
+
     it('hides the unused Drive Routes tile from the dashboard', async () => {
         const { fetchFn } = createApi({ assignedJobs: [driverJob] });
 

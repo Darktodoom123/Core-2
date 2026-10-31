@@ -706,7 +706,10 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
                         <Pressable
                             accessibilityLabel="Initiate handover to relief crew"
                             accessibilityRole="button"
-                            onPress={() => setReliefHandoverOpen(true)}
+                            onPress={() => {
+                                setReliefHandoverMode('outgoing_offer');
+                                setReliefHandoverOpen(true);
+                            }}
                             style={({ pressed }) => [
                                 styles.doleHandoverBtn,
                                 pressed && styles.pressed,

@@ -212,6 +212,51 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             expect(view.getByTestId('relief-handover-modal')).toBeTruthy();
         });
 
+        it('opens the hand-over side from the limit banner even after a claim was opened', async () => {
+            const view = await render(
+                <AssignedJobsListScreen
+                    isLoading={false}
+                    isUnitLinked={false}
+                    jobs={[]}
+                    onRefresh={jest.fn()}
+                    onSelectJob={jest.fn()}
+                    onSosHoldComplete={jest.fn()}
+                    outboxCommands={[]}
+                />,
+            );
+
+            await fireEvent.press(
+                view.getByTestId('incoming-handover-claim-btn'),
+            );
+            expect(view.getByText('Claim a unit')).toBeTruthy();
+            await fireEvent.press(view.getByTestId('relief-handover-close'));
+
+            await view.rerender(
+                <AssignedJobsListScreen
+                    isLoading={false}
+                    jobs={[mockAcceptedJob]}
+                    onRefresh={jest.fn()}
+                    onSelectJob={jest.fn()}
+                    onSosHoldComplete={jest.fn()}
+                    outboxCommands={[]}
+                    shiftInfo={{
+                        status: 'on_shift',
+                        dutyStatus: 'operating',
+                        startedAt: '06:00 AM',
+                        hoursElapsed: 9.2,
+                        limitCounterMinutes: 552,
+                        doleWarning: true,
+                    }}
+                />,
+            );
+
+            await fireEvent.press(
+                view.getByTestId('dole-handover-trigger-btn'),
+            );
+            expect(view.getByText('Hand over this unit')).toBeTruthy();
+            expect(view.queryByText('Claim a unit')).toBeNull();
+        });
+
         it('renders assigned vehicle card locked to dispatch assignment without self-serve unit change button', async () => {
             const view = await render(
                 <AssignedJobsListScreen

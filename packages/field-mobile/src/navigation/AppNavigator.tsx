@@ -2926,7 +2926,10 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                 onOpenDocuments={() =>
                                     setActiveAppView('documents')
                                 }
-                                onOpenDvir={() => setActiveAppView('dvir')}
+                                onOpenDvir={() => {
+                                    setDvirInitialMode('pre_trip');
+                                    setActiveAppView('dvir');
+                                }}
                                 onSelectAsset={(id) => setSelectedAssetId(id)}
                                 selectedAssetId={selectedAssetId}
                             />
