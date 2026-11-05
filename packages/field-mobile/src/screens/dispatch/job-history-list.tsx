@@ -8,6 +8,8 @@ import {
 } from 'react-native';
 import { JobHistoryCard } from '../../components/cards/job-card/job-history-card';
 import { Icon } from '../../components/common/Icon';
+import { ListSurface } from '../../components/common/list-row';
+import { SkeletonList } from '../../components/common/skeleton-list';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { DispatchJob } from '../../types/index';
@@ -29,14 +31,10 @@ export const JobHistoryList: React.FC<JobHistoryListProps> = ({
 
     if (status === 'idle' || status === 'loading') {
         return (
-            <View
-                accessibilityLiveRegion="polite"
-                style={styles.stateCard}
+            <SkeletonList
+                label="Loading job history"
                 testID="job-history-loading"
-            >
-                <ActivityIndicator color={theme.textSecondary} />
-                <Text style={styles.stateBody}>Loading job history…</Text>
-            </View>
+            />
         );
     }
 
@@ -85,14 +83,18 @@ export const JobHistoryList: React.FC<JobHistoryListProps> = ({
 
     return (
         <View style={styles.list} testID="job-history-list">
-            <Text style={styles.windowNote}>Last 30 days</Text>
-            {items.map((job) => (
-                <JobHistoryCard
-                    job={job}
-                    key={job.id}
-                    onPress={() => onOpenJob(job)}
-                />
-            ))}
+            <Text accessibilityRole="header" style={styles.windowNote}>
+                Last 30 days
+            </Text>
+            <ListSurface testID="job-history-surface">
+                {items.map((job) => (
+                    <JobHistoryCard
+                        job={job}
+                        key={job.id}
+                        onPress={() => onOpenJob(job)}
+                    />
+                ))}
+            </ListSurface>
             {history.loadMoreFailed ? (
                 <Text accessibilityRole="alert" style={styles.inlineError}>
                     Older jobs didn't load. Try again.
@@ -113,9 +115,7 @@ export const JobHistoryList: React.FC<JobHistoryListProps> = ({
                     {history.isLoadingMore ? (
                         <ActivityIndicator color={theme.textSecondary} />
                     ) : (
-                        <Text style={styles.secondaryText}>
-                            Load older jobs
-                        </Text>
+                        <Text style={styles.loadMoreText}>Load older jobs</Text>
                     )}
                 </Pressable>
             ) : null}
@@ -126,13 +126,12 @@ export const JobHistoryList: React.FC<JobHistoryListProps> = ({
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         list: {
-            gap: 10,
+            gap: 8,
         },
         windowNote: {
             color: theme.textSecondary,
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: '700',
-            letterSpacing: 0.4,
         },
         stateCard: {
             alignItems: 'center',
@@ -182,6 +181,11 @@ const createStyles = (theme: ThemeColors) =>
             color: theme.textPrimary,
             fontSize: 14,
             fontWeight: '700',
+        },
+        loadMoreText: {
+            color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
         },
         pressed: {
             transform: [{ scale: 0.985 }],

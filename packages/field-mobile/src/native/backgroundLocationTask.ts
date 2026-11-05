@@ -76,7 +76,8 @@ export async function registerBackgroundLocationUpdates(
                         deferredUpdatesInterval: 15_000,
                         pausesUpdatesAutomatically: false,
                         foregroundService: {
-                            notificationTitle: 'Core 2 location sharing active',
+                            notificationTitle:
+                                'Alibaton location sharing active',
                             notificationBody:
                                 'Location updates are queued securely for the active assignment.',
                             killServiceOnDestroy: true,

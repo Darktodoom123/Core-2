@@ -174,7 +174,7 @@ export const DocumentViewerSheet: React.FC<DocumentViewerSheetProps> = ({
                         {doc.notes ? (
                             <View style={styles.conditions}>
                                 <Text style={styles.conditionsTitle}>
-                                    CONDITIONS & RESTRICTIONS
+                                    Conditions and restrictions
                                 </Text>
                                 <Text style={styles.conditionsBody}>
                                     {doc.notes}

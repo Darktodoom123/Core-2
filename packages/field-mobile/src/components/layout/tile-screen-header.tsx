@@ -4,12 +4,21 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import { Icon } from '../common/Icon';
+import type { IconName } from '../common/Icon';
+import { SyncChip } from './sync-chip';
+import { useSyncStatus } from './sync-status-context';
 
 export interface TileScreenHeaderProps {
+    /** Kept for callers; the design has no eyebrow above the title. */
     category?: string;
     title: string;
+    /** The context strip, e.g. "CRN-2504 · DSP-2026-0104". */
+    context?: string;
+    /** Used for the strip when no context is given. */
     subtitle?: string | React.ReactNode;
     onBack?: () => void;
+    /** A full-screen form closes rather than goes back. */
+    backIcon?: Extract<IconName, 'back' | 'close'>;
     backTestID?: string;
     backAccessibilityLabel?: string;
     backAccessibilityHint?: string;
@@ -20,141 +29,148 @@ export interface TileScreenHeaderProps {
     style?: StyleProp<ViewStyle>;
 }
 
+/**
+ * Every tool screen's header: a 56dp app bar (back, title, one action) and a
+ * context strip naming the unit and job, with the shared sync chip.
+ */
 export const TileScreenHeader: React.FC<TileScreenHeaderProps> = ({
-    category,
     title,
+    context,
     subtitle,
     onBack,
+    backIcon = 'back',
     backTestID = 'tile-header-back-btn',
     backAccessibilityLabel = 'Back',
     backAccessibilityHint = 'Returns to previous screen',
     rightElement,
-    subtitleNumberOfLines = 2,
+    subtitleNumberOfLines = 1,
     titleTestID,
     testID = 'tile-screen-header',
     style,
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
+    const sync = useSyncStatus();
+    const stripContent = context ?? subtitle;
+    const showStrip = Boolean(stripContent) || Boolean(sync);
 
     return (
-        <View style={[styles.headerBar, style]} testID={testID}>
-            <View style={styles.headerContentRow}>
+        <View style={[styles.header, style]} testID={testID}>
+            <View style={styles.appBar} testID="tile-screen-app-bar">
                 {onBack ? (
                     <Pressable
                         accessibilityHint={backAccessibilityHint}
                         accessibilityLabel={backAccessibilityLabel}
                         accessibilityRole="button"
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         onPress={onBack}
                         style={({ pressed }) => [
                             styles.backButton,
-                            pressed && styles.backButtonPressed,
+                            pressed && styles.pressed,
                         ]}
                         testID={backTestID}
                     >
-                        <Icon color={theme.textPrimary} name="back" size={18} />
+                        <Icon
+                            color={theme.textPrimary}
+                            name={backIcon}
+                            size={24}
+                        />
                     </Pressable>
                 ) : null}
-
-                <View style={styles.titleBlock}>
-                    {category ? (
-                        <Text numberOfLines={1} style={styles.categoryText}>
-                            {category}
-                        </Text>
-                    ) : null}
-                    <Text
-                        accessibilityRole="header"
-                        numberOfLines={2}
-                        style={styles.titleText}
-                        testID={titleTestID}
-                    >
-                        {title}
-                    </Text>
-                    {subtitle ? (
-                        typeof subtitle === 'string' ? (
-                            <Text
-                                numberOfLines={subtitleNumberOfLines}
-                                style={styles.subtitleText}
-                            >
-                                {subtitle}
-                            </Text>
-                        ) : (
-                            subtitle
-                        )
-                    ) : null}
-                </View>
-
+                <Text
+                    accessibilityRole="header"
+                    numberOfLines={1}
+                    style={[styles.title, !onBack && styles.titleNoBack]}
+                    testID={titleTestID}
+                >
+                    {title}
+                </Text>
                 {rightElement ? (
                     <View style={styles.rightSlot}>{rightElement}</View>
                 ) : null}
             </View>
+
+            {showStrip ? (
+                <View style={styles.strip} testID="tile-screen-context">
+                    <View style={styles.stripText}>
+                        {typeof stripContent === 'string' ? (
+                            <Text
+                                numberOfLines={subtitleNumberOfLines}
+                                style={styles.context}
+                            >
+                                {stripContent}
+                            </Text>
+                        ) : (
+                            stripContent
+                        )}
+                    </View>
+                    {sync ? (
+                        <SyncChip
+                            label={sync.label}
+                            message={sync.message}
+                            onPress={sync.onOpen}
+                            tone={sync.tone}
+                        />
+                    ) : null}
+                </View>
+            ) : null}
         </View>
     );
 };
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
-        headerBar: {
+        header: {
             backgroundColor: theme.surface,
+        },
+        appBar: {
+            alignItems: 'center',
             borderBottomColor: theme.border,
             borderBottomWidth: 1,
-            paddingHorizontal: 16,
-            paddingVertical: 10,
-        },
-        headerContentRow: {
-            alignItems: 'center',
             flexDirection: 'row',
-            gap: 12,
+            minHeight: 56,
+            paddingHorizontal: 4,
         },
-        // Resting control: border only, no shadow.
         backButton: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 12,
-            borderWidth: 1,
-            flexShrink: 0,
             height: 48,
             justifyContent: 'center',
             width: 48,
         },
-        backButtonPressed: {
+        pressed: {
             opacity: 0.75,
-            transform: [{ scale: 0.96 }],
         },
-        titleBlock: {
-            flex: 1,
-            justifyContent: 'center',
-            minWidth: 0,
-        },
-        // Eyebrow label is wayfinding, not an action, so it stays ink.
-        categoryText: {
-            color: theme.textSecondary,
-            fontSize: 12,
-            fontWeight: '700',
-            letterSpacing: 0.8,
-            marginBottom: 1,
-            textTransform: 'uppercase',
-        },
-        titleText: {
+        title: {
             color: theme.textPrimary,
-            fontSize: 17,
+            flex: 1,
+            fontSize: 18,
             fontWeight: '700',
-            letterSpacing: -0.3,
-            lineHeight: 22,
+            paddingHorizontal: 4,
         },
-        subtitleText: {
-            color: theme.textSecondary,
-            fontSize: 12,
-            fontWeight: '500',
-            lineHeight: 16,
-            marginTop: 1,
+        titleNoBack: {
+            paddingLeft: 12,
         },
         rightSlot: {
             alignItems: 'center',
             flexDirection: 'row',
-            flexShrink: 0,
             justifyContent: 'flex-end',
+            paddingRight: 8,
+        },
+        strip: {
+            alignItems: 'center',
+            backgroundColor: theme.surfaceHighlight,
+            borderBottomColor: theme.border,
+            borderBottomWidth: 1,
+            flexDirection: 'row',
+            minHeight: 36,
+            paddingHorizontal: 16,
+        },
+        stripText: {
+            flex: 1,
+            minWidth: 0,
+        },
+        context: {
+            color: theme.textPrimary,
+            fontSize: 14,
+            fontWeight: '500',
         },
     });

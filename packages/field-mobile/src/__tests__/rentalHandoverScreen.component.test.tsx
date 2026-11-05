@@ -1,9 +1,7 @@
 import { cleanup, fireEvent, render } from '@testing-library/react-native/pure';
 import React, { act } from 'react';
-import { StyleSheet } from 'react-native';
 import { RentalHandoverScreen } from '../screens/RentalHandoverScreen';
 import { ThemeProvider } from '../theme';
-import { darkHudThemeColors, lightThemeColors } from '../theme/tokens';
 import { drawSignature } from './support/drawSignature';
 
 type View = Awaited<ReturnType<typeof render>>;
@@ -49,11 +47,13 @@ describe('RentalHandoverScreen', () => {
             />,
         );
 
-        expect(view.getByText('Rental Checkout')).toBeTruthy();
-        expect(view.getByText('ALB-CRN-050')).toBeTruthy();
+        expect(view.getByText('Rental checkout')).toBeTruthy();
+        expect(view.getByText('ALB-CRN-050 · REN-2026-0412')).toBeTruthy();
         expect(view.getByText('50T Tadano All-Terrain Crane')).toBeTruthy();
         expect(view.getByText(/DMCI Construction/)).toBeTruthy();
-        expect(view.getByText('DOLE-OSHC CERTIFIED')).toBeTruthy();
+        expect(view.queryByText('DOLE-OSHC CERTIFIED')).toBeNull();
+        // The operator records evidence; the office does the checkout itself.
+        expect(view.getByText('Save checkout evidence')).toBeTruthy();
 
         // Confirm Checkout
         await fillHandover(view);
@@ -76,7 +76,7 @@ describe('RentalHandoverScreen', () => {
         expect(svg).toMatch(
             /^<svg [^>]*><g [^>]*><polyline points="[^"]+"\/><\/g><\/svg>$/,
         );
-        expect(view.getByText('Saved for Synchronization')).toBeTruthy();
+        expect(view.getByText('Saved for synchronization')).toBeTruthy();
         expect(
             view.getByText(/Check synchronization status for server receipt/),
         ).toBeTruthy();
@@ -98,10 +98,9 @@ describe('RentalHandoverScreen', () => {
             />,
         );
 
-        expect(view.getByText('Return Check-in')).toBeTruthy();
-        expect(
-            view.getByText('RETURN CONDITION & DAMAGE INSPECTION'),
-        ).toBeTruthy();
+        expect(view.getByText('Rental return')).toBeTruthy();
+        expect(view.getByText('Save return evidence')).toBeTruthy();
+        expect(view.getByText('Condition on return')).toBeTruthy();
 
         // Trigger damage inspection toggle
         await act(async () => {
@@ -210,28 +209,26 @@ describe('RentalHandoverScreen', () => {
         );
 
         expect(view.getByTestId('rental-handover-screen')).toBeTruthy();
-        expect(view.getByText('Rental Checkout')).toBeTruthy();
-        expect(view.getByText('Checkout Handover')).toBeTruthy();
-        expect(view.getByText('HOUR METER & FLUID LEVELS')).toBeTruthy();
-        expect(view.getByText('CUSTOMER SIGN-OFF')).toBeTruthy();
+        expect(view.getByText('Rental checkout')).toBeTruthy();
+        expect(view.getByText('Checkout')).toBeTruthy();
+        expect(view.getByText('Readings from the machine')).toBeTruthy();
+        expect(view.getByText('Client sign-off')).toBeTruthy();
 
         // Switch to return tab
         await act(async () => {
             fireEvent.press(view.getByTestId('tab-return'));
         });
         expect(
-            view.getAllByText(/Return Check-in/).length,
+            view.getAllByText(/Rental return/).length,
         ).toBeGreaterThanOrEqual(1);
-        expect(
-            view.getByText('RETURN CONDITION & DAMAGE INSPECTION'),
-        ).toBeTruthy();
+        expect(view.getByText('Condition on return')).toBeTruthy();
 
         // Switch back to checkout tab
         await act(async () => {
             fireEvent.press(view.getByTestId('tab-checkout'));
         });
-        expect(view.getByText('Rental Checkout')).toBeTruthy();
-        expect(view.getByText('Checkout Handover')).toBeTruthy();
+        expect(view.getByText('Rental checkout')).toBeTruthy();
+        expect(view.getByText('Checkout')).toBeTruthy();
 
         // Open signature modal and close via cancel
         await act(async () => {
@@ -254,12 +251,8 @@ describe('RentalHandoverScreen', () => {
             />,
         );
 
-        // Gold is reserved for actions and selection; the eyebrow is a label.
-        expect(
-            StyleSheet.flatten(
-                lightView.getByText('Rental Handover').props.style,
-            ).color,
-        ).toBe(lightThemeColors.textSecondary);
+        // Gold is reserved for actions; the header has no eyebrow label.
+        expect(lightView.queryByText('Rental Handover')).toBeNull();
 
         const confirmBtn = lightView.getByTestId('confirm-handover-button');
         expect(confirmBtn.props.style).toEqual(
@@ -280,11 +273,7 @@ describe('RentalHandoverScreen', () => {
             </ThemeProvider>,
         );
 
-        expect(
-            StyleSheet.flatten(
-                darkView.getByText('Rental Handover').props.style,
-            ).color,
-        ).toBe(darkHudThemeColors.textSecondary);
+        expect(darkView.queryByText('Rental Handover')).toBeNull();
     });
 
     it('renders user-facing sync states: queued, submitting, and failed with retry action', async () => {
@@ -298,9 +287,7 @@ describe('RentalHandoverScreen', () => {
             />,
         );
         expect(queuedView.getByTestId('sync-status-banner')).toBeTruthy();
-        expect(
-            queuedView.getByText('Saved on Device (Waiting to Sync)'),
-        ).toBeTruthy();
+        expect(queuedView.getByText('Saved on this phone')).toBeTruthy();
 
         // 2. Submitting state disables confirm button
         const submittingView = await render(
@@ -309,9 +296,7 @@ describe('RentalHandoverScreen', () => {
                 syncStatus="submitting"
             />,
         );
-        expect(
-            submittingView.getByText('Uploading & Synchronizing…'),
-        ).toBeTruthy();
+        expect(submittingView.getByText('Saving and sending…')).toBeTruthy();
         const confirmBtn = submittingView.getByTestId(
             'confirm-handover-button',
         );
@@ -326,7 +311,7 @@ describe('RentalHandoverScreen', () => {
                 syncStatus="failed"
             />,
         );
-        expect(failedView.getByText('Submission Failed')).toBeTruthy();
+        expect(failedView.getByText('Submission failed')).toBeTruthy();
         expect(
             failedView.getByText('Failed to sync handover record.'),
         ).toBeTruthy();
@@ -344,7 +329,7 @@ describe('RentalHandoverScreen', () => {
                 syncStatus="success"
             />,
         );
-        expect(successView.getByText('Server Confirmed')).toBeTruthy();
+        expect(successView.getByText('Server confirmed')).toBeTruthy();
         expect(
             successView.getByText(
                 'Operations confirmed receipt of this handover evidence.',

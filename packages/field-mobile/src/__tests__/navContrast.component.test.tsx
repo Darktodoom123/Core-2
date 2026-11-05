@@ -3,7 +3,7 @@ import '@testing-library/react-native/matchers';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { FieldBottomNav } from '../components/layout/field-bottom-nav';
-import { SyncStatusPill } from '../components/layout/field-header';
+import { SyncChip } from '../components/layout/sync-chip';
 import { ThemeProvider, darkHudThemeColors, lightThemeColors } from '../theme';
 
 const renderNav = (mode: 'light' | 'dark_hud') =>
@@ -19,55 +19,56 @@ const renderNav = (mode: 'light' | 'dark_hud') =>
 
 const renderPill = (
     mode: 'light' | 'dark_hud',
-    tone: 'offline' | 'syncing' | 'attention' | 'failed',
+    tone: 'offline' | 'syncing' | 'attention' | 'failed' | 'online',
 ) =>
     render(
         <ThemeProvider initialMode={mode}>
-            <SyncStatusPill label="Offline" message="Queued" tone={tone} />
+            <SyncChip label="Offline" message="Queued" tone={tone} />
         </ThemeProvider>,
     );
 
-describe('Bottom nav selected label contrast', () => {
-    it('uses gold ink text on the light nav, not plain Signal Gold', async () => {
+describe('Bottom nav selected tab (frame 3)', () => {
+    it('marks the open tab in ink, never gold, on the light nav', async () => {
         const view = await renderNav('light');
         const labelStyle = StyleSheet.flatten(
             view.getByText('Profile').props.style,
         );
 
-        expect(labelStyle.color).toBe(lightThemeColors.brandAmberText);
+        expect(labelStyle.color).toBe(lightThemeColors.textPrimary);
         expect(labelStyle.fontSize).toBeGreaterThanOrEqual(12);
     });
 
-    it('keeps Signal Gold text in Night Cab, where it has contrast', async () => {
+    it('uses the dark theme ink in Night Cab', async () => {
         const view = await renderNav('dark_hud');
         const labelStyle = StyleSheet.flatten(
             view.getByText('Profile').props.style,
         );
 
-        expect(labelStyle.color).toBe(darkHudThemeColors.brandAmberText);
+        expect(labelStyle.color).toBe(darkHudThemeColors.textPrimary);
     });
 });
 
-describe('Sync pill state colors', () => {
+describe('Sync chip state colors', () => {
+    const chip = (view: Awaited<ReturnType<typeof renderPill>>) =>
+        StyleSheet.flatten(view.getByTestId('sync-chip-body').props.style);
+    const label = (view: Awaited<ReturnType<typeof renderPill>>) =>
+        StyleSheet.flatten(view.getByText('Offline').props.style);
+
     it('shows offline in the warning family in dark HUD, not a gold tint', async () => {
         const view = await renderPill('dark_hud', 'offline');
-        const pillStyle = StyleSheet.flatten(
-            view.getByTestId('sync-status-pill').props.style,
-        );
 
-        expect(pillStyle.backgroundColor).toBe(
+        expect(chip(view).backgroundColor).toBe(
             darkHudThemeColors.warningOrangeLight,
         );
-        expect(pillStyle.borderColor).toBe(darkHudThemeColors.warningOrange);
+        expect(label(view).color).toBe(darkHudThemeColors.warningOrangeText);
     });
 
     it('marks syncing with Info Cobalt instead of brand gold', async () => {
         const view = await renderPill('light', 'syncing');
-        const markStyle = StyleSheet.flatten(
-            view.getByTestId('sync-status-mark').props.style,
-        );
 
-        expect(markStyle.backgroundColor).toBe(lightThemeColors.actionCobalt);
+        expect(chip(view).backgroundColor).toBe(
+            lightThemeColors.actionCobaltLight,
+        );
     });
 
     it.each([
@@ -77,20 +78,9 @@ describe('Sync pill state colors', () => {
         'shows attention in Caution Orange in both modes (%s)',
         async (mode, theme) => {
             const view = await renderPill(mode, 'attention');
-            const pill = StyleSheet.flatten(
-                view.getByTestId('sync-status-pill').props.style,
-            );
-            const mark = StyleSheet.flatten(
-                view.getByTestId('sync-status-mark').props.style,
-            );
-            const label = StyleSheet.flatten(
-                view.getByText('Offline').props.style,
-            );
 
-            expect(pill.backgroundColor).toBe(theme.warningOrangeLight);
-            expect(pill.borderColor).toBe(theme.warningOrange);
-            expect(mark.backgroundColor).toBe(theme.warningOrange);
-            expect(label.color).toBe(theme.warningOrangeText);
+            expect(chip(view).backgroundColor).toBe(theme.warningOrangeLight);
+            expect(label(view).color).toBe(theme.warningOrangeText);
         },
     );
 
@@ -101,20 +91,30 @@ describe('Sync pill state colors', () => {
         'shows failed in hazard red in both modes (%s)',
         async (mode, theme) => {
             const view = await renderPill(mode, 'failed');
-            const pill = StyleSheet.flatten(
-                view.getByTestId('sync-status-pill').props.style,
-            );
-            const mark = StyleSheet.flatten(
-                view.getByTestId('sync-status-mark').props.style,
-            );
-            const label = StyleSheet.flatten(
-                view.getByText('Offline').props.style,
-            );
 
-            expect(pill.backgroundColor).toBe(theme.hazardRedLight);
-            expect(pill.borderColor).toBe(theme.hazardRed);
-            expect(mark.backgroundColor).toBe(theme.hazardRed);
-            expect(label.color).toBe(theme.hazardRedText);
+            expect(chip(view).backgroundColor).toBe(theme.hazardRedLight);
+            expect(label(view).color).toBe(theme.hazardRedText);
         },
     );
+
+    it.each([
+        ['light', lightThemeColors],
+        ['dark_hud', darkHudThemeColors],
+    ] as const)(
+        'shows synced in cleared green in both modes (%s)',
+        async (mode, theme) => {
+            const view = await renderPill(mode, 'online');
+
+            expect(chip(view).backgroundColor).toBe(theme.successEmeraldLight);
+            expect(label(view).color).toBe(theme.successEmeraldText);
+        },
+    );
+
+    it('keeps the detail in the accessibility label, since the chip shows only the state', async () => {
+        const view = await renderPill('dark_hud', 'attention');
+
+        expect(view.getByTestId('sync-chip').props.accessibilityLabel).toBe(
+            'Sync status: Offline, Queued',
+        );
+    });
 });

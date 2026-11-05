@@ -716,6 +716,50 @@ describe('CommandOutboxManager', () => {
         assert.deepEqual(ids, [emergency.id]);
     });
 
+    test('withdraws a queued SOS only within the cancel window', async () => {
+        let currentTime = new Date('2026-08-01T00:00:00.000Z');
+        const outbox = await createOutbox(23, { now: () => currentTime });
+        const late = await outbox.enqueueActivateSos({
+            category: 'unclassified',
+            device_activated_at: currentTime.toISOString(),
+            location: null,
+        });
+
+        currentTime = new Date('2026-08-01T00:00:08.000Z');
+        assert.equal(await outbox.withdrawQueuedSos(late.id, 7_000), false);
+        assert.ok(outbox.getCommand(late.id), 'an old alert stays queued');
+
+        const fresh = await outbox.enqueueActivateSos({
+            category: 'unclassified',
+            device_activated_at: currentTime.toISOString(),
+            location: null,
+        });
+        currentTime = new Date('2026-08-01T00:00:12.000Z');
+        assert.equal(await outbox.withdrawQueuedSos(fresh.id, 7_000), true);
+        assert.equal(outbox.getCommand(fresh.id), undefined);
+    });
+
+    test('never withdraws an SOS the server has already confirmed', async () => {
+        const currentTime = new Date('2026-08-01T00:00:00.000Z');
+        const outbox = await createOutbox(24, { now: () => currentTime });
+        const emergency = await outbox.enqueueActivateSos({
+            category: 'unclassified',
+            device_activated_at: currentTime.toISOString(),
+            location: null,
+        });
+        const apiClient = {
+            activateSosIncident: async () => ({ id: 'sos-1' }),
+        } as unknown as FieldApiClient;
+
+        await outbox.processQueue(apiClient);
+
+        assert.equal(emergency.state, 'completed');
+        assert.equal(
+            await outbox.withdrawQueuedSos(emergency.id, 7_000),
+            false,
+        );
+    });
+
     test('restores a pending emergency command after a cold restart with actor isolation', async () => {
         const repository = new MemoryOutboxRepository();
         const firstProcess = await createOutbox(31, { repository });

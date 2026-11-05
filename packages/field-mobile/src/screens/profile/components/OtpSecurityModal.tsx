@@ -12,6 +12,7 @@ import { Icon } from '../../../components/common/Icon';
 import type { FieldApiClient } from '../../../services/apiClient';
 import { useTheme, useThemedStyles } from '../../../theme';
 import type { ThemeColors } from '../../../theme';
+import { formatCooldown } from './format-cooldown';
 
 export interface OtpSecurityModalProps {
     visible: boolean;
@@ -19,6 +20,8 @@ export interface OtpSecurityModalProps {
     apiClient: FieldApiClient;
     onClose: () => void;
     onSuccess: (newStatus: boolean) => void;
+    /** Where the code goes; named in the step 2 body when known. */
+    email?: string;
 }
 
 export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
@@ -27,6 +30,7 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
     apiClient,
     onClose,
     onSuccess,
+    email,
 }) => {
     const { isDarkHud, theme } = useTheme();
     const styles = useThemedStyles(createStyles);
@@ -144,7 +148,8 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
             handleResetAndClose();
         } catch (err: any) {
             setErrorMessage(
-                err.message || 'Verification failed. Please check the code.',
+                err.message ||
+                    "That code didn't match. Check the latest email, or resend a new code.",
             );
         } finally {
             setIsLoading(false);
@@ -153,8 +158,8 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
 
     const title =
         action === 'enable'
-            ? 'Enable Two-Factor Authentication'
-            : 'Disable Two-Factor Authentication';
+            ? 'Turn on two-factor sign-in'
+            : 'Turn off two-factor sign-in';
 
     return (
         <Modal
@@ -199,8 +204,8 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                             </Text>
                             <Text style={[styles.stepLabel]}>
                                 {step === 'password'
-                                    ? 'Step 1 of 2 · Re-authenticate'
-                                    : 'Step 2 of 2 · Verify Email Code'}
+                                    ? "Step 1 of 2 · Confirm it's you"
+                                    : 'Step 2 of 2 · Enter the code'}
                             </Text>
                         </View>
                     </View>
@@ -228,7 +233,7 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                                         isDarkHud && styles.darkFieldLabel,
                                     ]}
                                 >
-                                    Current Password
+                                    Current password
                                 </Text>
                                 <View
                                     style={[
@@ -317,7 +322,7 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                                         />
                                     ) : (
                                         <Text style={styles.primaryBtnText}>
-                                            Send Code
+                                            Send code
                                         </Text>
                                     )}
                                 </Pressable>
@@ -325,9 +330,14 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                         </View>
                     ) : (
                         <View style={styles.formBody}>
+                            <Text
+                                accessibilityRole="header"
+                                style={styles.stepHeading}
+                            >
+                                Enter the code from your email
+                            </Text>
                             <Text style={[styles.description]}>
-                                Please enter the 6-digit code sent to your email
-                                to confirm this change.
+                                {`We sent a 6-digit code to ${email || 'your email'} to turn ${action === 'enable' ? 'on' : 'off'} two-factor sign-in.`}
                             </Text>
 
                             <View style={styles.fieldGroup}>
@@ -337,7 +347,7 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                                         isDarkHud && styles.darkFieldLabel,
                                     ]}
                                 >
-                                    Verification Code
+                                    Verification code
                                 </Text>
                                 <TextInput
                                     accessibilityLabel="6-digit verification code"
@@ -380,7 +390,7 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                                         ]}
                                     >
                                         {cooldown > 0
-                                            ? `Resend code in ${cooldown}s`
+                                            ? `Resend code in ${formatCooldown(cooldown)}`
                                             : 'Resend code'}
                                     </Text>
                                 </Pressable>
@@ -502,6 +512,11 @@ const createStyles = (theme: ThemeColors) =>
             fontSize: 12,
             color: theme.textSecondary,
             marginTop: 2,
+        },
+        stepHeading: {
+            color: theme.textPrimary,
+            fontSize: 18,
+            fontWeight: '700',
         },
         description: {
             fontSize: 14,

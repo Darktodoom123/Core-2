@@ -20,7 +20,6 @@ export const NoUnitCard: React.FC<NoUnitCardProps> = ({ onClaimRelief }) => {
 
     return (
         <View style={styles.card} testID="no-unit-card">
-            <Text style={styles.eyebrow}>ASSIGNED VEHICLE</Text>
             <View style={styles.row}>
                 <View style={styles.iconWrap}>
                     <Icon color={theme.textSecondary} name="crane" size={22} />
@@ -28,9 +27,9 @@ export const NoUnitCard: React.FC<NoUnitCardProps> = ({ onClaimRelief }) => {
                 <View style={styles.copy}>
                     <Text style={styles.title}>No unit assigned</Text>
                     <Text style={styles.body} testID="empty-assignments-msg">
-                        No unit or work is assigned to this shift yet. Pull down
-                        to refresh.
+                        Waiting for dispatch to assign a unit or work.
                     </Text>
+                    <Text style={styles.hint}>Pull down to refresh.</Text>
                 </View>
             </View>
             <ReliefClaimButton onPress={onClaimRelief} />
@@ -47,14 +46,7 @@ const createStyles = (theme: ThemeColors) =>
             borderRadius: 16,
             borderWidth: 1,
             gap: 14,
-            marginBottom: 12,
             padding: 16,
-        },
-        eyebrow: {
-            color: theme.textSecondary,
-            fontSize: 12,
-            fontWeight: '700',
-            letterSpacing: 0.8,
         },
         row: {
             alignItems: 'flex-start',
@@ -82,5 +74,9 @@ const createStyles = (theme: ThemeColors) =>
             color: theme.textSecondary,
             fontSize: 14,
             lineHeight: 20,
+        },
+        hint: {
+            color: theme.textSecondary,
+            fontSize: 12,
         },
     });

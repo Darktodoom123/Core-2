@@ -16,6 +16,7 @@ import type { AccountProfileData } from '../../../types/account';
 export interface ProfileInfoTabProps {
     profile: AccountProfileData;
     assignedAssetLabel?: string | null;
+    /** Kept for callers; the header chip shows the connection. */
     isOnline?: boolean | null;
     apiClient: FieldApiClient;
     onPhoneUpdated: (newPhone: string | null) => void;
@@ -37,12 +38,11 @@ const initialsFor = (name?: string | null): string => {
 export const ProfileInfoTab: React.FC<ProfileInfoTabProps> = ({
     profile,
     assignedAssetLabel,
-    isOnline,
     apiClient,
     onPhoneUpdated,
     onEmailChangeClick,
 }) => {
-    const { isDarkHud, theme } = useTheme();
+    const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
     const [isEditingPhone, setIsEditingPhone] = useState(false);
     const [prevPhone, setPrevPhone] = useState(profile.phone);
@@ -84,6 +84,8 @@ export const ProfileInfoTab: React.FC<ProfileInfoTabProps> = ({
     };
 
     const permissions = profile.permissions || [];
+    const isActive = profile.account_status === 'active';
+    const succeeded = phoneFeedback?.includes('successfully') ?? false;
 
     return (
         <View style={styles.container} testID="profile-info-tab">
@@ -91,7 +93,7 @@ export const ProfileInfoTab: React.FC<ProfileInfoTabProps> = ({
                 <View
                     style={[
                         styles.feedbackBanner,
-                        phoneFeedback.includes('successfully')
+                        succeeded
                             ? styles.feedbackSuccess
                             : styles.feedbackError,
                     ]}
@@ -99,7 +101,7 @@ export const ProfileInfoTab: React.FC<ProfileInfoTabProps> = ({
                     <Text
                         style={[
                             styles.feedbackText,
-                            phoneFeedback.includes('successfully')
+                            succeeded
                                 ? styles.feedbackSuccessText
                                 : styles.feedbackErrorText,
                         ]}
@@ -109,319 +111,221 @@ export const ProfileInfoTab: React.FC<ProfileInfoTabProps> = ({
                 </View>
             ) : null}
 
-            {/* Operator Identity Card */}
-            <View style={[styles.card]}>
-                <View style={styles.identityTopRow}>
-                    <View style={[styles.avatarSquircle]}>
-                        <Text style={[styles.avatarInitials]}>
-                            {initialsFor(profile.name)}
-                        </Text>
-                        <View
-                            style={[
-                                styles.beaconPulseRing,
-                                isOnline === false
-                                    ? styles.beaconPulseOffline
-                                    : styles.beaconPulseOnline,
-                            ]}
-                        >
-                            <View
-                                style={[
-                                    styles.avatarStatusDot,
-                                    isOnline === false
-                                        ? styles.avatarOfflineDot
-                                        : styles.avatarOnlineDot,
-                                ]}
-                            />
-                        </View>
-                    </View>
-
-                    <View style={styles.identityMeta}>
-                        <Text numberOfLines={1} style={[styles.name]}>
-                            {profile.name}
-                        </Text>
-                        <Text numberOfLines={1} style={[styles.username]}>
-                            @{profile.username}
-                        </Text>
-                        <View style={styles.badgeRow}>
-                            <View style={[styles.roleBadge]}>
-                                <Icon
-                                    color={theme.brandAmberText}
-                                    name="profile"
-                                    size={12}
-                                />
-                                <Text style={[styles.roleBadgeText]}>
-                                    {profile.role_label ||
-                                        profile.role ||
-                                        'Field Operator'}
-                                </Text>
-                            </View>
-
-                            <View
-                                style={[
-                                    styles.statusBadge,
-                                    profile.account_status === 'active'
-                                        ? styles.statusBadgeActive
-                                        : styles.statusBadgeSuspended,
-                                ]}
-                            >
-                                <Text
-                                    style={[
-                                        styles.statusBadgeText,
-                                        profile.account_status === 'active'
-                                            ? styles.statusBadgeTextActive
-                                            : styles.statusBadgeTextSuspended,
-                                    ]}
-                                >
-                                    {profile.account_status_label || 'Active'}
-                                </Text>
-                            </View>
-                        </View>
-                    </View>
+            {/* Who is signed in */}
+            <View style={styles.identity}>
+                <View style={styles.avatar}>
+                    <Text style={styles.avatarInitials}>
+                        {initialsFor(profile.name)}
+                    </Text>
                 </View>
-
+                <View style={styles.flex}>
+                    <Text numberOfLines={1} style={styles.name}>
+                        {profile.name}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.secondary}>
+                        {`@${profile.username} · ${
+                            profile.role_label ||
+                            profile.role ||
+                            'Field Operator'
+                        }`}
+                    </Text>
+                </View>
                 <View
                     style={[
-                        styles.cardDivider,
-                        isDarkHud && styles.darkDivider,
+                        styles.chip,
+                        isActive ? styles.chipActive : styles.chipSuspended,
                     ]}
-                />
-
-                {/* Assigned Rig / Crane Section */}
-                <View style={styles.stationRow}>
-                    <View style={styles.stationLeft}>
-                        <View style={[styles.stationIconWrap]}>
-                            <Icon
-                                color={theme.brandAmberText}
-                                name="crane"
-                                size={18}
-                            />
-                        </View>
-                        <View style={styles.stationCopy}>
-                            <Text style={[styles.stationLabel]}>
-                                Assigned Rig / Station
-                            </Text>
-                            <Text
-                                numberOfLines={1}
-                                style={[styles.stationValue]}
-                            >
-                                {assignedAssetLabel || 'No unit linked'}
-                            </Text>
-                        </View>
-                    </View>
-
-                    <View
+                >
+                    <Text
                         style={[
-                            styles.inCabBadge,
-                            assignedAssetLabel
-                                ? isDarkHud
-                                    ? styles.darkInCabBadge
-                                    : styles.lightInCabBadge
-                                : isDarkHud
-                                  ? styles.darkStandbyBadge
-                                  : styles.lightStandbyBadge,
+                            styles.chipText,
+                            isActive
+                                ? styles.chipTextActive
+                                : styles.chipTextSuspended,
                         ]}
                     >
-                        <Text
-                            style={[
-                                styles.inCabBadgeText,
-                                assignedAssetLabel
-                                    ? isDarkHud
-                                        ? styles.darkInCabText
-                                        : styles.lightInCabText
-                                    : isDarkHud
-                                      ? styles.darkStandbyText
-                                      : styles.lightStandbyText,
-                            ]}
-                        >
-                            {assignedAssetLabel ? 'In-Cab' : 'Not linked'}
-                        </Text>
-                    </View>
+                        {profile.account_status_label || 'Active'}
+                    </Text>
                 </View>
             </View>
 
-            {/* Contact Information Card */}
-            <View style={[styles.card]}>
-                <Text style={[styles.sectionHeader]}>
-                    Contact & Communication
-                </Text>
-
-                {/* Email row */}
-                <View style={styles.contactRow}>
-                    <View style={styles.contactLeft}>
-                        <View style={[styles.contactIconWrap]}>
-                            <Icon
-                                color={theme.actionCobalt}
-                                name="mail"
-                                size={18}
-                            />
-                        </View>
-                        <View style={styles.contactCopy}>
-                            <Text style={[styles.fieldLabel]}>
-                                Email Address
-                            </Text>
-                            <Text numberOfLines={1} style={[styles.fieldValue]}>
-                                {profile.email}
-                            </Text>
-                            {profile.email_verified ? (
-                                <Text
-                                    style={[
-                                        styles.verifiedPill,
-                                        isDarkHud && styles.darkVerifiedPill,
-                                    ]}
-                                >
-                                    ✓ Verified
-                                </Text>
-                            ) : null}
-                        </View>
+            <Text accessibilityRole="header" style={styles.heading}>
+                Your unit
+            </Text>
+            <View style={styles.surface}>
+                <View style={styles.row}>
+                    <View style={styles.iconCircle}>
+                        <Icon
+                            color={theme.textPrimary}
+                            name="crane"
+                            size={20}
+                        />
                     </View>
+                    <Text
+                        numberOfLines={1}
+                        style={[styles.rowTitle, styles.flex]}
+                    >
+                        {assignedAssetLabel || 'No unit linked'}
+                    </Text>
+                </View>
+            </View>
 
+            <Text accessibilityRole="header" style={styles.heading}>
+                Contact
+            </Text>
+            <View style={styles.surface}>
+                <View style={styles.row}>
+                    <View style={styles.iconCircle}>
+                        <Icon color={theme.textPrimary} name="mail" size={20} />
+                    </View>
+                    <View style={styles.flex}>
+                        <Text style={styles.rowTitle}>Email</Text>
+                        <Text numberOfLines={1} style={styles.secondary}>
+                            {profile.email}
+                        </Text>
+                        {profile.email_verified ? (
+                            <View style={styles.verifiedRow}>
+                                <Icon
+                                    color={theme.successEmeraldText}
+                                    name="check-circle"
+                                    size={14}
+                                />
+                                <Text style={styles.verified}>Verified</Text>
+                            </View>
+                        ) : null}
+                    </View>
                     <Pressable
                         accessibilityLabel="Change email address"
                         accessibilityRole="button"
                         onPress={onEmailChangeClick}
                         style={({ pressed }) => [
-                            styles.changeBtn,
-                            isDarkHud && styles.darkChangeBtn,
+                            styles.textButton,
                             pressed && styles.pressed,
                         ]}
                         testID="btn-change-email"
                     >
-                        <Text style={[styles.changeBtnText]}>Change</Text>
+                        <Text style={styles.textButtonText}>Change</Text>
                     </Pressable>
                 </View>
 
-                <View
-                    style={[
-                        styles.cardDivider,
-                        isDarkHud && styles.darkDivider,
-                    ]}
-                />
-
-                {/* Phone row */}
-                <View style={styles.phoneSection}>
-                    <View style={styles.phoneTopRow}>
-                        <View style={styles.contactLeft}>
-                            <View style={[styles.contactIconWrap]}>
-                                <Icon
-                                    color={theme.actionCobalt}
-                                    name="phone"
-                                    size={18}
+                <View style={[styles.row, styles.divider]}>
+                    <View style={styles.iconCircle}>
+                        <Icon
+                            color={theme.textPrimary}
+                            name="phone"
+                            size={20}
+                        />
+                    </View>
+                    <View style={styles.flex}>
+                        <Text style={styles.rowTitle}>Mobile number</Text>
+                        {isEditingPhone ? (
+                            <View style={styles.phoneEditForm}>
+                                <TextInput
+                                    accessibilityLabel="Mobile phone input"
+                                    autoFocus
+                                    keyboardType="phone-pad"
+                                    maxLength={32}
+                                    onChangeText={setPhoneInput}
+                                    placeholder="+63 917 123 4567"
+                                    placeholderTextColor={theme.textSecondary}
+                                    style={styles.phoneInput}
+                                    testID="profile-phone-input"
+                                    value={phoneInput}
                                 />
-                            </View>
-                            <View style={styles.contactCopy}>
-                                <Text style={[styles.fieldLabel]}>
-                                    Mobile Phone Number
-                                </Text>
-                                {!isEditingPhone ? (
-                                    <Text
-                                        style={[
-                                            styles.fieldValue,
-                                            !profile.phone && styles.unsetText,
+                                <View style={styles.phoneEditActions}>
+                                    <Pressable
+                                        accessibilityLabel="Cancel editing phone"
+                                        accessibilityRole="button"
+                                        disabled={isSavingPhone}
+                                        onPress={handleCancelEditPhone}
+                                        style={({ pressed }) => [
+                                            styles.secondaryButton,
+                                            pressed && styles.pressed,
                                         ]}
                                     >
-                                        {profile.phone ||
-                                            'No phone number linked'}
-                                    </Text>
-                                ) : null}
-                            </View>
-                        </View>
-
-                        {!isEditingPhone ? (
-                            <Pressable
-                                accessibilityLabel="Edit phone number"
-                                accessibilityRole="button"
-                                onPress={() => setIsEditingPhone(true)}
-                                style={({ pressed }) => [
-                                    styles.changeBtn,
-                                    isDarkHud && styles.darkChangeBtn,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="profile-edit-phone-btn"
-                            >
-                                <Text style={[styles.changeBtnText]}>Edit</Text>
-                            </Pressable>
-                        ) : null}
-                    </View>
-
-                    {isEditingPhone ? (
-                        <View style={styles.phoneEditForm}>
-                            <TextInput
-                                accessibilityLabel="Mobile phone input"
-                                autoFocus
-                                keyboardType="phone-pad"
-                                maxLength={32}
-                                onChangeText={setPhoneInput}
-                                placeholder="+1 555 123 4567"
-                                placeholderTextColor={theme.textMuted}
-                                style={[
-                                    styles.phoneInput,
-                                    isDarkHud && styles.darkPhoneInput,
-                                ]}
-                                testID="profile-phone-input"
-                                value={phoneInput}
-                            />
-                            <View style={styles.phoneEditActions}>
-                                <Pressable
-                                    accessibilityLabel="Cancel editing phone"
-                                    disabled={isSavingPhone}
-                                    onPress={handleCancelEditPhone}
-                                    style={({ pressed }) => [
-                                        styles.phoneCancelBtn,
-                                        isDarkHud && styles.darkPhoneCancelBtn,
-                                        pressed && styles.pressed,
-                                    ]}
-                                >
-                                    <Text style={[styles.phoneCancelBtnText]}>
-                                        Cancel
-                                    </Text>
-                                </Pressable>
-                                <Pressable
-                                    accessibilityLabel="Save phone number"
-                                    disabled={isSavingPhone}
-                                    onPress={handleSavePhone}
-                                    style={({ pressed }) => [
-                                        styles.phoneSaveBtn,
-                                        isDarkHud
-                                            ? styles.darkPhoneSaveBtn
-                                            : styles.lightPhoneSaveBtn,
-                                        isSavingPhone && styles.disabledBtn,
-                                        pressed && styles.pressed,
-                                    ]}
-                                    testID="btn-save-phone"
-                                >
-                                    {isSavingPhone ? (
-                                        <ActivityIndicator
-                                            color={theme.surfaceDark}
-                                            size="small"
-                                        />
-                                    ) : (
-                                        <Text style={styles.phoneSaveBtnText}>
-                                            Save Phone
+                                        <Text
+                                            style={styles.secondaryButtonText}
+                                        >
+                                            Cancel
                                         </Text>
-                                    )}
-                                </Pressable>
+                                    </Pressable>
+                                    <Pressable
+                                        accessibilityLabel="Save phone number"
+                                        accessibilityRole="button"
+                                        disabled={isSavingPhone}
+                                        onPress={handleSavePhone}
+                                        style={({ pressed }) => [
+                                            styles.primaryButton,
+                                            isSavingPhone && styles.disabled,
+                                            pressed && styles.pressed,
+                                        ]}
+                                        testID="btn-save-phone"
+                                    >
+                                        {isSavingPhone ? (
+                                            <ActivityIndicator
+                                                color={theme.surfaceDark}
+                                                size="small"
+                                            />
+                                        ) : (
+                                            <Text
+                                                style={styles.primaryButtonText}
+                                            >
+                                                Save
+                                            </Text>
+                                        )}
+                                    </Pressable>
+                                </View>
                             </View>
-                        </View>
+                        ) : (
+                            <Text style={styles.secondary}>
+                                {profile.phone || 'Not added'}
+                            </Text>
+                        )}
+                    </View>
+                    {!isEditingPhone ? (
+                        <Pressable
+                            accessibilityLabel="Edit phone number"
+                            accessibilityRole="button"
+                            onPress={() => setIsEditingPhone(true)}
+                            style={({ pressed }) => [
+                                styles.textButton,
+                                pressed && styles.pressed,
+                            ]}
+                            testID="profile-edit-phone-btn"
+                        >
+                            <Text style={styles.textButtonText}>
+                                {profile.phone ? 'Change' : 'Add'}
+                            </Text>
+                        </Pressable>
                     ) : null}
                 </View>
             </View>
 
-            {/* Operational Permissions Card */}
-            <View style={[styles.card]}>
+            <Text accessibilityRole="header" style={styles.heading}>
+                Permissions
+            </Text>
+            <View style={styles.surface}>
                 <Pressable
                     accessibilityLabel="Toggle permissions list"
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: permissionsExpanded }}
                     onPress={() => setPermissionsExpanded(!permissionsExpanded)}
-                    style={styles.permissionsHeader}
+                    style={styles.row}
                     testID="toggle-permissions-btn"
                 >
-                    <View style={styles.permissionsHeaderLeft}>
-                        <Text
-                            style={[styles.sectionHeader, { marginBottom: 0 }]}
-                        >
-                            Assigned Permissions ({permissions.length})
+                    <View style={styles.iconCircle}>
+                        <Icon
+                            color={theme.textPrimary}
+                            name="shield"
+                            size={20}
+                        />
+                    </View>
+                    <View style={styles.flex}>
+                        <Text style={styles.rowTitle}>
+                            {`${permissions.length} permission${permissions.length === 1 ? '' : 's'}`}
                         </Text>
-                        <Text style={[styles.permissionsSubtitle]}>
-                            Governed by central RBAC policy
+                        <Text style={styles.secondary}>
+                            Set by your company
                         </Text>
                     </View>
                     <Icon
@@ -429,23 +333,14 @@ export const ProfileInfoTab: React.FC<ProfileInfoTabProps> = ({
                         name={
                             permissionsExpanded ? 'chevron-up' : 'chevron-down'
                         }
-                        size={18}
+                        size={20}
                     />
                 </Pressable>
-
                 {permissionsExpanded ? (
-                    <View style={styles.permissionsPillGrid}>
+                    <View style={[styles.permissions, styles.divider]}>
                         {permissions.map((perm) => (
-                            <View
-                                key={perm}
-                                style={[
-                                    styles.permPill,
-                                    isDarkHud && styles.darkPermPill,
-                                ]}
-                            >
-                                <Text style={[styles.permPillText]}>
-                                    {perm}
-                                </Text>
+                            <View key={perm} style={styles.permChip}>
+                                <Text style={styles.permChipText}>{perm}</Text>
                             </View>
                         ))}
                     </View>
@@ -458,25 +353,29 @@ export const ProfileInfoTab: React.FC<ProfileInfoTabProps> = ({
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         container: {
-            gap: 16,
+            gap: 8,
+        },
+        flex: {
+            flex: 1,
+            minWidth: 0,
         },
         feedbackBanner: {
-            borderRadius: 10,
+            borderRadius: 12,
+            borderWidth: 1,
+            marginBottom: 8,
             padding: 12,
         },
         feedbackSuccess: {
             backgroundColor: theme.successEmeraldLight,
-            borderWidth: 1,
             borderColor: theme.successEmerald,
         },
         feedbackError: {
             backgroundColor: theme.hazardRedLight,
-            borderWidth: 1,
             borderColor: theme.hazardRed,
         },
         feedbackText: {
-            fontSize: 13,
-            fontWeight: '600',
+            fontSize: 14,
+            fontWeight: '500',
         },
         feedbackSuccessText: {
             color: theme.successEmeraldText,
@@ -484,379 +383,195 @@ const createStyles = (theme: ThemeColors) =>
         feedbackErrorText: {
             color: theme.hazardRedText,
         },
-        card: {
+        identity: {
+            alignItems: 'center',
             backgroundColor: theme.surface,
-            borderRadius: 16,
-            padding: 16,
-            borderWidth: 1,
             borderColor: theme.border,
-            elevation: 1,
-            overflow: 'hidden',
-        },
-        identityTopRow: {
+            borderRadius: 12,
+            borderWidth: 1,
             flexDirection: 'row',
-            gap: 14,
-            alignItems: 'center',
+            gap: 16,
+            padding: 16,
         },
-        avatarSquircle: {
-            width: 64,
-            height: 64,
-            borderRadius: 20,
-            backgroundColor: theme.brandAmberLight,
-            borderWidth: 2.5,
-            borderColor: theme.brandAmber,
-            justifyContent: 'center',
+        avatar: {
             alignItems: 'center',
-            position: 'relative',
+            backgroundColor: theme.border,
+            borderRadius: 28,
+            height: 56,
+            justifyContent: 'center',
+            width: 56,
         },
         avatarInitials: {
-            fontSize: 22,
-            fontWeight: '800',
-            color: theme.brandAmberText,
-        },
-        beaconPulseRing: {
-            position: 'absolute',
-            bottom: -3,
-            right: -3,
-            width: 20,
-            height: 20,
-            borderRadius: 10,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        beaconPulseOnline: {
-            backgroundColor: `${theme.hudGlowEmerald}40`,
-        },
-        beaconPulseOffline: {
-            backgroundColor: `${theme.hazardRed}40`,
-        },
-        avatarStatusDot: {
-            width: 12,
-            height: 12,
-            borderRadius: 6,
-            borderWidth: 2,
-            borderColor: theme.surface,
-        },
-        avatarOnlineDot: {
-            backgroundColor: theme.hudGlowEmerald,
-        },
-        avatarOfflineDot: {
-            backgroundColor: theme.hazardRed,
-        },
-        identityMeta: {
-            flex: 1,
-            gap: 2,
+            color: theme.textPrimary,
+            fontSize: 18,
+            fontWeight: '700',
         },
         name: {
-            fontSize: 18,
-            fontWeight: '800',
             color: theme.textPrimary,
-        },
-        username: {
-            fontSize: 13,
-            color: theme.textSecondary,
-        },
-        badgeRow: {
-            flexDirection: 'row',
-            gap: 8,
-            marginTop: 6,
-            alignItems: 'center',
-        },
-        roleBadge: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 4,
-            paddingHorizontal: 8,
-            paddingVertical: 3,
-            borderRadius: 6,
-            backgroundColor: theme.brandAmberLight,
-        },
-        roleBadgeText: {
-            fontSize: 12,
+            fontSize: 18,
             fontWeight: '700',
-            color: theme.brandAmberText,
-            textTransform: 'capitalize',
         },
-        statusBadge: {
-            paddingHorizontal: 8,
-            paddingVertical: 3,
-            borderRadius: 6,
+        secondary: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            lineHeight: 19,
         },
-        statusBadgeActive: {
+        chip: {
+            alignItems: 'center',
+            borderRadius: 999,
+            justifyContent: 'center',
+            minHeight: 28,
+            paddingHorizontal: 10,
+        },
+        chipActive: {
             backgroundColor: theme.successEmeraldLight,
         },
-        statusBadgeSuspended: {
+        chipSuspended: {
             backgroundColor: theme.hazardRedLight,
         },
-        statusBadgeText: {
+        chipText: {
             fontSize: 12,
             fontWeight: '700',
         },
-        statusBadgeTextActive: {
+        chipTextActive: {
             color: theme.successEmeraldText,
         },
-        statusBadgeTextSuspended: {
+        chipTextSuspended: {
             color: theme.hazardRedText,
         },
-        cardDivider: {
-            height: StyleSheet.hairlineWidth,
-            backgroundColor: theme.border,
-            marginVertical: 14,
-            marginLeft: 48,
+        heading: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            fontWeight: '700',
+            marginTop: 16,
         },
-        darkDivider: {
-            backgroundColor: theme.border,
+        surface: {
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+            borderRadius: 12,
+            borderWidth: 1,
+            overflow: 'hidden',
         },
-        stationRow: {
-            flexDirection: 'row',
-            justifyContent: 'space-between',
+        row: {
             alignItems: 'center',
-        },
-        stationLeft: {
             flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            flex: 1,
+            gap: 16,
+            minHeight: 68,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
         },
-        stationIconWrap: {
-            width: 36,
-            height: 36,
-            borderRadius: 10,
-            backgroundColor: theme.brandAmberLight,
+        divider: {
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
+        },
+        iconCircle: {
+            alignItems: 'center',
+            backgroundColor: theme.borderSubtle,
+            borderRadius: 20,
+            height: 40,
             justifyContent: 'center',
+            width: 40,
+        },
+        rowTitle: {
+            color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
+        },
+        verifiedRow: {
             alignItems: 'center',
-        },
-        stationCopy: {
-            flex: 1,
-        },
-        stationLabel: {
-            fontSize: 12,
-            fontWeight: '600',
-            color: theme.textSecondary,
-            textTransform: 'uppercase',
-            letterSpacing: 0.5,
-        },
-        stationValue: {
-            fontSize: 14,
-            fontWeight: '700',
-            color: theme.textPrimary,
-            marginTop: 2,
-        },
-        inCabBadge: {
-            paddingHorizontal: 10,
-            paddingVertical: 5,
-            borderRadius: 8,
-        },
-        lightInCabBadge: {
-            backgroundColor: theme.successEmeraldLight,
-        },
-        darkInCabBadge: {
-            backgroundColor: theme.successEmeraldLight,
-        },
-        lightStandbyBadge: {
-            backgroundColor: theme.canvas,
-        },
-        darkStandbyBadge: {
-            backgroundColor: theme.border,
-        },
-        inCabBadgeText: {
-            fontSize: 12,
-            fontWeight: '700',
-        },
-        lightInCabText: {
-            color: theme.successEmeraldText,
-        },
-        darkInCabText: {
-            color: theme.successEmeraldText,
-        },
-        lightStandbyText: {
-            color: theme.textSecondary,
-        },
-        darkStandbyText: {
-            color: theme.textSecondary,
-        },
-        sectionHeader: {
-            fontSize: 14,
-            fontWeight: '700',
-            color: theme.textPrimary,
-            marginBottom: 12,
-        },
-        contactRow: {
             flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-        },
-        contactLeft: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            flex: 1,
-        },
-        contactIconWrap: {
-            width: 36,
-            height: 36,
-            borderRadius: 10,
-            backgroundColor: theme.actionCobaltLight,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        contactCopy: {
-            flex: 1,
-        },
-        fieldLabel: {
-            fontSize: 12,
-            fontWeight: '600',
-            color: theme.textSecondary,
-        },
-        fieldValue: {
-            fontSize: 14,
-            fontWeight: '600',
-            color: theme.textPrimary,
-            marginTop: 2,
-        },
-        unsetText: {
-            color: theme.textMuted,
-            fontStyle: 'italic',
-        },
-        verifiedPill: {
-            fontSize: 12,
-            color: theme.successEmerald,
-            fontWeight: '700',
+            gap: 4,
             marginTop: 4,
-            paddingHorizontal: 8,
-            paddingVertical: 2,
-            borderRadius: 6,
-            backgroundColor: theme.successEmeraldLight,
-            alignSelf: 'flex-start',
         },
-        darkVerifiedPill: {
-            backgroundColor: theme.successEmeraldLight,
+        verified: {
             color: theme.successEmeraldText,
+            fontSize: 14,
+            fontWeight: '500',
         },
-        changeBtn: {
-            minHeight: 48,
-            paddingHorizontal: 14,
-            borderRadius: 8,
+        // Frame 14: a small outlined 48dp button, never gold.
+        textButton: {
+            alignItems: 'center',
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderRadius: 12,
+            borderWidth: 1,
             justifyContent: 'center',
-            alignItems: 'center',
-            backgroundColor: theme.canvas,
+            minHeight: 48,
+            minWidth: 56,
+            paddingHorizontal: 12,
         },
-        darkChangeBtn: {
-            backgroundColor: theme.border,
-        },
-        changeBtnText: {
-            fontSize: 13,
-            fontWeight: '700',
+        textButtonText: {
             color: theme.textPrimary,
-        },
-        phoneSection: {
-            gap: 10,
-        },
-        phoneTopRow: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
+            fontSize: 14,
+            fontWeight: '700',
         },
         phoneEditForm: {
-            marginTop: 6,
             gap: 8,
+            marginTop: 8,
         },
         phoneInput: {
-            minHeight: 48,
-            borderWidth: 1,
+            backgroundColor: theme.surface,
             borderColor: theme.borderStrong,
-            borderRadius: 10,
-            backgroundColor: theme.surfaceHighlight,
+            borderRadius: 12,
+            borderWidth: 1,
+            color: theme.textPrimary,
+            fontSize: 16,
+            minHeight: 48,
             paddingHorizontal: 12,
-            fontSize: 15,
-            color: theme.textPrimary,
-        },
-        darkPhoneInput: {
-            backgroundColor: theme.textInverse,
-            borderColor: theme.border,
-            color: theme.textPrimary,
         },
         phoneEditActions: {
             flexDirection: 'row',
-            justifyContent: 'flex-end',
             gap: 8,
         },
-        phoneCancelBtn: {
-            minHeight: 48,
-            paddingHorizontal: 14,
-            borderRadius: 8,
+        secondaryButton: {
+            alignItems: 'center',
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderRadius: 12,
+            borderWidth: 1,
+            flex: 1,
             justifyContent: 'center',
-            alignItems: 'center',
-            backgroundColor: theme.canvas,
-        },
-        darkPhoneCancelBtn: {
-            backgroundColor: theme.border,
-        },
-        phoneCancelBtnText: {
-            fontSize: 13,
-            fontWeight: '600',
-            color: theme.textSecondary,
-        },
-        phoneSaveBtn: {
-            minHeight: 48,
-            paddingHorizontal: 16,
-            borderRadius: 8,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        lightPhoneSaveBtn: {
-            backgroundColor: theme.brandAmber,
-        },
-        darkPhoneSaveBtn: {
-            backgroundColor: theme.brandAmber,
-        },
-        phoneSaveBtnText: {
-            fontSize: 13,
-            fontWeight: '700',
-            color: theme.surfaceDark,
-        },
-        permissionsHeader: {
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
             minHeight: 48,
         },
-        permissionsHeaderLeft: {
-            gap: 2,
-        },
-        permissionsSubtitle: {
-            fontSize: 12,
-            color: theme.textSecondary,
-        },
-        expandChevron: {
-            fontSize: 14,
-            fontWeight: '700',
-            color: theme.textSecondary,
-        },
-        permissionsPillGrid: {
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: 6,
-            marginTop: 12,
-        },
-        permPill: {
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            borderRadius: 6,
-            backgroundColor: theme.canvas,
-        },
-        darkPermPill: {
-            backgroundColor: theme.border,
-        },
-        permPillText: {
-            fontSize: 12,
-            fontWeight: '600',
+        secondaryButtonText: {
             color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
         },
-        disabledBtn: {
+        primaryButton: {
+            alignItems: 'center',
+            backgroundColor: theme.brandAmber,
+            borderRadius: 12,
+            flex: 1,
+            justifyContent: 'center',
+            minHeight: 48,
+        },
+        primaryButtonText: {
+            color: theme.surfaceDark,
+            fontSize: 16,
+            fontWeight: '700',
+        },
+        disabled: {
             opacity: 0.5,
         },
+        permissions: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8,
+            padding: 16,
+        },
+        permChip: {
+            backgroundColor: theme.surfaceHighlight,
+            borderRadius: 999,
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+        },
+        permChipText: {
+            color: theme.textSecondary,
+            fontSize: 12,
+            fontWeight: '500',
+        },
         pressed: {
-            opacity: 0.75,
+            opacity: 0.7,
         },
     });

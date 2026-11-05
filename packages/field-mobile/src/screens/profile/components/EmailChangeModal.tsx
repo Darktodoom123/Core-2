@@ -12,6 +12,7 @@ import { Icon } from '../../../components/common/Icon';
 import type { FieldApiClient } from '../../../services/apiClient';
 import { useTheme, useThemedStyles } from '../../../theme';
 import type { ThemeColors } from '../../../theme';
+import { formatCooldown } from './format-cooldown';
 
 export interface EmailChangeModalProps {
     visible: boolean;
@@ -147,7 +148,8 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
             handleResetAndClose();
         } catch (err: any) {
             setErrorMessage(
-                err.message || 'Verification failed. Please check the code.',
+                err.message ||
+                    "That code didn't match. Check the latest email, or resend a new code.",
             );
         } finally {
             setIsLoading(false);
@@ -193,12 +195,12 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                                 accessibilityRole="header"
                                 style={[styles.title]}
                             >
-                                Change Email Address
+                                Change email
                             </Text>
                             <Text style={[styles.stepLabel]}>
                                 {step === 'request'
-                                    ? 'Step 1 of 2 · Re-authenticate'
-                                    : 'Step 2 of 2 · Verify Code'}
+                                    ? "Step 1 of 2 · Confirm it's you"
+                                    : 'Step 2 of 2 · Enter the code'}
                             </Text>
                         </View>
                     </View>
@@ -213,6 +215,19 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
 
                     {step === 'request' ? (
                         <View style={styles.formBody}>
+                            {currentEmail ? (
+                                <View
+                                    style={styles.currentEmailRow}
+                                    testID="email-change-current-email"
+                                >
+                                    <Text style={styles.currentEmailLabel}>
+                                        Current email
+                                    </Text>
+                                    <Text style={styles.currentEmailValue}>
+                                        {currentEmail}
+                                    </Text>
+                                </View>
+                            ) : null}
                             <View style={styles.fieldGroup}>
                                 <Text
                                     style={[
@@ -220,7 +235,7 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                                         isDarkHud && styles.darkFieldLabel,
                                     ]}
                                 >
-                                    Current Password
+                                    Current password
                                 </Text>
                                 <View
                                     style={[
@@ -269,7 +284,7 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                                         isDarkHud && styles.darkFieldLabel,
                                     ]}
                                 >
-                                    New Email Address
+                                    New email address
                                 </Text>
                                 <TextInput
                                     accessibilityLabel="New email address"
@@ -287,6 +302,9 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                                     testID="email-change-new-email-input"
                                     value={newEmail}
                                 />
+                                <Text style={styles.fieldHint}>
+                                    We'll send a 6-digit code to this address.
+                                </Text>
                             </View>
 
                             <View style={styles.actions}>
@@ -339,7 +357,7 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                                         />
                                     ) : (
                                         <Text style={styles.primaryBtnText}>
-                                            Send Code
+                                            Send code
                                         </Text>
                                     )}
                                 </Pressable>
@@ -347,10 +365,16 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                         </View>
                     ) : (
                         <View style={styles.formBody}>
+                            <Text
+                                accessibilityRole="header"
+                                style={styles.stepHeading}
+                            >
+                                Check your new inbox
+                            </Text>
                             <Text style={[styles.verifyNotice]}>
-                                A 6-digit verification code was sent to{' '}
+                                We sent a 6-digit code to{' '}
                                 <Text style={styles.boldEmail}>{newEmail}</Text>
-                                . Enter it below to complete your change.
+                                . Enter it to finish the change.
                             </Text>
 
                             <View style={styles.fieldGroup}>
@@ -360,7 +384,7 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                                         isDarkHud && styles.darkFieldLabel,
                                     ]}
                                 >
-                                    6-Digit Verification Code
+                                    Verification code
                                 </Text>
                                 <TextInput
                                     accessibilityLabel="6-digit verification code"
@@ -403,7 +427,7 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                                         ]}
                                     >
                                         {cooldown > 0
-                                            ? `Resend code in ${cooldown}s`
+                                            ? `Resend code in ${formatCooldown(cooldown)}`
                                             : 'Resend code'}
                                     </Text>
                                 </Pressable>
@@ -455,7 +479,7 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                                         />
                                     ) : (
                                         <Text style={styles.primaryBtnText}>
-                                            Verify & Update
+                                            Verify and update
                                         </Text>
                                     )}
                                 </Pressable>
@@ -590,6 +614,27 @@ const createStyles = (theme: ThemeColors) =>
             justifyContent: 'center',
             alignItems: 'center',
             padding: 8,
+        },
+        currentEmailRow: {
+            gap: 2,
+        },
+        currentEmailLabel: {
+            color: theme.textSecondary,
+            fontSize: 13,
+            fontWeight: '600',
+        },
+        currentEmailValue: {
+            color: theme.textPrimary,
+            fontSize: 16,
+        },
+        fieldHint: {
+            color: theme.textSecondary,
+            fontSize: 13,
+        },
+        stepHeading: {
+            color: theme.textPrimary,
+            fontSize: 18,
+            fontWeight: '700',
         },
         verifyNotice: {
             fontSize: 14,

@@ -21,8 +21,8 @@ export interface DvirCabPhotoCardProps {
 }
 
 /**
- * One optional photo from the seat: hour meter, warning lights, LMI. The
- * whole card is the button, with a visible "Add photo" call to action.
+ * One optional photo from the seat: hour meter, warning lights, LMI. Frame 6:
+ * a plain row (icon circle, title, hint) with "+ Add" at the end.
  */
 export const DvirCabPhotoCard: React.FC<DvirCabPhotoCardProps> = ({
     photo,
@@ -85,13 +85,7 @@ export const DvirCabPhotoCard: React.FC<DvirCabPhotoCardProps> = ({
                                 name="check-circle"
                                 size={16}
                             />
-                        ) : (
-                            <View style={styles.optionalPill}>
-                                <Text style={styles.optionalText}>
-                                    Optional
-                                </Text>
-                            </View>
-                        )}
+                        ) : null}
                     </View>
                     <Text style={styles.hint}>
                         Hour meter, warning lights and load moment indicator.
@@ -99,9 +93,13 @@ export const DvirCabPhotoCard: React.FC<DvirCabPhotoCardProps> = ({
                 </View>
 
                 <View style={styles.cta}>
-                    <Icon color={theme.textPrimary} name="camera" size={16} />
+                    <Icon
+                        color={theme.textPrimary}
+                        name={photo ? 'camera' : 'plus'}
+                        size={24}
+                    />
                     <Text style={styles.ctaText}>
-                        {photo ? 'Retake' : 'Add photo'}
+                        {photo ? 'Retake' : 'Add'}
                     </Text>
                 </View>
             </Pressable>
@@ -131,30 +129,29 @@ const createStyles = (theme: ThemeColors) =>
         card: {
             alignItems: 'center',
             backgroundColor: theme.surface,
-            borderColor: theme.borderStrong,
-            borderRadius: 14,
-            borderWidth: 1.5,
+            borderRadius: 12,
             flexDirection: 'row',
-            gap: 12,
-            minHeight: 80,
+            gap: 16,
+            minHeight: 88,
             overflow: 'hidden',
-            paddingHorizontal: 12,
+            paddingHorizontal: 16,
             paddingVertical: 12,
         },
         cardCaptured: {
             borderColor: theme.successEmerald,
+            borderWidth: 2,
         },
         cardPressed: {
             backgroundColor: theme.surfaceHighlight,
         },
         well: {
             alignItems: 'center',
-            backgroundColor: theme.surfaceHighlight,
-            borderRadius: 12,
-            height: 56,
+            backgroundColor: theme.canvas,
+            borderRadius: 20,
+            height: 40,
             justifyContent: 'center',
             overflow: 'hidden',
-            width: 56,
+            width: 40,
         },
         wellPhoto: {
             backgroundColor: theme.surface,
@@ -176,40 +173,24 @@ const createStyles = (theme: ThemeColors) =>
         title: {
             color: theme.textPrimary,
             fontSize: 16,
-            fontWeight: '700',
-        },
-        optionalPill: {
-            backgroundColor: theme.surfaceHighlight,
-            borderRadius: 999,
-            paddingHorizontal: 8,
-            paddingVertical: 2,
-        },
-        optionalText: {
-            color: theme.textSecondary,
-            fontSize: 12,
-            fontWeight: '700',
+            fontWeight: '500',
         },
         hint: {
             color: theme.textSecondary,
-            fontSize: 13,
-            lineHeight: 18,
+            fontSize: 14,
+            lineHeight: 19,
         },
-        // Visible secondary call to action: outlined, never gold.
+        // A text action, never gold.
         cta: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.borderStrong,
-            borderRadius: 10,
-            borderWidth: 1,
             flexDirection: 'row',
-            gap: 6,
-            minHeight: 40,
-            paddingHorizontal: 10,
+            gap: 2,
+            minHeight: 48,
         },
         ctaText: {
             color: theme.textPrimary,
-            fontSize: 14,
-            fontWeight: '700',
+            fontSize: 16,
+            fontWeight: '500',
         },
         remove: {
             alignItems: 'center',

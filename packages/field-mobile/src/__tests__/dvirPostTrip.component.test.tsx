@@ -5,6 +5,7 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import { DvirScreen } from '../screens/DvirScreen';
 import { ThemeProvider } from '../theme';
 import { lightThemeColors as theme } from '../theme/tokens';
+import { remarksInput } from './dvir-more-details';
 import { takeWalkaroundPhotos } from './dvir-test-photos';
 
 const renderPostTrip = async (
@@ -113,11 +114,14 @@ describe('DVIR post-trip parked & secured checks', () => {
                 .backgroundColor,
         ).toBe(theme.hazardRedLight);
         expect(view.getByTestId('dvir-lockout-banner')).toBeTruthy();
-        expect(view.getByText('REMARKS · REQUIRED')).toBeTruthy();
+        expect(view.getByText('Remarks')).toBeTruthy();
+        expect(
+            view.getByText('Say where the problem is and how bad it is.'),
+        ).toBeTruthy();
         expect(view.getByTestId('complete-dvir-button')).toBeDisabled();
 
         await fireEvent.changeText(
-            view.getByTestId('dvir-remarks-input'),
+            await remarksInput(view),
             'Rear left outrigger will not retract.',
         );
         await fireEvent.press(view.getByTestId('complete-dvir-button'));

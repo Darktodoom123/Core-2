@@ -2,6 +2,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import React from 'react';
 import { DvirScreen } from '../screens/DvirScreen';
 import type { AssetAssignment } from '../types/index';
+import { odometerInput } from './dvir-more-details';
 import { takeWalkaroundPhotos } from './dvir-test-photos';
 
 const crane: AssetAssignment = {
@@ -34,10 +35,17 @@ describe('DVIR meter readings are the operator’s, never pre-filled', () => {
         const onSave = jest.fn();
         const view = await renderDvir({ onSaveInspectionRecord: onSave });
 
-        expect(view.getByTestId('input-odometer').props.value).toBe('');
+        expect((await odometerInput(view)).props.value).toBe('');
         expect(view.getByTestId('input-engine-hours').props.value).toBe('');
-        expect(view.getByText('Enter the engine hours reading.')).toBeTruthy();
+        // An untouched field is not an error yet; the footer lists what is left.
+        expect(view.queryByText('Enter the engine hours reading.')).toBeNull();
+        expect(view.getByText('Engine hours')).toBeTruthy();
+        expect(view.getByLabelText('Engine hours')).toBeTruthy();
+        expect(view.getByTestId('dvir-missing')).toHaveTextContent(
+            /engine hours/,
+        );
         expect(view.getByTestId('complete-dvir-button')).toBeDisabled();
+        expect(view.getByText('Submit inspection')).toBeTruthy();
 
         await fireEvent.press(view.getByTestId('complete-dvir-button'));
         expect(onSave).not.toHaveBeenCalled();
@@ -46,7 +54,9 @@ describe('DVIR meter readings are the operator’s, never pre-filled', () => {
     it('shows the last recorded reading, labelled, and refuses a lower one', async () => {
         const view = await renderDvir();
 
-        expect(view.getByText('Last recorded: 4,820 hrs')).toBeTruthy();
+        expect(
+            view.getByText("Last recorded: 4,820 hrs · can't be lower"),
+        ).toBeTruthy();
 
         await fireEvent.changeText(
             view.getByTestId('input-engine-hours'),
@@ -75,7 +85,7 @@ describe('DVIR meter readings are the operator’s, never pre-filled', () => {
             view.getByTestId('input-engine-hours'),
             '4830',
         );
-        await fireEvent.changeText(view.getByTestId('input-odometer'), '-5');
+        await fireEvent.changeText(await odometerInput(view), '-5');
         expect(
             view.getByText('Odometer must be a number of 0 or more.'),
         ).toBeTruthy();
@@ -121,13 +131,13 @@ describe('DVIR meter readings are the operator’s, never pre-filled', () => {
             view.getByTestId('input-engine-hours'),
             '4830',
         );
-        await fireEvent.changeText(view.getByTestId('input-odometer'), '120');
+        await fireEvent.changeText(await odometerInput(view), '120');
         await fireEvent.press(view.getByTestId('dvir-attestation'));
 
         await fireEvent.press(view.getByTestId('dvir-select-asset-502'));
 
         expect(view.getByTestId('input-engine-hours').props.value).toBe('');
-        expect(view.getByTestId('input-odometer').props.value).toBe('');
+        expect((await odometerInput(view)).props.value).toBe('');
         expect(
             view.getByTestId('dvir-attestation').props.accessibilityState,
         ).toMatchObject({ checked: false });

@@ -121,7 +121,7 @@ export const DocumentViewerFile: React.FC<DocumentViewerFileProps> = ({
                                     size={16}
                                 />
                                 <Text style={styles.saveBtnText}>
-                                    Make Available Offline
+                                    Save for offline
                                 </Text>
                             </>
                         )}

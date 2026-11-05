@@ -26,14 +26,15 @@ describe('DVIR cab and defect photos', () => {
             'Add cab / dashboard photo, optional',
         );
         expect(within(card).getByText('Cab / dashboard')).toBeTruthy();
-        expect(within(card).getByText('Optional')).toBeTruthy();
+        // Frame 6: no Optional chip; the row says what to shoot.
+        expect(within(card).queryByText('Optional')).toBeNull();
         expect(
             within(card).getByText(
                 'Hour meter, warning lights and load moment indicator.',
             ),
         ).toBeTruthy();
         // A visible call to action, not just an empty box.
-        expect(within(card).getByText('Add photo')).toBeTruthy();
+        expect(within(card).getByText('Add')).toBeTruthy();
         expect(within(card).queryByText('Cab / Dashboard')).toBeNull();
 
         const style = StyleSheet.flatten(card.props.style);
@@ -57,7 +58,7 @@ describe('DVIR cab and defect photos', () => {
 
             expect(card.backgroundColor).toBe(theme.surface);
             // A tappable card uses the secondary-button border, not a resting one.
-            expect(card.borderColor).toBe(theme.borderStrong);
+            expect(card.borderWidth).toBeUndefined();
             expect(card.backgroundColor).not.toBe(theme.brandAmber);
         },
     );

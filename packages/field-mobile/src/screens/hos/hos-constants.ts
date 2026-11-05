@@ -4,44 +4,48 @@ import type { DutyStatusOptionConfig, TimelineDayHistory } from './hos-types';
 export const DOLE_WARNING_HOURS = 9;
 export const DOLE_CAP_HOURS = 10;
 
+/** Shown beside the certify checkbox and stored as the shift's certification statement. */
+export const HOS_CERTIFICATION_STATEMENT =
+    'I confirm these hours are correct for this shift.';
+
 export const DUTY_STATUS_OPTIONS: DutyStatusOptionConfig[] = [
     {
         status: 'operating',
         badge: 'OPR',
-        title: 'On Duty — Crane / Machine Operating',
-        subtitle: 'Active site lifting, rigging, crane operations, excavation',
+        title: 'Operating',
+        subtitle: 'Lifting, rigging, crane work',
         iconName: 'crane',
         accentToken: 'dutyOnDuty',
     },
     {
         status: 'driving',
         badge: 'DRV',
-        title: 'On Duty — Driving / Transit',
-        subtitle: 'Transporting crane, lowbed carrier, or escort vehicle',
+        title: 'Driving',
+        subtitle: 'Moving the crane, carrier or escort',
         iconName: 'truck',
         accentToken: 'dutyDriving',
     },
     {
         status: 'standby',
         badge: 'SBY',
-        title: 'On Duty — Standby / Delay (Demurrage)',
-        subtitle: 'Waiting on client, concrete trucks, permits, or weather',
+        title: 'Standby',
+        subtitle: 'Waiting on client, concrete, permits or weather',
         iconName: 'clock',
         accentToken: 'dutyStandby',
     },
     {
         status: 'on_break',
         badge: 'BRK',
-        title: 'On Break — Meal / Rest',
-        subtitle: 'Meal, rest or lunch pause',
-        iconName: 'tools',
+        title: 'Break',
+        subtitle: 'Meal or rest',
+        iconName: 'cup',
         accentToken: 'successEmerald',
     },
     {
         status: 'off_duty',
         badge: 'OFF',
-        title: 'Off Duty — End Shift',
-        subtitle: 'Clock out and end your shift',
+        title: 'Off duty',
+        subtitle: 'End your shift and clock out',
         iconName: 'power',
         accentToken: 'textSecondary',
     },

@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { ReportDelayModal } from '../components/sheets/ReportDelayModal';
@@ -74,8 +74,8 @@ const renderSheet = (mode: ThemeMode) =>
 const expectSelected = (view: View, testID: string, theme: ThemeColors) => {
     const style = flat(view, testID);
 
-    expect(style.backgroundColor).toBe(theme.brandAmberLight);
-    expect(style.borderColor).toBe(theme.brandAmber);
+    expect(style.backgroundColor).toBe(theme.selectionFill);
+    expect(style.borderColor).toBe(theme.selectionFill);
 };
 
 describe.each(MODES)(
@@ -87,18 +87,24 @@ describe.each(MODES)(
             expect(flat(view, 'report-delay-sheet').backgroundColor).toBe(
                 theme.surface,
             );
-            expect(textColor(view, 'Report Operational Delay')).toBe(
-                theme.textPrimary,
-            );
+            expect(textColor(view, 'Report a delay')).toBe(theme.textPrimary);
         });
 
-        it('marks every chosen option with Signal Gold Soft, never cobalt', async () => {
+        it('fills every chosen segment with ink and a check, never gold or cobalt', async () => {
             const view = await renderSheet(mode);
 
             expectSelected(view, 'context-on_site-btn', theme);
-            expect(textColor(view, 'On-Site Execution')).toBe(
-                theme.textPrimary,
-            );
+            expect(textColor(view, 'On site')).toBe(theme.selectionText);
+            expect(
+                within(view.getByTestId('context-on_site-btn')).getByTestId(
+                    'selection-check',
+                ),
+            ).toBeTruthy();
+            expect(
+                within(view.getByTestId('context-transit-btn')).queryByTestId(
+                    'selection-check',
+                ),
+            ).toBeNull();
             expectSelected(view, 'asset-chip-whole-job', theme);
             expectSelected(view, 'minute-chip-30', theme);
 
@@ -106,10 +112,15 @@ describe.each(MODES)(
                 view.getByTestId('delay-reason-site_not_ready'),
             );
 
-            expectSelected(view, 'delay-reason-site_not_ready', theme);
-            expect(textColor(view, 'Site Not Prepared')).toBe(
+            // Reasons are a radio list: the chosen row is highlighted, with
+            // an ink ring and dot.
+            expect(
+                flat(view, 'delay-reason-site_not_ready').backgroundColor,
+            ).toBe(theme.surfaceHighlight);
+            expect(flat(view, 'delay-radio-site_not_ready').borderColor).toBe(
                 theme.textPrimary,
             );
+            expect(textColor(view, 'Site not ready')).toBe(theme.textPrimary);
             expect(flat(view, 'context-transit-btn').backgroundColor).not.toBe(
                 theme.actionCobalt,
             );
@@ -126,15 +137,18 @@ describe.each(MODES)(
 
             expect(notice.backgroundColor).toBe(theme.warningOrangeLight);
             expect(notice.borderColor).toBe(theme.warningOrange);
-            expect(textColor(view, 'Equipment Defect Notice')).toBe(
-                theme.warningOrangeText,
-            );
+            expect(
+                textColor(view, 'A delay report is not a defect report'),
+            ).toBe(theme.warningOrangeText);
+            expect(
+                view.getByText(
+                    'It tells dispatch why you are late. It does not replace a DVIR defect report and does not lock out the machine.',
+                ),
+            ).toBeTruthy();
 
-            const link = flat(view, 'go-to-dvir-btn');
-
-            expect(link.backgroundColor).toBe(theme.surface);
-            expect(link.borderColor).toBe(theme.borderStrong);
-            expect(textColor(view, 'Go to DVIR Pre/Post-Trip Inspection')).toBe(
+            // A text button: no fill of its own, still a 48dp target.
+            expect(flat(view, 'go-to-dvir-btn').minHeight).toBe(48);
+            expect(textColor(view, 'Open DVIR inspection')).toBe(
                 theme.textPrimary,
             );
         });
@@ -144,8 +158,10 @@ describe.each(MODES)(
             const submit = flat(view, 'submit-delay-btn');
 
             expect(submit.backgroundColor).toBe(theme.brandAmber);
-            expect(submit.minHeight).toBeGreaterThanOrEqual(52);
-            expect(textColor(view, 'Report to Dispatch')).toBe(
+            expect(submit.minHeight).toBe(56);
+            expect(flat(view, 'context-on_site-btn').minHeight).toBe(56);
+            expect(flat(view, 'minute-chip-30').minHeight).toBe(48);
+            expect(textColor(view, 'Report to dispatch')).toBe(
                 theme.surfaceDark,
             );
             expect(textColor(view, 'Cancel')).toBe(theme.textPrimary);

@@ -7,6 +7,8 @@ import type { IconName } from '../common/Icon';
 import { fuelStyles } from './fuel-styles';
 
 export { fuelStyles } from './fuel-styles';
+import { FuelLabel } from './fuel-text';
+
 export { FuelFieldError, FuelLabel, FuelSectionLabel } from './fuel-text';
 export {
     FuelPickerRow,
@@ -112,28 +114,23 @@ export function FuelField({
     label,
     error,
     helper,
+    required = false,
     ...props
-}: TextInputProps & { label: string; error?: string; helper?: string }) {
+}: TextInputProps & {
+    label: string;
+    error?: string;
+    helper?: string;
+    required?: boolean;
+}) {
     const { theme } = useTheme();
-    // "Name (optional)" renders the suffix muted, matching FuelLabel.
+    // "Name (optional)" shows "Name" with "Optional" at the end of the line.
     const optional = label.endsWith(' (optional)');
 
     return (
         <View style={fuelStyles.field}>
-            <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
+            <FuelLabel optional={optional} required={required}>
                 {optional ? label.slice(0, -' (optional)'.length) : label}
-                {optional ? (
-                    <Text
-                        style={{
-                            color: theme.textSecondary,
-                            fontWeight: '400',
-                        }}
-                    >
-                        {' '}
-                        (optional)
-                    </Text>
-                ) : null}
-            </Text>
+            </FuelLabel>
             <TextInput
                 accessibilityLabel={label}
                 accessibilityHint={error ?? helper}

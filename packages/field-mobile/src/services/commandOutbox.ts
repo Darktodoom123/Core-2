@@ -1417,6 +1417,40 @@ export class CommandOutboxManager {
         return replacement;
     }
 
+    /**
+     * Withdraws an SOS that has not left the phone, only within the short
+     * cancel window after sending. An alert already syncing or older than the
+     * window cannot be withdrawn here; it is cancelled on the server instead.
+     */
+    public async withdrawQueuedSos(
+        commandId: string,
+        windowMs: number,
+    ): Promise<boolean> {
+        const command = this.commands.get(commandId);
+        const age = command
+            ? this.now().getTime() - Date.parse(command.createdAt)
+            : Infinity;
+
+        if (
+            !command ||
+            command.type !== 'activate_sos' ||
+            (command.state !== 'queued' && command.state !== 'failed') ||
+            !(age <= windowMs)
+        ) {
+            return false;
+        }
+
+        const actorId = this.requireActor();
+        await this.repository.remove(actorId, commandId);
+
+        if (this.activeActorId === actorId) {
+            this.commands.delete(commandId);
+            this.notify();
+        }
+
+        return true;
+    }
+
     public async discardCommand(commandId: string): Promise<void> {
         const actorId = this.requireActor();
         const command = this.commands.get(commandId);

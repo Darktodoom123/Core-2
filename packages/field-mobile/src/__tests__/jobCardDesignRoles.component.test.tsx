@@ -90,22 +90,22 @@ describe.each(MODES)(
                 [
                     'accepted',
                     `action-en-route-btn-${baseJob.id}`,
-                    'Start Transit',
+                    'Start transit',
                 ],
                 [
                     'en_route',
                     `action-arrive-btn-${baseJob.id}`,
-                    'Arrived On Site',
+                    'Arrived on site',
                 ],
                 [
                     'arrived',
                     `action-start-work-btn-${baseJob.id}`,
-                    'Begin Work',
+                    'Begin work',
                 ],
                 [
                     'working',
                     `action-complete-btn-${baseJob.id}`,
-                    'Complete Job',
+                    'Complete job',
                 ],
             ] as const;
 
@@ -124,14 +124,14 @@ describe.each(MODES)(
             }
         });
 
-        it('keeps Report Delay a neutral secondary action, not a gold one', async () => {
+        it('keeps Report delay a neutral text button, not a gold one', async () => {
             const view = await renderCard(mode);
             const button = flat(view, `report-delay-btn-${baseJob.id}`);
 
-            expect(button.backgroundColor).toBe(theme.surface);
-            expect(button.borderColor).toBe(theme.borderStrong);
+            expect(button.backgroundColor).toBeUndefined();
+            expect(button.borderWidth ?? 0).toBe(0);
             expect(button.minHeight).toBeGreaterThanOrEqual(48);
-            expect(textColor(view, 'Report Delay')).toBe(theme.textPrimary);
+            expect(textColor(view, 'Report delay')).toBe(theme.textPrimary);
         });
 
         it('shows a server-reported delay as an orange warning', async () => {
@@ -193,7 +193,7 @@ describe.each(MODES)(
                 flat(view, `accept-assignment-btn-${baseJob.id}`)
                     .backgroundColor,
             ).toBe(theme.brandAmber);
-            expect(textColor(view, 'Accept Dispatch')).toBe(theme.surfaceDark);
+            expect(textColor(view, 'Accept')).toBe(theme.surfaceDark);
 
             const decline = flat(view, `decline-assignment-btn-${baseJob.id}`);
 

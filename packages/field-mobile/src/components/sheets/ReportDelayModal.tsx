@@ -21,6 +21,7 @@ import type {
     ReportDelayPayload,
 } from '../../types/index';
 import { Icon } from '../common/Icon';
+import { TileScreenHeader } from '../layout/tile-screen-header';
 import { DelayChoiceChip, DelayReasonCard } from './report-delay/delay-options';
 import {
     ESTIMATE_OPTIONS,
@@ -37,6 +38,24 @@ export interface ReportDelayModalProps {
     onSubmit: (payload: ReportDelayPayload) => Promise<void> | void;
     onNavigateDvir?: () => void;
 }
+
+/** A field's question, with Required or Optional beside it when it says. */
+const FieldLabel: React.FC<{
+    title: string;
+    note?: string;
+    spaced?: boolean;
+}> = ({ title, note, spaced = false }) => {
+    const styles = useThemedStyles(createStyles);
+
+    return (
+        <View style={[styles.labelRow, spaced && styles.sectionMargin]}>
+            <Text accessibilityRole="header" style={styles.sectionHeading}>
+                {title}
+            </Text>
+            {note ? <Text style={styles.labelNote}>{note}</Text> : null}
+        </View>
+    );
+};
 
 export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
     visible,
@@ -128,8 +147,7 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
         <Modal
             accessibilityViewIsModal
             animationType="slide"
-            onRequestClose={onClose}
-            transparent
+            onRequestClose={isSubmitting ? () => undefined : onClose}
             visible={visible}
         >
             <KeyboardAvoidingView
@@ -137,80 +155,52 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
                 style={styles.overlay}
                 testID="report-delay-modal"
             >
-                <View pointerEvents="none" style={styles.scrim} />
                 <View
                     accessibilityViewIsModal
                     style={[
                         styles.sheetContainer,
-                        { paddingBottom: Math.max(insets.bottom, 16) },
+                        {
+                            paddingBottom: Math.max(insets.bottom, 16),
+                            paddingTop: insets.top,
+                        },
                     ]}
                     testID="report-delay-sheet"
                 >
-                    <View style={styles.headerRow}>
-                        <View style={styles.headerLeftGroup}>
-                            <View style={styles.headerIconWrap}>
-                                <Icon
-                                    color={theme.warningOrangeText}
-                                    name="alert"
-                                    size={20}
-                                />
-                            </View>
-                            <View style={styles.headerTitleCopy}>
-                                <Text
-                                    numberOfLines={1}
-                                    style={styles.sheetTitle}
-                                >
-                                    Report Operational Delay
-                                </Text>
-                                <Text
-                                    ellipsizeMode="tail"
-                                    numberOfLines={2}
-                                    style={styles.sheetSubtitle}
-                                >
-                                    {job.reference} · {job.title}
-                                </Text>
-                            </View>
-                        </View>
-                        <Pressable
-                            accessibilityLabel="Close delay modal"
-                            accessibilityRole="button"
-                            accessibilityState={{ disabled: isSubmitting }}
-                            disabled={isSubmitting}
-                            onPress={onClose}
-                            style={styles.closeBtn}
-                        >
-                            <Icon
-                                color={theme.textSecondary}
-                                name="close"
-                                size={20}
-                            />
-                        </Pressable>
-                    </View>
+                    <TileScreenHeader
+                        backAccessibilityHint="Closes without reporting"
+                        backAccessibilityLabel="Close delay modal"
+                        backIcon="close"
+                        backTestID="close-delay-btn"
+                        context={`${job.reference} · ${job.title}`}
+                        onBack={isSubmitting ? undefined : onClose}
+                        testID="report-delay-header"
+                        title="Report a delay"
+                    />
 
                     <ScrollView
                         contentContainerStyle={styles.scrollContent}
                         keyboardShouldPersistTaps="handled"
                         showsVerticalScrollIndicator={false}
                     >
-                        <Text style={styles.sectionHeading}>
-                            OPERATIONAL STAGE
-                        </Text>
+                        <FieldLabel title="Where are you?" />
                         <View accessibilityRole="radiogroup" style={styles.row}>
                             <DelayChoiceChip
                                 accessibilityLabel="Transit Stage Delay"
                                 grow
+                                tall
                                 icon="truck"
                                 isSelected={context === 'transit'}
-                                label="Driving / Transit"
+                                label="Driving"
                                 onPress={() => selectContext('transit')}
                                 testID="context-transit-btn"
                             />
                             <DelayChoiceChip
                                 accessibilityLabel="On-Site Stage Delay"
                                 grow
+                                tall
                                 icon="pin"
                                 isSelected={context === 'on_site'}
-                                label="On-Site Execution"
+                                label="On site"
                                 onPress={() => selectContext('on_site')}
                                 testID="context-on_site-btn"
                             />
@@ -219,9 +209,7 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
                         {job.asset_assignments &&
                         job.asset_assignments.length > 1 ? (
                             <View style={styles.sectionMargin}>
-                                <Text style={styles.sectionHeading}>
-                                    ASSIGNED ASSET AFFECTED
-                                </Text>
+                                <FieldLabel title="Which unit?" />
                                 <ScrollView
                                     accessibilityRole="radiogroup"
                                     contentContainerStyle={styles.row}
@@ -231,7 +219,7 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
                                     <DelayChoiceChip
                                         accessibilityLabel="Apply delay to entire dispatch job"
                                         isSelected={selectedAssetId === null}
-                                        label="Entire Dispatch Job"
+                                        label="Whole job"
                                         onPress={() => setSelectedAssetId(null)}
                                         testID="asset-chip-whole-job"
                                     />
@@ -256,20 +244,14 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
                             </View>
                         ) : null}
 
-                        <Text
-                            style={[
-                                styles.sectionHeading,
-                                styles.sectionMargin,
-                            ]}
-                        >
-                            DELAY REASON (REQUIRED)
-                        </Text>
+                        <FieldLabel note="Required" spaced title="Reason" />
                         <View
                             accessibilityRole="radiogroup"
                             style={styles.reasonsList}
                         >
-                            {reasons.map((option) => (
+                            {reasons.map((option, index) => (
                                 <DelayReasonCard
+                                    divided={index > 0}
                                     isSelected={selectedReason === option.code}
                                     key={option.code}
                                     onSelect={() =>
@@ -293,14 +275,7 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
                             />
                         ) : null}
 
-                        <Text
-                            style={[
-                                styles.sectionHeading,
-                                styles.sectionMargin,
-                            ]}
-                        >
-                            ESTIMATED IMPACT (MINUTES)
-                        </Text>
+                        <FieldLabel spaced title="How late?" />
                         <View
                             accessibilityRole="radiogroup"
                             style={styles.minutesRow}
@@ -308,6 +283,7 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
                             {ESTIMATE_OPTIONS.map((mins) => (
                                 <DelayChoiceChip
                                     accessibilityLabel={`${mins} minute estimated impact`}
+                                    grid
                                     isSelected={estimatedMinutes === mins}
                                     key={mins}
                                     label={`+${mins}m`}
@@ -317,21 +293,14 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
                             ))}
                         </View>
 
-                        <Text
-                            style={[
-                                styles.sectionHeading,
-                                styles.sectionMargin,
-                            ]}
-                        >
-                            OPERATIONAL NOTES (OPTIONAL)
-                        </Text>
+                        <FieldLabel note="Optional" spaced title="Notes" />
                         <TextInput
                             accessibilityLabel="Delay details and notes"
                             multiline
                             numberOfLines={3}
                             onChangeText={setNotes}
-                            placeholder="Provide details on root cause, expected resolution, or site hold notes…"
-                            placeholderTextColor={theme.textMuted}
+                            placeholder="Root cause, expected fix, or site hold details"
+                            placeholderTextColor={theme.textSecondary}
                             style={styles.notesInput}
                             testID="delay-notes-input"
                             value={notes}
@@ -361,7 +330,10 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
                             accessibilityState={{ disabled: isSubmitting }}
                             disabled={isSubmitting}
                             onPress={onClose}
-                            style={styles.cancelBtn}
+                            style={({ pressed }) => [
+                                styles.cancelBtn,
+                                pressed && styles.pressed,
+                            ]}
                             testID="cancel-delay-btn"
                         >
                             <Text style={styles.cancelBtnText}>Cancel</Text>
@@ -376,9 +348,10 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
                             }}
                             disabled={isSubmitting}
                             onPress={handleSubmit}
-                            style={[
+                            style={({ pressed }) => [
                                 styles.submitBtn,
                                 isSubmitting && styles.submitBtnDisabled,
+                                pressed && styles.pressed,
                             ]}
                             testID="submit-delay-btn"
                         >
@@ -388,16 +361,9 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
                                     size="small"
                                 />
                             ) : (
-                                <>
-                                    <Icon
-                                        color={theme.surfaceDark}
-                                        name="check"
-                                        size={16}
-                                    />
-                                    <Text style={styles.submitBtnText}>
-                                        Report to Dispatch
-                                    </Text>
-                                </>
+                                <Text style={styles.submitBtnText}>
+                                    Report to dispatch
+                                </Text>
                             )}
                         </Pressable>
                     </View>
@@ -411,89 +377,46 @@ const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         overlay: {
             flex: 1,
-            justifyContent: 'flex-end',
         },
-        scrim: {
-            bottom: 0,
-            left: 0,
-            position: 'absolute',
-            right: 0,
-            top: 0,
-            backgroundColor: theme.surfaceDark,
-            opacity: 0.65,
-        },
-        // Floating layer: the one place in this flow that carries a shadow.
         sheetContainer: {
             backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderTopLeftRadius: 20,
-            borderTopRightRadius: 20,
-            borderTopWidth: 1,
-            elevation: 16,
-            maxHeight: '90%',
-            paddingHorizontal: 20,
-            paddingTop: 20,
-        },
-        headerRow: {
-            alignItems: 'center',
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            marginBottom: 16,
-        },
-        headerLeftGroup: {
-            alignItems: 'center',
             flex: 1,
-            flexDirection: 'row',
-            gap: 10,
-        },
-        headerTitleCopy: {
-            flex: 1,
-            minWidth: 0,
-        },
-        headerIconWrap: {
-            alignItems: 'center',
-            backgroundColor: theme.warningOrangeLight,
-            borderRadius: 12,
-            height: 40,
-            justifyContent: 'center',
-            width: 40,
-        },
-        sheetTitle: {
-            color: theme.textPrimary,
-            fontSize: 17,
-            fontWeight: '700',
-        },
-        sheetSubtitle: {
-            color: theme.textSecondary,
-            fontSize: 13,
-            fontWeight: '500',
-            marginTop: 2,
-        },
-        closeBtn: {
-            alignItems: 'center',
-            justifyContent: 'center',
-            minHeight: 48,
-            minWidth: 48,
         },
         scrollContent: {
-            paddingBottom: 16,
+            paddingBottom: 24,
+            paddingHorizontal: 16,
+            paddingTop: 24,
         },
-        sectionHeading: {
-            color: theme.textSecondary,
-            fontSize: 12,
-            fontWeight: '700',
-            letterSpacing: 0.5,
+        labelRow: {
+            alignItems: 'baseline',
+            flexDirection: 'row',
+            gap: 8,
             marginBottom: 8,
         },
+        sectionHeading: {
+            color: theme.textPrimary,
+            fontSize: 14,
+            fontWeight: '700',
+        },
+        labelNote: {
+            color: theme.textSecondary,
+            fontSize: 12,
+            fontWeight: '500',
+        },
         sectionMargin: {
-            marginTop: 16,
+            marginTop: 24,
         },
         row: {
             flexDirection: 'row',
             gap: 8,
         },
+        // One grouped surface; the rows draw their own inset dividers.
         reasonsList: {
-            gap: 8,
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+            borderRadius: 12,
+            borderWidth: 1,
+            overflow: 'hidden',
         },
         minutesRow: {
             flexDirection: 'row',
@@ -503,11 +426,11 @@ const createStyles = (theme: ThemeColors) =>
         notesInput: {
             backgroundColor: theme.surface,
             borderColor: theme.borderStrong,
-            borderRadius: 10,
+            borderRadius: 12,
             borderWidth: 1,
             color: theme.textPrimary,
             fontSize: 16,
-            minHeight: 80,
+            minHeight: 96,
             padding: 12,
             textAlignVertical: 'top',
         },
@@ -515,24 +438,27 @@ const createStyles = (theme: ThemeColors) =>
             alignItems: 'center',
             backgroundColor: theme.hazardRedLight,
             borderColor: theme.hazardRed,
-            borderRadius: 10,
+            borderRadius: 12,
             borderWidth: 1,
             flexDirection: 'row',
-            gap: 6,
-            marginTop: 12,
-            padding: 10,
+            gap: 8,
+            marginTop: 16,
+            padding: 12,
         },
         errorText: {
             color: theme.hazardRedText,
             flexShrink: 1,
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: '500',
         },
         actionRow: {
+            alignItems: 'center',
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
             flexDirection: 'row',
             gap: 12,
-            marginTop: 12,
-            paddingTop: 12,
+            paddingHorizontal: 16,
+            paddingTop: 16,
         },
         cancelBtn: {
             alignItems: 'center',
@@ -542,29 +468,30 @@ const createStyles = (theme: ThemeColors) =>
             borderWidth: 1,
             flex: 1,
             justifyContent: 'center',
-            minHeight: 52,
+            minHeight: 48,
         },
         cancelBtnText: {
             color: theme.textPrimary,
-            fontSize: 15,
-            fontWeight: '700',
+            fontSize: 16,
+            fontWeight: '500',
         },
         submitBtn: {
             alignItems: 'center',
             backgroundColor: theme.brandAmber,
             borderRadius: 12,
             flex: 2,
-            flexDirection: 'row',
-            gap: 8,
             justifyContent: 'center',
-            minHeight: 52,
+            minHeight: 56,
         },
         submitBtnDisabled: {
             opacity: 0.6,
         },
         submitBtnText: {
             color: theme.surfaceDark,
-            fontSize: 15,
+            fontSize: 16,
             fontWeight: '700',
+        },
+        pressed: {
+            transform: [{ scale: 0.985 }],
         },
     });

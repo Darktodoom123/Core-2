@@ -46,7 +46,7 @@ describe.each(MODES)('DVIR walkaround photos (%s)', (mode) => {
             onSaveInspectionRecord: onSave,
         });
 
-        expect(badge(view)).toHaveTextContent(/OPTIONAL/);
+        expect(badge(view)).toHaveTextContent(/Optional/);
         expect(view.queryByTestId('dvir-missing')).toBeNull();
         expect(view.getByTestId('complete-dvir-button')).toBeEnabled();
 
@@ -67,7 +67,7 @@ describe.each(MODES)('DVIR walkaround photos (%s)', (mode) => {
             await fireEvent.press(view.getByTestId(`post-trip-${check}-yes`));
         }
 
-        expect(badge(view)).toHaveTextContent(/OPTIONAL/);
+        expect(badge(view)).toHaveTextContent(/Optional/);
         expect(view.queryByTestId('dvir-missing')).toBeNull();
         expect(view.getByTestId('complete-dvir-button')).toBeEnabled();
     });

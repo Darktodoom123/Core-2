@@ -173,7 +173,7 @@ const DefectSheetBody: React.FC<DefectSheetProps> = ({
                             ) : null}
                             {search ? null : (
                                 <Text style={styles.sectionLabel}>
-                                    ALL CHECKS, IN WALKAROUND ORDER
+                                    All checks, in walkaround order
                                 </Text>
                             )}
                             {visibleGroups.map((group) => (

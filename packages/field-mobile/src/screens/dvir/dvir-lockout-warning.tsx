@@ -25,7 +25,7 @@ export const DvirLockoutWarning: React.FC<DvirLockoutWarningProps> = ({
         <View style={[styles.lockoutBanner]} testID="dvir-lockout-banner">
             <Icon color={theme.hazardRedText} name="alert" size={20} />
             <View style={styles.lockoutCopy}>
-                <Text style={[styles.lockoutTitle]}>UNIT WILL BE LOCKED</Text>
+                <Text style={[styles.lockoutTitle]}>Unit will be locked</Text>
                 <Text style={[styles.lockoutText]}>
                     Submitting this inspection takes the unit out of dispatch
                     until a mechanic verifies the repair.

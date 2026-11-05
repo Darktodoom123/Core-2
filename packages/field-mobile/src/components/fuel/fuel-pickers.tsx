@@ -11,6 +11,7 @@ import type { TextInputProps } from 'react-native';
 import { useTheme } from '../../theme';
 import { Icon } from '../common/Icon';
 import type { IconName } from '../common/Icon';
+import { SelectionCheck } from '../common/selection';
 import { fuelStyles } from './fuel-styles';
 import { FuelFieldError, FuelLabel } from './fuel-text';
 
@@ -83,7 +84,7 @@ export function FuelPickerRow({
                     {hint ? (
                         <Text
                             style={{
-                                color: theme.successEmerald,
+                                color: theme.successEmeraldText,
                                 fontSize: 12,
                                 fontWeight: '700',
                             }}
@@ -265,6 +266,8 @@ export function FuelSheetOption({
 export function FuelUnitField({
     label,
     optional = false,
+    required = false,
+    large = false,
     unit,
     prefix,
     error,
@@ -273,6 +276,9 @@ export function FuelUnitField({
 }: TextInputProps & {
     label: string;
     optional?: boolean;
+    required?: boolean;
+    /** The headline number of a form, drawn at 32sp in a 72dp box. */
+    large?: boolean;
     unit?: string;
     prefix?: string;
     error?: string;
@@ -282,10 +288,13 @@ export function FuelUnitField({
 
     return (
         <View style={fuelStyles.field}>
-            <FuelLabel optional={optional}>{label}</FuelLabel>
+            <FuelLabel optional={optional} required={required}>
+                {label}
+            </FuelLabel>
             <View
                 style={[
                     fuelStyles.unitRow,
+                    large && { minHeight: 72 },
                     {
                         backgroundColor: theme.surface,
                         borderColor: error ? theme.hazardRed : theme.border,
@@ -312,6 +321,11 @@ export function FuelUnitField({
                     {...props}
                     style={[
                         fuelStyles.unitInput,
+                        large && {
+                            fontSize: 32,
+                            fontWeight: '700',
+                            minHeight: 70,
+                        },
                         { color: theme.textPrimary },
                         props.style,
                     ]}
@@ -320,10 +334,12 @@ export function FuelUnitField({
                     <View
                         style={[
                             fuelStyles.unitBox,
-                            {
-                                borderLeftColor: theme.border,
-                                backgroundColor: theme.canvas,
-                            },
+                            large
+                                ? { borderLeftWidth: 0, minWidth: 40 }
+                                : {
+                                      borderLeftColor: theme.border,
+                                      backgroundColor: theme.canvas,
+                                  },
                         ]}
                     >
                         <Text
@@ -391,15 +407,20 @@ export function FuelSegmented<T extends string>({
                                 borderLeftColor: theme.border,
                             },
                             selected && {
-                                backgroundColor: theme.brandAmberLight,
+                                backgroundColor: theme.selectionFill,
+                                flexDirection: 'row',
+                                gap: 6,
                             },
                         ]}
                     >
+                        {selected ? <SelectionCheck /> : null}
                         <Text
                             style={{
-                                color: theme.textPrimary,
+                                color: selected
+                                    ? theme.selectionText
+                                    : theme.textPrimary,
                                 fontWeight: selected ? '700' : '500',
-                                fontSize: 15,
+                                fontSize: 16,
                             }}
                         >
                             {option.label}

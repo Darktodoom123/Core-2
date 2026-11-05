@@ -7,7 +7,7 @@ import type { AssetAssignment } from '../../types/index';
 
 const NOT_RECORDED = 'Not recorded';
 
-const kindLabel = (kind: string): string =>
+export const kindLabel = (kind: string): string =>
     kind
         ? kind
               .split('_')
@@ -79,7 +79,7 @@ export const MachineDetails: React.FC<MachineDetailsProps> = ({ asset }) => {
                 </View>
             </View>
 
-            <Text style={styles.sectionTitle}>SPECIFICATIONS</Text>
+            <Text style={styles.sectionTitle}>Specifications</Text>
             <View style={styles.list}>
                 <Row label="Model" value={asset.model || NOT_RECORDED} />
                 <Row
@@ -97,7 +97,7 @@ export const MachineDetails: React.FC<MachineDetailsProps> = ({ asset }) => {
                 />
             </View>
 
-            <Text style={styles.sectionTitle}>ATTACHMENTS</Text>
+            <Text style={styles.sectionTitle}>Attachments</Text>
             <View style={styles.list}>
                 {attachments.length > 0 ? (
                     attachments.map((attachment, index) => (
@@ -126,7 +126,7 @@ const createStyles = (theme: ThemeColors) =>
             borderWidth: 1,
             flexDirection: 'row',
             gap: 14,
-            marginBottom: 14,
+            marginBottom: 24,
             padding: 16,
         },
         iconWrap: {
@@ -141,38 +141,37 @@ const createStyles = (theme: ThemeColors) =>
             flex: 1,
             minWidth: 0,
         },
+        // Frame 8: a small grey code over the machine's name.
         code: {
-            color: theme.textPrimary,
+            color: theme.textSecondary,
             fontFamily: 'monospace',
-            fontSize: 20,
-            fontWeight: '700',
+            fontSize: 14,
+            fontWeight: '500',
         },
         name: {
             color: theme.textPrimary,
-            fontSize: 16,
-            fontWeight: '500',
+            fontSize: 18,
+            fontWeight: '700',
             marginTop: 2,
         },
         kind: {
             color: theme.textSecondary,
-            fontSize: 13,
+            fontSize: 14,
             marginTop: 2,
         },
         sectionTitle: {
             color: theme.textSecondary,
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: '700',
-            letterSpacing: 0.6,
             marginBottom: 8,
-            marginTop: 4,
         },
         list: {
             backgroundColor: theme.surface,
             borderColor: theme.border,
-            borderRadius: 14,
+            borderRadius: 12,
             borderWidth: 1,
-            marginBottom: 14,
-            paddingHorizontal: 14,
+            marginBottom: 24,
+            paddingHorizontal: 16,
         },
         row: {
             alignItems: 'center',
@@ -181,7 +180,7 @@ const createStyles = (theme: ThemeColors) =>
             flexDirection: 'row',
             gap: 12,
             justifyContent: 'space-between',
-            minHeight: 48,
+            minHeight: 56,
             paddingVertical: 10,
         },
         rowLast: {
@@ -194,8 +193,8 @@ const createStyles = (theme: ThemeColors) =>
         rowValue: {
             color: theme.textPrimary,
             flexShrink: 1,
-            fontSize: 15,
-            fontWeight: '700',
+            fontSize: 16,
+            fontWeight: '500',
             textAlign: 'right',
         },
         missing: {

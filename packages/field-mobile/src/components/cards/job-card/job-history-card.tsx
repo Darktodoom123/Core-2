@@ -1,9 +1,10 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useTheme, useThemedStyles } from '../../../theme';
 import type { ThemeColors } from '../../../theme';
 import type { DispatchJob } from '../../../types/index';
 import { Icon } from '../../common/Icon';
+import { ListRow } from '../../common/list-row';
 
 const dateTime = (iso: string) =>
     new Date(iso).toLocaleString('en-US', {
@@ -21,15 +22,15 @@ const dateOnly = (iso: string) =>
 
 /**
  * When the job finished, as the server recorded it. Without a recorded finish
- * time the card says when it was scheduled, labelled as such.
+ * time the row says when it was scheduled, labelled as such.
  */
 export function jobHistoryTimeLabel(job: DispatchJob): string | null {
     if (job.status?.value === 'completed' && job.completed_at) {
-        return `Completed ${dateTime(job.completed_at)}`;
+        return dateTime(job.completed_at);
     }
 
     if (job.status?.value === 'cancelled' && job.cancelled_at) {
-        return `Cancelled ${dateTime(job.cancelled_at)}`;
+        return dateTime(job.cancelled_at);
     }
 
     return job.scheduled_start
@@ -37,161 +38,108 @@ export function jobHistoryTimeLabel(job: DispatchJob): string | null {
         : null;
 }
 
-export interface JobHistoryCardProps {
+export interface JobHistoryStatusChipProps {
     job: DispatchJob;
-    /** Opens the job's record; the card itself never changes the job. */
-    onPress?: () => void;
 }
 
-/** A finished job: read-only, with no job actions. */
-export const JobHistoryCard: React.FC<JobHistoryCardProps> = ({
+/** Completed in the success family, Cancelled neutral; never gold. */
+export const JobHistoryStatusChip: React.FC<JobHistoryStatusChipProps> = ({
     job,
-    onPress,
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
     const isCompleted = job.status?.value === 'completed';
-    const timeLabel = jobHistoryTimeLabel(job);
-    const place = [job.client, job.site].filter(Boolean).join(' · ');
-
-    const content = (
-        <>
-            <View style={styles.topRow}>
-                <Text selectable style={styles.reference}>
-                    {job.reference || `Job #${job.id}`}
-                </Text>
-                <View
-                    style={[
-                        styles.pill,
-                        isCompleted ? styles.pillDone : styles.pillNeutral,
-                    ]}
-                    testID={`job-history-status-${job.id}`}
-                >
-                    <Icon
-                        color={
-                            isCompleted
-                                ? theme.successEmeraldText
-                                : theme.textSecondary
-                        }
-                        name={isCompleted ? 'check-circle' : 'close'}
-                        size={13}
-                    />
-                    <Text
-                        style={[
-                            styles.pillText,
-                            isCompleted
-                                ? styles.pillTextDone
-                                : styles.pillTextNeutral,
-                        ]}
-                    >
-                        {isCompleted ? 'Completed' : 'Cancelled'}
-                    </Text>
-                </View>
-            </View>
-            {job.title ? (
-                <Text numberOfLines={2} style={styles.title}>
-                    {job.title}
-                </Text>
-            ) : null}
-            {place ? (
-                <Text numberOfLines={2} style={styles.meta}>
-                    {place}
-                </Text>
-            ) : null}
-            {timeLabel ? (
-                <View style={styles.timeRow}>
-                    <Icon color={theme.textSecondary} name="clock" size={13} />
-                    <Text style={styles.meta}>{timeLabel}</Text>
-                </View>
-            ) : null}
-        </>
-    );
-
-    if (!onPress) {
-        return (
-            <View style={styles.card} testID={`job-history-card-${job.id}`}>
-                {content}
-            </View>
-        );
-    }
 
     return (
-        <Pressable
-            accessibilityHint="Opens what happened on this job"
-            accessibilityRole="button"
-            onPress={onPress}
-            style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-            testID={`job-history-card-${job.id}`}
+        <View
+            style={[
+                styles.chip,
+                isCompleted ? styles.chipDone : styles.chipNeutral,
+            ]}
+            testID={`job-history-status-${job.id}`}
         >
-            {content}
-        </Pressable>
+            <Icon
+                color={
+                    isCompleted ? theme.successEmeraldText : theme.textSecondary
+                }
+                name={isCompleted ? 'check' : 'close'}
+                size={14}
+            />
+            <Text
+                style={[
+                    styles.chipText,
+                    isCompleted ? styles.chipTextDone : styles.chipTextNeutral,
+                ]}
+            >
+                {isCompleted ? 'Completed' : 'Cancelled'}
+            </Text>
+        </View>
+    );
+};
+
+export interface JobHistoryCardProps {
+    job: DispatchJob;
+    /** Opens the job's record; the row itself never changes the job. */
+    onPress: () => void;
+}
+
+/** A finished job in the History list: read-only, with no job actions. */
+export const JobHistoryCard: React.FC<JobHistoryCardProps> = ({
+    job,
+    onPress,
+}) => {
+    const styles = useThemedStyles(createStyles);
+    const isCompleted = job.status?.value === 'completed';
+    const reference = job.reference || `Job #${job.id}`;
+    const time = jobHistoryTimeLabel(job);
+
+    return (
+        <ListRow
+            accessibilityHint="Opens what happened on this job"
+            icon={isCompleted ? 'check' : 'close'}
+            onPress={onPress}
+            subtitle={time ? `${reference} · ${time}` : reference}
+            testID={`job-history-card-${job.id}`}
+            title={job.title || reference}
+        >
+            <View style={styles.chipRow}>
+                <JobHistoryStatusChip job={job} />
+            </View>
+        </ListRow>
     );
 };
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
-        card: {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 14,
-            borderWidth: 1,
-            gap: 4,
-            padding: 14,
-        },
-        topRow: {
-            alignItems: 'center',
+        chipRow: {
             flexDirection: 'row',
-            gap: 8,
-            justifyContent: 'space-between',
+            marginTop: 4,
         },
-        reference: {
-            color: theme.textPrimary,
-            flexShrink: 1,
-            fontFamily: 'monospace',
-            fontSize: 13,
-            fontWeight: '700',
-        },
-        pill: {
+        chip: {
             alignItems: 'center',
             borderRadius: 999,
+            borderWidth: 1,
             flexDirection: 'row',
-            gap: 4,
-            paddingHorizontal: 8,
-            paddingVertical: 3,
+            gap: 6,
+            minHeight: 28,
+            paddingHorizontal: 10,
         },
-        pillDone: {
+        chipDone: {
             backgroundColor: theme.successEmeraldLight,
+            borderColor: theme.successEmerald,
         },
-        pillNeutral: {
+        chipNeutral: {
             backgroundColor: theme.surfaceHighlight,
+            borderColor: theme.borderStrong,
         },
-        pillText: {
+        chipText: {
             fontSize: 12,
             fontWeight: '700',
         },
-        pillTextDone: {
+        chipTextDone: {
             color: theme.successEmeraldText,
         },
-        pillTextNeutral: {
+        chipTextNeutral: {
             color: theme.textSecondary,
-        },
-        title: {
-            color: theme.textPrimary,
-            fontSize: 16,
-            fontWeight: '700',
-        },
-        meta: {
-            color: theme.textSecondary,
-            fontSize: 13,
-            lineHeight: 18,
-        },
-        pressed: {
-            transform: [{ scale: 0.985 }],
-        },
-        timeRow: {
-            alignItems: 'center',
-            flexDirection: 'row',
-            gap: 6,
-            marginTop: 2,
         },
     });

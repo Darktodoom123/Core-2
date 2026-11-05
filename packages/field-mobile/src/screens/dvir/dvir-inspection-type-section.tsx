@@ -1,6 +1,8 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { SelectionCheck } from '../../components/common/selection';
 import { useThemedStyles } from '../../theme';
+import { DvirSectionHeading } from './dvir-section-heading';
 import { createDvirSharedStyles } from './dvir-shared-styles';
 
 export interface DvirInspectionTypeSectionProps {
@@ -18,10 +20,7 @@ export const DvirInspectionTypeSection: React.FC<
 
     return (
         <View style={dvirSharedStyles.formSection}>
-            <Text style={[dvirSharedStyles.formSectionTitle]}>
-                Choose inspection type
-            </Text>
-            <Text style={dvirSharedStyles.requiredBadge}>Required</Text>
+            <DvirSectionHeading note="Required" title="Inspection type" />
 
             <View style={dvirSharedStyles.toggleRow}>
                 <Pressable
@@ -41,6 +40,7 @@ export const DvirInspectionTypeSection: React.FC<
                     ]}
                     testID="tab-pre-trip"
                 >
+                    {mode === 'pre_trip' ? <SelectionCheck /> : null}
                     <Text
                         style={[
                             dvirSharedStyles.toggleCardText,
@@ -48,7 +48,7 @@ export const DvirInspectionTypeSection: React.FC<
                                 dvirSharedStyles.toggleCardTextActive,
                         ]}
                     >
-                        1. Pre-Trip
+                        Pre-trip
                     </Text>
                 </Pressable>
 
@@ -69,6 +69,7 @@ export const DvirInspectionTypeSection: React.FC<
                     ]}
                     testID="tab-post-trip"
                 >
+                    {mode === 'post_trip' ? <SelectionCheck /> : null}
                     <Text
                         style={[
                             dvirSharedStyles.toggleCardText,
@@ -76,7 +77,7 @@ export const DvirInspectionTypeSection: React.FC<
                                 dvirSharedStyles.toggleCardTextActive,
                         ]}
                     >
-                        2. Post-Trip
+                        Post-trip
                     </Text>
                 </Pressable>
             </View>

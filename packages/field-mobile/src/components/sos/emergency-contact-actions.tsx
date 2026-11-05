@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useTheme } from '../../theme';
+import { useTheme, useThemedStyles } from '../../theme';
+import type { ThemeColors } from '../../theme';
 import type { SosEmergencyAction } from '../../types/index';
 import { Icon } from '../common/Icon';
-import { colors } from '../nativeStyles';
 
 function isAllowedEmergencyUri(action: SosEmergencyAction): boolean {
     const match = /^(tel|sms):((?:\+[1-9]\d{7,14})|(?:\d{3,6}))$/i.exec(
@@ -21,10 +21,42 @@ function isAllowedEmergencyUri(action: SosEmergencyAction): boolean {
           : true;
 }
 
-export const EmergencyContactActions: React.FC<{
+/**
+ * Without a configured company number the operator still gets a call
+ * button: the national emergency line, dialled only when they tap it.
+ */
+const FALLBACK_EMERGENCY_ACTIONS: SosEmergencyAction[] = [
+    {
+        kind: 'call',
+        label: 'Call 911',
+        uri: 'tel:911',
+        hint: 'Opens your phone app. Alibaton never calls for you.',
+    },
+];
+
+export function withEmergencyFallback(
+    actions: SosEmergencyAction[],
+): SosEmergencyAction[] {
+    return actions.filter(isAllowedEmergencyUri).length > 0
+        ? actions
+        : FALLBACK_EMERGENCY_ACTIONS;
+}
+
+export interface EmergencyContactActionsProps {
     actions: SosEmergencyAction[];
-}> = ({ actions }) => {
-    const { isDarkHud } = useTheme();
+    /** Once a manager is responding, calling is no longer the main action. */
+    muted?: boolean;
+}
+
+/**
+ * The call or text buttons pinned under the SOS screen. Each opens the
+ * phone's own app; nothing is dialled for the operator.
+ */
+export const EmergencyContactActions: React.FC<
+    EmergencyContactActionsProps
+> = ({ actions, muted = false }) => {
+    const { theme } = useTheme();
+    const styles = useThemedStyles(createStyles);
     const [error, setError] = useState<string | null>(null);
     const visibleActions = actions.filter(isAllowedEmergencyUri);
 
@@ -58,81 +90,58 @@ export const EmergencyContactActions: React.FC<{
         return null;
     }
 
+    const caption =
+        visibleActions[0].hint ??
+        'Opens your phone app. Alibaton never calls for you.';
+
     return (
-        <View
-            style={[styles.container, isDarkHud && styles.darkContainer]}
-            testID="emergency-contact-actions"
-        >
-            <Text
-                selectable
-                style={[styles.title, isDarkHud && styles.darkTitle]}
-            >
-                Call or text now
-            </Text>
-            <Text
-                selectable
-                style={[styles.helper, isDarkHud && styles.darkHelper]}
-            >
-                These actions are deliberate. Core 2 will not call public
-                emergency services automatically.
-            </Text>
-            {visibleActions.length > 0 ? (
-                <View style={styles.actions}>
-                    {visibleActions.map((action) => (
-                        <Pressable
-                            accessibilityHint={
-                                action.hint ??
-                                'Opens your phone or messaging app after confirmation.'
+        <View style={styles.container} testID="emergency-contact-actions">
+            {visibleActions.map((action) => {
+                const isCall = action.kind === 'call';
+                const outlined = muted || !isCall;
+
+                return (
+                    <Pressable
+                        accessibilityHint={
+                            action.hint ??
+                            'Opens your phone or messaging app after confirmation.'
+                        }
+                        accessibilityLabel={action.label}
+                        accessibilityRole="button"
+                        key={`${action.kind}:${action.uri}`}
+                        onPress={() => void openAction(action)}
+                        style={({ pressed }) => [
+                            styles.action,
+                            outlined ? styles.outlined : styles.call,
+                            pressed && styles.pressed,
+                        ]}
+                    >
+                        <Icon
+                            color={
+                                outlined ? theme.textPrimary : theme.textOnDark
                             }
-                            accessibilityLabel={action.label}
-                            accessibilityRole="button"
-                            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                            key={`${action.kind}:${action.uri}`}
-                            onPress={() => void openAction(action)}
-                            style={({ pressed }) => [
-                                styles.action,
-                                action.kind === 'call'
-                                    ? styles.callAction
-                                    : [
-                                          styles.textAction,
-                                          isDarkHud && styles.darkTextAction,
-                                      ],
-                                pressed && styles.pressed,
+                            name={isCall ? 'phone' : 'message'}
+                            size={20}
+                        />
+                        <Text
+                            pointerEvents="none"
+                            style={[
+                                styles.actionText,
+                                outlined && styles.outlinedText,
                             ]}
                         >
-                            <Icon
-                                color={colors.white}
-                                name={
-                                    action.kind === 'call' ? 'phone' : 'message'
-                                }
-                                size={20}
-                            />
-                            <Text
-                                pointerEvents="none"
-                                style={styles.actionText}
-                            >
-                                {action.label}
-                            </Text>
-                        </Pressable>
-                    ))}
-                </View>
-            ) : (
-                <Text
-                    selectable
-                    style={[
-                        styles.unavailable,
-                        isDarkHud && styles.darkUnavailable,
-                    ]}
-                >
-                    No configured emergency contact action is available.
-                </Text>
-            )}
+                            {action.label}
+                        </Text>
+                    </Pressable>
+                );
+            })}
+            <Text style={styles.caption}>{caption}</Text>
             {error ? (
                 <Text
                     accessibilityLiveRegion="assertive"
                     accessibilityRole="alert"
                     selectable
-                    style={[styles.error, isDarkHud && styles.darkError]}
+                    style={styles.error}
                 >
                     {error}
                 </Text>
@@ -141,84 +150,50 @@ export const EmergencyContactActions: React.FC<{
     );
 };
 
-const styles = StyleSheet.create({
-    container: {
-        borderTopColor: colors.border,
-        borderTopWidth: 1,
-        gap: 8,
-        paddingTop: 12,
-    },
-    title: {
-        color: colors.redDark,
-        fontSize: 13,
-        fontWeight: '900',
-        letterSpacing: 0.6,
-        textTransform: 'uppercase',
-    },
-    helper: {
-        color: colors.secondary,
-        fontSize: 12,
-        lineHeight: 17,
-    },
-    actions: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 8,
-        marginTop: 2,
-    },
-    action: {
-        alignItems: 'center',
-        borderRadius: 14,
-        flexBasis: '45%',
-        flexDirection: 'row',
-        flexGrow: 1,
-        gap: 10,
-        justifyContent: 'center',
-        minHeight: 56,
-        paddingHorizontal: 16,
-    },
-    callAction: {
-        backgroundColor: '#DC2626',
-    },
-    textAction: {
-        backgroundColor: colors.text,
-    },
-    darkTextAction: {
-        backgroundColor: '#334155',
-    },
-    pressed: {
-        opacity: 0.8,
-    },
-    actionText: {
-        color: colors.white,
-        flexShrink: 1,
-        fontSize: 16,
-        fontWeight: '800',
-    },
-    unavailable: {
-        color: colors.redDark,
-        fontSize: 14,
-        lineHeight: 20,
-    },
-    error: {
-        color: colors.redDark,
-        fontSize: 13,
-        fontWeight: '600',
-        lineHeight: 18,
-    },
-    darkContainer: {
-        borderTopColor: '#334155',
-    },
-    darkTitle: {
-        color: '#F87171',
-    },
-    darkHelper: {
-        color: '#94A3B8',
-    },
-    darkUnavailable: {
-        color: '#FCA5A5',
-    },
-    darkError: {
-        color: '#FCA5A5',
-    },
-});
+const createStyles = (theme: ThemeColors) =>
+    StyleSheet.create({
+        container: {
+            gap: 8,
+        },
+        action: {
+            alignItems: 'center',
+            borderRadius: 12,
+            flexDirection: 'row',
+            gap: 10,
+            justifyContent: 'center',
+            minHeight: 56,
+            paddingHorizontal: 16,
+        },
+        call: {
+            backgroundColor: theme.hazardRed,
+        },
+        outlined: {
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderWidth: 1,
+        },
+        pressed: {
+            transform: [{ scale: 0.985 }],
+        },
+        actionText: {
+            color: theme.textOnDark,
+            flexShrink: 1,
+            fontSize: 16,
+            fontWeight: '700',
+        },
+        outlinedText: {
+            color: theme.textPrimary,
+            fontWeight: '500',
+        },
+        caption: {
+            color: theme.textSecondary,
+            fontSize: 12,
+            textAlign: 'center',
+        },
+        error: {
+            color: theme.hazardRedText,
+            fontSize: 14,
+            fontWeight: '500',
+            lineHeight: 20,
+        },
+    });

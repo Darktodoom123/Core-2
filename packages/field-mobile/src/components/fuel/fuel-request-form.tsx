@@ -6,20 +6,19 @@ import type { FuelDraft } from '../../storage/fuelDraftStore';
 import { useTheme } from '../../theme';
 import { fuelUrgencyOptions } from '../../types/fuel';
 import type { FuelOptions } from '../../types/fuel';
+import { ListRow, ListSurface } from '../common/list-row';
 import {
     FuelBanner,
     FuelButton,
-    FuelConnectionPill,
     FuelField,
     FuelLabel,
-    FuelPickerRow,
-    FuelRadioCard,
     FuelSegmented,
     FuelSheet,
     FuelSheetOption,
     FuelUnitField,
     fuelStyles,
 } from './fuel-controls';
+import { FuelChoiceField, FuelGroupHeading } from './fuel-request-parts';
 
 const PURPOSE_MAX = 500;
 
@@ -146,14 +145,6 @@ export function FuelRequestForm({
 
     return (
         <View style={fuelStyles.section} testID="fuel-request-form">
-            <Text
-                style={[fuelStyles.title, { color: theme.textPrimary }]}
-                accessibilityRole="header"
-            >
-                Request fuel
-            </Text>
-            <FuelConnectionPill online={isOnline} />
-
             {restoredDraft && (
                 <FuelBanner
                     tone="warning"
@@ -182,28 +173,50 @@ export function FuelRequestForm({
             )}
 
             <View style={{ gap: 10 }}>
-                <Text style={[styles.group, { color: theme.textPrimary }]}>
-                    Equipment and job
-                </Text>
-                <FuelPickerRow
-                    icon="crane"
-                    label="Equipment"
-                    optional
-                    value={
-                        selectedAsset
-                            ? `${selectedAsset.code} · ${selectedAsset.name}`
-                            : 'No equipment (general use)'
-                    }
-                    placeholder="Choose equipment"
-                    hint={
-                        selectedAsset && selectedAsset.id === defaults.assetId
-                            ? 'Your current unit'
-                            : undefined
-                    }
-                    onPress={() => setSheet('asset')}
-                    disabled={locked}
-                    testID="fuel-asset-picker"
-                />
+                <FuelGroupHeading optional>Equipment and job</FuelGroupHeading>
+                <ListSurface>
+                    <ListRow
+                        icon="crane"
+                        onPress={locked ? undefined : () => setSheet('asset')}
+                        subtitle={
+                            selectedAsset &&
+                            selectedAsset.id === defaults.assetId
+                                ? 'Equipment · Your current unit'
+                                : 'Equipment'
+                        }
+                        accessibilityLabel={`Equipment: ${
+                            selectedAsset
+                                ? `${selectedAsset.code} · ${selectedAsset.name}`
+                                : 'No equipment (general use)'
+                        }`}
+                        testID="fuel-asset-picker"
+                        title={
+                            selectedAsset
+                                ? `${selectedAsset.code} · ${selectedAsset.name}`
+                                : 'No equipment (general use)'
+                        }
+                    />
+                    {jobs.length > 0 ? (
+                        <ListRow
+                            icon="clipboard"
+                            onPress={locked ? undefined : () => setSheet('job')}
+                            subtitle={
+                                selectedJob && selectedJob.id === defaults.jobId
+                                    ? 'Job · Current job'
+                                    : 'Job'
+                            }
+                            accessibilityLabel={`Job: ${
+                                selectedJob
+                                    ? `${selectedJob.reference} · ${selectedJob.title}`
+                                    : 'No job'
+                            }`}
+                            testID="fuel-job-picker"
+                            title={
+                                selectedJob ? selectedJob.reference : 'No job'
+                            }
+                        />
+                    ) : null}
+                </ListSurface>
                 {assets.length === 0 && (
                     <Text
                         style={[
@@ -215,35 +228,15 @@ export function FuelRequestForm({
                         a general request and describe the need.
                     </Text>
                 )}
-                {jobs.length > 0 && (
-                    <FuelPickerRow
-                        icon="clipboard"
-                        label="Job"
-                        optional
-                        value={
-                            selectedJob
-                                ? `${selectedJob.reference} · ${selectedJob.title}`
-                                : 'No job'
-                        }
-                        placeholder="Choose job"
-                        hint={
-                            selectedJob && selectedJob.id === defaults.jobId
-                                ? 'Current job'
-                                : undefined
-                        }
-                        onPress={() => setSheet('job')}
-                        disabled={locked}
-                        testID="fuel-job-picker"
-                    />
-                )}
             </View>
 
-            <View style={{ gap: 14 }}>
-                <Text style={[styles.group, { color: theme.textPrimary }]}>
-                    Fuel needed
-                </Text>
+            <View style={{ gap: 16 }}>
+                <FuelGroupHeading>Fuel needed</FuelGroupHeading>
                 <FuelUnitField
-                    label="Requested quantity (liters)"
+                    accessibilityLabel="Requested quantity (liters)"
+                    label="Requested quantity"
+                    required
+                    large
                     unit="L"
                     value={draft.quantity}
                     onChangeText={(quantity) => onChange({ quantity })}
@@ -252,18 +245,15 @@ export function FuelRequestForm({
                     error={fieldErrors.quantity}
                     placeholder="e.g. 80"
                 />
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                    {(['diesel', 'gasoline'] as const).map((type) => (
-                        <FuelRadioCard
-                            key={type}
-                            icon="fuel"
-                            title={type === 'diesel' ? 'Diesel' : 'Gasoline'}
-                            selected={draft.fuelType === type}
-                            onPress={() => onChange({ fuelType: type })}
-                            disabled={locked}
-                            testID={`fuel-type-${type}`}
-                        />
-                    ))}
+                <View style={fuelStyles.field}>
+                    <FuelLabel>Fuel type</FuelLabel>
+                    <FuelSegmented
+                        options={FUEL_TYPE_OPTIONS}
+                        value={draft.fuelType}
+                        onChange={(fuelType) => onChange({ fuelType })}
+                        disabled={locked}
+                        testIDPrefix="fuel-type"
+                    />
                 </View>
 
                 <View style={fuelStyles.field}>
@@ -275,7 +265,7 @@ export function FuelRequestForm({
                         disabled={locked}
                         testIDPrefix="fuel-urgency"
                     />
-                    <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
+                    <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
                         {
                             fuelUrgencyOptions.find(
                                 (option) =>
@@ -285,9 +275,11 @@ export function FuelRequestForm({
                         }
                     </Text>
                 </View>
+            </View>
 
-                <FuelPickerRow
-                    icon="clock"
+            <View style={{ gap: 16 }}>
+                <FuelGroupHeading>Details</FuelGroupHeading>
+                <FuelChoiceField
                     label="Needed by"
                     optional
                     value={
@@ -302,7 +294,7 @@ export function FuelRequestForm({
                 <FuelUnitField
                     label="Current fuel level"
                     optional
-                    prefix="%"
+                    unit="%"
                     value={
                         draft.levelPercent === null ||
                         draft.levelPercent === undefined
@@ -322,6 +314,7 @@ export function FuelRequestForm({
                 <View style={fuelStyles.field}>
                     <FuelField
                         label="Purpose"
+                        required
                         value={draft.purpose}
                         onChangeText={(purpose) => onChange({ purpose })}
                         maxLength={PURPOSE_MAX}
@@ -329,44 +322,50 @@ export function FuelRequestForm({
                         editable={!locked}
                         error={fieldErrors.purpose}
                         placeholder="e.g. Refuel crane for afternoon lift"
-                        style={{ minHeight: 88, textAlignVertical: 'top' }}
+                        style={{ minHeight: 96, textAlignVertical: 'top' }}
                     />
-                    <Text
-                        style={{
-                            color: theme.textSecondary,
-                            fontSize: 12,
-                            textAlign: 'right',
-                        }}
-                    >
+                    <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
                         {draft.purpose.length}/{PURPOSE_MAX}
                     </Text>
                 </View>
             </View>
 
-            <View style={{ gap: 10 }}>
-                <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
+            <View style={{ gap: 8 }}>
+                <Text
+                    style={{
+                        color: theme.textSecondary,
+                        fontSize: 12,
+                        fontWeight: '500',
+                    }}
+                >
                     {isOnline
                         ? 'Sent to the office for review.'
                         : 'Saved on this device and sent to the office for review when you reconnect.'}
                 </Text>
-                <FuelButton
-                    title={
-                        busy
-                            ? 'Submitting…'
-                            : draft.pending
-                              ? 'Retry saved request'
-                              : 'Submit fuel request'
-                    }
-                    primary
-                    disabled={busy || !canSubmit}
-                    onPress={onSubmit}
-                    testID="fuel-submit-request-button"
-                />
-                <FuelButton
-                    title="Back to requests"
-                    onPress={onCancel}
-                    disabled={busy}
-                />
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                    <View style={{ flex: 1 }}>
+                        <FuelButton
+                            title="Cancel"
+                            onPress={onCancel}
+                            disabled={busy}
+                        />
+                    </View>
+                    <View style={{ flex: 2 }}>
+                        <FuelButton
+                            title={
+                                busy
+                                    ? 'Submitting…'
+                                    : draft.pending
+                                      ? 'Retry saved request'
+                                      : 'Submit fuel request'
+                            }
+                            primary
+                            disabled={busy || !canSubmit}
+                            onPress={onSubmit}
+                            testID="fuel-submit-request-button"
+                        />
+                    </View>
+                </View>
             </View>
 
             <FuelSheet
@@ -459,6 +458,7 @@ export function FuelRequestForm({
     );
 }
 
-const styles = {
-    group: { fontSize: 17, fontWeight: '700' as const },
-};
+const FUEL_TYPE_OPTIONS: { value: 'diesel' | 'gasoline'; label: string }[] = [
+    { value: 'diesel', label: 'Diesel' },
+    { value: 'gasoline', label: 'Gasoline' },
+];

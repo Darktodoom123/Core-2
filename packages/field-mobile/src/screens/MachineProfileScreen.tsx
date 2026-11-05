@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../components/common/Icon';
+import { ListRow, ListSurface } from '../components/common/list-row';
 import { TileScreenHeader } from '../components/layout/tile-screen-header';
 import { useTheme, useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
 import type { AssetAssignment } from '../types/index';
-import { MachineDetails } from './machine-profile/machine-details';
+import { kindLabel, MachineDetails } from './machine-profile/machine-details';
 import { MachineReadiness } from './machine-profile/machine-readiness';
 import type { MachineDvirStatus } from './machine-profile/machine-readiness';
 
@@ -52,7 +53,7 @@ export const MachineProfileScreen: React.FC<MachineProfileScreenProps> = ({
                 onBack={onBack}
                 subtitle={
                     asset
-                        ? `${asset.asset_code} · ${asset.asset_name}`
+                        ? `${asset.asset_code} · ${kindLabel(asset.asset_kind)}`
                         : 'No machine on this shift'
                 }
                 title="Machine profile"
@@ -109,54 +110,39 @@ export const MachineProfileScreen: React.FC<MachineProfileScreenProps> = ({
 
                 {asset ? (
                     <>
-                        <MachineReadiness
-                            onOpenDvir={onOpenDvir}
-                            status={dvirStatus}
-                        />
+                        <MachineReadiness status={dvirStatus} />
                         <MachineDetails asset={asset} />
 
-                        {onOpenDvir ? (
-                            <Pressable
-                                accessibilityHint="Opens the vehicle inspection to record the defect"
-                                accessibilityLabel="Report a defect"
-                                accessibilityRole="button"
-                                onPress={onOpenDvir}
-                                style={({ pressed }) => [
-                                    styles.secondary,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="machine-report-defect-btn"
-                            >
-                                <Icon
-                                    color={theme.textPrimary}
-                                    name="alert"
-                                    size={16}
-                                />
-                                <Text style={styles.secondaryText}>
-                                    Report a defect
+                        {onOpenDvir || onOpenDocuments ? (
+                            <>
+                                <Text
+                                    accessibilityRole="header"
+                                    style={styles.sectionTitle}
+                                >
+                                    More
                                 </Text>
-                            </Pressable>
-                        ) : null}
-                        {onOpenDocuments ? (
-                            <Pressable
-                                accessibilityLabel="Open documents and permits for this machine"
-                                accessibilityRole="button"
-                                onPress={onOpenDocuments}
-                                style={({ pressed }) => [
-                                    styles.secondary,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="machine-documents-btn"
-                            >
-                                <Icon
-                                    color={theme.textPrimary}
-                                    name="document"
-                                    size={16}
-                                />
-                                <Text style={styles.secondaryText}>
-                                    Documents & permits
-                                </Text>
-                            </Pressable>
+                                <ListSurface>
+                                    {onOpenDvir ? (
+                                        <ListRow
+                                            accessibilityHint="Opens the vehicle inspection to record the defect"
+                                            icon="alert"
+                                            onPress={onOpenDvir}
+                                            subtitle="Opens the inspection to record it"
+                                            testID="machine-report-defect-btn"
+                                            title="Report a defect"
+                                        />
+                                    ) : null}
+                                    {onOpenDocuments ? (
+                                        <ListRow
+                                            accessibilityHint="Opens documents and permits for this machine"
+                                            icon="document"
+                                            onPress={onOpenDocuments}
+                                            testID="machine-documents-btn"
+                                            title="Documents & permits"
+                                        />
+                                    ) : null}
+                                </ListSurface>
+                            </>
                         ) : null}
                     </>
                 ) : (
@@ -176,6 +162,25 @@ export const MachineProfileScreen: React.FC<MachineProfileScreenProps> = ({
                     </View>
                 )}
             </ScrollView>
+
+            {asset && dvirStatus === 'pending' && onOpenDvir ? (
+                <View style={styles.bar} testID="machine-action-bar">
+                    <Pressable
+                        accessibilityLabel="Start pre-trip inspection"
+                        accessibilityRole="button"
+                        onPress={onOpenDvir}
+                        style={({ pressed }) => [
+                            styles.primary,
+                            pressed && styles.pressed,
+                        ]}
+                        testID="machine-start-dvir-btn"
+                    >
+                        <Text style={styles.primaryText}>
+                            Start pre-trip inspection
+                        </Text>
+                    </Pressable>
+                </View>
+            ) : null}
         </View>
     );
 };
@@ -207,8 +212,8 @@ const createStyles = (theme: ThemeColors) =>
             paddingHorizontal: 16,
         },
         chipSelected: {
-            backgroundColor: theme.brandAmberLight,
-            borderColor: theme.brandAmber,
+            backgroundColor: theme.selectionFill,
+            borderColor: theme.selectionFill,
         },
         chipText: {
             color: theme.textSecondary,
@@ -217,24 +222,31 @@ const createStyles = (theme: ThemeColors) =>
             fontWeight: '500',
         },
         chipTextSelected: {
-            color: theme.textPrimary,
+            color: theme.selectionText,
             fontWeight: '700',
         },
-        secondary: {
-            alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.borderStrong,
-            borderRadius: 12,
-            borderWidth: 1,
-            flexDirection: 'row',
-            gap: 8,
-            justifyContent: 'center',
-            marginBottom: 10,
-            minHeight: 48,
+        sectionTitle: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            fontWeight: '700',
+            marginBottom: 8,
         },
-        secondaryText: {
-            color: theme.textPrimary,
-            fontSize: 15,
+        bar: {
+            backgroundColor: theme.surface,
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
+            padding: 16,
+        },
+        primary: {
+            alignItems: 'center',
+            backgroundColor: theme.brandAmber,
+            borderRadius: 12,
+            justifyContent: 'center',
+            minHeight: 56,
+        },
+        primaryText: {
+            color: theme.surfaceDark,
+            fontSize: 16,
             fontWeight: '700',
         },
         pressed: {

@@ -5,7 +5,7 @@ import {
     render,
 } from '@testing-library/react-native/pure';
 import React from 'react';
-import { FieldHeader } from '../components/layout/field-header';
+import { HomeTopBar } from '../components/home/home-top-bar';
 import { OutboxStatusSheet } from '../components/sheets/OutboxStatusSheet';
 import { ThemeProvider } from '../theme';
 import type { OutboxCommand } from '../types/index';
@@ -110,32 +110,29 @@ const sampleCommands: OutboxCommand[] = [
     },
 ];
 
-describe('OutboxStatusSheet & FieldHeader Integration Component Tests', () => {
+describe('OutboxStatusSheet & Home top bar Integration Component Tests', () => {
     afterEach(() => {
         cleanup();
     });
 
-    it('opens outbox sheet when sync pill is pressed on FieldHeader', async () => {
+    it('opens outbox sheet when the sync chip is pressed in the Home top bar', async () => {
         const onOpenSyncSheet = jest.fn();
 
         const view = await render(
             <ThemeProvider initialMode="light">
-                <FieldHeader
-                    isOnline={true}
+                <HomeTopBar
+                    contextLabel="CRN-2504 · DSP-2026-0104"
                     notificationCount={0}
                     onOpenNotifications={jest.fn()}
-                    onOpenProfile={jest.fn()}
                     onOpenSyncSheet={onOpenSyncSheet}
-                    syncStatusLabel="4 need attention"
-                    syncStatusMessage="Tap to review outbox"
+                    syncLabel="4 need attention"
+                    syncMessage="Tap to review outbox"
                     syncTone="attention"
-                    userName="Jane Operator"
-                    userRole="Crane Specialist"
                 />
             </ThemeProvider>,
         );
 
-        const pill = view.getByTestId('sync-pill-pressable');
+        const pill = view.getByTestId('sync-chip');
         expect(pill).toBeTruthy();
 
         await act(async () => {
@@ -349,7 +346,9 @@ describe('OutboxStatusSheet & FieldHeader Integration Component Tests', () => {
         });
 
         expect(await view.findByTestId('discard-confirm-dialog')).toBeTruthy();
-        expect(await view.findByText('Discard Unsynced Action?')).toBeTruthy();
+        expect(
+            await view.findByText('Discard this saved action?'),
+        ).toBeTruthy();
 
         // Press cancel -> should close dialog without discarding
         const cancelBtn = view.getByTestId('cancel-discard-btn');

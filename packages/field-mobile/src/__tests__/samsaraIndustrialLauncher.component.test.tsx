@@ -61,6 +61,7 @@ jest.mock('../services/walletService', () => ({
 import { DvirScreen } from '../screens/DvirScreen';
 import { lightThemeColors } from '../theme/tokens';
 import type { DispatchJob } from '../types/index';
+import { odometerInput } from './dvir-more-details';
 import { takeWalkaroundPhotos } from './dvir-test-photos';
 
 describe('Samsara-Style Heavy Equipment Launcher & Safety Gauntlets', () => {
@@ -123,10 +124,9 @@ describe('Samsara-Style Heavy Equipment Launcher & Safety Gauntlets', () => {
                 />,
             );
 
-            expect(view.getByText('On Duty — Crane Operating')).toBeTruthy();
-            expect(
-                view.getByText('3h 00m of 10h operating + driving'),
-            ).toBeTruthy();
+            expect(view.getByText('On duty · Crane operating')).toBeTruthy();
+            expect(view.getByTestId('shift-hours')).toHaveTextContent('3h 00m');
+            expect(view.getByText('of 10h')).toBeTruthy();
 
             await fireEvent.press(view.getByTestId('hero-duty-status-bar'));
             expect(onOpenHos).toHaveBeenCalled();
@@ -180,7 +180,11 @@ describe('Samsara-Style Heavy Equipment Launcher & Safety Gauntlets', () => {
             expect(view.getAllByText('Documents').length).toBeGreaterThan(0);
             expect(view.getByText('Machine\nProfile')).toBeTruthy();
             expect(view.getByText('Dispatch')).toBeTruthy();
-            expect(view.getByText('Intake & Orders')).toBeTruthy();
+            // Tiles show titles only; the detail is read out, not drawn.
+            expect(view.queryByText('Intake & Orders')).toBeNull();
+            expect(
+                view.getByLabelText(/Dispatch tile, Intake & Orders/),
+            ).toBeTruthy();
             expect(view.getByText('Rental\nHandover')).toBeTruthy();
             expect(view.getByText('Fuel')).toBeTruthy();
 
@@ -236,7 +240,7 @@ describe('Samsara-Style Heavy Equipment Launcher & Safety Gauntlets', () => {
             );
 
             // Text respects the 12sp floor.
-            for (const label of ['Dispatch', 'Intake & Orders']) {
+            for (const label of ['Dispatch', 'Fuel']) {
                 const textStyle = StyleSheet.flatten(
                     view.getByText(label).props.style,
                 );
@@ -307,11 +311,15 @@ describe('Samsara-Style Heavy Equipment Launcher & Safety Gauntlets', () => {
 
             // Sheet opens on the pending assignment
             expect(view.getByTestId('dispatch-intake-sheet')).toBeTruthy();
-            expect(view.getByText('Respond (1)')).toBeTruthy();
+            expect(view.getByTestId('intake-tab-pending')).toHaveTextContent(
+                'Respond1',
+            );
             expect(view.getByTestId('dispatch-intake-job-202')).toBeTruthy();
 
             // Accept assignment
-            await fireEvent.press(view.getByTestId('accept-assignment-btn'));
+            await fireEvent.press(
+                view.getByTestId('accept-assignment-btn-202'),
+            );
             expect(onAccept).toHaveBeenCalledWith(202, 77, 3);
 
             // Close sheet
@@ -359,28 +367,30 @@ describe('Samsara-Style Heavy Equipment Launcher & Safety Gauntlets', () => {
                 />,
             );
 
-            // Sublabel displayed on tile
-            expect(view.getByText('Intake & Orders')).toBeTruthy();
+            // The tile's detail is in its accessibility label
+            expect(
+                view.getByLabelText(/Dispatch tile, Intake & Orders/),
+            ).toBeTruthy();
 
             // Press Dispatch tile
             await fireEvent.press(view.getByTestId('tile-forms'));
 
             // Sheet opens and displays pending assignment
             expect(view.getByTestId('dispatch-intake-sheet')).toBeTruthy();
-            expect(view.getByText('Dispatch Intake & Orders')).toBeTruthy();
+            expect(view.getByText('Dispatch orders')).toBeTruthy();
             expect(view.getByTestId('dispatch-intake-job-303')).toBeTruthy();
-            expect(view.getByTestId('reject-assignment-btn')).toBeTruthy();
+            expect(view.getByTestId('decline-assignment-btn-303')).toBeTruthy();
 
-            // Press reject assignment button to show reason input
-            await fireEvent.press(view.getByTestId('reject-assignment-btn'));
-            expect(view.getByTestId('rejection-reason-input')).toBeTruthy();
-
-            // Fill reason and submit rejection
+            // Decline opens the reason sheet; Other needs a written reason
+            await fireEvent.press(
+                view.getByTestId('decline-assignment-btn-303'),
+            );
+            await fireEvent.press(view.getByTestId('decline-reason-Other'));
             await fireEvent.changeText(
-                view.getByTestId('rejection-reason-input'),
+                view.getByTestId('decline-reason-note'),
                 'Boom extension not rated for 50T lift at DMCI site.',
             );
-            await fireEvent.press(view.getByTestId('submit-rejection-btn'));
+            await fireEvent.press(view.getByTestId('decline-reason-confirm'));
 
             expect(onReject).toHaveBeenCalledWith(
                 303,
@@ -436,7 +446,9 @@ describe('Samsara-Style Heavy Equipment Launcher & Safety Gauntlets', () => {
 
             // Sheet opens on the Active tab since there are 0 pending orders
             expect(view.getByTestId('dispatch-intake-sheet')).toBeTruthy();
-            expect(view.getByText('Active (1)')).toBeTruthy();
+            expect(view.getByTestId('intake-tab-active')).toHaveTextContent(
+                'Active1',
+            );
             expect(view.getByTestId('dispatch-intake-job-404')).toBeTruthy();
 
             // Select job closes sheet and invokes callback
@@ -467,17 +479,13 @@ describe('Samsara-Style Heavy Equipment Launcher & Safety Gauntlets', () => {
             );
             await takeWalkaroundPhotos(view);
 
-            expect(view.getByText('Vehicle Inspection')).toBeTruthy();
-            expect(view.getByText('Create DVIR')).toBeTruthy();
-            expect(view.getByText('1. Pre-Trip')).toBeTruthy();
-            expect(view.getByText('2. Post-Trip')).toBeTruthy();
-            expect(view.getByTestId('input-odometer')).toBeTruthy();
+            expect(view.getByText('Vehicle inspection')).toBeTruthy();
+            expect(view.getByText('Pre-trip')).toBeTruthy();
+            expect(view.getByText('Post-trip')).toBeTruthy();
+            expect(await odometerInput(view)).toBeTruthy();
 
             // Enter odometer & hour meter
-            await fireEvent.changeText(
-                view.getByTestId('input-odometer'),
-                '42180',
-            );
+            await fireEvent.changeText(await odometerInput(view), '42180');
             await fireEvent.changeText(
                 view.getByTestId('input-engine-hours'),
                 '1850.0',
@@ -533,7 +541,7 @@ describe('Samsara-Style Heavy Equipment Launcher & Safety Gauntlets', () => {
                 />,
             );
 
-            expect(view.getByText('Documents & Permits')).toBeTruthy();
+            expect(view.getByText('Documents & permits')).toBeTruthy();
             expect(
                 await view.findByText(
                     'DPWH Special Heavy-Load Road Transit Permit',

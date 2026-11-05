@@ -206,3 +206,53 @@ describe.each(MODES)('Relief handover (%s)', (mode) => {
         });
     });
 });
+
+describe('Relief handover, UX v2 (frames 28, 29)', () => {
+    it('frame 28: a full screen with the unit code, the PIN in boxes and Done', async () => {
+        const onClose = jest.fn();
+        const view = await renderModal('light', {
+            apiClient: fakeApi(),
+            assetCode: 'CRN-7',
+            jobId: 42,
+            jobReference: 'DSP-2026-0104',
+            mode: 'outgoing_offer',
+            onClose,
+        });
+
+        await view.findByTestId('handover-pin-display');
+        expect(view.getByText('Hand over this unit')).toBeTruthy();
+        expect(view.getByTestId('tile-screen-context')).toHaveTextContent(
+            'CRN-7 · DSP-2026-0104',
+        );
+        expect(
+            view.getByText(
+                'Give the relief operator this unit code and PIN. They enter both on their phone to take over.',
+            ),
+        ).toBeTruthy();
+        expect(view.getByTestId('handover-unit-code')).toHaveTextContent(
+            'CRN-7',
+        );
+        expect(view.getByText('Handover PIN')).toBeTruthy();
+        expect(view.getByTestId('handover-pin-box-0')).toHaveTextContent('5');
+
+        await fireEvent.press(view.getByTestId('relief-handover-done'));
+        expect(onClose).toHaveBeenCalled();
+    });
+
+    it('frame 29: claim asks for the unit code and a 4-digit PIN in boxes', async () => {
+        const view = await renderModal('light', { apiClient: fakeApi() });
+
+        expect(view.getByText('Claim a unit')).toBeTruthy();
+        expect(view.getByTestId('tile-screen-context')).toHaveTextContent(
+            'Relief handover',
+        );
+        expect(view.getByText('Required')).toBeTruthy();
+        expect(view.getByText('4 digits')).toBeTruthy();
+
+        await fireEvent.changeText(
+            view.getByTestId('handover-pin-input'),
+            '48',
+        );
+        expect(view.getByTestId('handover-pin-box-1')).toHaveTextContent('8');
+    });
+});

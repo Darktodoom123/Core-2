@@ -7,6 +7,7 @@ import {
 import React from 'react';
 import { DvirScreen } from '../screens/DvirScreen';
 import { FieldApiClient } from '../services/apiClient';
+import { odometerInput } from './dvir-more-details';
 import { takeWalkaroundPhotos } from './dvir-test-photos';
 
 const SAMPLE_IDS = [
@@ -40,7 +41,7 @@ describe('DVIR history only shows real inspections', () => {
             <DvirScreen apiClient={clientWith(never)} assetCode="CRN-777" />,
         );
 
-        expect(view.getByText('History (0)')).toBeTruthy();
+        expect(view.getByLabelText('Inspection history (0)')).toBeTruthy();
         await fireEvent.press(view.getByTestId('tab-history'));
 
         expect(view.getByTestId('dvir-history-loading')).toBeTruthy();
@@ -113,7 +114,7 @@ describe('DVIR history only shows real inspections', () => {
         );
         await takeWalkaroundPhotos(view);
 
-        await fireEvent.changeText(view.getByTestId('input-odometer'), '42200');
+        await fireEvent.changeText(await odometerInput(view), '42200');
         await fireEvent.changeText(
             view.getByTestId('input-engine-hours'),
             '1855.0',
@@ -125,11 +126,15 @@ describe('DVIR history only shows real inspections', () => {
         expect(view.queryByText(/Synced/)).toBeNull();
         expect(view.getByText('Saved · Back to home')).toBeTruthy();
 
-        await waitFor(() => expect(view.getByText('History (1)')).toBeTruthy());
+        await waitFor(() =>
+            expect(view.getByLabelText('Inspection history (1)')).toBeTruthy(),
+        );
         await fireEvent.press(view.getByTestId('tab-history'));
 
         const card = view.getAllByTestId(/^history-card-DVIR-/)[0];
-        expect(within(card).getByText('Saved on this phone')).toBeTruthy();
+        expect(
+            within(card).getByText('Saved on this phone — sends when online'),
+        ).toBeTruthy();
         expectNoSampleRecords(view);
     });
 });

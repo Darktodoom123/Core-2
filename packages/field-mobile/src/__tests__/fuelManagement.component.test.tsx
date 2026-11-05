@@ -4,9 +4,11 @@ import {
     fireEvent,
     render,
     waitFor,
+    within,
 } from '@testing-library/react-native/pure';
 import * as ImagePicker from 'expo-image-picker';
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { QueuedFuelRequestItem } from '../components/fuel/fuel-request-detail';
 import type { FuelCommandQueue } from '../hooks/useFuelManagement';
 import { FuelScreen } from '../screens/FuelScreen';
@@ -14,6 +16,7 @@ import { ApiClientError } from '../services/apiClient';
 import { durableAttachmentStorage } from '../services/durableAttachmentStorage';
 import { emptyFuelDraft } from '../storage/fuelDraftStore';
 import type { FuelDraft, FuelDraftStore } from '../storage/fuelDraftStore';
+import { lightThemeColors } from '../theme/tokens';
 import type {
     FuelApi,
     FuelOfflineSnapshot,
@@ -492,16 +495,30 @@ it('records actual liters and engine hours only for a verified request', async (
         screen.queryByRole('button', { name: 'Record refueling' }),
     ).toBeNull();
     expect(screen.getByText(/Requested 50\.00 L diesel/)).toBeTruthy();
-    await fireEvent.press(
-        screen.getByRole('button', { name: 'Cancel logging' }),
+    // Plain title; the long server reference is a small detail line.
+    expect(screen.getByText('Approved request')).toBeTruthy();
+    // Frame 39: what was received first; the rest behind More details.
+    expect(screen.getByText('What you received')).toBeTruthy();
+    expect(
+        screen.getByText(
+            'Requested 50.00 L. Enter what was actually dispensed.',
+        ),
+    ).toBeTruthy();
+    expect(screen.queryByText('Fuel source')).toBeNull();
+    await fireEvent.press(screen.getByTestId('fuel-log-more-details'));
+    expect(screen.getByText('Fuel source')).toBeTruthy();
+    expect(screen.getByText('Receipt number')).toBeTruthy();
+    expect(
+        screen.getByPlaceholderText('Anything the office should know'),
+    ).toBeTruthy();
+    expect(screen.getByTestId('fuel-log-request-reference')).toHaveTextContent(
+        'FUEL-10',
     );
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
     await fireEvent.press(
         screen.getByRole('button', { name: 'Record refueling' }),
     );
-    await fireEvent.changeText(
-        screen.getByLabelText('Actual quantity (liters)'),
-        '49',
-    );
+    await fireEvent.changeText(screen.getByLabelText('Actual quantity'), '49');
     await fireEvent.changeText(screen.getByLabelText('Engine hours'), '100.5');
     await fireEvent.press(
         screen.getByRole('button', { name: 'Save refueling' }),
@@ -565,10 +582,7 @@ it('uploads a selected receipt from the canonical Fuel Management screen', async
     await waitFor(() =>
         expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalled(),
     );
-    await fireEvent.changeText(
-        screen.getByLabelText('Actual quantity (liters)'),
-        '49',
-    );
+    await fireEvent.changeText(screen.getByLabelText('Actual quantity'), '49');
     await fireEvent.changeText(screen.getByLabelText('Engine hours'), '100.5');
     await fireEvent.press(screen.getByTestId('fuel-save-log-button'));
     await waitFor(() =>
@@ -631,10 +645,7 @@ it('shows an attached receipt with retake and remove, and requires a note for "O
     await fireEvent.press(screen.getByTestId('fuel-no-receipt-other'));
     expect(screen.getByText('No receipt: Other')).toBeTruthy();
 
-    await fireEvent.changeText(
-        screen.getByLabelText('Actual quantity (liters)'),
-        '49',
-    );
+    await fireEvent.changeText(screen.getByLabelText('Actual quantity'), '49');
     await fireEvent.changeText(screen.getByLabelText('Engine hours'), '100.5');
     await fireEvent.press(screen.getByTestId('fuel-save-log-button'));
 
@@ -687,10 +698,7 @@ it('keeps an offline fuel log and its receipt in the durable outbox', async () =
     await waitFor(() =>
         expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalled(),
     );
-    await fireEvent.changeText(
-        screen.getByLabelText('Actual quantity (liters)'),
-        '49',
-    );
+    await fireEvent.changeText(screen.getByLabelText('Actual quantity'), '49');
     await fireEvent.changeText(screen.getByLabelText('Engine hours'), '100.5');
     await fireEvent.press(screen.getByTestId('fuel-save-log-button'));
     await waitFor(() =>
@@ -761,7 +769,9 @@ it('defaults a new request to the current unit and job', async () => {
             }),
         ).toBeTruthy(),
     );
-    expect(screen.getByText('Your current unit')).toBeTruthy();
+    // Frame 74: the row's grey line names the field and why it was picked.
+    expect(screen.getByText('Equipment · Your current unit')).toBeTruthy();
+    expect(screen.getByText('Job · Current job')).toBeTruthy();
     expect(
         screen.getByRole('button', { name: 'Job: JOB-40 · Lift' }),
     ).toBeTruthy();
@@ -895,6 +905,36 @@ it('shows field-level errors instead of submitting an incomplete request', async
     ).toBeTruthy();
     expect(screen.getByText('Say what the fuel is for.')).toBeTruthy();
     expect(commandOutbox.enqueueSubmitFuelRequest).not.toHaveBeenCalled();
+});
+
+it('lays the request form out as frame 74', async () => {
+    const { api, store, commandOutbox, syncQueue } = setup();
+    const screen = await renderFuelScreen({
+        api,
+        store,
+        commandOutbox,
+        syncQueue,
+        isOnline: true,
+    });
+    await waitFor(() =>
+        expect(
+            screen.getByRole('button', { name: 'Request fuel' }),
+        ).toBeEnabled(),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Request fuel' }));
+
+    // The form's name moves into the header; the sections are grey headings.
+    expect(screen.getByRole('header', { name: 'Request fuel' })).toBeTruthy();
+
+    for (const heading of ['Equipment and job', 'Fuel needed', 'Details']) {
+        expect(screen.getByRole('header', { name: heading })).toBeTruthy();
+    }
+
+    expect(screen.getByText('Requested quantity')).toBeTruthy();
+    expect(screen.getAllByText('Required')).toHaveLength(2);
+    expect(screen.getByTestId('fuel-type-diesel')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(screen.queryByText('Back to requests')).toBeNull();
 });
 
 it('shows an offline request in the list as waiting to sync and sends urgency and tank level', async () => {
@@ -1175,5 +1215,42 @@ describe('Fuel request history', () => {
 
         expect(screen.getByText('Finished')).toBeTruthy();
         expect(screen.queryByText('In progress')).toBeNull();
+    });
+});
+
+describe('Fuel, UX v2 (frame 9)', () => {
+    it('reads as underline tabs with counts, grouped rows with chips, and a pinned Request fuel', async () => {
+        const { api, store, commandOutbox, syncQueue } = setup([
+            { ...request, id: 51, reference: 'FUEL-51', status: 'verified' },
+        ]);
+        const screen = await renderFuelScreen({
+            api,
+            store,
+            commandOutbox,
+            syncQueue,
+            isOnline: true,
+        });
+
+        const row = await screen.findByTestId('fuel-view-request-51');
+        expect(screen.getByText('Fuel')).toBeTruthy();
+        expect(screen.queryByText('Fuel Management')).toBeNull();
+
+        const requests = screen.getByTestId('fuel-tab-requests');
+        expect(requests).toHaveTextContent(/Requests\s*1/);
+        expect(StyleSheet.flatten(requests.props.style).borderBottomColor).toBe(
+            lightThemeColors.textPrimary,
+        );
+
+        expect(row).toHaveTextContent(/50\.00 L Diesel · CRN-2/);
+        expect(row).toHaveTextContent(/Ready to refuel/);
+        expect(
+            screen.queryByText('Ready — refuel, then capture the receipt'),
+        ).toBeNull();
+
+        expect(
+            within(screen.getByTestId('fuel-action-bar')).getByText(
+                'Request fuel',
+            ),
+        ).toBeTruthy();
     });
 });

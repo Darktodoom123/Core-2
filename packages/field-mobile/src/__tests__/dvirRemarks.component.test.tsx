@@ -1,6 +1,7 @@
 import { fireEvent, render } from '@testing-library/react-native';
 import React from 'react';
 import { DvirScreen } from '../screens/DvirScreen';
+import { remarksInput } from './dvir-more-details';
 import { takeWalkaroundPhotos } from './dvir-test-photos';
 
 const renderReady = async (onSave = jest.fn()) => {
@@ -27,7 +28,11 @@ describe('DVIR remarks', () => {
         const onSave = jest.fn();
         const view = await renderReady(onSave);
 
-        expect(view.getByText('REMARKS · OPTIONAL')).toBeTruthy();
+        // Optional remarks wait behind a More details row.
+        expect(view.getByText('Add remarks')).toBeTruthy();
+        expect(
+            view.getByText('Optional · walkaround, fluids, tires'),
+        ).toBeTruthy();
         expect(view.queryByText(/SIGN-OFF/)).toBeNull();
         expect(view.getByTestId('complete-dvir-button')).toBeEnabled();
 
@@ -43,20 +48,20 @@ describe('DVIR remarks', () => {
 
         await fireEvent.press(view.getByTestId('safety-status-unsafe'));
 
-        expect(view.getByText('REMARKS · REQUIRED')).toBeTruthy();
+        expect(view.getByText('Remarks')).toBeTruthy();
         expect(
-            view.getByText('Describe where the problem is and how bad it is.'),
+            view.getByText('Say where the problem is and how bad it is.'),
+        ).toBeTruthy();
+        expect(
+            view.getByText('Say where the problem is and how bad it is.'),
         ).toBeTruthy();
         expect(view.getByTestId('complete-dvir-button')).toBeDisabled();
 
-        await fireEvent.changeText(
-            view.getByTestId('dvir-remarks-input'),
-            '   ',
-        );
+        await fireEvent.changeText(await remarksInput(view), '   ');
         expect(view.getByTestId('complete-dvir-button')).toBeDisabled();
 
         await fireEvent.changeText(
-            view.getByTestId('dvir-remarks-input'),
+            await remarksInput(view),
             'Hydraulic leak at the rear outrigger, dripping steadily.',
         );
         expect(view.getByTestId('complete-dvir-button')).toBeEnabled();

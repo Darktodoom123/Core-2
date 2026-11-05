@@ -442,9 +442,7 @@ describe('native application component tree', () => {
             />,
         );
 
-        expect(
-            screen.getByText('Initializing Core 2 Field Mobile…'),
-        ).toBeVisible();
+        expect(screen.getByText('Starting Alibaton…')).toBeVisible();
 
         resolveToken?.(null);
 
@@ -580,7 +578,7 @@ describe('native application component tree', () => {
         );
 
         expect(
-            await screen.findByText(new RegExp(`^Ref: ${driverJob.reference}`)),
+            await screen.findByText(new RegExp(`· ${driverJob.reference}$`)),
         ).toBeVisible();
         await firstMount.unmount();
 
@@ -593,7 +591,7 @@ describe('native application component tree', () => {
         );
 
         expect(
-            await screen.findByText(new RegExp(`^Ref: ${driverJob.reference}`)),
+            await screen.findByText(new RegExp(`· ${driverJob.reference}$`)),
         ).toBeVisible();
         expect(tokenStorage.getCalls).toBeGreaterThanOrEqual(2);
     });
@@ -626,7 +624,7 @@ describe('native application component tree', () => {
             .props.refreshControl.props.onRefresh();
 
         expect(
-            await screen.findByText(new RegExp(`^Ref: ${driverJob.reference}`)),
+            await screen.findByText(new RegExp(`· ${driverJob.reference}$`)),
         ).toBeVisible();
         expect(screen.queryByText('Dispatch service unavailable.')).toBeNull();
     });
@@ -647,10 +645,10 @@ describe('native application component tree', () => {
         );
         await signIn();
         expect(
-            await screen.findByText(new RegExp(`^Ref: ${driverJob.reference}`)),
+            await screen.findByText(new RegExp(`· ${driverJob.reference}$`)),
         ).toBeVisible();
 
-        await fireEvent.press(screen.getByLabelText('Open profile'));
+        await fireEvent.press(screen.getByTestId('bottom-nav-profile'));
         await fireEvent.press(screen.getByTestId('tab-settings'));
         await fireEvent.press(screen.getByLabelText('Start sign out'));
         await fireEvent.press(screen.getByLabelText('Confirm sign out'));
@@ -660,11 +658,11 @@ describe('native application component tree', () => {
 
         expect(
             await screen.findByText(
-                new RegExp(`^Ref: ${secondDriverJob.reference}`),
+                new RegExp(`· ${secondDriverJob.reference}$`),
             ),
         ).toBeVisible();
         expect(
-            screen.queryByText(new RegExp(`^Ref: ${driverJob.reference}`)),
+            screen.queryByText(new RegExp(`· ${driverJob.reference}$`)),
         ).toBeNull();
         expect(tokenStorage.clearCalls).toBeGreaterThanOrEqual(1);
         expect(
@@ -688,10 +686,10 @@ describe('native application component tree', () => {
         );
         await signIn();
         expect(
-            await screen.findByText(new RegExp(`^Ref: ${driverJob.reference}`)),
+            await screen.findByText(new RegExp(`· ${driverJob.reference}$`)),
         ).toBeVisible();
 
-        await fireEvent.press(screen.getByLabelText('Open profile'));
+        await fireEvent.press(screen.getByTestId('bottom-nav-profile'));
         await fireEvent.press(screen.getByTestId('tab-settings'));
         await fireEvent.press(screen.getByLabelText('Start sign out'));
         await fireEvent.press(screen.getByLabelText('Confirm sign out'));
@@ -701,7 +699,7 @@ describe('native application component tree', () => {
             await screen.findByText('Secure sign-out pending'),
         ).toBeVisible();
         expect(
-            screen.queryByText(new RegExp(`^Ref: ${driverJob.reference}`)),
+            screen.queryByText(new RegExp(`· ${driverJob.reference}$`)),
         ).toBeNull();
         expect(tokenStorage.token).toBeNull();
         expect(tokenStorage.pendingRevocationToken).toBe(rawToken);
@@ -840,7 +838,7 @@ describe('native application component tree', () => {
             />,
         );
 
-        expect(screen.getByText('Loading assignments…')).toBeVisible();
+        expect(screen.getByLabelText('Loading assignments')).toBeVisible();
         expect(screen.getByRole('alert')).toHaveTextContent(
             'Network unavailable.',
         );
@@ -868,7 +866,7 @@ describe('native application component tree', () => {
         expect(screen.getByText('Queued: 1')).toBeVisible();
         expect(screen.getByText('Conflicts: 1')).toBeVisible();
         expect(screen.getByTestId('sync-guidance')).toHaveTextContent(
-            '1 saved action need conflict review.',
+            '1 saved action needs conflict review.',
         );
     });
 
@@ -995,10 +993,10 @@ describe('native application component tree', () => {
 
         expect(await screen.findByTestId('last-sent-note')).toBeVisible();
         expect(
-            await screen.findByText(new RegExp(`^Ref: ${driverJob.reference}`)),
+            await screen.findByText(new RegExp(`· ${driverJob.reference}$`)),
         ).toBeVisible();
         expect(screen.queryByText('No unit assigned')).toBeNull();
-        expect(screen.queryByText('Off Duty — Shift Complete')).toBeNull();
+        expect(screen.queryByText('Off duty · Shift complete')).toBeNull();
 
         // Back online, the server's answer replaces it and is saved.
         await act(() => networkMonitor.setOnline(true));
@@ -1121,7 +1119,7 @@ describe('native application component tree', () => {
         await act(() => networkMonitor.setOnline(true));
 
         expect(
-            await screen.findByText(new RegExp(`^Ref: ${driverJob.reference}`)),
+            await screen.findByText(new RegExp(`· ${driverJob.reference}$`)),
         ).toBeVisible();
         await waitFor(() => {
             expect(
@@ -1184,7 +1182,7 @@ describe('native application component tree', () => {
         await signIn();
         expect(
             await screen.findByText(
-                new RegExp(`^Ref: ${secondDriverJob.reference}`),
+                new RegExp(`· ${secondDriverJob.reference}$`),
             ),
         ).toBeVisible();
         expect(await repository.listForActor(secondDriver.id)).toEqual([]);
@@ -1380,7 +1378,8 @@ describe('native application component tree', () => {
             />,
         );
 
-        expect(await screen.findByText(driver.name)).not.toHaveProp(
+        // Home leads with the Today title; the name lives in Profile.
+        expect(await screen.findByText('Today')).not.toHaveProp(
             'numberOfLines',
             1,
         );
@@ -1390,7 +1389,7 @@ describe('native application component tree', () => {
         ).toBeTruthy();
 
         await waitFor(() => {
-            expect(screen.getByLabelText('Open profile')).toBeVisible();
+            expect(screen.getByTestId('bottom-nav-profile')).toBeVisible();
         });
     });
 
@@ -1406,7 +1405,7 @@ describe('native application component tree', () => {
         );
 
         expect(
-            await screen.findByText(new RegExp(`^Ref: ${driverJob.reference}`)),
+            await screen.findByText(new RegExp(`· ${driverJob.reference}$`)),
         ).toBeVisible();
         expect(screen.getByText('Your assignments')).toBeVisible();
         expect(screen.getByText('0 active · 1 scheduled')).toBeVisible();
@@ -1441,7 +1440,7 @@ describe('native application component tree', () => {
             />,
         );
 
-        await screen.findByText(new RegExp(`^Ref: ${driverJob.reference}`));
+        await screen.findByText(new RegExp(`· ${driverJob.reference}$`));
         expect(screen.queryByTestId('bottom-nav-safety')).toBeNull();
         expect(screen.getByTestId('bottom-nav-home')).toBeVisible();
         expect(screen.queryByTestId('bottom-nav-documents')).toBeNull();
@@ -1459,7 +1458,7 @@ describe('native application component tree', () => {
             />,
         );
 
-        await screen.findByText(new RegExp(`^Ref: ${driverJob.reference}`));
+        await screen.findByText(new RegExp(`· ${driverJob.reference}$`));
         expect(screen.queryByTestId('sync-status-pill')).toBeNull();
         expect(screen.queryByText('Queued: 0')).toBeNull();
         expect(screen.queryByTestId('sync-details-toggle')).toBeNull();
@@ -1476,7 +1475,7 @@ describe('native application component tree', () => {
             />,
         );
 
-        await screen.findByText(new RegExp(`^Ref: ${driverJob.reference}`));
+        await screen.findByText(new RegExp(`· ${driverJob.reference}$`));
 
         expect(screen.queryByTestId('bottom-nav-sync')).toBeNull();
 
@@ -1489,7 +1488,7 @@ describe('native application component tree', () => {
         expect(screen.queryByTestId('profile-screen')).toBeNull();
         expect(screen.queryByTestId('bottom-nav-today')).toBeNull();
         expect(
-            screen.getByText(new RegExp(`^Ref: ${driverJob.reference}`)),
+            screen.getByText(new RegExp(`· ${driverJob.reference}$`)),
         ).toBeVisible();
     });
 
@@ -1507,7 +1506,9 @@ describe('native application component tree', () => {
         );
 
         expect(screen.getByText('Offline')).toBeVisible();
-        expect(screen.getByText('Reconnect to sync')).toBeVisible();
+        expect(
+            screen.getByLabelText('Sync status: Offline, Reconnect to sync'),
+        ).toBeVisible();
         expect(screen.queryByTestId('sync-details')).toBeNull();
         expect(screen.queryByText('Queued: 0')).toBeNull();
         expect(
@@ -1882,7 +1883,7 @@ describe('native application component tree', () => {
         expect(
             await screen.findByTestId('rental-handover-screen'),
         ).toBeVisible();
-        expect(screen.getByText('Rental Checkout')).toBeVisible();
+        expect(screen.getByText('Rental checkout')).toBeVisible();
 
         const backBtn = screen.getByTestId('rental-back-button');
         await fireEvent.press(backBtn);

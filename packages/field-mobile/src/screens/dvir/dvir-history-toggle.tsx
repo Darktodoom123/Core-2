@@ -21,60 +21,58 @@ export const DvirHistoryToggle: React.FC<DvirHistoryToggleProps> = ({
 
     return (
         <Pressable
-            accessibilityLabel="Toggle history"
+            accessibilityLabel={
+                isHistoryMode
+                    ? 'Back to the inspection form'
+                    : `Inspection history (${historyCount})`
+            }
             accessibilityRole="button"
             onPress={onToggle}
             style={({ pressed }) => [
-                styles.historyToggleBadge,
-                isHistoryMode && styles.historyToggleBadgeActive,
+                isHistoryMode ? styles.historyToggleBadge : styles.iconButton,
                 pressed && styles.historyToggleBadgePressed,
             ]}
             testID="tab-history"
         >
-            <Icon
-                color={isHistoryMode ? theme.surfaceDark : theme.brandAmberText}
-                name="file-text"
-                size={14}
-            />
-            <Text
-                style={[
-                    styles.historyToggleText,
-                    isHistoryMode && styles.historyToggleTextActive,
-                ]}
-            >
-                {isHistoryMode ? 'Form' : `History (${historyCount})`}
-            </Text>
+            {isHistoryMode ? (
+                <Text style={styles.historyToggleText}>Form</Text>
+            ) : (
+                // Frame 6: a clock icon opens the history.
+                <Icon color={theme.textPrimary} name="clock" size={24} />
+            )}
         </Pressable>
     );
 };
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
+        iconButton: {
+            alignItems: 'center',
+            borderRadius: 24,
+            height: 48,
+            justifyContent: 'center',
+            width: 48,
+        },
         historyToggleBadge: {
             alignItems: 'center',
-            backgroundColor: theme.surfaceHighlight,
-            borderColor: theme.border,
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
             borderRadius: 12,
             borderWidth: 1,
             flexDirection: 'row',
             gap: 6,
+            justifyContent: 'center',
             minHeight: 48,
+            minWidth: 76,
             paddingHorizontal: 12,
-        },
-        historyToggleBadgeActive: {
-            backgroundColor: theme.brandAmber,
-            borderColor: theme.brandAmber,
         },
         historyToggleBadgePressed: {
             opacity: 0.8,
             transform: [{ scale: 0.94 }],
         },
         historyToggleText: {
-            color: theme.brandAmberText,
-            fontSize: 12,
+            color: theme.textPrimary,
+            fontSize: 14,
             fontWeight: '700',
-        },
-        historyToggleTextActive: {
-            color: theme.surfaceDark,
         },
     });

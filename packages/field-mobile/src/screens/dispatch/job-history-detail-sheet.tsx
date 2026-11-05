@@ -9,7 +9,7 @@ import {
     View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { JobHistoryCard } from '../../components/cards/job-card/job-history-card';
+import { JobHistoryStatusChip } from '../../components/cards/job-card/job-history-card';
 import { Icon } from '../../components/common/Icon';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
@@ -31,6 +31,9 @@ export const JobHistoryDetailSheet: React.FC<{
     if (!job) {
         return null;
     }
+
+    const shown = detail?.job ?? job;
+    const place = [shown.client, shown.site].filter(Boolean).join(' · ');
 
     return (
         <Modal
@@ -59,15 +62,32 @@ export const JobHistoryDetailSheet: React.FC<{
                         <Icon
                             color={theme.textPrimary}
                             name="close"
-                            size={20}
+                            size={22}
                         />
                     </Pressable>
                     <Text accessibilityRole="header" style={styles.title}>
                         Job record
                     </Text>
                 </View>
+                <View style={styles.context}>
+                    <Text numberOfLines={1} style={styles.contextText}>
+                        {`${shown.reference || `Job #${shown.id}`} · Read-only record`}
+                    </Text>
+                    <JobHistoryStatusChip job={shown} />
+                </View>
                 <ScrollView contentContainerStyle={styles.content}>
-                    <JobHistoryCard job={detail?.job ?? job} />
+                    <View style={styles.summary}>
+                        {shown.title ? (
+                            <Text selectable style={styles.jobTitle}>
+                                {shown.title}
+                            </Text>
+                        ) : null}
+                        {place ? (
+                            <Text selectable style={styles.place}>
+                                {place}
+                            </Text>
+                        ) : null}
+                    </View>
                     {status === 'loading' ? (
                         <View
                             accessibilityLiveRegion="polite"
@@ -124,24 +144,54 @@ const createStyles = (theme: ThemeColors) =>
             backgroundColor: theme.canvas,
             flex: 1,
         },
+        // 56dp app bar: a borderless close target, then the title.
         header: {
             alignItems: 'center',
             backgroundColor: theme.surface,
             borderBottomColor: theme.border,
             borderBottomWidth: 1,
             flexDirection: 'row',
-            gap: 12,
-            paddingHorizontal: 16,
-            paddingVertical: 10,
+            gap: 4,
+            minHeight: 56,
+            paddingHorizontal: 4,
         },
         close: {
             alignItems: 'center',
-            borderColor: theme.border,
-            borderRadius: 12,
-            borderWidth: 1,
+            borderRadius: 24,
             height: 48,
             justifyContent: 'center',
             width: 48,
+        },
+        context: {
+            alignItems: 'center',
+            backgroundColor: theme.surfaceHighlight,
+            borderBottomColor: theme.border,
+            borderBottomWidth: 1,
+            flexDirection: 'row',
+            gap: 8,
+            justifyContent: 'space-between',
+            minHeight: 36,
+            paddingHorizontal: 16,
+            paddingVertical: 4,
+        },
+        contextText: {
+            color: theme.textSecondary,
+            flex: 1,
+            fontSize: 14,
+            fontWeight: '500',
+        },
+        summary: {
+            gap: 4,
+        },
+        jobTitle: {
+            color: theme.textPrimary,
+            fontSize: 18,
+            fontWeight: '700',
+        },
+        place: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            lineHeight: 20,
         },
         title: {
             color: theme.textPrimary,
@@ -149,7 +199,7 @@ const createStyles = (theme: ThemeColors) =>
             fontWeight: '700',
         },
         content: {
-            gap: 16,
+            gap: 24,
             padding: 16,
             paddingBottom: 32,
         },

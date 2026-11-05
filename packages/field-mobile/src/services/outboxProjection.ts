@@ -385,7 +385,7 @@ export function getHumanReadableActionType(cmd: OutboxCommand): {
                 typeof payload.status === 'string'
                     ? payload.status.replaceAll('_', ' ')
                     : 'Updated';
-            title = 'Status Transition';
+            title = 'Status update';
             reference = cmd.jobId ? `Job #${cmd.jobId}` : 'Dispatch Job';
             subtitle = `Progressing to: ${targetStatus}`;
             break;
@@ -725,7 +725,7 @@ export function projectCommandToDisplay(
                     : 'Evidence is preserved locally. Contact central dispatch to review and reconcile.';
             explanation = `${discardBlockReason} Required next action: ${nextAction}`;
         } else if (serverReference && serverStatusLabel) {
-            explanation = `Central dispatch updated this job (${serverReference} — ${serverStatusLabel}). Review and reconcile before proceeding.`;
+            explanation = `Central dispatch updated this job (${serverReference} — ${serverStatusLabel}). Review it before you go on.`;
         } else {
             explanation =
                 'Server state was updated by another operator or dispatcher. Review and reconcile before proceeding.';
@@ -816,8 +816,7 @@ export function projectCommandToDisplay(
         } else if (isOnline === false) {
             stateLabel = 'Waiting for connection';
             stateTone = 'queued';
-            explanation =
-                'Saved securely on this phone. Will upload automatically when connectivity returns.';
+            explanation = 'Saved on this phone — sends when online';
             retryable = false;
         } else {
             stateLabel = 'Waiting to sync';
@@ -901,6 +900,10 @@ export function projectOutbox(
     for (const item of displays) {
         if (item.state === 'completed') {
             completedItems.push(item);
+        } else if (item.isTelemetry) {
+            // Background pings, even rejected ones, are not the operator's
+            // to fix: they stay in the telemetry group, never in attention.
+            telemetryItems.push(item);
         } else if (
             item.state === 'failed' ||
             item.state === 'conflict' ||
@@ -908,8 +911,6 @@ export function projectOutbox(
             item.state === 'unresolved'
         ) {
             attentionItems.push(item);
-        } else if (item.isTelemetry) {
-            telemetryItems.push(item);
         } else {
             activeItems.push(item);
         }
@@ -1083,8 +1084,7 @@ export function projectOutbox(
     const accessibilityLabel = `Sync status: ${pillLabel}, ${pillMessage}`;
 
     // Guidance text
-    let syncGuidance =
-        'Actions sync automatically when connection is available.';
+    let syncGuidance = 'Actions sync automatically when there is a connection.';
 
     if (!isAuthenticated) {
         syncGuidance = 'Sign-in required to sync saved actions with dispatch.';
@@ -1107,7 +1107,7 @@ export function projectOutbox(
                 syncGuidance = `${conflicts} conflict${conflicts === 1 ? '' : 's'} and ${unresolved} unresolved outcome${unresolved === 1 ? '' : 's'} need attention.`;
             }
         } else if (conflicts > 0) {
-            syncGuidance = `${conflicts} saved action${conflicts === 1 ? '' : 's'} need conflict review.`;
+            syncGuidance = `${conflicts} saved action${conflicts === 1 ? ' needs' : 's need'} conflict review.`;
         } else if (unresolved > 0 && failed > 0) {
             syncGuidance = `${failed} failed action${failed === 1 ? '' : 's'} and ${unresolved} unresolved outcome${unresolved === 1 ? '' : 's'} need attention.`;
         } else if (unresolved > 0) {
@@ -1119,7 +1119,7 @@ export function projectOutbox(
         syncGuidance = 'Saved actions are uploading to dispatch server now.';
     } else if (waitingUserActions > 0) {
         if (isOnline === false) {
-            syncGuidance = `${waitingUserActions} action${waitingUserActions === 1 ? '' : 's'} saved on this device. Reconnect to sync.`;
+            syncGuidance = `${waitingUserActions} action${waitingUserActions === 1 ? '' : 's'} saved on this phone. Reconnect to send.`;
         } else {
             syncGuidance = `${waitingUserActions} action${waitingUserActions === 1 ? '' : 's'} waiting to sync.`;
         }

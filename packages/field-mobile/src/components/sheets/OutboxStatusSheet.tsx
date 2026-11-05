@@ -25,13 +25,14 @@ import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { OutboxCommand } from '../../types/index';
 import { Icon } from '../common/Icon';
+import { ListRow, ListSurface } from '../common/list-row';
 import { OutboxDiscardDialog } from './outbox/outbox-discard-dialog';
 import { OutboxItemCard } from './outbox/outbox-item-card';
 import type { OutboxItemCardProps } from './outbox/outbox-item-card';
 import {
     OutboxFilterTabs,
     OutboxSummary,
-    OutboxTelemetryCard,
+    OutboxSyncButton,
 } from './outbox/outbox-summary';
 import type { OutboxFilterTab } from './outbox/outbox-summary';
 
@@ -198,18 +199,22 @@ export const OutboxStatusSheet: React.FC<OutboxStatusSheetProps> = ({
         items: OutboxItemDisplay[],
         heading: string,
         testID: string,
+        extra?: React.ReactNode,
     ) =>
-        items.length > 0 ? (
+        items.length > 0 || extra ? (
             <View style={styles.section} testID={testID}>
                 <Text style={styles.sectionHeader}>{heading}</Text>
-                {items.map((item) => (
-                    <OutboxItemCard
-                        {...cardHandlers}
-                        item={item}
-                        key={item.id}
-                        onPromptDiscard={() => setCommandToDiscard(item)}
-                    />
-                ))}
+                <ListSurface>
+                    {items.map((item) => (
+                        <OutboxItemCard
+                            {...cardHandlers}
+                            item={item}
+                            key={item.id}
+                            onPromptDiscard={() => setCommandToDiscard(item)}
+                        />
+                    ))}
+                    {extra}
+                </ListSurface>
             </View>
         ) : null;
 
@@ -256,13 +261,6 @@ export const OutboxStatusSheet: React.FC<OutboxStatusSheetProps> = ({
                     <View {...panResponder.panHandlers} style={styles.dragZone}>
                         <View style={styles.handle} />
                         <View style={styles.headerRow}>
-                            <View style={styles.headerIcon}>
-                                <Icon
-                                    color={theme.textPrimary}
-                                    name="sync"
-                                    size={20}
-                                />
-                            </View>
                             <View style={styles.headerText}>
                                 <Text
                                     accessibilityRole="header"
@@ -272,7 +270,9 @@ export const OutboxStatusSheet: React.FC<OutboxStatusSheetProps> = ({
                                 </Text>
                                 <Text style={styles.subtitle}>
                                     {userName ? `${userName} · ` : ''}
-                                    {userRole || 'Field Operator'}
+                                    {userRole
+                                        ? `${userRole.charAt(0).toUpperCase()}${userRole.slice(1)}`
+                                        : 'Field operator'}
                                 </Text>
                             </View>
                             <Pressable
@@ -298,7 +298,6 @@ export const OutboxStatusSheet: React.FC<OutboxStatusSheetProps> = ({
                     <View style={styles.body}>
                         <OutboxSummary
                             isOnline={isOnline}
-                            onSyncNow={onSyncNow}
                             projection={projection}
                         />
                         <OutboxFilterTabs
@@ -334,23 +333,47 @@ export const OutboxStatusSheet: React.FC<OutboxStatusSheetProps> = ({
 
                         {renderSection(
                             attention,
-                            'NEEDS ATTENTION',
+                            'Needs attention',
                             'outbox-section-attention',
                         )}
                         {renderSection(
                             active,
-                            'WAITING AND SENDING',
+                            'Waiting and sending',
                             'outbox-section-active',
+                            telemetry ? (
+                                <ListRow
+                                    icon="location"
+                                    subtitle={`${telemetry.count} location ping${telemetry.count === 1 ? '' : 's'}, sent in batches`}
+                                    testID="outbox-telemetry-card"
+                                    title="Background GPS"
+                                />
+                            ) : null,
                         )}
-                        {telemetry ? (
-                            <OutboxTelemetryCard count={telemetry.count} />
+                        {isOnline === false &&
+                        (active.length > 0 || telemetry) ? (
+                            <Text style={styles.offlineNote}>
+                                Nothing here has reached the office yet. It
+                                sends on its own once the phone has signal.
+                            </Text>
                         ) : null}
                         {renderSection(
                             completed,
-                            'RECENTLY SYNCED',
+                            'Recently synced',
                             'outbox-section-completed',
                         )}
                     </ScrollView>
+
+                    {onSyncNow &&
+                    isOnline === true &&
+                    (projection.canSyncNow || projection.isProcessing) ? (
+                        <View style={styles.bar} testID="outbox-action-bar">
+                            <OutboxSyncButton
+                                isOnline={isOnline}
+                                onSyncNow={onSyncNow}
+                                projection={projection}
+                            />
+                        </View>
+                    ) : null}
                 </Animated.View>
 
                 {commandToDiscard ? (
@@ -404,26 +427,18 @@ const createStyles = (theme: ThemeColors) =>
             flexDirection: 'row',
             gap: 12,
         },
-        headerIcon: {
-            alignItems: 'center',
-            backgroundColor: theme.surfaceHighlight,
-            borderRadius: 12,
-            height: 44,
-            justifyContent: 'center',
-            width: 44,
-        },
         headerText: {
             flex: 1,
             minWidth: 0,
         },
         title: {
             color: theme.textPrimary,
-            fontSize: 19,
+            fontSize: 18,
             fontWeight: '700',
         },
         subtitle: {
             color: theme.textSecondary,
-            fontSize: 13,
+            fontSize: 14,
             marginTop: 2,
         },
         closeButton: {
@@ -448,14 +463,25 @@ const createStyles = (theme: ThemeColors) =>
             paddingHorizontal: 18,
         },
         section: {
-            marginBottom: 8,
+            marginBottom: 24,
         },
         sectionHeader: {
             color: theme.textSecondary,
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: '700',
-            letterSpacing: 0.6,
             marginBottom: 8,
+        },
+        offlineNote: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            lineHeight: 20,
+            marginBottom: 16,
+        },
+        bar: {
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
+            paddingHorizontal: 16,
+            paddingTop: 16,
         },
         emptyState: {
             alignItems: 'center',

@@ -100,11 +100,13 @@ describe.each(MODES)(
                 <AssignmentSummaryCard {...baseProps} isLoading jobs={[]} />,
             );
 
-            expect(view.getByText('Loading assignments…')).toBeTruthy();
+            // Frame 103: a skeleton row, labelled for screen readers.
+            expect(view.getByTestId('assignments-loading')).toBeTruthy();
+            expect(view.getByLabelText('Loading assignments')).toBeTruthy();
             expect(view.queryByText('No work assigned yet')).toBeNull();
         });
 
-        it('offers View Orders as a neutral 48dp action, not a cobalt link', async () => {
+        it('offers View orders as a full-width 48dp row under a divider, not a cobalt link', async () => {
             const onViewOrders = jest.fn();
             const view = await inTheme(
                 mode,
@@ -116,8 +118,8 @@ describe.each(MODES)(
             );
             const button = flat(view, 'home-view-orders-btn');
 
-            expect(button.backgroundColor).toBe(theme.surface);
-            expect(button.borderColor).toBe(theme.borderStrong);
+            expect(button.borderTopColor).toBe(theme.border);
+            expect(button.backgroundColor).not.toBe(theme.actionCobalt);
             expect(button.minHeight).toBeGreaterThanOrEqual(48);
             expect(view.getByText('1 active · 1 response needed')).toBeTruthy();
 
@@ -140,7 +142,7 @@ describe.each(MODES)(
             );
 
             expect(view.getByText('1 active · 1 scheduled')).toBeTruthy();
-            expect(view.getByText('View Orders (2)')).toBeTruthy();
+            expect(view.getByText('View orders (2)')).toBeTruthy();
 
             await fireEvent.press(view.getByTestId('home-active-job-pill'));
             expect(onOpenJob).toHaveBeenCalledWith(working);

@@ -11,8 +11,8 @@ export interface ReliefClaimButtonProps {
 
 /**
  * Secondary action for a relief operator taking over a unit that is already
- * running under another operator. It is occasional, so it is outlined and
- * never competes with the card's gold primary action.
+ * running under another operator. It is occasional, so it is a plain text
+ * button (frame 3) and never competes with the card's gold primary action.
  */
 export const ReliefClaimButton: React.FC<ReliefClaimButtonProps> = ({
     onPress,
@@ -34,7 +34,7 @@ export const ReliefClaimButton: React.FC<ReliefClaimButtonProps> = ({
             style={({ pressed }) => [styles.button, pressed && styles.pressed]}
             testID="incoming-handover-claim-btn"
         >
-            <Icon color={theme.textPrimary} name="sync" size={16} />
+            <Icon color={theme.textPrimary} name="sync" size={20} />
             <Text style={styles.label}>Relief handover — claim a unit</Text>
         </Pressable>
     );
@@ -44,10 +44,7 @@ const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         button: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.borderStrong,
             borderRadius: 12,
-            borderWidth: 1,
             flexDirection: 'row',
             gap: 8,
             justifyContent: 'center',
@@ -55,11 +52,11 @@ const createStyles = (theme: ThemeColors) =>
             paddingHorizontal: 16,
         },
         pressed: {
-            transform: [{ scale: 0.985 }],
+            backgroundColor: theme.surfaceHighlight,
         },
         label: {
             color: theme.textPrimary,
-            fontSize: 15,
-            fontWeight: '700',
+            fontSize: 16,
+            fontWeight: '500',
         },
     });

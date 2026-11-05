@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../../components/common/Icon';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
-import { createDvirSharedStyles } from './dvir-shared-styles';
 
 export interface DvirAttestationProps {
     attested: boolean;
@@ -20,13 +19,10 @@ export const DvirAttestation: React.FC<DvirAttestationProps> = ({
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
-    const dvirSharedStyles = useThemedStyles(createDvirSharedStyles);
 
+    // Frame 6: one card with the checkbox, and the account note under it.
     return (
-        <View style={[dvirSharedStyles.telemetryCard]}>
-            <Text style={[dvirSharedStyles.telemetryHeading]}>
-                CONFIRM INSPECTION
-            </Text>
+        <View style={styles.wrap}>
             <Pressable
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: attested }}
@@ -56,6 +52,10 @@ export const DvirAttestation: React.FC<DvirAttestationProps> = ({
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
+        wrap: {
+            gap: 8,
+            marginBottom: 18,
+        },
         row: {
             alignItems: 'center',
             backgroundColor: theme.surface,
@@ -63,10 +63,10 @@ const createStyles = (theme: ThemeColors) =>
             borderRadius: 12,
             borderWidth: 1,
             flexDirection: 'row',
-            gap: 12,
-            minHeight: 56,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
+            gap: 16,
+            minHeight: 70,
+            paddingHorizontal: 16,
+            paddingVertical: 14,
         },
         // Selection role: Signal Gold Soft with a gold border.
         rowChecked: {
@@ -89,13 +89,12 @@ const createStyles = (theme: ThemeColors) =>
         label: {
             color: theme.textPrimary,
             flex: 1,
-            fontSize: 15,
+            fontSize: 16,
             fontWeight: '500',
             lineHeight: 21,
         },
         hint: {
             color: theme.textSecondary,
-            fontSize: 13,
-            marginTop: 8,
+            fontSize: 14,
         },
     });

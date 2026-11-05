@@ -1,4 +1,9 @@
-import { cleanup, fireEvent, render } from '@testing-library/react-native/pure';
+import {
+    cleanup,
+    fireEvent,
+    render,
+    within,
+} from '@testing-library/react-native/pure';
 import React from 'react';
 import { JobListItemCard } from '../components/cards/JobListItemCard';
 import type { DispatchJob } from '../types/index';
@@ -99,9 +104,7 @@ describe('Native Field Workflows Component Tests', () => {
             const unassignedView = await render(
                 <JobListItemCard job={{ ...mockJob, asset_assignments: [] }} />,
             );
-            expect(
-                unassignedView.getByText('No equipment assigned'),
-            ).toBeTruthy();
+            expect(unassignedView.getByText('No unit assigned')).toBeTruthy();
             expect(
                 unassignedView.queryByText('CRN-101 · Liebherr LTM 1050-3.1'),
             ).toBeNull();
@@ -222,7 +225,11 @@ describe('Native Field Workflows Component Tests', () => {
                     }}
                 />,
             );
-            expect(workingView.getByText('Working')).toBeTruthy();
+            expect(
+                within(
+                    workingView.getByTestId('job-status-badge-101'),
+                ).getByText('Working'),
+            ).toBeTruthy();
             expect(
                 workingView.queryByTestId('action-complete-btn-101'),
             ).toBeNull();

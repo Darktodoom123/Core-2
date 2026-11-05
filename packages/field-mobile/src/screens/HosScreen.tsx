@@ -1,18 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-    Animated,
-    Easing,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
-} from 'react-native';
+import { Animated, Easing, ScrollView, StyleSheet, View } from 'react-native';
 import { UNIT_TYPES } from '../components/inspection/defects/unit-type';
 import { TileScreenHeader } from '../components/layout/tile-screen-header';
 import { ReliefHandoverModal } from '../components/sheets/ReliefHandoverModal';
 import { useHosCompliance } from '../hooks/useHosCompliance';
 import type { FieldApiClient } from '../services/apiClient';
-import { useTheme, useThemedStyles } from '../theme';
+import { useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
 import type { DutyStatus, ShiftInfo, StandbyReason } from '../types/index';
 import type { DesignatedEquipmentType } from '../utils/equipmentClassification';
@@ -27,6 +20,8 @@ import { HosContinuousRestBanner } from './hos/hos-continuous-rest-banner';
 import { HosDutyStatusSelector } from './hos/hos-duty-status-selector';
 import { endShiftStepFor } from './hos/hos-end-shift';
 import { HosEndShiftNotice } from './hos/hos-end-shift-notice';
+import { HosHistorySection } from './hos/hos-history-section';
+import { HosRemarksField } from './hos/hos-remarks-field';
 import { HosShiftLimitBanner } from './hos/hos-shift-limit-banner';
 import { HosShiftLog } from './hos/hos-shift-log';
 import { HosStandbyReasonSelector } from './hos/hos-standby-reason-selector';
@@ -100,7 +95,6 @@ export const HosScreen: React.FC<HosScreenProps> = ({
     onDiscardDutyChange,
     onRetryDutyChange,
 }) => {
-    const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
     const [selectedDayIndex, setSelectedDayIndex] = useState(0);
     const historyDays =
@@ -268,12 +262,6 @@ export const HosScreen: React.FC<HosScreenProps> = ({
             DUTY_STATUS_OPTIONS[0]
         );
     }, [selectedStatus]);
-    const currentConfig =
-        DUTY_STATUS_OPTIONS.find((opt) => opt.status === currentStatus) ??
-        DUTY_STATUS_OPTIONS[DUTY_STATUS_OPTIONS.length - 1];
-    const shiftLine = shiftActive
-        ? `On shift since ${shiftInfo.startedAt ?? 'earlier today'}`
-        : 'No shift running';
 
     return (
         <View style={[styles.screenRoot]} testID="hos-screen">
@@ -281,29 +269,20 @@ export const HosScreen: React.FC<HosScreenProps> = ({
             <TileScreenHeader
                 backAccessibilityLabel="Back to dashboard"
                 backTestID="hos-back-btn"
-                category="Hours of Service"
+                context={[operatorName, linkedAssetCode ?? 'No unit linked']
+                    .filter(Boolean)
+                    .join(' · ')}
                 onBack={onBack}
-                rightElement={
-                    <View style={[styles.dutyPillBadge]}>
-                        <View
-                            style={[
-                                styles.dutyBadgeDot,
-                                {
-                                    backgroundColor:
-                                        theme[currentConfig.accentToken],
-                                },
-                            ]}
-                        />
-                        <Text style={[styles.dutyPillBadgeText]}>
-                            {currentConfig.badge}
-                        </Text>
-                    </View>
-                }
-                subtitle={
-                    operatorName ? `${operatorName} · ${shiftLine}` : shiftLine
-                }
-                title="Duty status"
+                title="Hours of Service"
             />
+
+            {/* DOLE-OSHC 9h warning / 10h stop, as on Home */}
+            {hosCompliance.isDoleWarning || hosCompliance.isDoleCapExceeded ? (
+                <HosShiftLimitBanner
+                    isDoleCapExceeded={hosCompliance.isDoleCapExceeded}
+                    setReliefHandoverOpen={setReliefHandoverOpen}
+                />
+            ) : null}
 
             {/* 2. Scrollable Cockpit Content */}
             <ScrollView
@@ -324,14 +303,6 @@ export const HosScreen: React.FC<HosScreenProps> = ({
                         hosCompliance={hosCompliance}
                         setOverriddenStatus={setOverriddenStatus}
                         shiftInfo={shiftInfo}
-                    />
-                ) : null}
-                {/* DOLE 10-Hour Shift Limit Compliance Warning / Hard Stop Banner */}
-                {hosCompliance.isDoleWarning ||
-                hosCompliance.isDoleCapExceeded ? (
-                    <HosShiftLimitBanner
-                        isDoleCapExceeded={hosCompliance.isDoleCapExceeded}
-                        setReliefHandoverOpen={setReliefHandoverOpen}
                     />
                 ) : null}
                 <HosClocksCard
@@ -381,39 +352,43 @@ export const HosScreen: React.FC<HosScreenProps> = ({
                         step={endShiftStep}
                     />
                 ) : null}
-                {/* 6. Remarks & Duty Transition Submission Card */}
-                <HosCertifyCard
-                    activeConfig={activeConfig}
-                    endShiftStep={endShiftStep}
-                    linkedAssetCode={linkedAssetCode}
-                    blockedLabel={
-                        reasonMissing ? 'Choose a standby reason' : null
-                    }
-                    currentStatus={currentStatus}
-                    certCheckScale={certCheckScale}
-                    handleConfirm={handleConfirm}
-                    handleToggleCert={handleToggleCert}
-                    isCertified={isCertified}
-                    isSaved={isSaved}
-                    pendingDutyState={pendingDutyState}
+                <HosRemarksField
+                    onChange={(text) => {
+                        setRemarks(text);
+                        setIsSaved(false);
+                    }}
                     remarks={remarks}
-                    setIsSaved={setIsSaved}
-                    setRemarks={setRemarks}
-                    stampOpacity={stampOpacity}
-                    stampScale={stampScale}
                 />
-                {/* Duty timeline for the selected day */}
-                <HosTimelineCard
-                    historyDays={historyDays}
-                    selectedDay={selectedDay}
-                    selectedDayIndex={selectedDayIndex}
-                    setSelectedDayIndex={setSelectedDayIndex}
-                    handlePrevDay={handlePrevDay}
-                    handleNextDay={handleNextDay}
+                <HosHistorySection
+                    log={<HosShiftLog selectedDay={selectedDay} />}
+                    timeline={
+                        <HosTimelineCard
+                            handleNextDay={handleNextDay}
+                            handlePrevDay={handlePrevDay}
+                            historyDays={historyDays}
+                            selectedDay={selectedDay}
+                            selectedDayIndex={selectedDayIndex}
+                            setSelectedDayIndex={setSelectedDayIndex}
+                        />
+                    }
                 />
-                {/* 8. Chronological Shift Log Events History */}
-                <HosShiftLog selectedDay={selectedDay} />
             </ScrollView>
+
+            <HosCertifyCard
+                activeConfig={activeConfig}
+                blockedLabel={reasonMissing ? 'Choose a standby reason' : null}
+                certCheckScale={certCheckScale}
+                currentStatus={currentStatus}
+                endShiftStep={endShiftStep}
+                handleConfirm={handleConfirm}
+                handleToggleCert={handleToggleCert}
+                isCertified={isCertified}
+                isSaved={isSaved}
+                linkedAssetCode={linkedAssetCode}
+                pendingDutyState={pendingDutyState}
+                stampOpacity={stampOpacity}
+                stampScale={stampScale}
+            />
 
             {/* Smart Dual Hot-Seating Relief Handover Modal */}
             <ReliefHandoverModal
@@ -433,28 +408,6 @@ const createStyles = (theme: ThemeColors) =>
         screenRoot: {
             backgroundColor: theme.canvas,
             flex: 1,
-        },
-        dutyPillBadge: {
-            alignItems: 'center',
-            backgroundColor: theme.surfaceHighlight,
-            borderColor: theme.border,
-            borderRadius: 9999,
-            borderWidth: 1,
-            flexDirection: 'row',
-            gap: 6,
-            paddingHorizontal: 12,
-            paddingVertical: 5,
-        },
-        dutyBadgeDot: {
-            borderRadius: 4,
-            height: 8,
-            width: 8,
-        },
-        dutyPillBadgeText: {
-            color: theme.textPrimary,
-            fontSize: 12,
-            fontWeight: '700',
-            letterSpacing: 0.5,
         },
         scrollView: {
             flex: 1,

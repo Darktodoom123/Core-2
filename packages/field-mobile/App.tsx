@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from './src/auth/AuthContext';
 import type { TokenStorageProvider } from './src/auth/tokenStorage';
+import { LaunchScreen } from './src/components/launch/launch-screen';
 import type { NetworkMonitor } from './src/connectivity/networkMonitor';
 import type { LastServerViewStores } from './src/hooks/useLastServerView';
 import { AppNavigator } from './src/navigation/AppNavigator';
@@ -16,6 +17,8 @@ export interface AppProps {
     outboxHasher?: PayloadHasher;
     outboxRepository?: OutboxRepository;
     lastServerViewStores?: LastServerViewStores;
+    /** The brand launch plays over the app while it starts. */
+    showLaunch?: boolean;
 }
 
 import { ThemeProvider } from './src/theme';
@@ -28,7 +31,11 @@ export const App: React.FC<AppProps> = ({
     outboxHasher,
     outboxRepository,
     lastServerViewStores,
+    showLaunch = true,
 }) => {
+    const [isLaunching, setIsLaunching] = useState(showLaunch);
+    const handleLaunchDone = useCallback(() => setIsLaunching(false), []);
+
     return (
         <SafeAreaProvider>
             <ThemeProvider initialMode="light">
@@ -44,6 +51,9 @@ export const App: React.FC<AppProps> = ({
                         outboxRepository={outboxRepository}
                     />
                 </AuthProvider>
+                {isLaunching ? (
+                    <LaunchScreen onDone={handleLaunchDone} />
+                ) : null}
             </ThemeProvider>
         </SafeAreaProvider>
     );

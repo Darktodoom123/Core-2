@@ -5,9 +5,10 @@ import {
     render,
 } from '@testing-library/react-native/pure';
 import React from 'react';
-import { FieldHeader } from '../components/layout/field-header';
+import { StyleSheet } from 'react-native';
+import { HomeTopBar } from '../components/home/home-top-bar';
 import { NotificationsSheet } from '../components/sheets/notifications-sheet';
-import { ThemeProvider } from '../theme';
+import { ThemeProvider, lightThemeColors } from '../theme';
 import type { DispatchJob, OutboxCommand } from '../types/index';
 
 const mockFailedCommands: OutboxCommand[] = [
@@ -86,21 +87,19 @@ describe('Field Mobile Notification Bell & Sheet UI/UX', () => {
         cleanup();
     });
 
-    describe('FieldHeader Notification Bell Button', () => {
+    describe('Home top bar notification bell', () => {
         it('is always visible in the header even when notificationCount is 0', async () => {
             const onOpenNotifications = jest.fn();
 
             const view = await render(
                 <ThemeProvider initialMode="light">
-                    <FieldHeader
+                    <HomeTopBar
+                        contextLabel="CRN-2504 · DSP-2026-0104"
                         notificationCount={0}
                         onOpenNotifications={onOpenNotifications}
-                        onOpenProfile={jest.fn()}
-                        syncStatusLabel="Synced"
-                        syncStatusMessage="Just now"
+                        syncLabel="Synced"
+                        syncMessage="Just now"
                         syncTone="online"
-                        userName="Alex Rivera"
-                        userRole="Crane Operator"
                     />
                 </ThemeProvider>,
             );
@@ -124,15 +123,13 @@ describe('Field Mobile Notification Bell & Sheet UI/UX', () => {
         it('displays high-contrast unread count badge when notificationCount > 0', async () => {
             const view = await render(
                 <ThemeProvider initialMode="light">
-                    <FieldHeader
+                    <HomeTopBar
+                        contextLabel="CRN-2504 · DSP-2026-0104"
                         notificationCount={4}
                         onOpenNotifications={jest.fn()}
-                        onOpenProfile={jest.fn()}
-                        syncStatusLabel="Needs review"
-                        syncStatusMessage="Actions failed"
+                        syncLabel="Needs review"
+                        syncMessage="Actions failed"
                         syncTone="attention"
-                        userName="Alex Rivera"
-                        userRole="Crane Operator"
                     />
                 </ThemeProvider>,
             );
@@ -142,20 +139,24 @@ describe('Field Mobile Notification Bell & Sheet UI/UX', () => {
                 'Notifications: 4 waiting for you',
             );
             expect(view.getByText('4')).toBeTruthy();
+            // The count is a gold badge; the bell itself stays neutral.
+            expect(
+                StyleSheet.flatten(
+                    view.getByTestId('notification-badge').props.style,
+                ).backgroundColor,
+            ).toBe(lightThemeColors.brandAmber);
         });
 
         it('displays "9+" for notification counts exceeding 9', async () => {
             const view = await render(
                 <ThemeProvider initialMode="dark_hud">
-                    <FieldHeader
+                    <HomeTopBar
+                        contextLabel="CRN-2504 · DSP-2026-0104"
                         notificationCount={15}
                         onOpenNotifications={jest.fn()}
-                        onOpenProfile={jest.fn()}
-                        syncStatusLabel="Needs review"
-                        syncStatusMessage="Multiple alerts"
+                        syncLabel="Needs review"
+                        syncMessage="Multiple alerts"
                         syncTone="attention"
-                        userName="Alex Rivera"
-                        userRole="Crane Operator"
                     />
                 </ThemeProvider>,
             );
@@ -163,19 +164,16 @@ describe('Field Mobile Notification Bell & Sheet UI/UX', () => {
             expect(view.getByText('9+')).toBeTruthy();
         });
 
-        it('shows connection only in the status pill, not as a second header pill', async () => {
+        it('shows connection only in the sync chip, not as a second header pill', async () => {
             const view = await render(
                 <ThemeProvider initialMode="light">
-                    <FieldHeader
-                        isOnline={false}
+                    <HomeTopBar
+                        contextLabel="CRN-2504 · DSP-2026-0104"
                         notificationCount={0}
                         onOpenNotifications={jest.fn()}
-                        onOpenProfile={jest.fn()}
-                        syncStatusLabel="Offline"
-                        syncStatusMessage="Reconnect to sync"
+                        syncLabel="Offline"
+                        syncMessage="Reconnect to sync"
                         syncTone="offline"
-                        userName="Alex Rivera"
-                        userRole="Crane Operator"
                     />
                 </ThemeProvider>,
             );
@@ -216,7 +214,7 @@ describe('Field Mobile Notification Bell & Sheet UI/UX', () => {
             ).toBeNull();
             expect(view.queryByText(/^Outbox/)).toBeNull();
             expect(view.queryByText(/^Alerts/)).toBeNull();
-            expect(view.getByText('1 Action')).toBeTruthy();
+            expect(view.getByText('1 action')).toBeTruthy();
         });
 
         it('does not claim everything is synced when sync items are excluded', async () => {
@@ -252,7 +250,7 @@ describe('Field Mobile Notification Bell & Sheet UI/UX', () => {
 
             expect(view.getByTestId('notifications-sheet')).toBeTruthy();
             expect(view.getByText('Notifications & Alerts')).toBeTruthy();
-            expect(view.getByText('2 Actions')).toBeTruthy();
+            expect(view.getByText('2 actions')).toBeTruthy();
 
             const closeBtn = view.getByTestId('notifications-sheet-close');
             await act(async () => {
@@ -300,9 +298,7 @@ describe('Field Mobile Notification Bell & Sheet UI/UX', () => {
             expect(
                 view.getByText('Emergency SOS alert failed to send'),
             ).toBeTruthy();
-            expect(
-                view.getByText('DISP-8821 · Pier 4 Heavy Machinery Lift'),
-            ).toBeTruthy();
+            expect(view.getByText('Pier 4 Heavy Machinery Lift')).toBeTruthy();
 
             // Switch to Alerts tab
             await act(async () => {
@@ -312,17 +308,13 @@ describe('Field Mobile Notification Bell & Sheet UI/UX', () => {
             expect(
                 view.getByText('Emergency SOS alert failed to send'),
             ).toBeTruthy();
-            expect(
-                view.queryByText('DISP-8821 · Pier 4 Heavy Machinery Lift'),
-            ).toBeNull();
+            expect(view.queryByText('Pier 4 Heavy Machinery Lift')).toBeNull();
 
             // Switch to Dispatches tab
             await act(async () => {
                 fireEvent.press(tabDispatches);
             });
-            expect(
-                view.getByText('DISP-8821 · Pier 4 Heavy Machinery Lift'),
-            ).toBeTruthy();
+            expect(view.getByText('Pier 4 Heavy Machinery Lift')).toBeTruthy();
             expect(view.queryByText('Status update failed')).toBeNull();
             expect(
                 view.queryByText('Emergency SOS alert failed to send'),

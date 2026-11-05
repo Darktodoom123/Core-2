@@ -132,9 +132,15 @@ describe.each(MODES)('Dispatch history (%s)', (mode, theme: ThemeColors) => {
             jobWith(3, 'en_route'),
         ]);
 
-        expect(view.getByText('Respond (1)')).toBeTruthy();
-        expect(view.getByText('Scheduled (1)')).toBeTruthy();
-        expect(view.getByText('Active (1)')).toBeTruthy();
+        expect(view.getByTestId('intake-tab-pending')).toHaveTextContent(
+            'Respond1',
+        );
+        expect(view.getByTestId('intake-tab-scheduled')).toHaveTextContent(
+            'Scheduled1',
+        );
+        expect(view.getByTestId('intake-tab-active')).toHaveTextContent(
+            'Active1',
+        );
         expect(view.getByText('History')).toBeTruthy();
         expect(view.queryByText(/All Orders/)).toBeNull();
     });
@@ -147,7 +153,9 @@ describe.each(MODES)('Dispatch history (%s)', (mode, theme: ThemeColors) => {
 
         await fireEvent.press(view.getByTestId('intake-tab-active'));
 
-        expect(view.getByText('Active (1)')).toBeTruthy();
+        expect(view.getByTestId('intake-tab-active')).toHaveTextContent(
+            'Active1',
+        );
         expect(view.queryByText('JOB-21')).toBeNull();
     });
 
@@ -162,13 +170,21 @@ describe.each(MODES)('Dispatch history (%s)', (mode, theme: ThemeColors) => {
         const done = await view.findByTestId('job-history-card-21');
         expect(fetchJobHistory).toHaveBeenCalledWith(1);
         expect(within(done).getByText('Completed')).toBeTruthy();
-        expect(within(done).getByText(/^Completed Sep 26/)).toBeTruthy();
+        expect(within(done).getByText(/^JOB-21 · Sep 26, /)).toBeTruthy();
+        expect(within(done).getByText('Lift 21')).toBeTruthy();
         expect(
             within(view.getByTestId('job-history-card-22')).getByText(
-                /^Cancelled Sep 25/,
+                'Cancelled',
+            ),
+        ).toBeTruthy();
+        expect(
+            within(view.getByTestId('job-history-card-22')).getByText(
+                /^JOB-22 · Sep 25, /,
             ),
         ).toBeTruthy();
         expect(view.getByText('Last 30 days')).toBeTruthy();
+        // One grouped list, not a stack of cards.
+        expect(view.getByTestId('job-history-surface')).toBeTruthy();
 
         for (const id of [
             'job-directions-btn-21',
@@ -207,8 +223,10 @@ describe.each(MODES)('Dispatch history (%s)', (mode, theme: ThemeColors) => {
         await openHistory(view);
         const card = await view.findByTestId('job-history-card-23');
 
-        expect(within(card).getByText(/^Scheduled Sep 20/)).toBeTruthy();
-        expect(within(card).queryByText(/^Completed Sep/)).toBeNull();
+        expect(
+            within(card).getByText(/^JOB-23 · Scheduled Sep 20/),
+        ).toBeTruthy();
+        expect(within(card).queryByText(/^JOB-23 · Sep 20, /)).toBeNull();
     });
 
     it('loads older jobs page by page until the server has no more', async () => {
@@ -311,10 +329,18 @@ describe.each(MODES)('Dispatch history (%s)', (mode, theme: ThemeColors) => {
         expect(within(sheet).getAllByText(/^Sep 26/).length).toBeGreaterThan(0);
         expect(within(sheet).getByText(/About 20 min/)).toBeTruthy();
         expect(within(sheet).getByText('Set four girders.')).toBeTruthy();
-        expect(within(sheet).getByText('Ending meter: 1,250 hrs')).toBeTruthy();
         expect(
-            within(sheet).getByText('Signed off by Engr. Cruz, Site engineer'),
+            within(sheet).getByText('JOB-21 · Read-only record'),
         ).toBeTruthy();
+        expect(within(sheet).getByText('What happened')).toBeTruthy();
+        expect(within(sheet).getByText('Delays')).toBeTruthy();
+        expect(within(sheet).getByText('Your completion record')).toBeTruthy();
+        expect(within(sheet).getByText('1,250 hrs')).toBeTruthy();
+        expect(within(sheet).getByText('Ending meter')).toBeTruthy();
+        expect(
+            within(sheet).getByText('Engr. Cruz, Site engineer'),
+        ).toBeTruthy();
+        expect(within(sheet).getByText('Client sign-off')).toBeTruthy();
 
         for (const id of ['job-directions-btn-21', 'report-delay-btn-21']) {
             expect(within(sheet).queryByTestId(id)).toBeNull();

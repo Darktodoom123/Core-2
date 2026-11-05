@@ -55,8 +55,9 @@ describe.each(MODES)('Home no-unit state (%s)', (mode, theme: ThemeColors) => {
         );
         const button = flat(view, 'incoming-handover-claim-btn');
 
-        expect(button.backgroundColor).toBe(theme.surface);
-        expect(button.borderColor).toBe(theme.borderStrong);
+        // Frame 3: a plain text button, never a filled or gold action.
+        expect(button.backgroundColor).toBeUndefined();
+        expect(button.borderWidth).toBeUndefined();
         expect(button.minHeight).toBeGreaterThanOrEqual(48);
         expect(textColor(view, 'Relief handover — claim a unit')).toBe(
             theme.textPrimary,

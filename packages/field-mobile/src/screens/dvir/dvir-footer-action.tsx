@@ -10,10 +10,12 @@ export interface DvirFooterActionProps {
     hasUnselectedMultiAsset: boolean;
     isSaved: boolean;
     isUnassigned: boolean;
-    /** What still has to be filled in; Next stays disabled until it's empty. */
+    /** What still has to be filled in; Submit stays disabled until it's empty. */
     missing?: string[];
     /** Where Back goes after saving, e.g. "home" or "Hours of Service". */
     returnLabel?: string;
+    /** After saving, until the server has it (frame 86). */
+    savedNote?: string | null;
 }
 
 export const DvirFooterAction: React.FC<DvirFooterActionProps> = ({
@@ -23,6 +25,7 @@ export const DvirFooterAction: React.FC<DvirFooterActionProps> = ({
     isUnassigned,
     missing = [],
     returnLabel = 'home',
+    savedNote = null,
 }) => {
     const isIncomplete = missing.length > 0;
     const isBlocked =
@@ -50,9 +53,23 @@ export const DvirFooterAction: React.FC<DvirFooterActionProps> = ({
                     </Text>
                 </View>
             ) : null}
+            {isSaved && savedNote ? (
+                <View
+                    accessibilityLiveRegion="polite"
+                    style={styles.missing}
+                    testID="dvir-saved-note"
+                >
+                    <Icon color={theme.textSecondary} name="sync" size={16} />
+                    <Text style={[styles.missingText, styles.savedText]}>
+                        {savedNote}
+                    </Text>
+                </View>
+            ) : null}
             <Pressable
                 accessibilityLabel={
-                    isSaved ? `Saved, back to ${returnLabel}` : 'Next'
+                    isSaved
+                        ? `Saved, back to ${returnLabel}`
+                        : 'Submit inspection'
                 }
                 accessibilityRole="button"
                 accessibilityState={{ disabled: isBlocked }}
@@ -66,7 +83,9 @@ export const DvirFooterAction: React.FC<DvirFooterActionProps> = ({
                 testID="complete-dvir-button"
             >
                 <Text style={[styles.nextButtonText]}>
-                    {isSaved ? `Saved · Back to ${returnLabel}` : 'Next'}
+                    {isSaved
+                        ? `Saved · Back to ${returnLabel}`
+                        : 'Submit inspection'}
                 </Text>
             </Pressable>
         </View>
@@ -92,6 +111,11 @@ const createStyles = (theme: ThemeColors) =>
             flex: 1,
             fontSize: 13,
             lineHeight: 18,
+        },
+        savedText: {
+            fontSize: 14,
+            fontWeight: '500',
+            lineHeight: 19,
         },
         nextButton: {
             alignItems: 'center',

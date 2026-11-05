@@ -23,11 +23,21 @@ const MIGRATED = [
     ...fs
         .readdirSync(path.join(SRC, 'components', 'inspection', 'defects'))
         .map((file) => `components/inspection/defects/${file}`),
+    'components/common/list-row.tsx',
+    'components/common/skeleton-list.tsx',
+    'components/panels/CommandConflictBanner.tsx',
+    'components/sheets/assignment-invite-card.tsx',
+    'components/sheets/DeclineReasonSheet.tsx',
+    'components/sheets/OnSiteConfirmationModal.tsx',
+    'components/sheets/PreTripDefectFallbackModal.tsx',
+    'components/signature/DigitalSignatureModal.tsx',
+    'components/signature/no-client-option.tsx',
+    ...fs
+        .readdirSync(path.join(SRC, 'components', 'sos'))
+        .map((file) => `components/sos/${file}`),
     'components/inspection/DvirWalkaroundPhotos.tsx',
     'components/inspection/use-photo-capture.ts',
-    'components/layout/field-header.tsx',
-    'components/layout/profile-summary.tsx',
-    'components/layout/sync-status-pill.tsx',
+    'components/layout/sync-chip.tsx',
     'components/layout/tile-screen-header.tsx',
     'components/sheets/OutboxStatusSheet.tsx',
     ...fs
@@ -51,6 +61,10 @@ const MIGRATED = [
         .readdirSync(path.join(SRC, 'screens', 'dispatch'))
         .map((file) => `screens/dispatch/${file}`),
     'screens/DocumentsWalletScreen.tsx',
+    'screens/RentalHandoverScreen.tsx',
+    ...fs
+        .readdirSync(path.join(SRC, 'screens', 'rental'))
+        .map((file) => `screens/rental/${file}`),
     'screens/FuelScreen.tsx',
     'screens/MachineProfileScreen.tsx',
     ...fs

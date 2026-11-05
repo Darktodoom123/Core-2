@@ -15,6 +15,20 @@ export interface ReadingsCheck {
     isValid: boolean;
 }
 
+/** One short line under the title, so a job reference never wraps mid-code. */
+/** The header's context strip: the unit and the job, e.g. "CRN-2504 · DSP-2026-0104". */
+export const dvirSubtitle = (
+    jobReference?: string,
+    assetCode?: string | null,
+): string => {
+    const parts = [
+        assetCode && assetCode !== 'UNASSIGNED' ? assetCode : null,
+        jobReference && jobReference !== 'NO-DISPATCH' ? jobReference : null,
+    ].filter(Boolean);
+
+    return parts.length > 0 ? parts.join(' · ') : 'Inspection checklist';
+};
+
 export const formatHours = (hours: number) =>
     `${hours.toLocaleString('en-US')} hrs`;
 

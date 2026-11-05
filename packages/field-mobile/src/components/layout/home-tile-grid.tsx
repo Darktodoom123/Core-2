@@ -120,14 +120,6 @@ export function HomeTileGrid<Id extends string>({
                             >
                                 {tile.title}
                             </Text>
-                            <Text
-                                style={[
-                                    styles.sublabel,
-                                    { color: theme.textSecondary },
-                                ]}
-                            >
-                                {tile.sublabel}
-                            </Text>
                         </Pressable>
                     ))}
                     {Array.from(
@@ -176,15 +168,6 @@ export function HomeTileGrid<Id extends string>({
                         >
                             {wideTile.title}
                         </Text>
-                        <Text
-                            style={[
-                                styles.sublabel,
-                                styles.wideSublabel,
-                                { color: theme.textSecondary },
-                            ]}
-                        >
-                            {wideTile.sublabel}
-                        </Text>
                     </View>
                     <Icon
                         color={theme.textSecondary}
@@ -200,7 +183,6 @@ export function HomeTileGrid<Id extends string>({
 const styles = StyleSheet.create({
     grid: {
         gap: 8,
-        marginBottom: 14,
     },
     row: {
         flexDirection: 'row',
@@ -211,9 +193,9 @@ const styles = StyleSheet.create({
         borderRadius: 12,
         borderWidth: 1,
         flex: 1,
-        justifyContent: 'flex-start',
-        minHeight: 112,
-        padding: 10,
+        justifyContent: 'center',
+        minHeight: 104,
+        padding: 8,
         position: 'relative',
     },
     spacer: {
@@ -227,18 +209,11 @@ const styles = StyleSheet.create({
         marginBottom: 8,
         width: 40,
     },
+    // Titles only; the detail stays in each tile's accessibility label.
     title: {
-        fontSize: 15,
-        fontWeight: '700',
-        letterSpacing: -0.2,
-        lineHeight: 19,
-        textAlign: 'center',
-    },
-    sublabel: {
-        fontSize: 12,
+        fontSize: 14,
         fontWeight: '500',
-        lineHeight: 16,
-        marginTop: 2,
+        lineHeight: 18,
         textAlign: 'center',
     },
     badge: {
@@ -273,9 +248,8 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     wideTitle: {
-        textAlign: 'left',
-    },
-    wideSublabel: {
+        fontSize: 16,
+        lineHeight: 21,
         textAlign: 'left',
     },
 });

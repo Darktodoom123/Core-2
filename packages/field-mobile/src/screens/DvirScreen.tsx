@@ -30,18 +30,17 @@ import { DvirAttestation } from './dvir/dvir-attestation';
 import { DvirCabPhotoCard } from './dvir/dvir-cab-photo-card';
 import { DvirDefectsSection } from './dvir/dvir-defects-section';
 import { DvirFooterAction } from './dvir/dvir-footer-action';
-import { DvirHistoryArchive } from './dvir/dvir-history-archive';
-import { DvirHistoryGroup } from './dvir/dvir-history-group';
-import { DvirHistoryLoadError } from './dvir/dvir-history-load-error';
 import { mapApiRecordToHistory } from './dvir/dvir-history-mapper';
 import { DvirHistoryToggle } from './dvir/dvir-history-toggle';
+import { DvirHistoryView } from './dvir/dvir-history-view';
 import { DvirInspectionTypeSection } from './dvir/dvir-inspection-type-section';
 import { DvirLockoutWarning } from './dvir/dvir-lockout-warning';
 import { DvirMetersRow } from './dvir/dvir-meters-row';
 import { dvirMissingItems } from './dvir/dvir-missing';
+import { DvirMoreDetails } from './dvir/dvir-more-details';
 import { DvirNoticeBanner } from './dvir/dvir-notice-banner';
 import { DvirParkedSecuredChecklist } from './dvir/dvir-parked-secured-checklist';
-import { checkReadings } from './dvir/dvir-readings';
+import { checkReadings, dvirSubtitle } from './dvir/dvir-readings';
 import {
     buildDvirChecks,
     buildDvirRecord,
@@ -50,7 +49,6 @@ import {
 } from './dvir/dvir-record-builder';
 import { DvirRemarksSection } from './dvir/dvir-remarks-section';
 import { DvirSafetyStatusSection } from './dvir/dvir-safety-status-section';
-import { createDvirSharedStyles } from './dvir/dvir-shared-styles';
 import type { PostTripAnswers } from './dvir/post-trip-checks';
 import {
     failedPostTripChecks,
@@ -116,7 +114,6 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
-    const dvirSharedStyles = useThemedStyles(createDvirSharedStyles);
 
     const [uncontrolledAssetId, setUncontrolledAssetId] = useState<
         number | null
@@ -192,6 +189,8 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
     const [remarks, setRemarks] = useState('');
     const readings = checkReadings(engineHours, odometerKm, lastEngineHours);
     const [isSaved, setIsSaved] = useState(false);
+    // True once the server has the inspection just saved (frame 86).
+    const [isSent, setIsSent] = useState(false);
     const {
         history,
         historyStatus,
@@ -204,7 +203,6 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
         syncError,
         todayRecords,
     } = useDvirHistory(apiClient);
-    const [showOlderArchive, setShowOlderArchive] = useState(false);
     // The operator confirms the inspection; it is sent as signature_captured.
     const [attested, setAttested] = useState(false);
 
@@ -383,6 +381,7 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
 
         setHistory((prev) => [record, ...prev]);
         setIsSaved(true);
+        setIsSent(false);
         onSaveInspectionRecord?.(record);
 
         const isPreTripLockout =
@@ -417,6 +416,13 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                             await commandOutbox.processQueue(apiClient);
 
                             if (
+                                commandOutbox.getCommand(command.id)?.state ===
+                                'completed'
+                            ) {
+                                setIsSent(true);
+                            }
+
+                            if (
                                 mode === 'pre_trip' &&
                                 !isPreTripLockout &&
                                 commandOutbox.getCommand(command.id)?.state ===
@@ -444,6 +450,7 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                         ...prev.filter((item) => item !== record),
                     ]);
                     setSyncError(null);
+                    setIsSent(true);
 
                     if (mode === 'pre_trip' && !isPreTripLockout) {
                         onPreTripPassed?.(localAssetCode, record);
@@ -477,7 +484,6 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
             <TileScreenHeader
                 backAccessibilityLabel="Back to dashboard"
                 backTestID="dvir-back-button"
-                category="Vehicle Inspection"
                 onBack={onBack}
                 rightElement={
                     <DvirHistoryToggle
@@ -491,12 +497,12 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                         }}
                     />
                 }
-                subtitle={
-                    activeJobReference && activeJobReference !== 'NO-DISPATCH'
-                        ? `Inspection Checklist · Ref: ${activeJobReference}`
-                        : 'Inspection Checklist'
+                context={dvirSubtitle(activeJobReference, localAssetCode)}
+                title={
+                    mode === 'history'
+                        ? 'Inspection history'
+                        : 'Vehicle inspection'
                 }
-                title="Create DVIR"
             />
 
             {/* Explicit Multi-Asset Selector Bar */}
@@ -534,66 +540,17 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
             >
                 {mode === 'history' ? (
                     /* Past DVIR Records Grouped History View */
-                    <View style={styles.historyContainer}>
-                        {isHistoryLoading && (
-                            <Text
-                                style={[dvirSharedStyles.historyMeta]}
-                                testID="dvir-history-loading"
-                            >
-                                Loading DVIR history from server...
-                            </Text>
-                        )}
-                        {syncError && (
-                            <Text
-                                style={[
-                                    dvirSharedStyles.historyMeta,
-                                    { color: theme.warningOrangeText },
-                                ]}
-                                testID="dvir-sync-warning"
-                            >
-                                {syncError}
-                            </Text>
-                        )}
-                        {historyStatus === 'error' ? (
-                            <DvirHistoryLoadError
-                                hasLocalRecords={history.length > 0}
-                                onRetry={apiClient ? retryHistory : undefined}
-                            />
-                        ) : null}
-                        {/* Empty-window messages are only true once the server answered. */}
-                        {historyStatus === 'loaded' || history.length > 0 ? (
-                            <>
-                                {/* Section 1: Today's Shift Inspections */}
-                                <DvirHistoryGroup
-                                    emptyMessage={
-                                        historyStatus === 'loaded'
-                                            ? 'No inspections logged today yet. Use Pre-Trip or Post-Trip above.'
-                                            : null
-                                    }
-                                    records={todayRecords}
-                                    title="TODAY'S SHIFT INSPECTIONS"
-                                />
-                                {/* Section 2: Past 7 Days (Compliance Window) */}
-                                <DvirHistoryGroup
-                                    emptyMessage={
-                                        historyStatus === 'loaded'
-                                            ? 'No prior inspections recorded within the past 7 days.'
-                                            : null
-                                    }
-                                    records={past7DaysRecords}
-                                    title="PAST 7 DAYS (SAFETY COMPLIANCE)"
-                                />
-                            </>
-                        ) : null}
-                        {/* Section 3: 30-Day Historical Archive */}
-                        {olderRecords.length > 0 ? (
-                            <DvirHistoryArchive
-                                olderRecords={olderRecords}
-                                setShowOlderArchive={setShowOlderArchive}
-                                showOlderArchive={showOlderArchive}
-                            />
-                        ) : null}
-                    </View>
+                    <DvirHistoryView
+                        currentAssetCode={localAssetCode || undefined}
+                        hasRecords={history.length > 0}
+                        historyStatus={historyStatus}
+                        isHistoryLoading={isHistoryLoading}
+                        olderRecords={olderRecords}
+                        onRetry={apiClient ? retryHistory : undefined}
+                        past7DaysRecords={past7DaysRecords}
+                        syncError={syncError}
+                        todayRecords={todayRecords}
+                    />
                 ) : (
                     /* Create DVIR (Exact Match to Uploaded Screenshots 1, 2 & 3) */
                     <View style={styles.formContainer}>
@@ -623,9 +580,10 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                         <DvirWalkaroundPhotos
                             onCapturePhoto={handleCapturePhoto}
                             onRemovePhoto={handleRemovePhoto}
+                            hint="Front, back and both sides. Sent with the inspection."
                             photos={walkaroundPhotos}
                             requirement="optional"
-                            title="Take walkaround photos"
+                            title="Walkaround photos"
                         />
                         <DvirCabPhotoCard
                             onCapturePhoto={handleCapturePhoto}
@@ -653,6 +611,7 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                         ) : null}
                         {/* Section 4: Choose safety status (Required) */}
                         <DvirSafetyStatusSection
+                            isPostTrip={mode === 'post_trip'}
                             presentation={presentation}
                             safetyStatus={safetyStatus}
                             setIsSaved={setIsSaved}
@@ -674,11 +633,8 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                             engineHours={engineHours}
                             engineHoursError={readings.engineHoursError}
                             lastEngineHours={lastEngineHours}
-                            odometerError={readings.odometerError}
-                            odometerKm={odometerKm}
                             setEngineHours={setEngineHours}
                             setIsSaved={setIsSaved}
-                            setOdometerKm={setOdometerKm}
                         />
                         {/* Post-Trip Specific: Parked & Secured Verification */}
                         {mode === 'post_trip' ? (
@@ -695,11 +651,23 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                             />
                         ) : null}
                         {/* Inspector Remarks */}
-                        <DvirRemarksSection
+                        {needsDefectPhotos ? (
+                            <DvirRemarksSection
+                                mode={mode}
+                                remarks={remarks}
+                                required
+                                setIsSaved={setIsSaved}
+                                setRemarks={setRemarks}
+                            />
+                        ) : null}
+                        <DvirMoreDetails
                             mode={mode}
+                            odometerError={readings.odometerError}
+                            odometerKm={odometerKm}
                             remarks={remarks}
-                            required={needsDefectPhotos}
+                            remarksRequired={needsDefectPhotos}
                             setIsSaved={setIsSaved}
+                            setOdometerKm={setOdometerKm}
                             setRemarks={setRemarks}
                         />
                         <DvirAttestation
@@ -720,6 +688,13 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                     hasUnselectedMultiAsset={hasUnselectedMultiAsset}
                     isSaved={isSaved}
                     isUnassigned={isUnassigned}
+                    savedNote={
+                        isSaved && !isSent
+                            ? mode === 'pre_trip'
+                                ? 'Saved on this phone — sends when online. Home shows Pre-trip due until the server has it.'
+                                : 'Saved on this phone — sends when online.'
+                            : null
+                    }
                     missing={missing}
                     returnLabel={returnLabel}
                 />
@@ -798,8 +773,5 @@ const createStyles = (theme: ThemeColors) =>
             fontSize: 12,
             fontWeight: '700',
             flex: 1,
-        },
-        historyContainer: {
-            gap: 16,
         },
     });

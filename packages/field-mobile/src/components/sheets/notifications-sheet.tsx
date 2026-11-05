@@ -19,6 +19,7 @@ import type {
 } from '../../types/index';
 import { Icon } from '../common/Icon';
 import { colors, shadows } from '../nativeStyles';
+import { AssignmentInviteCard } from './assignment-invite-card';
 
 export type { FieldNotificationItem };
 
@@ -276,7 +277,7 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({
                                                     styles.darkBadgeText,
                                             ]}
                                         >
-                                            {totalAttention} Action
+                                            {totalAttention} action
                                             {totalAttention > 1 ? 's' : ''}
                                         </Text>
                                     </View>
@@ -300,9 +301,9 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({
                                 testID="notifications-sheet-close"
                             >
                                 <Icon
-                                    color={isDarkHud ? '#CBD5E1' : '#475569'}
+                                    color={isDarkHud ? '#CBD5E1' : '#0F172A'}
                                     name="close"
-                                    size={18}
+                                    size={24}
                                 />
                             </Pressable>
                         </View>
@@ -634,150 +635,15 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({
                                         isDarkHud && styles.darkSectionLabel,
                                     ]}
                                 >
-                                    New Assignment Invites ({pendingJobs.length}
-                                    )
+                                    New assignment invites
                                 </Text>
                                 {pendingJobs.map((job) => (
-                                    <View
+                                    <AssignmentInviteCard
+                                        job={job}
                                         key={job.id}
-                                        style={[
-                                            styles.richCard,
-                                            isDarkHud && styles.darkRichCard,
-                                        ]}
-                                    >
-                                        <View style={styles.cardHeaderRow}>
-                                            <View
-                                                style={[
-                                                    styles.cardIconWrap,
-                                                    styles.dispatchIconWrap,
-                                                    isDarkHud &&
-                                                        styles.darkDispatchIconWrap,
-                                                ]}
-                                            >
-                                                <Icon
-                                                    color={
-                                                        isDarkHud
-                                                            ? '#60A5FA'
-                                                            : colors.blueDark
-                                                    }
-                                                    name="file-text"
-                                                    size={18}
-                                                />
-                                            </View>
-                                            <View style={styles.cardHeaderCopy}>
-                                                <View
-                                                    style={
-                                                        styles.cardTitleTopRow
-                                                    }
-                                                >
-                                                    <Text
-                                                        style={[
-                                                            styles.cardTitle,
-                                                            isDarkHud &&
-                                                                styles.darkCardTitle,
-                                                        ]}
-                                                    >
-                                                        {job.reference} ·{' '}
-                                                        {job.title}
-                                                    </Text>
-                                                    <View
-                                                        style={[
-                                                            styles.pillBadge,
-                                                            styles.bluePillBadge,
-                                                            isDarkHud &&
-                                                                styles.darkBluePillBadge,
-                                                        ]}
-                                                    >
-                                                        <Text
-                                                            style={[
-                                                                styles.bluePillBadgeText,
-                                                                isDarkHud &&
-                                                                    styles.darkBluePillBadgeText,
-                                                            ]}
-                                                        >
-                                                            Invite
-                                                        </Text>
-                                                    </View>
-                                                </View>
-                                                <Text
-                                                    style={[
-                                                        styles.cardSubtitle,
-                                                        isDarkHud &&
-                                                            styles.darkCardSubtitle,
-                                                    ]}
-                                                >
-                                                    Site:{' '}
-                                                    {job.site ||
-                                                        'Main Terminal'}
-                                                </Text>
-                                            </View>
-                                        </View>
-
-                                        <View style={styles.cardActionsRow}>
-                                            {onAcceptJob ? (
-                                                <Pressable
-                                                    accessibilityLabel={`Accept dispatch ${job.reference}`}
-                                                    accessibilityRole="button"
-                                                    hitSlop={{
-                                                        top: 4,
-                                                        bottom: 4,
-                                                        left: 4,
-                                                        right: 4,
-                                                    }}
-                                                    onPress={() =>
-                                                        onAcceptJob(job.id)
-                                                    }
-                                                    style={({ pressed }) => [
-                                                        styles.acceptJobBtn,
-                                                        pressed &&
-                                                            styles.pressed,
-                                                    ]}
-                                                    testID={`notification-accept-job-${job.id}`}
-                                                >
-                                                    <Text
-                                                        style={
-                                                            styles.acceptJobBtnText
-                                                        }
-                                                    >
-                                                        Accept Dispatch
-                                                    </Text>
-                                                </Pressable>
-                                            ) : null}
-                                            {onDeclineJob ? (
-                                                <Pressable
-                                                    accessibilityLabel={`Decline dispatch ${job.reference}`}
-                                                    accessibilityRole="button"
-                                                    hitSlop={{
-                                                        top: 4,
-                                                        bottom: 4,
-                                                        left: 4,
-                                                        right: 4,
-                                                    }}
-                                                    onPress={() =>
-                                                        onDeclineJob(job.id)
-                                                    }
-                                                    style={({ pressed }) => [
-                                                        styles.declineJobBtn,
-                                                        isDarkHud &&
-                                                            styles.darkDeclineJobBtn,
-                                                        pressed &&
-                                                            styles.pressed,
-                                                    ]}
-                                                    testID={`notification-decline-job-${job.id}`}
-                                                >
-                                                    <Text
-                                                        style={[
-                                                            styles.declineJobBtnText,
-                                                            isDarkHud &&
-                                                                styles.darkDeclineJobBtnText,
-                                                        ]}
-                                                    >
-                                                        Decline
-                                                    </Text>
-                                                </Pressable>
-                                            ) : null}
-                                        </View>
-                                    </View>
+                                        onAccept={onAcceptJob}
+                                        onDecline={onDeclineJob}
+                                    />
                                 ))}
                             </View>
                         ) : null}
@@ -935,7 +801,7 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({
                                     ]}
                                 >
                                     {!includeSyncItems
-                                        ? 'Assignments that need your response appear here. Saved actions and sync problems are in the status bar at the top.'
+                                        ? 'Assignments that need your reply appear here. Saved actions and sync problems show in the status strip at the top of Home.'
                                         : activeTab === 'dispatches'
                                           ? 'All dispatch assignments have been reviewed and accepted.'
                                           : activeTab === 'alerts'
@@ -1033,20 +899,15 @@ const styles = StyleSheet.create({
     darkBadgeText: {
         color: '#FFBF00',
     },
+    // Frame 17: a plain close icon in a 48dp target.
     closeButton: {
         alignItems: 'center',
-        backgroundColor: '#F1F5F9',
-        borderColor: colors.border,
-        borderRadius: 18,
-        borderWidth: 1,
+        borderRadius: 24,
         height: 48,
         justifyContent: 'center',
         width: 48,
     },
-    darkCloseButton: {
-        backgroundColor: '#1E293B',
-        borderColor: '#334155',
-    },
+    darkCloseButton: {},
     segmentedBar: {
         backgroundColor: '#F1F5F9',
         borderColor: colors.border,
@@ -1099,12 +960,11 @@ const styles = StyleSheet.create({
         gap: 8,
         marginBottom: 16,
     },
+    // Frame 17: a grey sentence-case heading, like every grouped list.
     sectionLabel: {
         color: colors.muted,
-        fontSize: 12,
-        fontWeight: '800',
-        letterSpacing: 0.6,
-        textTransform: 'uppercase',
+        fontSize: 14,
+        fontWeight: '700',
     },
     darkSectionLabel: {
         color: '#94A3B8',
@@ -1200,10 +1060,6 @@ const styles = StyleSheet.create({
         padding: 12,
         ...shadows.sm,
     },
-    darkRichCard: {
-        backgroundColor: '#1E293B',
-        borderColor: '#334155',
-    },
     failedCard: {
         backgroundColor: '#FEF2F2',
         borderColor: colors.redBorder,
@@ -1224,12 +1080,6 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         width: 36,
     },
-    dispatchIconWrap: {
-        backgroundColor: '#EFF6FF',
-    },
-    darkDispatchIconWrap: {
-        backgroundColor: 'rgba(37, 99, 235, 0.2)',
-    },
     alertIconWrap: {
         backgroundColor: '#FEE2E2',
     },
@@ -1244,23 +1094,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         flexDirection: 'row',
         justifyContent: 'space-between',
-    },
-    cardTitle: {
-        color: colors.text,
-        fontSize: 14,
-        fontWeight: '800',
-        flex: 1,
-        marginRight: 6,
-    },
-    darkCardTitle: {
-        color: '#F8FAFC',
-    },
-    cardSubtitle: {
-        color: colors.secondary,
-        fontSize: 12,
-    },
-    darkCardSubtitle: {
-        color: '#94A3B8',
     },
     failedTitle: {
         color: colors.red,
@@ -1286,22 +1119,6 @@ const styles = StyleSheet.create({
         paddingHorizontal: 6,
         paddingVertical: 2,
     },
-    bluePillBadge: {
-        backgroundColor: '#DBEAFE',
-    },
-    darkBluePillBadge: {
-        backgroundColor: 'rgba(37, 99, 235, 0.3)',
-    },
-    bluePillBadgeText: {
-        color: '#1D4ED8',
-        fontSize: 12,
-        fontWeight: '800',
-    },
-    darkBluePillBadgeText: {
-        color: '#93C5FD',
-        fontSize: 12,
-        fontWeight: '800',
-    },
     redPillBadge: {
         backgroundColor: '#FEE2E2',
     },
@@ -1322,43 +1139,6 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         gap: 8,
         marginTop: 2,
-    },
-    acceptJobBtn: {
-        alignItems: 'center',
-        backgroundColor: colors.blue,
-        borderRadius: 8,
-        flex: 1,
-        justifyContent: 'center',
-        minHeight: 48,
-        paddingHorizontal: 12,
-    },
-    acceptJobBtnText: {
-        color: '#FFFFFF',
-        fontSize: 12,
-        fontWeight: '800',
-    },
-    declineJobBtn: {
-        alignItems: 'center',
-        backgroundColor: '#F1F5F9',
-        borderColor: colors.border,
-        borderRadius: 8,
-        borderWidth: 1,
-        flex: 1,
-        justifyContent: 'center',
-        minHeight: 48,
-        paddingHorizontal: 12,
-    },
-    darkDeclineJobBtn: {
-        backgroundColor: '#1E293B',
-        borderColor: '#334155',
-    },
-    declineJobBtnText: {
-        color: colors.secondary,
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    darkDeclineJobBtnText: {
-        color: '#94A3B8',
     },
     retryBtn: {
         alignItems: 'center',

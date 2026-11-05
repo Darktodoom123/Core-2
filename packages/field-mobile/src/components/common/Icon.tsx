@@ -8,6 +8,10 @@ export type IconName =
     | 'profile'
     | 'bell'
     | 'back'
+    | 'forward'
+    | 'plus'
+    | 'pencil'
+    | 'cup'
     | 'check'
     | 'check-circle'
     | 'alert'
@@ -105,6 +109,14 @@ export const Icon: React.FC<IconProps> = ({
             );
         case 'back':
             return <Ionicons name="arrow-back" size={size} color={color} />;
+        case 'cup':
+            return <Ionicons name="cafe-outline" size={size} color={color} />;
+        case 'pencil':
+            return <Ionicons name="create-outline" size={size} color={color} />;
+        case 'plus':
+            return <Ionicons name="add" size={size} color={color} />;
+        case 'forward':
+            return <Ionicons name="arrow-forward" size={size} color={color} />;
         case 'check':
             return <Ionicons name="checkmark" size={size} color={color} />;
         case 'check-circle':

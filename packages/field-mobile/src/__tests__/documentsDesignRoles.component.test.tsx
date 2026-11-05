@@ -157,7 +157,7 @@ describe.each(MODES)(
             expect(save.minHeight).toBeGreaterThanOrEqual(52);
             expect(
                 StyleSheet.flatten(
-                    view.getByText('Make Available Offline').props.style,
+                    view.getByText('Save for offline').props.style,
                 ).color,
             ).toBe(theme.surfaceDark);
             expect(flat(view, 'doc-viewer-sheet').backgroundColor).toBe(

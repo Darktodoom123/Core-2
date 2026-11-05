@@ -61,17 +61,14 @@ const createStyles = (theme: ThemeColors) =>
         wrap: {
             gap: 6,
         },
+        // A text button beside Report delay, under the card's divider.
         button: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.borderStrong,
             borderRadius: 12,
-            borderWidth: 1,
             flexDirection: 'row',
             gap: 8,
-            justifyContent: 'center',
             minHeight: 48,
-            paddingHorizontal: 14,
+            paddingHorizontal: 12,
         },
         label: {
             color: theme.textPrimary,

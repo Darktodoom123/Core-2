@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import type { FieldApiClient } from '../../../services/apiClient';
 import { useTheme, useThemedStyles } from '../../../theme';
 import { Icon } from '../../common/Icon';
+import { PinBoxes } from './pin-boxes';
 import { createReliefStyles } from './relief-handover-styles';
 import { useStartHandover } from './use-relief-handover';
 
@@ -77,21 +78,20 @@ export const OutgoingHandover: React.FC<OutgoingHandoverProps> = ({
     return (
         <View style={styles.stack}>
             <Text style={styles.body}>
-                Give the relief operator the unit code{' '}
-                <Text style={styles.label}>{unit}</Text> and this PIN. They
-                enter both on their phone to take over.
+                Give the relief operator this unit code and PIN. They enter both
+                on their phone to take over.
             </Text>
-            <View
-                accessibilityLabel={`Handover PIN ${handover.pin.split('').join(' ')}`}
-                style={styles.pinRow}
-                testID="handover-pin-display"
-            >
-                {handover.pin.split('').map((digit, index) => (
-                    <View key={`pin-${index}`} style={styles.pinBox}>
-                        <Text style={styles.pinDigit}>{digit}</Text>
-                    </View>
-                ))}
+            <Text style={styles.label}>Unit code</Text>
+            <View style={styles.input} testID="handover-unit-code">
+                <Text selectable style={styles.unitCode}>
+                    {unit}
+                </Text>
             </View>
+            <Text style={styles.label}>Handover PIN</Text>
+            <PinBoxes
+                accessibilityLabel={`Handover PIN ${handover.pin.split('').join(' ')}`}
+                value={handover.pin}
+            />
             <Text style={styles.muted}>
                 Expires {time(handover.expires_at)}. Five wrong PINs cancel it.
             </Text>

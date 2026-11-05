@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { MachineProfileScreen } from '../screens/MachineProfileScreen';
@@ -112,6 +112,28 @@ describe.each(MODES)('Machine profile (%s)', (mode, theme: ThemeColors) => {
         expect(onOpenDvir).toHaveBeenCalled();
     });
 
+    it('follows frame 8: kind in the strip, a band, sentence-case sections, More rows, a bottom bar', async () => {
+        const view = await renderProfile(mode, { dvirStatus: 'pending' });
+
+        expect(view.getByTestId('tile-screen-context')).toHaveTextContent(
+            'CRN-501 · Mobile crane',
+        );
+        expect(flat(view, 'machine-readiness').marginHorizontal).toBe(-16);
+
+        for (const heading of ['Specifications', 'Attachments', 'More']) {
+            expect(view.getByText(heading)).toBeTruthy();
+        }
+
+        expect(
+            within(view.getByTestId('machine-report-defect-btn')).getByText(
+                'Opens the inspection to record it',
+            ),
+        ).toBeTruthy();
+        const bar = within(view.getByTestId('machine-action-bar'));
+        expect(bar.getByText('Start pre-trip inspection')).toBeTruthy();
+        expect(flat(view, 'machine-start-dvir-btn').minHeight).toBe(56);
+    });
+
     it('shows a cleared unit in green and a defect lockout in red', async () => {
         const cleared = await renderProfile(mode, { dvirStatus: 'cleared' });
 
@@ -133,7 +155,6 @@ describe.each(MODES)('Machine profile (%s)', (mode, theme: ThemeColors) => {
         const view = await renderProfile(mode, { onOpenDocuments, onOpenDvir });
         const report = flat(view, 'machine-report-defect-btn');
 
-        expect(report.backgroundColor).toBe(theme.surface);
         expect(report.minHeight).toBeGreaterThanOrEqual(48);
 
         await fireEvent.press(view.getByTestId('machine-report-defect-btn'));
@@ -142,7 +163,7 @@ describe.each(MODES)('Machine profile (%s)', (mode, theme: ThemeColors) => {
         expect(onOpenDocuments).toHaveBeenCalled();
     });
 
-    it('lets the operator pick between assigned machines with Signal Gold Soft', async () => {
+    it('lets the operator pick between assigned machines, the chosen one filled with ink', async () => {
         const onSelectAsset = jest.fn();
         const view = await renderProfile(mode, {
             assets: [crane, truck],
@@ -151,8 +172,8 @@ describe.each(MODES)('Machine profile (%s)', (mode, theme: ThemeColors) => {
         });
         const selected = flat(view, 'machine-select-501');
 
-        expect(selected.backgroundColor).toBe(theme.brandAmberLight);
-        expect(selected.borderColor).toBe(theme.brandAmber);
+        expect(selected.backgroundColor).toBe(theme.selectionFill);
+        expect(selected.borderColor).toBe(theme.selectionFill);
 
         await fireEvent.press(view.getByTestId('machine-select-502'));
         expect(onSelectAsset).toHaveBeenCalledWith(502);

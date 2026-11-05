@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render } from '@testing-library/react-native/pure';
 import '@testing-library/react-native/matchers';
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import {
     OnSiteConfirmationModal,
     PreTripDefectFallbackModal,
@@ -9,6 +10,7 @@ import {
 import { AssignedJobsListScreen } from '../screens/AssignedJobsListScreen';
 import { DispatchOrdersScreen } from '../screens/DispatchOrdersScreen';
 import { HosScreen } from '../screens/HosScreen';
+import { lightThemeColors } from '../theme/tokens';
 import type { DispatchJob } from '../types/index';
 
 describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
@@ -69,21 +71,42 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             );
 
             expect(view.getByTestId('on-site-confirmation-modal')).toBeTruthy();
-            expect(view.getByText('Confirm Physical Arrival')).toBeTruthy();
+            // "On site" means the jobsite only; this modal starts the unit.
+            expect(view.getByText('Start CRN-101?')).toBeTruthy();
             expect(
-                view.getByText(/Are you physically at Unit.*CRN-101.*/),
+                view.getByText(/Confirm you're at.*CRN-101.*Location sharing/),
             ).toBeTruthy();
-            expect(
-                view.getByText(
-                    /Personal coordinates remain private during your commute/,
-                ),
-            ).toBeTruthy();
+            expect(view.getByText('Start unit')).toBeTruthy();
+            expect(view.queryByText(/on.site|physically/i)).toBeNull();
 
             await fireEvent.press(view.getByTestId('confirm-on-site-btn'));
             expect(onConfirm).toHaveBeenCalledTimes(1);
 
             await fireEvent.press(view.getByTestId('cancel-on-site-btn'));
             expect(onCancel).toHaveBeenCalledTimes(1);
+        });
+
+        it('rises as a bottom sheet with a gold 56dp Start unit (frame 25)', async () => {
+            const view = await render(
+                <OnSiteConfirmationModal
+                    assetCode="CRN-2504"
+                    onCancel={jest.fn()}
+                    onConfirm={jest.fn()}
+                    visible
+                />,
+            );
+            const style = (id: string) =>
+                StyleSheet.flatten(view.getByTestId(id).props.style);
+
+            expect(style('on-site-confirmation-modal').justifyContent).toBe(
+                'flex-end',
+            );
+            expect(style('confirm-on-site-btn').backgroundColor).toBe(
+                lightThemeColors.brandAmber,
+            );
+            expect(style('confirm-on-site-btn').minHeight).toBe(56);
+            expect(style('cancel-on-site-btn').minHeight).toBe(48);
+            expect(view.getByTestId('on-site-privacy-note')).toBeTruthy();
         });
     });
 
@@ -96,16 +119,30 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
                 <ReplacementRequestSheet
                     assetCode="CRN-101"
                     canSend
+                    jobReference="DSP-2026-0104"
                     onClose={onClose}
                     onSend={onSend}
                     visible
                 />,
             );
 
-            expect(view.getByText('Your unit: CRN-101')).toBeTruthy();
+            // Frame 27: a full screen with the shared header and strip.
+            expect(view.getByText('Ask for a replacement unit')).toBeTruthy();
+            expect(view.getByTestId('tile-screen-context')).toHaveTextContent(
+                'CRN-101 · DSP-2026-0104',
+            );
             expect(
-                view.getByText(/Only dispatch can assign another unit/),
+                view.getByText(
+                    'Only dispatch can assign another unit. You stay on CRN-101 until they do, and your job updates when they reassign it.',
+                ),
             ).toBeTruthy();
+            expect(view.getByText('Required')).toBeTruthy();
+            const send = StyleSheet.flatten(
+                view.getByTestId('replacement-request-send').props.style,
+            );
+            expect(send.backgroundColor).toBe(lightThemeColors.brandAmber);
+            expect(send.minHeight).toBe(56);
+            expect(view.getByTestId('replacement-request-cancel')).toBeTruthy();
             expect(view.queryByTestId(/unit-option-/)).toBeNull();
             expect(
                 view.getByTestId('replacement-request-send').props
@@ -157,14 +194,18 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             expect(
                 view.getByTestId('pre-trip-defect-fallback-modal'),
             ).toBeTruthy();
-            expect(view.getByText('SAFETY LOCKOUT')).toBeTruthy();
+            // Frame 32: header, red band, then what happens next.
+            expect(view.getByText('Safety lockout')).toBeTruthy();
+            expect(view.getByText('Pre-trip safety lockout')).toBeTruthy();
             expect(
-                view.getByText(/once your inspection reaches the server/),
+                view.getByText(
+                    'Unit CRN-101 failed its pre-trip inspection. It is locked out of dispatch once your inspection reaches the server.',
+                ),
             ).toBeTruthy();
-            expect(view.getByText('Pre-Trip Safety Lockout')).toBeTruthy();
-            expect(view.getByText(/CRN-101/)).toBeTruthy();
-            expect(view.getByText(/You remain clocked in/)).toBeTruthy();
-            expect(view.getByText('On Duty')).toBeTruthy();
+            expect(view.getByText('You stay On Duty')).toBeTruthy();
+            expect(view.getByText('Unit stays out of dispatch')).toBeTruthy();
+            expect(view.getByText('Dispatch assigns a new unit')).toBeTruthy();
+            expect(view.getByText('Switch to Standby')).toBeTruthy();
 
             await fireEvent.press(
                 view.getByTestId('fallback-request-replacement-btn'),
@@ -199,17 +240,26 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             );
 
             expect(view.getByTestId('dole-shift-limit-banner')).toBeTruthy();
+            expect(view.getByText('Close to the 10-hour limit')).toBeTruthy();
             expect(
                 view.getByText(
-                    'Approaching 10h Operating Limit — Prepare for Handover or Shift Closure.',
+                    'Plan a relief handover or end your shift before 10h.',
                 ),
             ).toBeTruthy();
+            // A full-width 48dp action, not a small chip inside the warning.
+            expect(
+                StyleSheet.flatten(
+                    view.getByTestId('dole-handover-trigger-btn').props.style,
+                ).minHeight,
+            ).toBeGreaterThanOrEqual(48);
+            expect(view.getByText('Relief handover')).toBeTruthy();
 
             // Press Relief Handover button in banner
             await fireEvent.press(
                 view.getByTestId('dole-handover-trigger-btn'),
             );
             expect(view.getByTestId('relief-handover-modal')).toBeTruthy();
+            expect(view.getByText('Hand over this unit')).toBeTruthy();
         });
 
         it('opens the hand-over side from the limit banner even after a claim was opened', async () => {
@@ -257,6 +307,35 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             expect(view.queryByText('Claim a unit')).toBeNull();
         });
 
+        it('states only what the server enforces once the 10h cap is reached', async () => {
+            const view = await render(
+                <AssignedJobsListScreen
+                    isLoading={false}
+                    jobs={[mockAcceptedJob]}
+                    onRefresh={jest.fn()}
+                    onSelectJob={jest.fn()}
+                    onSosHoldComplete={jest.fn()}
+                    outboxCommands={[]}
+                    shiftInfo={{
+                        status: 'on_shift',
+                        dutyStatus: 'standby',
+                        startedAt: '06:00 AM',
+                        hoursElapsed: 10.1,
+                        limitCounterMinutes: 606,
+                        doleWarning: true,
+                    }}
+                />,
+            );
+
+            expect(view.getByText('10-hour limit reached')).toBeTruthy();
+            expect(
+                view.getByText(
+                    "You can't switch to Operating or Driving this shift. Hand over the unit or end your shift.",
+                ),
+            ).toBeTruthy();
+            expect(view.queryByText(/Mandatory Rest/)).toBeNull();
+        });
+
         it('renders assigned vehicle card locked to dispatch assignment without self-serve unit change button', async () => {
             const view = await render(
                 <AssignedJobsListScreen
@@ -270,8 +349,18 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             );
 
             expect(view.getByTestId('hero-vehicle-card')).toBeTruthy();
+            // The next job sits above the tiles, not under seven of them.
+            const order = view
+                .getAllByTestId(
+                    /^(home-assignment-summary-card|industrial-tile-grid)$/,
+                )
+                .map((node) => node.props.testID);
+            expect(order).toEqual([
+                'home-assignment-summary-card',
+                'industrial-tile-grid',
+            ]);
             expect(view.getByText('CRN-101')).toBeTruthy();
-            expect(view.getByText('ASSIGNED VEHICLE')).toBeTruthy();
+            expect(view.getByText('Your unit')).toBeTruthy();
             expect(
                 view.queryByTestId('vehicle-card-change-unit-btn'),
             ).toBeNull();
@@ -291,9 +380,11 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
 
             expect(view.queryByTestId('job-card-101')).toBeNull();
             expect(view.queryByTestId('report-delay-btn-101')).toBeNull();
-            expect(view.getByTestId('hero-active-dispatch')).toHaveTextContent(
-                'Ref: DISP-LIFECYCLE-101 · C-5 Station Foundation Lift',
+            // The job ref leads the context strip; the title heads the job row.
+            expect(view.getByTestId('home-context-label')).toHaveTextContent(
+                /DISP-LIFECYCLE-101$/,
             );
+            expect(view.getByText('C-5 Station Foundation Lift')).toBeTruthy();
         });
 
         it('keeps delay evidence visible when the parent cannot enqueue it', async () => {
@@ -373,9 +464,7 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
 
             // Step 1: Unlinked state shows "I'm On Site" button, and pre-trip CTA does not exist yet
             expect(view.getByTestId('start-unit-on-site-btn')).toBeTruthy();
-            expect(
-                view.getByText("I'm On Site — Start Unit (CRN-101)"),
-            ).toBeTruthy();
+            expect(view.getByText("I'm at CRN-101 — start unit")).toBeTruthy();
             expect(view.queryByTestId('dvir-pending-banner')).toBeNull();
             expect(view.queryByTestId('start-pre-trip-dvir-btn')).toBeNull();
 
@@ -390,10 +479,10 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             // Step 4: Verify "I'm On Site" button is GONE and replaced by Pre-Trip banner + CTA
             expect(view.queryByTestId('start-unit-on-site-btn')).toBeNull();
             expect(view.getByTestId('dvir-pending-banner')).toBeTruthy();
-            expect(view.getByText('PRE-TRIP PENDING')).toBeTruthy();
+            expect(view.getByText('Pre-trip due')).toBeTruthy();
             expect(
                 view.getByText(
-                    'Pre-trip walkaround inspection is required before operation.',
+                    'Do the walkaround inspection before you operate.',
                 ),
             ).toBeTruthy();
             expect(view.getByTestId('start-pre-trip-dvir-btn')).toBeTruthy();
@@ -430,7 +519,7 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
 
             // Operating container and active badge are rendered
             expect(view.getByTestId('operating-mode-container')).toBeTruthy();
-            expect(view.getByText('UNIT IN SERVICE · ACTIVE')).toBeTruthy();
+            expect(view.getByText('In service')).toBeTruthy();
 
             // Drive Mode was removed: nothing on home leads to it
             expect(view.queryByTestId('operating-drive-mode-btn')).toBeNull();
@@ -440,7 +529,7 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             const pauseBtn = view.getByTestId(
                 'quick-action-pause-telemetry-btn',
             );
-            expect(view.getByText('Pause Telemetry')).toBeTruthy();
+            expect(view.getByText('Pause location sharing')).toBeTruthy();
             await fireEvent.press(pauseBtn);
             expect(onToggleLocationSharing).toHaveBeenCalledTimes(1);
 
@@ -523,7 +612,7 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             );
             // Duty status bar immediately reflects standby
             expect(view.getByText('SBY')).toBeTruthy();
-            expect(view.getByText('On Duty — Standby / Delay')).toBeTruthy();
+            expect(view.getByText('On duty · Standby / delay')).toBeTruthy();
         });
 
         it('allows tapping the defect lockout banner header to open PreTripDefectFallbackModal and dismissing it', async () => {
@@ -554,7 +643,7 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             expect(
                 view.getByTestId('pre-trip-defect-fallback-modal'),
             ).toBeTruthy();
-            expect(view.getByText('Pre-Trip Safety Lockout')).toBeTruthy();
+            expect(view.getByText('Pre-trip safety lockout')).toBeTruthy();
 
             // Dismiss modal
             await fireEvent.press(view.getByTestId('close-fallback-modal-btn'));
@@ -607,7 +696,7 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             expect(view.getByTestId('dole-shift-limit-banner')).toBeTruthy();
             expect(
                 view.getByText(
-                    'Approaching the 10h operating limit. Prepare your handover or end your shift.',
+                    'Plan a relief handover or end your shift before 10h.',
                 ),
             ).toBeTruthy();
         });

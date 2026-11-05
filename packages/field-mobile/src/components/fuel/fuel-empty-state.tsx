@@ -11,7 +11,10 @@ export interface FuelEmptyStateProps {
     body: string;
 }
 
-/** A calm, bordered empty state so an empty list never reads as a blank page. */
+/**
+ * An empty list's message, centred in the open space with no card around it
+ * (frame 38): a grey icon circle, a title and one line of guidance.
+ */
 export const FuelEmptyState: React.FC<FuelEmptyStateProps> = ({
     icon,
     title,
@@ -23,7 +26,7 @@ export const FuelEmptyState: React.FC<FuelEmptyStateProps> = ({
     return (
         <View style={styles.card} testID="fuel-empty-state">
             <View style={styles.iconWrap}>
-                <Icon color={theme.textSecondary} name={icon} size={26} />
+                <Icon color={theme.textSecondary} name={icon} size={40} />
             </View>
             <Text style={styles.title}>{title}</Text>
             <Text style={styles.body}>{body}</Text>
@@ -35,26 +38,22 @@ const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         card: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 16,
-            borderWidth: 1,
             gap: 8,
-            paddingHorizontal: 20,
-            paddingVertical: 28,
+            paddingHorizontal: 16,
+            paddingVertical: 64,
         },
         iconWrap: {
             alignItems: 'center',
-            backgroundColor: theme.surfaceHighlight,
-            borderRadius: 28,
-            height: 56,
+            backgroundColor: theme.border,
+            borderRadius: 40,
+            height: 80,
             justifyContent: 'center',
-            marginBottom: 4,
-            width: 56,
+            marginBottom: 16,
+            width: 80,
         },
         title: {
             color: theme.textPrimary,
-            fontSize: 17,
+            fontSize: 18,
             fontWeight: '700',
             textAlign: 'center',
         },

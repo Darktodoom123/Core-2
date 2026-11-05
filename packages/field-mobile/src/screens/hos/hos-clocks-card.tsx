@@ -42,9 +42,14 @@ export const HosClocksCard: React.FC<HosClocksCardProps> = ({
 
     if (!shiftActive) {
         return (
-            <View style={styles.card} testID="hos-clocks-card">
-                <Text style={styles.heading}>SHIFT CLOCK</Text>
-                <View style={styles.empty} testID="hos-clocks-empty">
+            <View style={styles.section} testID="hos-clocks-card">
+                <Text accessibilityRole="header" style={styles.heading}>
+                    Shift clock
+                </Text>
+                <View
+                    style={[styles.card, styles.empty]}
+                    testID="hos-clocks-empty"
+                >
                     <Icon color={theme.textSecondary} name="clock" size={22} />
                     <View style={styles.emptyCopy}>
                         <Text style={styles.emptyTitle}>No shift running</Text>
@@ -77,110 +82,144 @@ export const HosClocksCard: React.FC<HosClocksCardProps> = ({
             ? 0
             : Math.min(100, (limitCounterHours / DOLE_CAP_HOURS) * 100);
 
+    // Frame 7: the heading and "Since" sit above the card.
     return (
-        <View style={styles.card} testID="hos-clocks-card">
+        <View style={styles.section} testID="hos-clocks-card">
             <View style={styles.headerRow}>
-                <Text style={styles.heading}>SHIFT CLOCK</Text>
+                <Text accessibilityRole="header" style={styles.heading}>
+                    Shift clock
+                </Text>
                 {startedAt ? (
                     <Text style={styles.since}>{`Since ${startedAt}`}</Text>
                 ) : null}
             </View>
-
-            <View
-                accessibilityLabel={
-                    limitCounterHours === null
-                        ? 'Operating and driving time: waiting for server totals'
-                        : `Operating and driving: ${formatHoursMinutes(limitCounterHours)} of ${DOLE_CAP_HOURS} hours`
-                }
-                style={styles.counter}
-                testID="hos-limit-counter"
-            >
-                <Text style={styles.counterLabel}>Operating + driving</Text>
-                {limitCounterHours === null ? (
-                    <Text
-                        style={styles.waiting}
-                        testID="hos-limit-counter-waiting"
-                    >
-                        Waiting for server totals
-                    </Text>
-                ) : (
-                    <View style={styles.valueRow}>
-                        {tone === 'neutral' ? null : (
-                            <View testID="hos-limit-counter-alert">
-                                <Icon
-                                    color={toneColor}
-                                    name="alert"
-                                    size={18}
-                                />
-                            </View>
-                        )}
+            <View style={styles.card}>
+                <View
+                    accessibilityLabel={
+                        limitCounterHours === null
+                            ? 'Operating and driving time: waiting for server totals'
+                            : `Operating and driving: ${formatHoursMinutes(limitCounterHours)} of ${DOLE_CAP_HOURS} hours`
+                    }
+                    style={styles.counter}
+                    testID="hos-limit-counter"
+                >
+                    <Text style={styles.counterLabel}>Operating + driving</Text>
+                    {limitCounterHours === null ? (
                         <Text
-                            style={[styles.counterValue, { color: toneColor }]}
-                            testID="hos-limit-counter-value"
+                            style={styles.waiting}
+                            testID="hos-limit-counter-waiting"
                         >
-                            {formatHoursMinutes(limitCounterHours)}
+                            Waiting for server totals
                         </Text>
-                        <Text style={styles.counterOf}>
-                            {`of ${DOLE_CAP_HOURS}h`}
-                        </Text>
+                    ) : (
+                        <View style={styles.valueRow}>
+                            {tone === 'neutral' ? null : (
+                                <View testID="hos-limit-counter-alert">
+                                    <Icon
+                                        color={toneColor}
+                                        name="alert"
+                                        size={18}
+                                    />
+                                </View>
+                            )}
+                            <Text
+                                style={[
+                                    styles.counterValue,
+                                    { color: toneColor },
+                                ]}
+                                testID="hos-limit-counter-value"
+                            >
+                                {formatHoursMinutes(limitCounterHours)}
+                            </Text>
+                            <Text style={styles.counterOf}>
+                                {`of ${DOLE_CAP_HOURS}h`}
+                            </Text>
+                        </View>
+                    )}
+                    <View style={styles.track}>
+                        <View
+                            style={[
+                                styles.fill,
+                                {
+                                    backgroundColor: fillColor,
+                                    width: `${percent}%`,
+                                },
+                            ]}
+                            testID="hos-limit-gauge-fill"
+                        />
+                        <View
+                            style={[
+                                styles.marker,
+                                {
+                                    left: `${(DOLE_WARNING_HOURS / DOLE_CAP_HOURS) * 100}%`,
+                                },
+                            ]}
+                        />
                     </View>
-                )}
-                <View style={styles.track}>
-                    <View
-                        style={[
-                            styles.fill,
-                            {
-                                backgroundColor: fillColor,
-                                width: `${percent}%`,
-                            },
-                        ]}
-                        testID="hos-limit-gauge-fill"
-                    />
-                    <View
-                        style={[
-                            styles.marker,
-                            {
-                                left: `${(DOLE_WARNING_HOURS / DOLE_CAP_HOURS) * 100}%`,
-                            },
-                        ]}
-                    />
+                    <Text style={styles.rule}>
+                        {tone === 'hazard'
+                            ? `Limit reached. Stop operating and driving; hand over or end your shift.`
+                            : tone === 'warning'
+                              ? `Past ${DOLE_WARNING_HOURS}h. Plan your handover before ${DOLE_CAP_HOURS}h.`
+                              : `DOLE-OSHC: warning at ${DOLE_WARNING_HOURS}h, stop at ${DOLE_CAP_HOURS}h.`}
+                    </Text>
                 </View>
-                <Text style={styles.rule}>
-                    {tone === 'hazard'
-                        ? `Limit reached. Stop operating and driving; hand over or end your shift.`
-                        : tone === 'warning'
-                          ? `Past ${DOLE_WARNING_HOURS}h. Plan your handover before ${DOLE_CAP_HOURS}h.`
-                          : `DOLE-OSHC: warning at ${DOLE_WARNING_HOURS}h, stop at ${DOLE_CAP_HOURS}h.`}
-                </Text>
-            </View>
 
-            <View
-                accessibilityLabel="Time per duty type this shift"
-                style={styles.grid}
-                testID="hos-duration-breakdown"
-            >
-                {durationBreakdown.map(([label, value]) => (
-                    <View key={label} style={styles.cell}>
-                        <Text style={styles.cellLabel}>{label}</Text>
-                        <Text style={styles.cellValue}>
-                            {value === null ? '—' : formatHoursMinutes(value)}
-                        </Text>
-                    </View>
-                ))}
+                <View
+                    accessibilityLabel="Time per duty type this shift"
+                    style={styles.grid}
+                    testID="hos-duration-breakdown"
+                >
+                    {durationBreakdown.map(([label, value]) => (
+                        <View key={label} style={styles.cell}>
+                            <View style={styles.cellLabelRow}>
+                                <View
+                                    style={[
+                                        styles.dot,
+                                        {
+                                            backgroundColor:
+                                                theme[
+                                                    DUTY_DOT[label] ??
+                                                        'textSecondary'
+                                                ],
+                                        },
+                                    ]}
+                                />
+                                <Text style={styles.cellLabel}>{label}</Text>
+                            </View>
+                            <Text style={styles.cellValue}>
+                                {value === null
+                                    ? '—'
+                                    : formatHoursMinutes(value)}
+                            </Text>
+                        </View>
+                    ))}
+                </View>
             </View>
         </View>
     );
 };
 
+/** Each total wears its duty's colour, as on the duty list. */
+const DUTY_DOT: Record<string, keyof ThemeColors> = {
+    Operating: 'dutyOnDuty',
+    Driving: 'dutyDriving',
+    Standby: 'dutyStandby',
+    Breaks: 'successEmerald',
+};
+
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
+        section: {
+            gap: 8,
+            marginBottom: 24,
+        },
         card: {
             backgroundColor: theme.surface,
             borderColor: theme.border,
-            borderRadius: 16,
+            borderRadius: 12,
             borderWidth: 1,
             gap: 12,
-            marginBottom: 16,
             padding: 16,
         },
         headerRow: {
@@ -190,13 +229,13 @@ const createStyles = (theme: ThemeColors) =>
         },
         heading: {
             color: theme.textSecondary,
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: '700',
-            letterSpacing: 0.6,
         },
         since: {
             color: theme.textSecondary,
-            fontSize: 13,
+            fontSize: 12,
+            fontWeight: '500',
         },
         empty: {
             alignItems: 'center',
@@ -238,7 +277,7 @@ const createStyles = (theme: ThemeColors) =>
             gap: 6,
         },
         counterValue: {
-            fontSize: 28,
+            fontSize: 32,
             fontVariant: ['tabular-nums'],
             fontWeight: '700',
         },
@@ -278,27 +317,31 @@ const createStyles = (theme: ThemeColors) =>
         },
         grid: {
             flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: 10,
+            gap: 8,
+            marginTop: 8,
         },
         cell: {
-            backgroundColor: theme.surfaceHighlight,
-            borderColor: theme.border,
-            borderRadius: 10,
-            borderWidth: 1,
             flex: 1,
-            minWidth: '45%',
-            padding: 12,
+            gap: 2,
+        },
+        cellLabelRow: {
+            alignItems: 'center',
+            flexDirection: 'row',
+            gap: 6,
+        },
+        dot: {
+            borderRadius: 4,
+            height: 8,
+            width: 8,
         },
         cellLabel: {
             color: theme.textSecondary,
             fontSize: 12,
-            fontWeight: '700',
-            marginBottom: 4,
+            fontWeight: '500',
         },
         cellValue: {
             color: theme.textPrimary,
-            fontSize: 18,
+            fontSize: 16,
             fontVariant: ['tabular-nums'],
             fontWeight: '700',
         },

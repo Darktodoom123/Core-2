@@ -66,7 +66,7 @@ export const ActivityTab: React.FC<ActivityTabProps> = ({
     onRevokeOthersClick,
     onSessionsUpdated,
 }) => {
-    const { isDarkHud, theme } = useTheme();
+    const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
     const [revokingSessionId, setRevokingSessionId] = useState<string | null>(
         null,
@@ -155,6 +155,11 @@ export const ActivityTab: React.FC<ActivityTabProps> = ({
         ? sessions.filter((s) => s.id !== currentSession.id)
         : [];
 
+    const deviceLine = (session: ActiveSessionItem) =>
+        [session.browser, session.platform, session.location]
+            .filter(Boolean)
+            .join(' · ');
+
     return (
         <View style={styles.container} testID="activity-tab">
             {feedback ? (
@@ -179,366 +184,235 @@ export const ActivityTab: React.FC<ActivityTabProps> = ({
                 </View>
             ) : null}
 
-            {/* Active Sessions Card */}
-            <View style={[styles.card]}>
-                <View style={styles.sessionsHeaderRow}>
-                    <View>
-                        <Text style={[styles.cardTitle]}>
-                            Active Sessions ({sessions.length})
-                        </Text>
-                        <Text style={[styles.cardSubtitle]}>
-                            Devices currently authenticated to your account
-                        </Text>
+            {currentSession ? (
+                <>
+                    <Text accessibilityRole="header" style={styles.heading}>
+                        This phone
+                    </Text>
+                    <View style={styles.surface}>
+                        <View style={styles.row}>
+                            <View style={styles.iconCircle}>
+                                <Icon
+                                    color={theme.textPrimary}
+                                    name={getSessionIcon(
+                                        currentSession.platform,
+                                        currentSession.device_type,
+                                    )}
+                                    size={20}
+                                />
+                            </View>
+                            <View style={styles.flex}>
+                                <Text style={styles.rowTitle}>
+                                    {currentSession.device_label ||
+                                        'This phone'}
+                                </Text>
+                                <Text style={styles.secondary}>
+                                    {deviceLine(currentSession)}
+                                </Text>
+                            </View>
+                            <View style={[styles.chip, styles.okChip]}>
+                                <Text style={[styles.chipText, styles.okText]}>
+                                    Active now
+                                </Text>
+                            </View>
+                        </View>
                     </View>
+                </>
+            ) : null}
 
-                    {otherSessions.length > 0 ? (
+            {otherSessions.length > 0 ? (
+                <>
+                    <Text accessibilityRole="header" style={styles.heading}>
+                        {`Other sessions (${otherSessions.length})`}
+                    </Text>
+                    <View style={styles.surface}>
+                        {otherSessions.map((session, index) => {
+                            const isRevoking = revokingSessionId === session.id;
+
+                            return (
+                                <View
+                                    key={session.id}
+                                    style={[
+                                        styles.row,
+                                        index > 0 && styles.divider,
+                                    ]}
+                                    testID={`session-item-${session.id}`}
+                                >
+                                    <View style={styles.iconCircle}>
+                                        <Icon
+                                            color={theme.textPrimary}
+                                            name={getSessionIcon(
+                                                session.platform,
+                                                session.device_type,
+                                            )}
+                                            size={20}
+                                        />
+                                    </View>
+                                    <View style={styles.flex}>
+                                        <Text style={styles.rowTitle}>
+                                            {session.device_label ||
+                                                'Web / Device'}
+                                        </Text>
+                                        <Text style={styles.secondary}>
+                                            {deviceLine(session)}
+                                        </Text>
+                                        {session.last_active_human ? (
+                                            <Text style={styles.secondary}>
+                                                {`Active ${session.last_active_human}`}
+                                            </Text>
+                                        ) : null}
+                                    </View>
+                                    <Pressable
+                                        accessibilityLabel={`Sign out session ${session.device_label}`}
+                                        accessibilityRole="button"
+                                        disabled={isRevoking}
+                                        onPress={() =>
+                                            handleRevokeSingleSession(
+                                                session.id,
+                                                session.device_label,
+                                            )
+                                        }
+                                        style={({ pressed }) => [
+                                            styles.textButton,
+                                            pressed && styles.pressed,
+                                        ]}
+                                        testID={`revoke-session-${session.id}`}
+                                    >
+                                        {isRevoking ? (
+                                            <ActivityIndicator
+                                                color={theme.hazardRed}
+                                                size="small"
+                                            />
+                                        ) : (
+                                            <Text style={styles.dangerText}>
+                                                Sign out
+                                            </Text>
+                                        )}
+                                    </Pressable>
+                                </View>
+                            );
+                        })}
                         <Pressable
                             accessibilityLabel="Revoke other sessions"
                             accessibilityRole="button"
                             onPress={onRevokeOthersClick}
                             style={({ pressed }) => [
-                                styles.revokeOthersBtn,
-                                pressed && styles.pressed,
+                                styles.row,
+                                styles.divider,
+                                styles.compactRow,
+                                pressed && styles.rowPressed,
                             ]}
                             testID="btn-revoke-others"
                         >
-                            <Text style={styles.revokeOthersBtnText}>
-                                Sign Out Others
+                            <View
+                                style={[styles.iconCircle, styles.dangerCircle]}
+                            >
+                                <Icon
+                                    color={theme.hazardRedText}
+                                    name="log-out"
+                                    size={20}
+                                />
+                            </View>
+                            <Text style={[styles.rowTitle, styles.dangerTitle]}>
+                                Sign out everywhere else
                             </Text>
                         </Pressable>
-                    ) : null}
-                </View>
+                    </View>
+                </>
+            ) : null}
 
-                {/* Current Active Session Spotlight */}
-                {currentSession ? (
-                    <View
-                        style={[
-                            styles.currentSessionCard,
-                            isDarkHud && styles.darkCurrentSessionCard,
-                        ]}
-                    >
-                        <View style={styles.sessionTopRow}>
-                            <View style={styles.currentSessionLeft}>
-                                <View
-                                    style={[
-                                        styles.deviceIconSquircle,
-                                        isDarkHud
-                                            ? styles.darkCurrentDeviceIconSquircle
-                                            : styles.lightCurrentDeviceIconSquircle,
-                                    ]}
-                                >
+            <Text accessibilityRole="header" style={styles.heading}>
+                Recent activity
+            </Text>
+            <View style={styles.surface}>
+                {activityList.length === 0 ? (
+                    <Text style={styles.empty}>
+                        No security activity events recorded yet.
+                    </Text>
+                ) : (
+                    activityList.map((item, index) => {
+                        const isSuccess = item.outcome === 'success';
+
+                        return (
+                            <View
+                                key={item.id}
+                                style={[
+                                    styles.row,
+                                    index > 0 && styles.divider,
+                                ]}
+                                testID={`activity-item-${item.id}`}
+                            >
+                                <View style={styles.iconCircle}>
                                     <Icon
-                                        color={theme.successEmerald}
-                                        name={getSessionIcon(
-                                            currentSession.platform,
-                                            currentSession.device_type,
-                                        )}
+                                        color={theme.textPrimary}
+                                        name={
+                                            isSuccess ? 'shield-check' : 'alert'
+                                        }
                                         size={20}
                                     />
                                 </View>
-                                <View style={styles.sessionMeta}>
-                                    <View style={styles.labelCurrentRow}>
-                                        <Text style={[styles.sessionLabel]}>
-                                            {currentSession.device_label ||
-                                                'Current Device'}
-                                        </Text>
-                                        <View style={styles.currentBadge}>
-                                            <View style={styles.beaconRing}>
-                                                <View
-                                                    style={styles.onlineDot}
-                                                />
-                                            </View>
-                                            <Text
-                                                style={styles.currentBadgeText}
-                                            >
-                                                This Device
-                                            </Text>
-                                        </View>
-                                    </View>
-                                    <Text style={[styles.sessionDetails]}>
-                                        {currentSession.browser} ·{' '}
-                                        {currentSession.platform} ·{' '}
-                                        {currentSession.ip_address}
+                                <View style={styles.flex}>
+                                    <Text style={styles.rowTitle}>
+                                        {item.event_label || item.action}
                                     </Text>
-                                    <Text style={[styles.sessionLocation]}>
-                                        {currentSession.location} · Active now
+                                    <Text style={styles.secondary}>
+                                        {[
+                                            item.device_label,
+                                            item.occurred_at_human,
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                    </Text>
+                                </View>
+                                <View
+                                    style={[
+                                        styles.chip,
+                                        isSuccess
+                                            ? styles.okChip
+                                            : styles.badChip,
+                                    ]}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.chipText,
+                                            isSuccess
+                                                ? styles.okText
+                                                : styles.badText,
+                                        ]}
+                                    >
+                                        {isSuccess ? 'Success' : 'Failed'}
                                     </Text>
                                 </View>
                             </View>
-                        </View>
-                    </View>
-                ) : null}
-
-                {/* Other Active Sessions */}
-                {otherSessions.length > 0 ? (
-                    <View style={styles.otherSessionsList}>
-                        <Text style={[styles.otherSessionsHeader]}>
-                            Other Authenticated Sessions ({otherSessions.length}
-                            )
-                        </Text>
-                        <View
-                            style={[
-                                styles.groupedInsetContainer,
-                                isDarkHud && styles.darkGroupedInsetContainer,
-                            ]}
-                        >
-                            {otherSessions.map((session, index) => {
-                                const isRevoking =
-                                    revokingSessionId === session.id;
-                                const isLast =
-                                    index === otherSessions.length - 1;
-
-                                return (
-                                    <View key={session.id}>
-                                        <View
-                                            style={[
-                                                styles.sessionItem,
-                                                isDarkHud &&
-                                                    styles.darkSessionItem,
-                                            ]}
-                                            testID={`session-item-${session.id}`}
-                                        >
-                                            <View
-                                                style={[
-                                                    styles.deviceIconSquircle,
-                                                    isDarkHud
-                                                        ? styles.darkDeviceIconSquircle
-                                                        : styles.lightDeviceIconSquircle,
-                                                ]}
-                                            >
-                                                <Icon
-                                                    color={theme.actionCobalt}
-                                                    name={getSessionIcon(
-                                                        session.platform,
-                                                        session.device_type,
-                                                    )}
-                                                    size={18}
-                                                />
-                                            </View>
-                                            <View style={styles.sessionMeta}>
-                                                <Text
-                                                    style={[
-                                                        styles.sessionLabel,
-                                                    ]}
-                                                >
-                                                    {session.device_label ||
-                                                        'Web / Device'}
-                                                </Text>
-                                                <Text
-                                                    style={[
-                                                        styles.sessionDetails,
-                                                    ]}
-                                                >
-                                                    {session.browser} ·{' '}
-                                                    {session.platform} ·{' '}
-                                                    {session.ip_address}
-                                                </Text>
-                                                <Text
-                                                    style={[
-                                                        styles.sessionLocation,
-                                                    ]}
-                                                >
-                                                    {session.location} ·{' '}
-                                                    {session.last_active_human}
-                                                </Text>
-                                            </View>
-
-                                            <Pressable
-                                                accessibilityLabel={`Sign out session ${session.device_label}`}
-                                                accessibilityRole="button"
-                                                disabled={isRevoking}
-                                                onPress={() =>
-                                                    handleRevokeSingleSession(
-                                                        session.id,
-                                                        session.device_label,
-                                                    )
-                                                }
-                                                style={({ pressed }) => [
-                                                    styles.revokeSingleBtn,
-                                                    isDarkHud &&
-                                                        styles.darkRevokeSingleBtn,
-                                                    pressed && styles.pressed,
-                                                ]}
-                                                testID={`revoke-session-${session.id}`}
-                                            >
-                                                {isRevoking ? (
-                                                    <ActivityIndicator
-                                                        color={theme.hazardRed}
-                                                        size="small"
-                                                    />
-                                                ) : (
-                                                    <Text
-                                                        style={
-                                                            styles.revokeSingleBtnText
-                                                        }
-                                                    >
-                                                        Sign Out
-                                                    </Text>
-                                                )}
-                                            </Pressable>
-                                        </View>
-                                        {!isLast ? (
-                                            <View
-                                                style={[styles.hairlineDivider]}
-                                            />
-                                        ) : null}
-                                    </View>
-                                );
-                            })}
-                        </View>
-                    </View>
-                ) : null}
+                        );
+                    })
+                )}
             </View>
 
-            {/* Security Activity Audit Log */}
-            <View style={[styles.card]}>
-                <Text style={[styles.cardTitle]}>Security Activity Log</Text>
-                <Text style={[styles.cardSubtitle]}>
-                    Immutable audit events recorded for authentication and
-                    safety
-                </Text>
-
-                <View style={styles.activityTimeline}>
-                    {activityList.length === 0 ? (
-                        <Text style={[styles.emptyText]}>
-                            No security activity events recorded yet.
-                        </Text>
+            {currentPage < lastPage ? (
+                <Pressable
+                    accessibilityLabel="Load more activity"
+                    accessibilityRole="button"
+                    disabled={isLoadingMoreActivity}
+                    onPress={handleLoadMoreActivity}
+                    style={({ pressed }) => [
+                        styles.loadMore,
+                        pressed && styles.pressed,
+                    ]}
+                    testID="load-more-activity-btn"
+                >
+                    {isLoadingMoreActivity ? (
+                        <ActivityIndicator
+                            color={theme.textSecondary}
+                            size="small"
+                        />
                     ) : (
-                        activityList.map((item, index) => {
-                            const isSuccess = item.outcome === 'success';
-                            const isLast = index === activityList.length - 1;
-
-                            return (
-                                <View
-                                    key={item.id}
-                                    style={styles.timelineRow}
-                                    testID={`activity-item-${item.id}`}
-                                >
-                                    {/* Timeline track and node */}
-                                    <View style={styles.timelineTrackContainer}>
-                                        <View
-                                            style={[
-                                                styles.timelineNode,
-                                                isSuccess
-                                                    ? isDarkHud
-                                                        ? styles.timelineNodeSuccessDark
-                                                        : styles.timelineNodeSuccessLight
-                                                    : isDarkHud
-                                                      ? styles.timelineNodeFailedDark
-                                                      : styles.timelineNodeFailedLight,
-                                            ]}
-                                        >
-                                            <View
-                                                style={[
-                                                    styles.timelineDot,
-                                                    isSuccess
-                                                        ? styles.timelineDotSuccess
-                                                        : styles.timelineDotFailed,
-                                                ]}
-                                            />
-                                        </View>
-                                        {!isLast ? (
-                                            <View
-                                                style={[styles.timelineLine]}
-                                            />
-                                        ) : null}
-                                    </View>
-
-                                    {/* Activity item card */}
-                                    <View
-                                        style={[
-                                            styles.activityCard,
-                                            isDarkHud &&
-                                                styles.darkActivityCard,
-                                        ]}
-                                    >
-                                        <View style={styles.activityTopRow}>
-                                            <View style={styles.actionBlock}>
-                                                <Text
-                                                    style={[
-                                                        styles.activityLabel,
-                                                    ]}
-                                                >
-                                                    {item.event_label ||
-                                                        item.action}
-                                                </Text>
-                                                <Text
-                                                    style={[
-                                                        styles.activityMeta,
-                                                    ]}
-                                                >
-                                                    {item.device_label} ·{' '}
-                                                    {item.ip_address}
-                                                </Text>
-                                            </View>
-
-                                            <View
-                                                style={[
-                                                    styles.outcomeBadge,
-                                                    item.outcome === 'success'
-                                                        ? styles.outcomeSuccess
-                                                        : styles.outcomeFailed,
-                                                ]}
-                                            >
-                                                <Text
-                                                    style={[
-                                                        styles.outcomeBadgeText,
-                                                        item.outcome ===
-                                                        'success'
-                                                            ? styles.outcomeSuccessText
-                                                            : styles.outcomeFailedText,
-                                                    ]}
-                                                >
-                                                    {item.outcome}
-                                                </Text>
-                                            </View>
-                                        </View>
-
-                                        <View style={styles.activityBottomRow}>
-                                            <Text style={[styles.activityTime]}>
-                                                {item.occurred_at_human}
-                                            </Text>
-                                            <Text
-                                                style={[
-                                                    styles.activityLocation,
-                                                ]}
-                                            >
-                                                {item.location}
-                                            </Text>
-                                        </View>
-                                    </View>
-                                </View>
-                            );
-                        })
+                        <Text style={styles.loadMoreText}>
+                            Load more activity
+                        </Text>
                     )}
-                </View>
-
-                {currentPage < lastPage ? (
-                    <Pressable
-                        accessibilityLabel="Load more activity"
-                        accessibilityRole="button"
-                        disabled={isLoadingMoreActivity}
-                        onPress={handleLoadMoreActivity}
-                        style={({ pressed }) => [
-                            styles.loadMoreBtn,
-                            isDarkHud && styles.darkLoadMoreBtn,
-                            pressed && styles.pressed,
-                        ]}
-                        testID="load-more-activity-btn"
-                    >
-                        {isLoadingMoreActivity ? (
-                            <ActivityIndicator
-                                color={theme.brandAmberText}
-                                size="small"
-                            />
-                        ) : (
-                            <Text style={[styles.loadMoreText]}>
-                                Load More Activity
-                            </Text>
-                        )}
-                    </Pressable>
-                ) : null}
-            </View>
+                </Pressable>
+            ) : null}
         </View>
     );
 };
@@ -546,44 +420,28 @@ export const ActivityTab: React.FC<ActivityTabProps> = ({
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         container: {
-            gap: 16,
+            gap: 8,
         },
-        card: {
-            backgroundColor: theme.surface,
-            borderRadius: 16,
-            padding: 16,
-            borderWidth: 1,
-            borderColor: theme.border,
-            elevation: 1,
-            overflow: 'hidden',
-        },
-        cardTitle: {
-            fontSize: 16,
-            fontWeight: '700',
-            color: theme.textPrimary,
-        },
-        cardSubtitle: {
-            fontSize: 12,
-            color: theme.textSecondary,
-            marginTop: 2,
+        flex: {
+            flex: 1,
+            minWidth: 0,
         },
         feedbackBanner: {
-            borderRadius: 10,
+            borderRadius: 12,
+            borderWidth: 1,
             padding: 12,
         },
         feedbackSuccess: {
             backgroundColor: theme.successEmeraldLight,
-            borderWidth: 1,
             borderColor: theme.successEmerald,
         },
         feedbackError: {
             backgroundColor: theme.hazardRedLight,
-            borderWidth: 1,
             borderColor: theme.hazardRed,
         },
         feedbackText: {
-            fontSize: 13,
-            fontWeight: '600',
+            fontSize: 14,
+            fontWeight: '500',
         },
         feedbackSuccessText: {
             color: theme.successEmeraldText,
@@ -591,311 +449,110 @@ const createStyles = (theme: ThemeColors) =>
         feedbackErrorText: {
             color: theme.hazardRedText,
         },
-        sessionsHeaderRow: {
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-        },
-        revokeOthersBtn: {
-            minHeight: 48,
-            justifyContent: 'center',
-            paddingHorizontal: 8,
-        },
-        revokeOthersBtnText: {
-            fontSize: 12,
-            fontWeight: '700',
-            color: theme.hazardRed,
-        },
-        currentSessionCard: {
-            marginTop: 14,
-            padding: 14,
-            borderRadius: 14,
-            backgroundColor: theme.successEmeraldLight,
-            borderWidth: 1.5,
-            borderColor: theme.successEmerald,
-        },
-        darkCurrentSessionCard: {
-            backgroundColor: `${theme.successEmeraldLight}20`,
-            borderColor: theme.successEmerald,
-        },
-        sessionTopRow: {
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-        },
-        currentSessionLeft: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            flex: 1,
-        },
-        deviceIconSquircle: {
-            width: 38,
-            height: 38,
-            borderRadius: 10,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        lightCurrentDeviceIconSquircle: {
-            backgroundColor: theme.successEmeraldLight,
-        },
-        darkCurrentDeviceIconSquircle: {
-            backgroundColor: theme.successEmeraldLight,
-        },
-        lightDeviceIconSquircle: {
-            backgroundColor: theme.actionCobaltLight,
-        },
-        darkDeviceIconSquircle: {
-            backgroundColor: theme.surface,
-            borderWidth: 1,
-            borderColor: theme.border,
-        },
-        beaconRing: {
-            backgroundColor: `${theme.hudGlowEmerald}33`,
-            padding: 2.5,
-            borderRadius: 999,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        onlineDot: {
-            width: 7,
-            height: 7,
-            borderRadius: 3.5,
-            backgroundColor: theme.hudGlowEmerald,
-        },
-        labelCurrentRow: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 8,
-        },
-        sessionLabel: {
+        heading: {
+            color: theme.textSecondary,
             fontSize: 14,
             fontWeight: '700',
-            color: theme.textPrimary,
-        },
-        currentBadge: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 5,
-            backgroundColor: theme.successEmeraldLight,
-            paddingHorizontal: 8,
-            paddingVertical: 3,
-            borderRadius: 6,
-        },
-        currentBadgeText: {
-            fontSize: 12,
-            fontWeight: '700',
-            color: theme.successEmeraldText,
-        },
-        sessionDetails: {
-            fontSize: 12,
-            color: theme.textSecondary,
-            marginTop: 2,
-        },
-        sessionLocation: {
-            fontSize: 12,
-            color: theme.textMuted,
-            marginTop: 2,
-        },
-        otherSessionsList: {
             marginTop: 16,
-            gap: 10,
         },
-        otherSessionsHeader: {
-            fontSize: 12,
-            fontWeight: '700',
-            color: theme.textSecondary,
-            textTransform: 'uppercase',
-            letterSpacing: 0.5,
-        },
-        groupedInsetContainer: {
-            borderRadius: 14,
-            borderWidth: 1,
+        surface: {
+            backgroundColor: theme.surface,
             borderColor: theme.border,
-            backgroundColor: theme.surfaceHighlight,
+            borderRadius: 12,
+            borderWidth: 1,
             overflow: 'hidden',
         },
-        darkGroupedInsetContainer: {
-            backgroundColor: theme.textInverse,
-            borderColor: theme.border,
-        },
-        hairlineDivider: {
-            height: StyleSheet.hairlineWidth,
-            marginLeft: 62,
-            backgroundColor: theme.border,
-        },
-        sessionItem: {
+        row: {
+            alignItems: 'center',
             flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: 12,
-            gap: 12,
+            gap: 16,
+            minHeight: 72,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
         },
-        darkSessionItem: {},
-        sessionMeta: {
-            flex: 1,
-            gap: 2,
+        compactRow: {
+            minHeight: 56,
         },
-        revokeSingleBtn: {
-            minHeight: 48,
-            paddingHorizontal: 12,
-            borderRadius: 8,
-            justifyContent: 'center',
-            alignItems: 'center',
-            backgroundColor: theme.hazardRedLight,
-        },
-        darkRevokeSingleBtn: {
-            backgroundColor: `${theme.hazardRedLight}40`,
-            borderWidth: 1,
-            borderColor: theme.hazardRed,
-        },
-        revokeSingleBtnText: {
-            fontSize: 12,
-            fontWeight: '600',
-            color: theme.hazardRed,
-        },
-        activityTimeline: {
-            marginTop: 16,
-            gap: 12,
-        },
-        timelineRow: {
-            flexDirection: 'row',
-            alignItems: 'flex-start',
-        },
-        timelineTrackContainer: {
-            width: 20,
-            alignItems: 'center',
-            marginRight: 10,
-            alignSelf: 'stretch',
-        },
-        timelineNode: {
-            width: 18,
-            height: 18,
-            borderRadius: 9,
-            justifyContent: 'center',
-            alignItems: 'center',
-            marginTop: 12,
-            zIndex: 1,
-        },
-        timelineNodeSuccessLight: {
-            backgroundColor: theme.successEmeraldLight,
-        },
-        timelineNodeSuccessDark: {
-            backgroundColor: theme.successEmeraldLight,
-        },
-        timelineNodeFailedLight: {
-            backgroundColor: theme.hazardRedLight,
-        },
-        timelineNodeFailedDark: {
-            backgroundColor: theme.hazardRedLight,
-        },
-        timelineDot: {
-            width: 8,
-            height: 8,
-            borderRadius: 4,
-        },
-        timelineDotSuccess: {
-            backgroundColor: theme.hudGlowEmerald,
-        },
-        timelineDotFailed: {
-            backgroundColor: theme.hazardRed,
-        },
-        timelineLine: {
-            position: 'absolute',
-            top: 26,
-            bottom: -12,
-            width: 2,
-            backgroundColor: theme.border,
-        },
-        activityCard: {
-            flex: 1,
-            padding: 12,
-            borderRadius: 12,
+        rowPressed: {
             backgroundColor: theme.surfaceHighlight,
-            borderWidth: 1,
-            borderColor: theme.border,
-            gap: 6,
         },
-        darkActivityCard: {
-            backgroundColor: theme.textInverse,
-            borderColor: theme.border,
+        divider: {
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
         },
-        emptyText: {
-            fontSize: 13,
-            color: theme.textMuted,
-            fontStyle: 'italic',
-            paddingVertical: 8,
+        iconCircle: {
+            alignItems: 'center',
+            backgroundColor: theme.borderSubtle,
+            borderRadius: 20,
+            height: 40,
+            justifyContent: 'center',
+            width: 40,
         },
-        activityTopRow: {
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-        },
-        actionBlock: {
-            flex: 1,
-            gap: 2,
-        },
-        activityLabel: {
-            fontSize: 13,
-            fontWeight: '700',
-            color: theme.textPrimary,
-        },
-        activityMeta: {
-            fontSize: 12,
-            color: theme.textSecondary,
-        },
-        outcomeBadge: {
-            paddingHorizontal: 6,
-            paddingVertical: 2,
-            borderRadius: 4,
-        },
-        outcomeSuccess: {
-            backgroundColor: theme.successEmeraldLight,
-        },
-        outcomeFailed: {
+        dangerCircle: {
             backgroundColor: theme.hazardRedLight,
         },
-        outcomeBadgeText: {
+        rowTitle: {
+            color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
+        },
+        dangerTitle: {
+            color: theme.hazardRedText,
+            flex: 1,
+        },
+        secondary: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            lineHeight: 19,
+        },
+        chip: {
+            alignItems: 'center',
+            borderRadius: 999,
+            justifyContent: 'center',
+            minHeight: 28,
+            paddingHorizontal: 10,
+        },
+        chipText: {
             fontSize: 12,
             fontWeight: '700',
-            textTransform: 'uppercase',
         },
-        outcomeSuccessText: {
-            color: theme.successEmeraldText,
-        },
-        outcomeFailedText: {
-            color: theme.hazardRed,
-        },
-        activityBottomRow: {
-            flexDirection: 'row',
-            justifyContent: 'space-between',
+        okChip: { backgroundColor: theme.successEmeraldLight },
+        okText: { color: theme.successEmeraldText },
+        badChip: { backgroundColor: theme.hazardRedLight },
+        badText: { color: theme.hazardRedText },
+        textButton: {
             alignItems: 'center',
-        },
-        activityTime: {
-            fontSize: 12,
-            color: theme.textMuted,
-        },
-        activityLocation: {
-            fontSize: 12,
-            color: theme.textSecondary,
-        },
-        loadMoreBtn: {
-            minHeight: 48,
-            borderRadius: 10,
             justifyContent: 'center',
-            alignItems: 'center',
-            backgroundColor: theme.canvas,
-            marginTop: 12,
+            minHeight: 48,
+            minWidth: 72,
+            paddingHorizontal: 8,
         },
-        darkLoadMoreBtn: {
-            backgroundColor: theme.border,
+        dangerText: {
+            color: theme.hazardRedText,
+            fontSize: 14,
+            fontWeight: '700',
+        },
+        empty: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            padding: 16,
+        },
+        loadMore: {
+            alignItems: 'center',
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderRadius: 12,
+            borderWidth: 1,
+            justifyContent: 'center',
+            marginTop: 8,
+            minHeight: 56,
         },
         loadMoreText: {
-            fontSize: 13,
-            fontWeight: '700',
             color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
         },
         pressed: {
-            opacity: 0.75,
+            opacity: 0.7,
         },
     });

@@ -1356,6 +1356,22 @@ export class FieldApiClient {
         return this.handleResponse<SosIncident | null>(response);
     }
 
+    /** Calls off the operator's own alert (a false alarm becomes `cancelled`, BR-SOS-003). */
+    public async cancelSosIncident(
+        incidentId: string,
+        reason: string,
+        commandId: string,
+    ): Promise<SosIncident> {
+        const url = `${this.baseUrl}/api/v1/sos-incidents/${encodeURIComponent(incidentId)}/cancel`;
+        const response = await this.fetchFn(url, {
+            method: 'POST',
+            headers: this.getHeaders(commandId),
+            body: JSON.stringify({ cancellation_reason: reason }),
+        });
+
+        return this.handleResponse<SosIncident>(response);
+    }
+
     public async classifySosIncident(
         incidentId: string,
         category: SosIncidentCategory,

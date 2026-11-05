@@ -1,138 +1,120 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 import React from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
+import { SyncStatusProvider } from '../components/layout/sync-status-context';
 import { TileScreenHeader } from '../components/layout/tile-screen-header';
 import { ThemeProvider } from '../theme';
+import { darkHudThemeColors, lightThemeColors } from '../theme/tokens';
 
-describe('TileScreenHeader Component', () => {
-    it('renders title, category eyebrow, and subtitle in light theme', async () => {
+const flat = (node: { props: { style?: unknown } }) =>
+    StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
+
+describe('TileScreenHeader', () => {
+    it('draws a 56dp app bar with the back button and a one-line title', async () => {
         const onBack = jest.fn();
         const view = await render(
-            <TileScreenHeader
-                backAccessibilityHint="Return to dashboard"
-                backAccessibilityLabel="Back to launcher"
-                backTestID="custom-back-btn"
-                category="Vehicle Maintenance"
-                onBack={onBack}
-                subtitle="Assigned Operator: Alex Rivera"
-                title="ALB-CRN-050 · 50T Tadano All-Terrain Crane"
-            />,
-        );
-
-        // Verify title & hierarchy
-        expect(view.getByText('Vehicle Maintenance')).toBeTruthy();
-        expect(
-            view.getByText('ALB-CRN-050 · 50T Tadano All-Terrain Crane'),
-        ).toBeTruthy();
-        expect(view.getByText('Assigned Operator: Alex Rivera')).toBeTruthy();
-
-        // Verify header accessibility role
-        const titleHeader = view.getByRole('header');
-        expect(titleHeader).toBeTruthy();
-
-        // Verify back button interaction and accessibility
-        const backBtn = view.getByTestId('custom-back-btn');
-        expect(backBtn.props.accessibilityLabel).toBe('Back to launcher');
-        expect(backBtn.props.accessibilityHint).toBe('Return to dashboard');
-        fireEvent.press(backBtn);
-        expect(onBack).toHaveBeenCalledTimes(1);
-    });
-
-    it('renders cleanly without onBack button when onBack is omitted', async () => {
-        const view = await render(
-            <TileScreenHeader
-                category="Permits & Certs"
-                title="Documents & Permits"
-            />,
-        );
-
-        expect(view.getByText('Permits & Certs')).toBeTruthy();
-        expect(view.getByText('Documents & Permits')).toBeTruthy();
-        expect(view.queryByTestId('tile-header-back-btn')).toBeNull();
-    });
-
-    it('renders rightElement slot cleanly alongside titleBlock', async () => {
-        const view = await render(
-            <TileScreenHeader
-                category="Hours of Service"
-                rightElement={
-                    <View testID="duty-badge-pill">
-                        <Text>OPR</Text>
-                    </View>
-                }
-                subtitle="Operator: Dev Operator"
-                title="Duty Status & Shift Management"
-            />,
-        );
-
-        expect(view.getByText('Duty Status & Shift Management')).toBeTruthy();
-        expect(view.getByTestId('duty-badge-pill')).toBeTruthy();
-        expect(view.getByText('OPR')).toBeTruthy();
-    });
-
-    it('renders custom ReactNode subtitle when passed', async () => {
-        const view = await render(
-            <TileScreenHeader
-                category="Vehicle Inspection"
-                subtitle={
-                    <View testID="custom-sub-node">
-                        <Text>Custom Checklist Subtitle</Text>
-                    </View>
-                }
-                title="Create DVIR"
-            />,
-        );
-
-        expect(view.getByTestId('custom-sub-node')).toBeTruthy();
-        expect(view.getByText('Custom Checklist Subtitle')).toBeTruthy();
-    });
-
-    it('renders properly in dark HUD theme with custom testIDs', async () => {
-        const view = await render(
-            <ThemeProvider initialMode="dark_hud">
+            <ThemeProvider initialMode="light">
                 <TileScreenHeader
-                    backTestID="dark-back-btn"
-                    category="Equipment Rental"
-                    onBack={jest.fn()}
-                    subtitle="Reservation #REN-9921"
-                    testID="custom-header-id"
-                    title="Rental Handover"
-                    titleTestID="custom-title-id"
+                    backAccessibilityHint="Return to dashboard"
+                    backAccessibilityLabel="Back to launcher"
+                    category="Vehicle Maintenance"
+                    onBack={onBack}
+                    title="Vehicle inspection"
+                    titleTestID="header-title"
                 />
             </ThemeProvider>,
         );
 
-        const headerRoot = view.getByTestId('custom-header-id');
-        expect(headerRoot).toBeTruthy();
-        expect(view.getByText('Equipment Rental')).toBeTruthy();
-        expect(view.getByTestId('custom-title-id')).toBeTruthy();
-        expect(view.getByText('Rental Handover')).toBeTruthy();
-        expect(view.getByText('Reservation #REN-9921')).toBeTruthy();
-        expect(view.getByTestId('dark-back-btn')).toBeTruthy();
+        expect(flat(view.getByTestId('tile-screen-app-bar')).minHeight).toBe(
+            56,
+        );
+        expect(view.getByTestId('header-title').props.numberOfLines).toBe(1);
+        expect(view.getByText('Vehicle inspection')).toBeTruthy();
+        // The old uppercase eyebrow is gone; the title says where you are.
+        expect(view.queryByText('Vehicle Maintenance')).toBeNull();
+
+        const back = view.getByTestId('tile-header-back-btn');
+        expect(back.props.accessibilityLabel).toBe('Back to launcher');
+        expect(back.props.accessibilityHint).toBe('Return to dashboard');
+        await fireEvent.press(back);
+        expect(onBack).toHaveBeenCalledTimes(1);
     });
 
-    it('applies custom style prop and default accessibility labels to back button', async () => {
-        const onBack = jest.fn();
+    it('names the unit and job in a context strip under the bar', async () => {
         const view = await render(
-            <TileScreenHeader
-                onBack={onBack}
-                style={{ marginTop: 20 }}
-                subtitle="Inspection Checklist"
-                subtitleNumberOfLines={3}
-                title="Vehicle Check"
-            />,
+            <ThemeProvider initialMode="light">
+                <TileScreenHeader
+                    context="CRN-2504 · DSP-2026-0104"
+                    title="Vehicle inspection"
+                />
+            </ThemeProvider>,
+        );
+        const strip = view.getByTestId('tile-screen-context');
+
+        expect(
+            within(strip).getByText('CRN-2504 · DSP-2026-0104'),
+        ).toBeTruthy();
+        expect(flat(strip).backgroundColor).toBe(
+            lightThemeColors.surfaceHighlight,
+        );
+        // With no sync state shared, there is no chip.
+        expect(view.queryByTestId('sync-chip')).toBeNull();
+    });
+
+    it('falls back to the subtitle, text or node, for the strip', async () => {
+        const text = await render(
+            <ThemeProvider initialMode="light">
+                <TileScreenHeader
+                    subtitle="CRN-2504 · Alex"
+                    title="Documents"
+                />
+            </ThemeProvider>,
+        );
+        expect(
+            within(text.getByTestId('tile-screen-context')).getByText(
+                'CRN-2504 · Alex',
+            ),
+        ).toBeTruthy();
+
+        const node = await render(
+            <ThemeProvider initialMode="light">
+                <TileScreenHeader
+                    subtitle={<Text testID="custom-sub-node">Custom</Text>}
+                    title="Machine profile"
+                />
+            </ThemeProvider>,
+        );
+        expect(node.getByTestId('custom-sub-node')).toBeTruthy();
+    });
+
+    it('shows the shared sync chip, which opens Saved actions', async () => {
+        const onOpen = jest.fn();
+        const view = await render(
+            <ThemeProvider initialMode="dark_hud">
+                <SyncStatusProvider
+                    value={{
+                        label: 'Synced',
+                        message: 'Up to date',
+                        tone: 'online',
+                        onOpen,
+                    }}
+                >
+                    <TileScreenHeader
+                        context="CRN-2504 · 1 order"
+                        rightElement={<Text>Right</Text>}
+                        title="Dispatch orders"
+                    />
+                </SyncStatusProvider>
+            </ThemeProvider>,
         );
 
-        const defaultBackBtn = view.getByTestId('tile-header-back-btn');
-        expect(defaultBackBtn).toBeTruthy();
-        expect(defaultBackBtn.props.accessibilityLabel).toBe('Back');
-        expect(defaultBackBtn.props.accessibilityHint).toBe(
-            'Returns to previous screen',
-        );
-
-        const header = view.getByTestId('tile-screen-header');
-        expect(header).toBeTruthy();
-        expect(view.getByText('Vehicle Check')).toBeTruthy();
-        expect(view.getByText('Inspection Checklist')).toBeTruthy();
+        expect(view.getByText('Right')).toBeTruthy();
+        const chip = view.getByTestId('sync-chip');
+        expect(within(chip).getByText('Synced')).toBeTruthy();
+        expect(
+            flat(view.getByTestId('tile-screen-context')).backgroundColor,
+        ).toBe(darkHudThemeColors.surfaceHighlight);
+        await fireEvent.press(chip);
+        expect(onOpen).toHaveBeenCalledTimes(1);
     });
 });

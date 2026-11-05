@@ -20,37 +20,37 @@ export const DvirDefectNotice: React.FC<DvirDefectNoticeProps> = ({
 
     return (
         <View style={styles.noticeBox} testID="dvir-cross-reference-notice">
-            <View style={styles.noticeHeader}>
-                <Icon
-                    color={theme.warningOrangeText}
-                    name="alert-circle"
-                    size={16}
-                />
-                <Text style={styles.noticeTitle}>Equipment Defect Notice</Text>
+            <Icon color={theme.warningOrangeText} name="alert" size={20} />
+            <View style={styles.noticeText}>
+                <Text style={styles.noticeTitle}>
+                    A delay report is not a defect report
+                </Text>
+                <Text style={styles.noticeBody}>
+                    It tells dispatch why you are late. It does not replace a
+                    DVIR defect report and does not lock out the machine.
+                </Text>
+                {onOpenDvir ? (
+                    <Pressable
+                        accessibilityLabel="Open DVIR walkaround inspection"
+                        accessibilityRole="button"
+                        onPress={onOpenDvir}
+                        style={({ pressed }) => [
+                            styles.linkBtn,
+                            pressed && styles.pressed,
+                        ]}
+                        testID="go-to-dvir-btn"
+                    >
+                        <Icon
+                            color={theme.textPrimary}
+                            name="shield-check"
+                            size={20}
+                        />
+                        <Text style={styles.linkBtnText}>
+                            Open DVIR inspection
+                        </Text>
+                    </Pressable>
+                ) : null}
             </View>
-            <Text style={styles.noticeBody}>
-                Reporting a delay explains operational hold-up to dispatch. A
-                delay report does NOT replace a DVIR defect report and will not
-                trigger a safety lockout.
-            </Text>
-            {onOpenDvir ? (
-                <Pressable
-                    accessibilityLabel="Open DVIR walkaround inspection"
-                    accessibilityRole="button"
-                    onPress={onOpenDvir}
-                    style={styles.linkBtn}
-                    testID="go-to-dvir-btn"
-                >
-                    <Icon
-                        color={theme.textPrimary}
-                        name="shield-check"
-                        size={16}
-                    />
-                    <Text style={styles.linkBtnText}>
-                        Go to DVIR Pre/Post-Trip Inspection
-                    </Text>
-                </Pressable>
-            ) : null}
         </View>
     );
 };
@@ -58,45 +58,44 @@ export const DvirDefectNotice: React.FC<DvirDefectNoticeProps> = ({
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         noticeBox: {
+            alignItems: 'flex-start',
             backgroundColor: theme.warningOrangeLight,
             borderColor: theme.warningOrange,
-            borderRadius: 10,
+            borderRadius: 12,
             borderWidth: 1,
+            flexDirection: 'row',
+            gap: 12,
             marginTop: 12,
             padding: 12,
         },
-        noticeHeader: {
-            alignItems: 'center',
-            flexDirection: 'row',
-            gap: 6,
-            marginBottom: 4,
+        noticeText: {
+            flex: 1,
+            gap: 4,
         },
         noticeTitle: {
             color: theme.warningOrangeText,
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: '700',
         },
         noticeBody: {
             color: theme.textPrimary,
-            fontSize: 13,
-            lineHeight: 18,
+            fontSize: 14,
+            lineHeight: 20,
         },
+        // A text button: no fill of its own, still a 48dp target.
         linkBtn: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.borderStrong,
-            borderRadius: 10,
-            borderWidth: 1,
+            alignSelf: 'flex-start',
             flexDirection: 'row',
-            gap: 6,
-            justifyContent: 'center',
-            marginTop: 10,
+            gap: 8,
             minHeight: 48,
-            paddingHorizontal: 12,
         },
         linkBtnText: {
             color: theme.textPrimary,
             fontSize: 14,
             fontWeight: '700',
+        },
+        pressed: {
+            opacity: 0.7,
         },
     });

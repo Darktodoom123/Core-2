@@ -34,6 +34,9 @@ export interface ThemeColors {
     warningOrange: string;
     warningOrangeLight: string;
     warningOrangeText: string;
+    // Selected segment, chip or filter: a filled choice with a check.
+    selectionFill: string;
+    selectionText: string;
     // Duty category colors for HoS graphs and badges only (see mobile.md).
     dutyOnDuty: string;
     dutyDriving: string;
@@ -55,8 +58,9 @@ export const lightThemeColors: ThemeColors = {
     borderSubtle: '#F1F5F9',
     borderStrong: '#CBD5E1',
     textPrimary: '#0F172A',
-    textSecondary: '#64748B',
-    textMuted: '#64748B',
+    // #475569 keeps secondary text at 4.5:1+ on the canvas as well as on white.
+    textSecondary: '#475569',
+    textMuted: '#475569',
     textOnDark: '#FFFFFF',
     textInverse: '#FFFFFF',
     brandAmber: '#FFBF00',
@@ -73,6 +77,8 @@ export const lightThemeColors: ThemeColors = {
     warningOrange: '#EA580C',
     warningOrangeLight: '#FFF7ED',
     warningOrangeText: '#9A3412',
+    selectionFill: '#0F172A',
+    selectionText: '#FFFFFF',
     dutyOnDuty: '#134E4A',
     dutyDriving: '#2563EB',
     dutyStandby: '#6D28D9',
@@ -110,6 +116,8 @@ export const darkHudThemeColors: ThemeColors = {
     warningOrange: '#F97316',
     warningOrangeLight: '#7C2D12',
     warningOrangeText: '#FDBA74',
+    selectionFill: '#F8FAFC',
+    selectionText: '#0F172A',
     dutyOnDuty: '#67E8F9',
     dutyDriving: '#60A5FA',
     dutyStandby: '#A78BFA',

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import { useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type {
@@ -16,6 +16,7 @@ import {
 } from './job-card/job-card-actions';
 import { JobCardDetails } from './job-card/job-card-details';
 import { JobCardHeader } from './job-card/job-card-header';
+import { JobProgressStepper } from './job-card/job-progress-stepper';
 
 export { HoldToConfirmTransitButton } from './job-card/hold-to-confirm-button';
 export type { HoldToConfirmTransitButtonProps } from './job-card/hold-to-confirm-button';
@@ -46,6 +47,8 @@ export interface JobListItemCardProps {
         signatureData?: DigitalSignatureData,
     ) => void;
     onReportDelay?: (job: DispatchJob) => void;
+    /** The screen's bottom bar shows this job's next step instead. */
+    hidePrimaryAction?: boolean;
 }
 
 export const JobListItemCard: React.FC<JobListItemCardProps> = ({
@@ -60,6 +63,7 @@ export const JobListItemCard: React.FC<JobListItemCardProps> = ({
     onRejectAssignment,
     onTransitionStatus,
     onReportDelay,
+    hidePrimaryAction = false,
 }) => {
     const styles = useThemedStyles(createStyles);
     const [showCompletionSignature, setShowCompletionSignature] =
@@ -91,14 +95,33 @@ export const JobListItemCard: React.FC<JobListItemCardProps> = ({
                 onSelectJob={onSelectJob}
             />
 
+            {isPendingResponse ? null : (
+                <JobProgressStepper
+                    jobId={job.id}
+                    status={job.status?.value ?? 'scheduled'}
+                />
+            )}
+
             <JobCardDetails job={job} />
 
-            {isPendingResponse && !hideAssignmentActions ? (
-                <JobCardResponseActions
-                    job={job}
-                    onAcceptAssignment={onAcceptAssignment}
-                    onRejectAssignment={onRejectAssignment}
-                />
+            {/* A job waiting for a reply offers only the reply; when the
+                screen shows it elsewhere, the card offers nothing. */}
+            {isPendingResponse ? (
+                hideAssignmentActions ? (
+                    <Text
+                        style={styles.replyNote}
+                        testID={`job-reply-note-${job.id}`}
+                    >
+                        Accept to add this job to your schedule. If you decline,
+                        tell dispatch why so they can reassign it.
+                    </Text>
+                ) : (
+                    <JobCardResponseActions
+                        job={job}
+                        onAcceptAssignment={onAcceptAssignment}
+                        onRejectAssignment={onRejectAssignment}
+                    />
+                )
             ) : (
                 <JobCardProgressActions
                     job={job}
@@ -106,6 +129,7 @@ export const JobListItemCard: React.FC<JobListItemCardProps> = ({
                     onRequestCompletion={() => setShowCompletionSignature(true)}
                     onTransitionStatus={onTransitionStatus}
                     queuedDelayCommand={queuedDelayCommand}
+                    showPrimary={!hidePrimaryAction}
                 />
             )}
 
@@ -114,6 +138,7 @@ export const JobListItemCard: React.FC<JobListItemCardProps> = ({
                     clientName={job.client}
                     jobReference={job.reference}
                     onClose={() => setShowCompletionSignature(false)}
+                    allowNoClient
                     requireWorkSummary
                     onConfirmSignature={(sigData) => {
                         setShowCompletionSignature(false);
@@ -142,5 +167,11 @@ const createStyles = (theme: ThemeColors) =>
             marginBottom: 14,
             overflow: 'hidden',
             padding: 16,
+        },
+        replyNote: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            lineHeight: 19,
+            marginTop: 12,
         },
     });

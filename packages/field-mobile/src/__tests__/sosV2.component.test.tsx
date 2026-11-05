@@ -1,0 +1,204 @@
+import {
+    act,
+    cleanup,
+    fireEvent,
+    render,
+    within,
+} from '@testing-library/react-native/pure';
+import React from 'react';
+import { StyleSheet } from 'react-native';
+import { EmergencySosSheet } from '../components/sos/emergency-sos-sheet';
+import { lightThemeColors as theme } from '../theme/tokens';
+import type { DispatchJob, SosDeliveryState } from '../types/index';
+
+const job: DispatchJob = {
+    id: 104,
+    reference: 'DSP-2026-0104',
+    client: 'Mabini Steel Fabricators',
+    title: 'Steel truss installation',
+    site: 'Mabini Steel Yard',
+    priority: { value: 'routine', label: 'Routine' },
+    status: { value: 'working', label: 'Working' },
+    version: 1,
+    asset_assignments: [
+        {
+            id: 8,
+            operational_asset_id: 9,
+            asset_code: 'CRN-2504',
+            asset_name: 'Zoomlion 25T Truck Crane',
+            asset_kind: 'mobile_crane',
+        },
+    ],
+    capabilities: {
+        can_respond: false,
+        can_update_status: true,
+        can_share_location: true,
+    },
+};
+
+const sheet = (deliveryState: SosDeliveryState, isOnline = true) => (
+    <EmergencySosSheet
+        actions={[]}
+        deliveryState={deliveryState}
+        isOnline={isOnline}
+        jobs={[job]}
+        onActivate={jest.fn().mockResolvedValue(undefined)}
+        onClassify={jest.fn().mockResolvedValue(undefined)}
+        onClose={jest.fn()}
+        visible
+    />
+);
+
+const flat = (node: { props: { style?: unknown } }) => {
+    const raw = node.props.style;
+
+    return StyleSheet.flatten(
+        (typeof raw === 'function' ? raw({ pressed: false }) : raw) as never,
+    ) as Record<string, unknown>;
+};
+
+describe('Emergency SOS, UX v2', () => {
+    afterEach(async () => {
+        await cleanup();
+        jest.useRealTimers();
+    });
+
+    it('frame 68: says what the alert carries and who is told, before sending', async () => {
+        const view = await render(sheet('preparing'));
+
+        expect(view.getByText('Emergency SOS')).toBeTruthy();
+        expect(view.queryByText('EMERGENCY DISPATCH')).toBeNull();
+        expect(view.getByText('Sent with your alert')).toBeTruthy();
+        expect(view.getByText('Sends right away')).toBeTruthy();
+        expect(view.getByTestId('sos-pill-connection')).toHaveTextContent(
+            'Online',
+        );
+        expect(view.getByText('Job and unit')).toBeTruthy();
+        expect(view.getByText('DSP-2026-0104 · CRN-2504')).toBeTruthy();
+        expect(view.getByText('Who gets told')).toBeTruthy();
+        expect(view.getByText('Straight away')).toBeTruthy();
+        expect(
+            view.getByText(
+                'If no manager acknowledges in 3 min, your alert is marked for escalation.',
+            ),
+        ).toBeTruthy();
+        expect(
+            view.getByText(
+                'Alibaton never calls police, fire or ambulance. Call 911 yourself if you need them.',
+            ),
+        ).toBeTruthy();
+        expect(view.getByText('Optional · type, hazards, a note')).toBeTruthy();
+        // Details stay closed until asked for.
+        expect(view.queryByTestId('sos-details')).toBeNull();
+
+        const hold = within(view.getByTestId('activate-emergency-sos'));
+        expect(hold.getByText('Hold to send alert')).toBeTruthy();
+        expect(
+            hold.getByText('2 seconds · goes to operations managers'),
+        ).toBeTruthy();
+        expect(
+            flat(view.getByTestId('activate-emergency-sos')).backgroundColor,
+        ).toBe(theme.hazardRed);
+        expect(
+            view.getByText(
+                "A quick tap won't send. You can cancel for 5 s after it goes.",
+            ),
+        ).toBeTruthy();
+    });
+
+    it('frame 45: counts down while held, and summarises details once added', async () => {
+        jest.useFakeTimers();
+        const view = await render(sheet('preparing'));
+
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
+        await act(async () => {
+            fireEvent.press(
+                view.getByTestId('sos-category-critical_asset_malfunction'),
+            );
+        });
+        const row = within(view.getByTestId('sos-add-details'));
+        expect(row.getByText('Details added')).toBeTruthy();
+        expect(row.getByText('Equipment failure')).toBeTruthy();
+
+        await act(async () => {
+            fireEvent(view.getByTestId('activate-emergency-sos'), 'pressIn');
+        });
+        await act(async () => {
+            jest.advanceTimersByTime(1_100);
+        });
+        expect(view.getByText('Keep holding…')).toBeTruthy();
+        expect(view.getByText('Sending in 1 s · let go to stop')).toBeTruthy();
+
+        await act(async () => {
+            fireEvent(view.getByTestId('activate-emergency-sos'), 'pressOut');
+        });
+        jest.clearAllTimers();
+    });
+
+    it('frame 13: a red band, what happens next, your alert and Call 911 pinned below', async () => {
+        const view = await render(sheet('delivered'));
+
+        expect(
+            flat(view.getByTestId('sos-delivery-status')).backgroundColor,
+        ).toBe(theme.hazardRed);
+        expect(view.getByText('Emergency alert active')).toBeTruthy();
+        expect(view.getByText('What happens next')).toBeTruthy();
+        expect(view.getByText('Have your alert · no reply yet')).toBeTruthy();
+        expect(view.getByText('Your alert')).toBeTruthy();
+        expect(view.getByText('Sent as an update')).toBeTruthy();
+        expect(
+            view.getByText(
+                'Opens your phone app. Alibaton never calls for you.',
+            ),
+        ).toBeTruthy();
+    });
+
+    it('frame 47: once a manager responds, the call button steps back to neutral', async () => {
+        const view = await render(sheet('acknowledged'));
+
+        expect(
+            flat(view.getByTestId('sos-delivery-status')).backgroundColor,
+        ).toBe(theme.successEmeraldText);
+        expect(view.getByText('Sent to them as an update')).toBeTruthy();
+        expect(flat(view.getByLabelText('Call 911')).backgroundColor).toBe(
+            theme.surface,
+        );
+    });
+
+    it('frame 49: a retrying alert says it is saved here and when escalation starts', async () => {
+        const view = await render(sheet('retrying', false));
+
+        expect(view.getByText('Saved on this phone')).toBeTruthy();
+        expect(
+            view.getByText('Sends by itself when signal returns'),
+        ).toBeTruthy();
+        expect(view.getByText('See it once it arrives')).toBeTruthy();
+        expect(
+            view.getByText(
+                'After it reaches the server: if no manager acknowledges in 3 min, it is marked for escalation.',
+            ),
+        ).toBeTruthy();
+        expect(view.getByText('Sent with the alert')).toBeTruthy();
+    });
+
+    it('frames 75-77: offline, unconfirmed and resolved read in sentence case', async () => {
+        const offline = await render(sheet('not_delivered_offline', false));
+        expect(offline.getByText('Alert saved on this phone')).toBeTruthy();
+        await cleanup();
+
+        const expired = await render(sheet('expired'));
+        expect(expired.getByText('Alert could not be confirmed')).toBeTruthy();
+        expect(expired.queryByText('What happens next')).toBeNull();
+    });
+
+    it('frame 77: a resolved alert ends with a gold Done', async () => {
+        const resolved = await render(sheet('resolved'));
+
+        expect(resolved.getByText('Incident resolved')).toBeTruthy();
+        expect(flat(resolved.getByTestId('sos-done-btn')).backgroundColor).toBe(
+            theme.brandAmber,
+        );
+    });
+});

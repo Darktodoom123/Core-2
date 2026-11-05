@@ -28,6 +28,8 @@ import {
     activeJobs,
     currentJobFor,
 } from '../components/cards/job-card/job-lifecycle';
+import { SyncStatusProvider } from '../components/layout/sync-status-context';
+import type { SyncStatusValue } from '../components/layout/sync-status-context';
 import { colors, sharedStyles } from '../components/nativeStyles';
 import { OutboxStatusSheet } from '../components/sheets/OutboxStatusSheet';
 import { buildReplacementRequest } from '../components/sheets/replacement-request/replacement-request';
@@ -42,6 +44,7 @@ import { useLastServerView } from '../hooks/useLastServerView';
 import type { LastServerViewStores } from '../hooks/useLastServerView';
 import { useResumeTracking } from '../hooks/useResumeTracking';
 import { useServerPostTrip } from '../hooks/useServerPostTrip';
+import { useSosCancel } from '../hooks/useSosCancel';
 import { useTrackingPause } from '../hooks/useTrackingPause';
 import { useUnitLink } from '../hooks/useUnitLink';
 import {
@@ -55,6 +58,7 @@ import { walletAssets } from '../screens/documents/document-catalog';
 import { DocumentsWalletScreen } from '../screens/DocumentsWalletScreen';
 import { DvirScreen } from '../screens/DvirScreen';
 import { FuelScreen } from '../screens/FuelScreen';
+import { HOS_CERTIFICATION_STATEMENT } from '../screens/hos/hos-constants';
 import {
     planDutyCommand,
     queuedHosCommands,
@@ -79,7 +83,9 @@ import {
     CommandOutboxManager,
     createCommandId,
 } from '../services/commandOutbox';
+import { jobReportPayload } from '../services/jobReportPayload';
 import { LocationSharingService } from '../services/locationService';
+import type { TapNotice } from '../services/notification-tap-notice';
 import {
     checkNotificationPermissions,
     clearNotificationTokenCache,
@@ -93,6 +99,7 @@ import {
     revokeDevicePushToken,
     setupNotificationListeners,
 } from '../services/notificationService';
+import { projectOutbox } from '../services/outboxProjection';
 import {
     configurePlaceLookup,
     placeLabel,
@@ -576,6 +583,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
     // Finished jobs are history: they never drive tracking, the unit or the site.
     const liveJobs = useMemo(() => activeJobs(jobs), [jobs]);
     const [jobsError, setJobsError] = useState<string | null>(null);
+    const [tapNotice, setTapNotice] = useState<TapNotice | null>(null);
     const [outboxCommands, setOutboxCommands] = useState<OutboxCommand[]>([]);
     const [isLoadingJobs, setIsLoadingJobs] = useState(false);
     const [isOnline, setIsOnline] = useState<boolean | null>(null);
@@ -1201,6 +1209,12 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                 return;
             }
 
+            const reference =
+                typeof data.reference === 'string'
+                    ? data.reference
+                    : `JOB-${targetJobId}`;
+            const jobTitle = typeof data.title === 'string' ? data.title : null;
+
             // Handle cancellation or release notification taps
             if (
                 event === 'dispatch.cancelled' ||
@@ -1210,15 +1224,16 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                     void fetchJobs();
                 }
 
-                const ref =
-                    typeof data.reference === 'string'
-                        ? data.reference
-                        : `JOB-${targetJobId}`;
-                setJobsError(
-                    event === 'dispatch.cancelled'
-                        ? `Dispatch job ${ref} was cancelled.`
-                        : `You have been released from dispatch job ${ref}.`,
-                );
+                setActiveAppView('main');
+                setTapNotice({
+                    kind:
+                        event === 'dispatch.cancelled'
+                            ? 'cancelled'
+                            : 'reassigned',
+                    jobId: targetJobId,
+                    reference,
+                    title: jobTitle,
+                });
 
                 return;
             }
@@ -1233,12 +1248,17 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                 );
 
                 if (isAssigned) {
+                    setTapNotice(null);
                     setSelectedJobId(targetJobId);
                     setActiveAppView('dispatch');
                 } else {
-                    setJobsError(
-                        'You are no longer assigned to this dispatch job or it has been cancelled.',
-                    );
+                    setActiveAppView('main');
+                    setTapNotice({
+                        kind: 'reassigned',
+                        jobId: targetJobId,
+                        reference,
+                        title: jobTitle,
+                    });
                 }
             } catch {
                 // Fallback to currently loaded jobs if offline or network failure
@@ -1251,9 +1271,17 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                         setSelectedJobId(targetJobId);
                         setActiveAppView('dispatch');
                     } else {
-                        setJobsError(
-                            'Unable to open dispatch job. Check connection or verify your assignment.',
-                        );
+                        setActiveAppView('main');
+                        setTapNotice({
+                            kind: 'offline',
+                            jobId: targetJobId,
+                            reference,
+                            title: jobTitle,
+                            onRetry: () => {
+                                setTapNotice(null);
+                                void handleNotificationNavigation(data);
+                            },
+                        });
                     }
 
                     return currentJobs;
@@ -1535,6 +1563,14 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         ],
     );
 
+    const handleCancelSos = useSosCancel({
+        apiClient,
+        commandOutbox,
+        activeIncident: activeSosIncident,
+        onIncident: setActiveSosIncident,
+        onError: handleRequestFailure,
+    });
+
     const handleClassifySos = useCallback(
         async (category: SosIncidentCategory, note?: string) => {
             if (!activeSosIncident) {
@@ -1798,8 +1834,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                     await commandOutbox.enqueueCertifyHosShift({
                         operational_asset_id: operationalAssetId,
                         dispatch_job_id: dispatchJobId,
-                        certification_statement:
-                            'I certify that these duty status entries and hours of service are true, complete, and accurate for this shift.',
+                        certification_statement: HOS_CERTIFICATION_STATEMENT,
                         occurred_at: occurredAt,
                         ...locationPayload,
                         remarks,
@@ -2012,17 +2047,10 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
 
             try {
                 if (nextStatus === 'completed' && signatureData) {
-                    await commandOutbox.enqueueSubmitJobReport(jobId, {
-                        dispatch_job_id: jobId,
-                        recorded_at: new Date().toISOString(),
-                        // The operator's own summary; the sign-off requires it.
-                        work_summary: signatureData.workSummary ?? '',
-                        ending_meter_value: signatureData.endingMeterValue,
-                        meter_type: signatureData.meterType,
-                        signer_name: signatureData.signerName,
-                        signer_role: signatureData.signerRole,
-                        signed_at: signatureData.signedAt,
-                    });
+                    await commandOutbox.enqueueSubmitJobReport(
+                        jobId,
+                        jobReportPayload(jobId, signatureData),
+                    );
                 }
 
                 await commandOutbox.enqueueTransitionStatus(
@@ -2605,6 +2633,24 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         setSosSheetOpen(true);
     }, []);
 
+    // Every tool screen's header shows this sync chip and opens Saved actions.
+    const toolSyncStatus = useMemo<SyncStatusValue>(() => {
+        const pill = projectOutbox(
+            outboxCommands,
+            isOnline,
+            status === 'authenticated',
+            undefined,
+            commandOutbox.getLastSuccessfulSyncAt(),
+        ).headerPill;
+
+        return {
+            label: pill.label,
+            message: pill.message,
+            tone: pill.tone,
+            onOpen: () => setProfileOutboxSheetOpen(true),
+        };
+    }, [commandOutbox, isOnline, outboxCommands, status]);
+
     if (isInitializing) {
         return (
             <SafeAreaView style={styles.fullScreen}>
@@ -2619,9 +2665,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                     style={styles.loadingState}
                 >
                     <ActivityIndicator color={colors.amber} size="large" />
-                    <Text style={styles.loadingText}>
-                        Initializing Core 2 Field Mobile…
-                    </Text>
+                    <Text style={styles.loadingText}>Starting Alibaton…</Text>
                 </View>
             </SafeAreaView>
         );
@@ -2765,462 +2809,518 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                         isCompact ? 'compact-app-shell' : 'expanded-app-shell'
                     }
                 >
-                    <View
-                        style={[
-                            styles.mainContent,
-                            !isCompact && styles.mainContentExpanded,
-                        ]}
-                    >
-                        {selectedJobId !== null &&
-                        jobsError &&
-                        isOnline !== false &&
-                        !isFetchError(jobsError) ? (
-                            <View
-                                accessible
-                                accessibilityLiveRegion="assertive"
-                                accessibilityRole="alert"
-                                style={styles.commandError}
-                                testID="command-error-alert"
-                            >
-                                <Text style={styles.commandErrorText}>
-                                    {jobsError}
-                                </Text>
-                            </View>
-                        ) : null}
-                        {activeAppView === 'hos' ? (
-                            <HosScreen
-                                activeJobId={currentJob?.id}
-                                apiClient={apiClient}
-                                // Only a machine the operator has linked to.
-                                linkedAssetCode={unitLink?.assetCode ?? null}
-                                linkedAssetType={
-                                    unitLink
-                                        ? resolveDesignatedEquipmentType({
-                                              assetCode: unitLink.assetCode,
-                                              assetKind:
-                                                  linkedAsset?.asset_kind,
-                                              assetName:
-                                                  linkedAsset?.asset_name,
-                                          })
-                                        : null
-                                }
-                                onBack={() => setActiveAppView('main')}
-                                onEndShift={() => {
-                                    handleToggleShift();
-                                    setLocationSharingActive(false);
-                                }}
-                                onReleaseUnit={releaseUnit}
-                                onStartPostTrip={() => {
-                                    // Inspect the linked unit, not whichever
-                                    // job home happens to show.
-                                    if (linkedJob && linkedAsset) {
-                                        setSelectedJobId(linkedJob.id);
-                                        setSelectedAssetId(
-                                            linkedAsset.operational_asset_id,
-                                        );
-                                    }
-
-                                    setDvirInitialMode('post_trip');
-                                    setDvirReturnView('hos');
-                                    setActiveAppView('dvir');
-                                }}
-                                postTripDone={postTripDone}
-                                onToggleShift={handleToggleShift}
-                                onUpdateDutyStatus={handleChangeDutyStatus}
-                                operatorName={resolvedOperatorName}
-                                dutySync={hosSyncSummary(outboxCommands)}
-                                onDiscardDutyChange={handleDiscardDutyChange}
-                                onRetryDutyChange={handleRetryDutyChange}
-                                pendingDutyState={pendingHosState}
-                                timelineHistory={timelineHistory}
-                                shiftInfo={shiftInfo}
-                            />
-                        ) : activeAppView === 'dvir' ? (
-                            <DvirScreen
-                                activeJobReference={resolvedJobReference}
-                                dispatchJobId={currentJob?.id}
-                                apiClient={apiClient}
-                                assetAssignments={currentJob?.asset_assignments}
-                                // Never a display placeholder: an unknown unit
-                                // shows the DVIR's no-equipment state instead.
-                                assetCode={walletAssetCode}
-                                assetKind={currentAsset?.asset_kind}
-                                assetName={currentAsset?.asset_name ?? ''}
-                                commandOutbox={commandOutbox}
-                                initialMode={dvirInitialMode}
-                                inspectorName={resolvedOperatorName}
-                                returnLabel={
-                                    dvirReturnView === 'hos'
-                                        ? 'Hours of Service'
-                                        : 'home'
-                                }
-                                onBack={() => {
-                                    setActiveAppView(dvirReturnView);
-                                    setDvirReturnView('main');
-                                }}
-                                onSaveInspectionRecord={(record) => {
-                                    if (record.type === 'post_trip') {
-                                        setPostTripDoneFor(record.assetCode);
-                                    }
-                                }}
-                                onDefectLockout={() => {
-                                    stopTracking();
-                                    handleChangeDutyStatus(
-                                        'standby',
-                                        'inspection_hold',
-                                        'Pre-trip DVIR defect lockout',
-                                    );
-                                    setDvirStatus('defect');
-                                    unlinkUnit();
-                                }}
-                                onPreTripPassed={() => {
-                                    setDvirStatus('cleared');
-                                }}
-                                onPreTripPending={() => {
-                                    setDvirStatus('pending');
-                                }}
-                                onSelectAsset={(id) => setSelectedAssetId(id)}
-                                canRequestReplacement={Boolean(currentJob)}
-                                onRequestReplacement={handleRequestReplacement}
-                                onSwitchToStandby={() => {
-                                    handleChangeDutyStatus(
-                                        'standby',
-                                        'inspection_hold',
-                                        'Pre-trip DVIR defect lockout',
-                                    );
-                                    setActiveAppView('main');
-                                }}
-                                operationalAssetId={selectedAssetId}
-                                selectedAssetId={selectedAssetId}
-                            />
-                        ) : activeAppView === 'documents' ? (
-                            <DocumentsWalletScreen
-                                assetCode={documentAssets[0]?.assetCode}
-                                assignedAssets={documentAssets}
-                                onBack={() => setActiveAppView('main')}
-                                operatorName={resolvedOperatorName}
-                            />
-                        ) : activeAppView === 'fuel' && user ? (
-                            <FuelScreen
-                                key={user.id}
-                                actorId={user.id}
-                                apiClient={apiClient}
-                                isOnline={isOnline}
-                                commandOutbox={commandOutbox}
-                                isOutboxReady={isOutboxReady}
-                                syncQueue={() => syncQueue(false)}
-                                initialRequestId={fuelFocusRequestId}
-                                onBack={() => {
-                                    setFuelFocusRequestId(null);
-                                    setActiveAppView('main');
-                                }}
-                            />
-                        ) : activeAppView === 'inspection' ? (
-                            <MachineProfileScreen
-                                assets={
-                                    activeJob?.asset_assignments ??
-                                    (currentAsset ? [currentAsset] : [])
-                                }
-                                dvirStatus={dvirStatus}
-                                onBack={() => setActiveAppView('main')}
-                                onOpenDocuments={() =>
-                                    setActiveAppView('documents')
-                                }
-                                onOpenDvir={() => {
-                                    setDvirInitialMode('pre_trip');
-                                    setActiveAppView('dvir');
-                                }}
-                                onSelectAsset={(id) => setSelectedAssetId(id)}
-                                selectedAssetId={selectedAssetId}
-                            />
-                        ) : activeAppView === 'rental' ? (
-                            <RentalHandoverScreen
-                                assignedAssets={activeJob?.asset_assignments}
-                                actorId={user?.id}
-                                assetCode={
-                                    currentAsset?.asset_code ||
-                                    resolvedAssetCode
-                                }
-                                assetId={currentAsset?.operational_asset_id}
-                                assetName={
-                                    currentAsset?.asset_name ||
-                                    resolvedAssetName
-                                }
-                                clientName={
-                                    activeJob?.client || resolvedClientName
-                                }
-                                jobId={activeJob?.id}
-                                onBack={() => setActiveAppView('main')}
-                                onCompleteCheckout={handleRentalCheckout}
-                                onCompleteReturn={handleRentalReturn}
-                                reservationId={
-                                    activeJob?.source?.type ===
-                                    'rental_reservation'
-                                        ? activeJob.source.id
-                                        : undefined
-                                }
-                                reservationReference={
-                                    activeJob?.source?.reference ||
-                                    activeJob?.reference ||
-                                    resolvedJobReference
-                                }
-                            />
-                        ) : activeAppView === 'dispatch' ? (
-                            <DispatchOrdersScreen
-                                apiClient={apiClient}
-                                conflictedCommands={outboxCommands?.filter(
-                                    (command) => command.state === 'conflict',
-                                )}
-                                jobs={jobs}
-                                onAcceptAssignment={handleAcceptAssignment}
-                                onAcceptServerState={handleAcceptServerState}
-                                onBack={() => setActiveAppView('main')}
-                                onOpenDvir={() => {
-                                    setDvirInitialMode('pre_trip');
-                                    setActiveAppView('dvir');
-                                }}
-                                onRejectAssignment={handleRejectAssignment}
-                                onRetryNewVersion={handleRetryNewVersion}
-                                onSelectJob={handleSelectJob}
-                                onSubmitDelay={handleReportDelay}
-                                onTransitionStatus={handleTransitionStatus}
-                                outboxCommands={outboxCommands}
-                            />
-                        ) : activeAppView === 'profile' ? (
-                            <>
-                                <ProfileScreen
+                    <SyncStatusProvider value={toolSyncStatus}>
+                        <View
+                            style={[
+                                styles.mainContent,
+                                !isCompact && styles.mainContentExpanded,
+                            ]}
+                        >
+                            {selectedJobId !== null &&
+                            jobsError &&
+                            isOnline !== false &&
+                            !isFetchError(jobsError) ? (
+                                <View
+                                    accessible
+                                    accessibilityLiveRegion="assertive"
+                                    accessibilityRole="alert"
+                                    style={styles.commandError}
+                                    testID="command-error-alert"
+                                >
+                                    <Text style={styles.commandErrorText}>
+                                        {jobsError}
+                                    </Text>
+                                </View>
+                            ) : null}
+                            {activeAppView === 'hos' ? (
+                                <HosScreen
+                                    activeJobId={currentJob?.id}
                                     apiClient={apiClient}
-                                    // The unit the operator is linked to, if any.
-                                    assignedAssetLabel={
-                                        linkedAssetCode
-                                            ? [
-                                                  linkedAssetCode,
-                                                  linkedAsset?.asset_name,
-                                              ]
-                                                  .filter(Boolean)
-                                                  .join(' · ')
+                                    // Only a machine the operator has linked to.
+                                    linkedAssetCode={
+                                        unitLink?.assetCode ?? null
+                                    }
+                                    linkedAssetType={
+                                        unitLink
+                                            ? resolveDesignatedEquipmentType({
+                                                  assetCode: unitLink.assetCode,
+                                                  assetKind:
+                                                      linkedAsset?.asset_kind,
+                                                  assetName:
+                                                      linkedAsset?.asset_name,
+                                              })
                                             : null
                                     }
-                                    isOnline={isOnline}
                                     onBack={() => setActiveAppView('main')}
-                                    onLogout={() => void handleLogout()}
-                                    onOpenOutboxDetails={() =>
-                                        setProfileOutboxSheetOpen(true)
+                                    onEndShift={() => {
+                                        handleToggleShift();
+                                        setLocationSharingActive(false);
+                                    }}
+                                    onReleaseUnit={releaseUnit}
+                                    onStartPostTrip={() => {
+                                        // Inspect the linked unit, not whichever
+                                        // job home happens to show.
+                                        if (linkedJob && linkedAsset) {
+                                            setSelectedJobId(linkedJob.id);
+                                            setSelectedAssetId(
+                                                linkedAsset.operational_asset_id,
+                                            );
+                                        }
+
+                                        setDvirInitialMode('post_trip');
+                                        setDvirReturnView('hos');
+                                        setActiveAppView('dvir');
+                                    }}
+                                    postTripDone={postTripDone}
+                                    onToggleShift={handleToggleShift}
+                                    onUpdateDutyStatus={handleChangeDutyStatus}
+                                    operatorName={resolvedOperatorName}
+                                    dutySync={hosSyncSummary(outboxCommands)}
+                                    onDiscardDutyChange={
+                                        handleDiscardDutyChange
                                     }
-                                    onRequestPushPermissions={
-                                        handleRequestPushPermissions
-                                    }
-                                    onSyncNow={() => void syncQueue()}
-                                    outboxCommands={outboxCommands}
-                                    pushNotificationsEnabled={
-                                        pushNotificationsEnabled
-                                    }
-                                    queuedCount={outboxCommands?.length ?? 0}
-                                    userName={user?.name}
-                                    userRole={user?.role}
-                                    isAuthenticated={status === 'authenticated'}
-                                    lastSuccessfulSyncAt={commandOutbox.getLastSuccessfulSyncAt()}
+                                    onRetryDutyChange={handleRetryDutyChange}
+                                    pendingDutyState={pendingHosState}
+                                    timelineHistory={timelineHistory}
+                                    shiftInfo={shiftInfo}
                                 />
-                                <OutboxStatusSheet
-                                    commands={outboxCommands}
-                                    isAuthenticated={status === 'authenticated'}
-                                    isOnline={isOnline}
-                                    lastSuccessfulSyncAt={commandOutbox.getLastSuccessfulSyncAt()}
-                                    onAcceptServerState={
-                                        handleAcceptServerState
-                                    }
-                                    onClose={() =>
-                                        setProfileOutboxSheetOpen(false)
-                                    }
-                                    onDiscardCommand={handleDiscardCommand}
-                                    onRetryCommand={handleRetryCommand}
-                                    onRetryNewVersion={handleRetryNewVersion}
-                                    onSignIn={() => void handleLogout()}
-                                    onSyncNow={() => void syncQueue()}
-                                    userName={user?.name}
-                                    userRole={user?.role}
-                                    visible={profileOutboxSheetOpen}
-                                />
-                            </>
-                        ) : (
-                            <View style={{ flex: 1 }}>
-                                {sosResponderNotice && (
-                                    <View
-                                        testID="sos-responder-notice-banner"
-                                        style={{
-                                            backgroundColor: '#FEF2F2',
-                                            borderColor: '#DC2626',
-                                            borderWidth: 1,
-                                            borderRadius: 8,
-                                            padding: 12,
-                                            marginHorizontal: 16,
-                                            marginTop: 8,
-                                            marginBottom: 4,
-                                        }}
-                                    >
-                                        <Text
-                                            style={{
-                                                fontWeight: 'bold',
-                                                color: '#B91C1C',
-                                                fontSize: 14,
-                                            }}
-                                        >
-                                            EMERGENCY SOS ALERT
-                                        </Text>
-                                        <Text
-                                            style={{
-                                                color: '#7F1D1D',
-                                                marginTop: 4,
-                                                fontSize: 13,
-                                            }}
-                                        >
-                                            Active incident reported by{' '}
-                                            {sosResponderNotice.reporterName} (
-                                            {sosResponderNotice.category}).
-                                            {sosResponderNotice.dispatchReference
-                                                ? ` Dispatch: ${sosResponderNotice.dispatchReference}.`
-                                                : ''}
-                                        </Text>
-                                        <Text
-                                            style={{
-                                                color: '#991B1B',
-                                                marginTop: 4,
-                                                fontSize: 12,
-                                                fontStyle: 'italic',
-                                            }}
-                                        >
-                                            Please use the Central Web Safety
-                                            Operations Desk
-                                            (/operations/sos-incidents) to
-                                            triage, acknowledge, and resolve
-                                            this emergency.
-                                        </Text>
-                                        <Pressable
-                                            testID="dismiss-sos-responder-notice"
-                                            onPress={() =>
-                                                setSosResponderNotice(null)
-                                            }
-                                            style={{
-                                                alignSelf: 'flex-end',
-                                                marginTop: 8,
-                                                paddingHorizontal: 10,
-                                                paddingVertical: 5,
-                                                backgroundColor: '#DC2626',
-                                                borderRadius: 4,
-                                            }}
-                                        >
-                                            <Text
-                                                style={{
-                                                    color: '#FFFFFF',
-                                                    fontSize: 12,
-                                                    fontWeight: '600',
-                                                }}
-                                            >
-                                                Dismiss Notice
-                                            </Text>
-                                        </Pressable>
-                                    </View>
-                                )}
-                                <AssignedJobsListScreen
+                            ) : activeAppView === 'dvir' ? (
+                                <DvirScreen
+                                    activeJobReference={resolvedJobReference}
+                                    dispatchJobId={currentJob?.id}
                                     apiClient={apiClient}
-                                    lastServerViewAt={
-                                        isOnline === true
-                                            ? null
-                                            : lastServerViewAt
+                                    assetAssignments={
+                                        currentJob?.asset_assignments
                                     }
-                                    onSosHoldComplete={handleGlobalSosHold}
-                                    sosDisabled={isSosActivating}
-                                    error={jobsError}
-                                    isLoading={isLoadingJobs}
-                                    isOnline={isOnline}
-                                    jobs={jobs}
-                                    isUnitLinked={
-                                        unitLink?.assetCode ===
-                                            resolvedAssetCode &&
-                                        resolvedAssetCode !== ''
+                                    // Never a display placeholder: an unknown unit
+                                    // shows the DVIR's no-equipment state instead.
+                                    assetCode={walletAssetCode}
+                                    assetKind={currentAsset?.asset_kind}
+                                    assetName={currentAsset?.asset_name ?? ''}
+                                    commandOutbox={commandOutbox}
+                                    initialMode={dvirInitialMode}
+                                    inspectorName={resolvedOperatorName}
+                                    returnLabel={
+                                        dvirReturnView === 'hos'
+                                            ? 'Hours of Service'
+                                            : 'home'
                                     }
-                                    onLinkUnit={(assetCode) =>
-                                        handleLinkUnit(
-                                            assetCode || resolvedAssetCode,
-                                        )
-                                    }
-                                    dvirStatus={dvirStatus}
-                                    preTripDefectLockout={
-                                        dvirStatus === 'defect'
+                                    onBack={() => {
+                                        setActiveAppView(dvirReturnView);
+                                        setDvirReturnView('main');
+                                    }}
+                                    onSaveInspectionRecord={(record) => {
+                                        if (record.type === 'post_trip') {
+                                            setPostTripDoneFor(
+                                                record.assetCode,
+                                            );
+                                        }
+                                    }}
+                                    onDefectLockout={() => {
+                                        stopTracking();
+                                        handleChangeDutyStatus(
+                                            'standby',
+                                            'inspection_hold',
+                                            'Pre-trip DVIR defect lockout',
+                                        );
+                                        setDvirStatus('defect');
+                                        unlinkUnit();
+                                    }}
+                                    onPreTripPassed={() => {
+                                        setDvirStatus('cleared');
+                                    }}
+                                    onPreTripPending={() => {
+                                        setDvirStatus('pending');
+                                    }}
+                                    onSelectAsset={(id) =>
+                                        setSelectedAssetId(id)
                                     }
                                     canRequestReplacement={Boolean(currentJob)}
                                     onRequestReplacement={
                                         handleRequestReplacement
                                     }
-                                    locationSharingActive={
-                                        locationSharingActive
+                                    onSwitchToStandby={() => {
+                                        handleChangeDutyStatus(
+                                            'standby',
+                                            'inspection_hold',
+                                            'Pre-trip DVIR defect lockout',
+                                        );
+                                        setActiveAppView('main');
+                                    }}
+                                    operationalAssetId={selectedAssetId}
+                                    selectedAssetId={selectedAssetId}
+                                />
+                            ) : activeAppView === 'documents' ? (
+                                <DocumentsWalletScreen
+                                    assetCode={documentAssets[0]?.assetCode}
+                                    assignedAssets={documentAssets}
+                                    onBack={() => setActiveAppView('main')}
+                                    operatorName={resolvedOperatorName}
+                                />
+                            ) : activeAppView === 'fuel' && user ? (
+                                <FuelScreen
+                                    key={user.id}
+                                    actorId={user.id}
+                                    context={[user.name, linkedAssetCode]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                    apiClient={apiClient}
+                                    isOnline={isOnline}
+                                    commandOutbox={commandOutbox}
+                                    isOutboxReady={isOutboxReady}
+                                    syncQueue={() => syncQueue(false)}
+                                    initialRequestId={fuelFocusRequestId}
+                                    onBack={() => {
+                                        setFuelFocusRequestId(null);
+                                        setActiveAppView('main');
+                                    }}
+                                />
+                            ) : activeAppView === 'inspection' ? (
+                                <MachineProfileScreen
+                                    assets={
+                                        activeJob?.asset_assignments ??
+                                        (currentAsset ? [currentAsset] : [])
                                     }
-                                    locationTrackingError={
-                                        locationTrackingError
-                                    }
-                                    onChangeDutyStatus={handleChangeDutyStatus}
-                                    onDiscardCommand={handleDiscardCommand}
-                                    onLogout={() => void handleLogout()}
+                                    dvirStatus={dvirStatus}
+                                    onBack={() => setActiveAppView('main')}
                                     onOpenDocuments={() =>
                                         setActiveAppView('documents')
                                     }
-                                    onOpenDvir={(mode) => {
-                                        setDvirInitialMode(mode || 'pre_trip');
+                                    onOpenDvir={() => {
+                                        setDvirInitialMode('pre_trip');
                                         setActiveAppView('dvir');
                                     }}
-                                    onOpenForms={() =>
-                                        setActiveAppView('dispatch')
+                                    onSelectAsset={(id) =>
+                                        setSelectedAssetId(id)
                                     }
-                                    onOpenHos={() => setActiveAppView('hos')}
-                                    onOpenRental={() =>
-                                        setActiveAppView('rental')
+                                    selectedAssetId={selectedAssetId}
+                                />
+                            ) : activeAppView === 'rental' ? (
+                                <RentalHandoverScreen
+                                    assignedAssets={
+                                        activeJob?.asset_assignments
                                     }
-                                    onOpenVehicle={() =>
-                                        setActiveAppView('inspection')
+                                    actorId={user?.id}
+                                    assetCode={
+                                        currentAsset?.asset_code ||
+                                        resolvedAssetCode
                                     }
-                                    onOpenFuel={() => setActiveAppView('fuel')}
-                                    onOpenProfile={() =>
-                                        setActiveAppView('profile')
+                                    assetId={currentAsset?.operational_asset_id}
+                                    assetName={
+                                        currentAsset?.asset_name ||
+                                        resolvedAssetName
                                     }
-                                    onOpenAccountSettings={() =>
-                                        setActiveAppView('profile')
+                                    clientName={
+                                        activeJob?.client || resolvedClientName
                                     }
-                                    onRefresh={() => {
-                                        void fetchJobs();
-                                        void refreshWeather();
-                                        void refreshHosClocks();
-                                    }}
-                                    onRetryCommand={handleRetryCommand}
-                                    onSelectJob={handleSelectJob}
+                                    jobId={activeJob?.id}
+                                    onBack={() => setActiveAppView('main')}
+                                    onCompleteCheckout={handleRentalCheckout}
+                                    onCompleteReturn={handleRentalReturn}
+                                    reservationId={
+                                        activeJob?.source?.type ===
+                                        'rental_reservation'
+                                            ? activeJob.source.id
+                                            : undefined
+                                    }
+                                    reservationReference={
+                                        activeJob?.source?.reference ||
+                                        activeJob?.reference ||
+                                        resolvedJobReference
+                                    }
+                                />
+                            ) : activeAppView === 'dispatch' ? (
+                                <DispatchOrdersScreen
+                                    apiClient={apiClient}
+                                    unitCode={resolvedAssetCode || undefined}
+                                    conflictedCommands={outboxCommands?.filter(
+                                        (command) =>
+                                            command.state === 'conflict',
+                                    )}
+                                    isLoading={isLoadingJobs}
+                                    jobs={jobs}
                                     onAcceptAssignment={handleAcceptAssignment}
                                     onAcceptServerState={
                                         handleAcceptServerState
                                     }
+                                    onBack={() => setActiveAppView('main')}
+                                    onOpenDvir={() => {
+                                        setDvirInitialMode('pre_trip');
+                                        setActiveAppView('dvir');
+                                    }}
                                     onRejectAssignment={handleRejectAssignment}
-                                    onReportDelay={handleReportDelay}
                                     onRetryNewVersion={handleRetryNewVersion}
+                                    onSelectJob={handleSelectJob}
+                                    onSubmitDelay={handleReportDelay}
                                     onTransitionStatus={handleTransitionStatus}
-                                    onSyncNow={() => void syncQueue()}
-                                    onToggleLocationSharing={
-                                        handleToggleLocationSharing
-                                    }
-                                    onReleaseUnit={releaseUnit}
                                     outboxCommands={outboxCommands}
-                                    isAuthenticated={status === 'authenticated'}
-                                    lastSuccessfulSyncAt={commandOutbox.getLastSuccessfulSyncAt()}
-                                    shiftInfo={shiftInfo}
-                                    userName={user?.name}
-                                    userRole={user?.role.replaceAll('_', ' ')}
-                                    weather={weather}
-                                    isLoadingWeather={isLoadingWeather}
-                                    weatherError={weatherError}
-                                    onRefreshWeather={() =>
-                                        void refreshWeather()
-                                    }
                                 />
-                            </View>
-                        )}
-                    </View>
+                            ) : activeAppView === 'profile' ? (
+                                <>
+                                    <ProfileScreen
+                                        apiClient={apiClient}
+                                        // The unit the operator is linked to, if any.
+                                        assignedAssetLabel={
+                                            linkedAssetCode
+                                                ? [
+                                                      linkedAssetCode,
+                                                      linkedAsset?.asset_name,
+                                                  ]
+                                                      .filter(Boolean)
+                                                      .join(' · ')
+                                                : null
+                                        }
+                                        isOnline={isOnline}
+                                        onBack={() => setActiveAppView('main')}
+                                        onLogout={() => void handleLogout()}
+                                        onOpenOutboxDetails={() =>
+                                            setProfileOutboxSheetOpen(true)
+                                        }
+                                        onRequestPushPermissions={
+                                            handleRequestPushPermissions
+                                        }
+                                        onSyncNow={() => void syncQueue()}
+                                        outboxCommands={outboxCommands}
+                                        pushNotificationsEnabled={
+                                            pushNotificationsEnabled
+                                        }
+                                        queuedCount={
+                                            outboxCommands?.length ?? 0
+                                        }
+                                        userName={user?.name}
+                                        userRole={user?.role}
+                                        isAuthenticated={
+                                            status === 'authenticated'
+                                        }
+                                        lastSuccessfulSyncAt={commandOutbox.getLastSuccessfulSyncAt()}
+                                    />
+                                </>
+                            ) : (
+                                <View style={{ flex: 1 }}>
+                                    {sosResponderNotice && (
+                                        <View
+                                            testID="sos-responder-notice-banner"
+                                            style={{
+                                                backgroundColor: '#FEF2F2',
+                                                borderColor: '#DC2626',
+                                                borderWidth: 1,
+                                                borderRadius: 8,
+                                                padding: 12,
+                                                marginHorizontal: 16,
+                                                marginTop: 8,
+                                                marginBottom: 4,
+                                            }}
+                                        >
+                                            <Text
+                                                style={{
+                                                    fontWeight: 'bold',
+                                                    color: '#B91C1C',
+                                                    fontSize: 14,
+                                                }}
+                                            >
+                                                EMERGENCY SOS ALERT
+                                            </Text>
+                                            <Text
+                                                style={{
+                                                    color: '#7F1D1D',
+                                                    marginTop: 4,
+                                                    fontSize: 13,
+                                                }}
+                                            >
+                                                Active incident reported by{' '}
+                                                {
+                                                    sosResponderNotice.reporterName
+                                                }{' '}
+                                                ({sosResponderNotice.category}).
+                                                {sosResponderNotice.dispatchReference
+                                                    ? ` Dispatch: ${sosResponderNotice.dispatchReference}.`
+                                                    : ''}
+                                            </Text>
+                                            <Text
+                                                style={{
+                                                    color: '#991B1B',
+                                                    marginTop: 4,
+                                                    fontSize: 12,
+                                                    fontStyle: 'italic',
+                                                }}
+                                            >
+                                                Please use the Central Web
+                                                Safety Operations Desk
+                                                (/operations/sos-incidents) to
+                                                triage, acknowledge, and resolve
+                                                this emergency.
+                                            </Text>
+                                            <Pressable
+                                                testID="dismiss-sos-responder-notice"
+                                                onPress={() =>
+                                                    setSosResponderNotice(null)
+                                                }
+                                                style={{
+                                                    alignSelf: 'flex-end',
+                                                    marginTop: 8,
+                                                    paddingHorizontal: 10,
+                                                    paddingVertical: 5,
+                                                    backgroundColor: '#DC2626',
+                                                    borderRadius: 4,
+                                                }}
+                                            >
+                                                <Text
+                                                    style={{
+                                                        color: '#FFFFFF',
+                                                        fontSize: 12,
+                                                        fontWeight: '600',
+                                                    }}
+                                                >
+                                                    Dismiss Notice
+                                                </Text>
+                                            </Pressable>
+                                        </View>
+                                    )}
+                                    <AssignedJobsListScreen
+                                        apiClient={apiClient}
+                                        lastServerViewAt={
+                                            isOnline === true
+                                                ? null
+                                                : lastServerViewAt
+                                        }
+                                        onSosHoldComplete={handleGlobalSosHold}
+                                        sosDisabled={isSosActivating}
+                                        error={jobsError}
+                                        tapNotice={tapNotice}
+                                        onDismissTapNotice={() =>
+                                            setTapNotice(null)
+                                        }
+                                        isLoading={isLoadingJobs}
+                                        isOnline={isOnline}
+                                        jobs={jobs}
+                                        isUnitLinked={
+                                            unitLink?.assetCode ===
+                                                resolvedAssetCode &&
+                                            resolvedAssetCode !== ''
+                                        }
+                                        onLinkUnit={(assetCode) =>
+                                            handleLinkUnit(
+                                                assetCode || resolvedAssetCode,
+                                            )
+                                        }
+                                        dvirStatus={dvirStatus}
+                                        preTripDefectLockout={
+                                            dvirStatus === 'defect'
+                                        }
+                                        canRequestReplacement={Boolean(
+                                            currentJob,
+                                        )}
+                                        onRequestReplacement={
+                                            handleRequestReplacement
+                                        }
+                                        locationSharingActive={
+                                            locationSharingActive
+                                        }
+                                        locationTrackingError={
+                                            locationTrackingError
+                                        }
+                                        onChangeDutyStatus={
+                                            handleChangeDutyStatus
+                                        }
+                                        onDiscardCommand={handleDiscardCommand}
+                                        onLogout={() => void handleLogout()}
+                                        onOpenDocuments={() =>
+                                            setActiveAppView('documents')
+                                        }
+                                        onOpenDvir={(mode) => {
+                                            setDvirInitialMode(
+                                                mode || 'pre_trip',
+                                            );
+                                            setActiveAppView('dvir');
+                                        }}
+                                        onOpenForms={() =>
+                                            setActiveAppView('dispatch')
+                                        }
+                                        onOpenHos={() =>
+                                            setActiveAppView('hos')
+                                        }
+                                        onOpenRental={() =>
+                                            setActiveAppView('rental')
+                                        }
+                                        onOpenVehicle={() =>
+                                            setActiveAppView('inspection')
+                                        }
+                                        onOpenFuel={() =>
+                                            setActiveAppView('fuel')
+                                        }
+                                        onOpenProfile={() =>
+                                            setActiveAppView('profile')
+                                        }
+                                        onOpenAccountSettings={() =>
+                                            setActiveAppView('profile')
+                                        }
+                                        onRefresh={() => {
+                                            void fetchJobs();
+                                            void refreshWeather();
+                                            void refreshHosClocks();
+                                        }}
+                                        onRetryCommand={handleRetryCommand}
+                                        onSelectJob={handleSelectJob}
+                                        onAcceptAssignment={
+                                            handleAcceptAssignment
+                                        }
+                                        onAcceptServerState={
+                                            handleAcceptServerState
+                                        }
+                                        onRejectAssignment={
+                                            handleRejectAssignment
+                                        }
+                                        onReportDelay={handleReportDelay}
+                                        onRetryNewVersion={
+                                            handleRetryNewVersion
+                                        }
+                                        onTransitionStatus={
+                                            handleTransitionStatus
+                                        }
+                                        onSyncNow={() => void syncQueue()}
+                                        onToggleLocationSharing={
+                                            handleToggleLocationSharing
+                                        }
+                                        onReleaseUnit={releaseUnit}
+                                        outboxCommands={outboxCommands}
+                                        isAuthenticated={
+                                            status === 'authenticated'
+                                        }
+                                        lastSuccessfulSyncAt={commandOutbox.getLastSuccessfulSyncAt()}
+                                        shiftInfo={shiftInfo}
+                                        userName={user?.name}
+                                        userRole={user?.role.replaceAll(
+                                            '_',
+                                            ' ',
+                                        )}
+                                        weather={weather}
+                                        isLoadingWeather={isLoadingWeather}
+                                        weatherError={weatherError}
+                                        onRefreshWeather={() =>
+                                            void refreshWeather()
+                                        }
+                                    />
+                                </View>
+                            )}
+                        </View>
+                    </SyncStatusProvider>
+                    {/* Saved actions, opened from Profile or any tool screen's sync chip. */}
+                    <OutboxStatusSheet
+                        commands={outboxCommands}
+                        isAuthenticated={status === 'authenticated'}
+                        isOnline={isOnline}
+                        lastSuccessfulSyncAt={commandOutbox.getLastSuccessfulSyncAt()}
+                        onAcceptServerState={handleAcceptServerState}
+                        onClose={() => setProfileOutboxSheetOpen(false)}
+                        onDiscardCommand={handleDiscardCommand}
+                        onRetryCommand={handleRetryCommand}
+                        onRetryNewVersion={handleRetryNewVersion}
+                        onSignIn={() => void handleLogout()}
+                        onSyncNow={() => void syncQueue()}
+                        userName={user?.name}
+                        userRole={user?.role}
+                        visible={profileOutboxSheetOpen}
+                    />
                 </View>
                 <EmergencySosSheet
                     actions={emergencyActions}
@@ -3229,6 +3329,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                     isOnline={isOnline}
                     jobs={jobs}
                     onActivate={handleActivateSos}
+                    onCancelAlert={handleCancelSos}
                     onClassify={handleClassifySos}
                     onClose={() => setSosSheetOpen(false)}
                     onGetLocation={getSosLocation}

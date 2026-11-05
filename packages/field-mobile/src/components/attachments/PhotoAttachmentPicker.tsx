@@ -27,6 +27,8 @@ export interface PhotoAttachmentPickerProps {
     maxCount?: number;
     title?: string;
     helperText?: string;
+    /** The screen shows its own section heading above the picker. */
+    hideHeader?: boolean;
     testID?: string;
     style?: StyleProp<ViewStyle>;
 }
@@ -40,6 +42,7 @@ export const PhotoAttachmentPicker: React.FC<PhotoAttachmentPickerProps> = ({
     helperText = 'Add photos of defects, serial tags, or equipment conditions.',
     testID = 'photo-attachment-picker',
     style,
+    hideHeader = false,
 }) => {
     const { isDarkHud } = useTheme();
     const [isLoading, setIsLoading] = useState(false);
@@ -140,14 +143,21 @@ export const PhotoAttachmentPicker: React.FC<PhotoAttachmentPickerProps> = ({
             style={[styles.container, isDarkHud && styles.darkContainer, style]}
             testID={testID}
         >
-            <View style={styles.headerRow}>
-                <Text style={[styles.title, isDarkHud && styles.darkTitle]}>
-                    {title}
-                </Text>
-                <Text style={[styles.counter, isDarkHud && styles.darkCounter]}>
-                    {attachments.length} / {maxCount}
-                </Text>
-            </View>
+            {hideHeader ? null : (
+                <View style={styles.headerRow}>
+                    <Text style={[styles.title, isDarkHud && styles.darkTitle]}>
+                        {title}
+                    </Text>
+                    <Text
+                        style={[
+                            styles.counter,
+                            isDarkHud && styles.darkCounter,
+                        ]}
+                    >
+                        {attachments.length} / {maxCount}
+                    </Text>
+                </View>
+            )}
             {helperText ? (
                 <Text style={[styles.helper, isDarkHud && styles.darkHelper]}>
                     {helperText}
@@ -217,7 +227,7 @@ export const PhotoAttachmentPicker: React.FC<PhotoAttachmentPickerProps> = ({
                                     isDarkHud && styles.darkActionText,
                                 ]}
                             >
-                                Take Photo
+                                Take photo
                             </Text>
                         )}
                     </Pressable>
@@ -251,7 +261,7 @@ export const PhotoAttachmentPicker: React.FC<PhotoAttachmentPickerProps> = ({
                                     isDarkHud && styles.darkActionText,
                                 ]}
                             >
-                                Choose Photo
+                                Choose photo
                             </Text>
                         )}
                     </Pressable>
@@ -347,11 +357,12 @@ const styles = StyleSheet.create({
         gap: 8,
         marginTop: 10,
     },
+    // Frame 10: both buttons are plain outlined 48dp actions, never gold.
     actionButton: {
         alignItems: 'center',
-        backgroundColor: colors.amberSoft,
-        borderColor: colors.amberBorder,
-        borderRadius: 8,
+        backgroundColor: colors.surface,
+        borderColor: colors.borderStrong,
+        borderRadius: 12,
         borderWidth: 1,
         flex: 1,
         flexDirection: 'row',
@@ -360,17 +371,14 @@ const styles = StyleSheet.create({
         minHeight: 48,
         paddingHorizontal: 12,
     },
-    galleryButton: {
-        backgroundColor: colors.surfaceMuted,
-        borderColor: colors.borderStrong,
-    },
+    galleryButton: {},
     actionIcon: {
         fontSize: 16,
     },
     actionText: {
         color: colors.text,
-        fontSize: 13,
-        fontWeight: '700',
+        fontSize: 16,
+        fontWeight: '500',
     },
     maxNotice: {
         backgroundColor: colors.surfaceMuted,
@@ -400,8 +408,8 @@ const styles = StyleSheet.create({
         borderColor: colors.hudBorder,
     },
     darkActionButton: {
-        backgroundColor: 'rgba(255, 191, 0, 0.2)',
-        borderColor: 'rgba(255, 191, 0, 0.45)',
+        backgroundColor: colors.surfaceDark,
+        borderColor: colors.hudBorder,
     },
     darkGalleryButton: {
         backgroundColor: colors.surfaceDark,
