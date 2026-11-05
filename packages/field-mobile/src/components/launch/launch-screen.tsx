@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
     AccessibilityInfo,
+    ActivityIndicator,
     Animated,
     Easing,
     Image,
@@ -11,6 +12,7 @@ import {
 import launchArt from '../../../assets/launch-art.png';
 import launchPlate from '../../../assets/launch-plate.png';
 import { colors } from '../nativeStyles';
+import { releaseNativeSplash } from './native-splash';
 
 /** Penpot frames are drawn on a 390dp-wide phone. */
 const DESIGN_WIDTH = 390;
@@ -37,22 +39,48 @@ export const LAUNCH_TIMING = {
     handoff: 200,
 } as const;
 
+/**
+ * Limits on waiting, in milliseconds. The artwork normally decodes well
+ * before ARTWORK_WAIT; the launch never covers the app for longer than
+ * READY_WAIT past the wordmark, even if the app is still loading.
+ */
+export const LAUNCH_WAIT = {
+    artwork: 1500,
+    ready: 6000,
+} as const;
+
 export interface LaunchScreenProps {
     onDone: () => void;
+    /**
+     * False while the app behind is still loading (signing in, first jobs).
+     * The launch holds on the wordmark until it turns true.
+     */
+    isAppReady?: boolean;
 }
 
 /**
  * The Alibaton launch: the illustration pulls back from a detail to the full
  * mark, then the wordmark appears and the screen fades into the app. With
  * reduce motion on, it shows the final frame (L6) without movement.
+ *
+ * It starts only once the artwork has decoded (the system splash stays up
+ * until then), and it hands off only once the app behind is ready, so the
+ * operator never sees a blank screen, a spinner or a half-loaded Home.
  */
-export const LaunchScreen: React.FC<LaunchScreenProps> = ({ onDone }) => {
+export const LaunchScreen: React.FC<LaunchScreenProps> = ({
+    onDone,
+    isAppReady = true,
+}) => {
     const { width } = useWindowDimensions();
     const unit = width / DESIGN_WIDTH;
     const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
     const [beat] = useState(() => new Animated.Value(0));
     const [identity] = useState(() => new Animated.Value(0));
     const [screen] = useState(() => new Animated.Value(1));
+    const [isArtReady, setIsArtReady] = useState(false);
+    const [isIntroDone, setIsIntroDone] = useState(false);
+    const [isWaitOver, setIsWaitOver] = useState(false);
+    const markArtReady = useCallback(() => setIsArtReady(true), []);
 
     useEffect(() => {
         let mounted = true;
@@ -73,27 +101,28 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({ onDone }) => {
         };
     }, []);
 
+    // A slow decode must not keep the system splash up for good.
     useEffect(() => {
-        if (reduceMotion === null) {
+        const timer = setTimeout(markArtReady, LAUNCH_WAIT.artwork);
+
+        return () => clearTimeout(timer);
+    }, [markArtReady]);
+
+    useEffect(() => {
+        if (isArtReady) {
+            releaseNativeSplash();
+        }
+    }, [isArtReady]);
+
+    useEffect(() => {
+        if (reduceMotion === null || !isArtReady) {
             return;
         }
 
         const t = LAUNCH_TIMING;
         const easing = Easing.out(Easing.cubic);
-        const fadeOut = Animated.timing(screen, {
-            duration: t.handoff,
-            toValue: 0,
-            useNativeDriver: true,
-        });
         const sequence = reduceMotion
-            ? Animated.sequence([
-                  Animated.delay(t.identityHold),
-                  Animated.timing(screen, {
-                      duration: 0,
-                      toValue: 0,
-                      useNativeDriver: true,
-                  }),
-              ])
+            ? Animated.delay(t.identityHold)
             : Animated.sequence([
                   Animated.delay(t.detailHold),
                   Animated.timing(beat, {
@@ -116,7 +145,6 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({ onDone }) => {
                       useNativeDriver: true,
                   }),
                   Animated.delay(t.identityHold),
-                  fadeOut,
               ]);
 
         if (reduceMotion) {
@@ -126,12 +154,44 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({ onDone }) => {
 
         sequence.start(({ finished }) => {
             if (finished) {
-                onDone();
+                setIsIntroDone(true);
             }
         });
 
         return () => sequence.stop();
-    }, [beat, identity, onDone, reduceMotion, screen]);
+    }, [beat, identity, isArtReady, reduceMotion]);
+
+    useEffect(() => {
+        if (!isIntroDone || isAppReady) {
+            return;
+        }
+
+        const timer = setTimeout(() => setIsWaitOver(true), LAUNCH_WAIT.ready);
+
+        return () => clearTimeout(timer);
+    }, [isAppReady, isIntroDone]);
+
+    const isHandingOff = isIntroDone && (isAppReady || isWaitOver);
+
+    useEffect(() => {
+        if (!isHandingOff) {
+            return;
+        }
+
+        const fadeOut = Animated.timing(screen, {
+            duration: reduceMotion ? 0 : LAUNCH_TIMING.handoff,
+            toValue: 0,
+            useNativeDriver: true,
+        });
+
+        fadeOut.start(({ finished }) => {
+            if (finished) {
+                onDone();
+            }
+        });
+
+        return () => fadeOut.stop();
+    }, [isHandingOff, onDone, reduceMotion, screen]);
 
     const along = (key: 'x' | 'y' | 'scale') =>
         beat.interpolate({
@@ -153,8 +213,12 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({ onDone }) => {
         >
             <Animated.Image
                 accessible={false}
+                fadeDuration={0}
+                onError={markArtReady}
+                onLoad={markArtReady}
                 resizeMode="cover"
                 source={launchArt}
+                testID="launch-art"
                 style={[
                     styles.art,
                     {
@@ -171,6 +235,7 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({ onDone }) => {
             />
             <Image
                 accessible={false}
+                fadeDuration={0}
                 resizeMode="stretch"
                 source={launchPlate}
                 style={[styles.plate, { height: 304 * unit }]}
@@ -187,6 +252,13 @@ export const LaunchScreen: React.FC<LaunchScreenProps> = ({ onDone }) => {
             >
                 <Text style={styles.wordmark}>ALIBATON</Text>
                 <Text style={styles.descriptor}>Field operations</Text>
+                {isIntroDone && !isHandingOff ? (
+                    <ActivityIndicator
+                        color={colors.secondary}
+                        style={styles.waiting}
+                        testID="launch-waiting"
+                    />
+                ) : null}
             </Animated.View>
         </Animated.View>
     );
@@ -216,6 +288,10 @@ const styles = StyleSheet.create({
         fontSize: 32,
         fontWeight: '800',
         lineHeight: 48,
+    },
+    waiting: {
+        alignSelf: 'flex-start',
+        marginTop: 16,
     },
     descriptor: {
         color: colors.secondary,

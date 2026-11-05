@@ -559,6 +559,8 @@ export interface AppNavigatorProps {
     unitLinkStore?: UnitLinkStore;
     trackingPauseStore?: TrackingPauseStore;
     lastServerViewStores?: LastServerViewStores;
+    /** Called once sign-in is settled and the first jobs answer is in. */
+    onReady?: () => void;
 }
 
 export const AppNavigator: React.FC<AppNavigatorProps> = ({
@@ -568,6 +570,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
     unitLinkStore,
     trackingPauseStore,
     lastServerViewStores,
+    onReady,
 }) => {
     const {
         user,
@@ -587,6 +590,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
     const [tapNotice, setTapNotice] = useState<TapNotice | null>(null);
     const [outboxCommands, setOutboxCommands] = useState<OutboxCommand[]>([]);
     const [isLoadingJobs, setIsLoadingJobs] = useState(false);
+    const [hasJobsAnswer, setHasJobsAnswer] = useState(false);
     const [isOnline, setIsOnline] = useState<boolean | null>(null);
     const [isOutboxReady, setIsOutboxReady] = useState(false);
     const [profileOutboxSheetOpen, setProfileOutboxSheetOpen] = useState(false);
@@ -1061,6 +1065,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
             );
         } finally {
             setIsLoadingJobs(false);
+            setHasJobsAnswer(true);
         }
     }, [
         apiClient,
@@ -2669,6 +2674,18 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
             onOpen: () => setProfileOutboxSheetOpen(true),
         };
     }, [commandOutbox, isOnline, outboxCommands, status]);
+
+    // Ready means Home can show real work: signed out, offline (cached view),
+    // or the first jobs answer is in. Until then the launch stays up.
+    const isReady =
+        !isInitializing &&
+        (status !== 'authenticated' || isOnline === false || hasJobsAnswer);
+
+    useEffect(() => {
+        if (isReady) {
+            onReady?.();
+        }
+    }, [isReady, onReady]);
 
     if (isInitializing) {
         return (
