@@ -8,7 +8,12 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::middleware(['auth:sanctum', 'active', 'api-token', 'throttle:120,1'])->group(function () {
-        Route::get('/dispatch-jobs', [FieldDispatchJobController::class, 'index'])->name('dispatch-jobs.index');
+        // The ETag is a hash of the response body, so any change to a job, an
+        // assignment or the caller's capabilities changes it. `no_cache` makes
+        // every cache revalidate; an unchanged list costs a 304 with no body.
+        Route::get('/dispatch-jobs', [FieldDispatchJobController::class, 'index'])
+            ->middleware('cache.headers:private;no_cache;etag')
+            ->name('dispatch-jobs.index');
         Route::get('/dispatch-jobs/{dispatchJob}', [FieldDispatchJobController::class, 'show'])->name('dispatch-jobs.show');
         Route::get('/dispatch-jobs/{dispatchJob}/history', [FieldDispatchJobHistoryController::class, 'show'])->name('dispatch-jobs.history');
         Route::post('/dispatch-jobs/{dispatchJob}/status', [FieldDispatchJobController::class, 'transitionStatus'])->name('dispatch-jobs.status');

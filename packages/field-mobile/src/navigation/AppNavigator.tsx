@@ -84,6 +84,7 @@ import {
     createCommandId,
 } from '../services/commandOutbox';
 import { jobReportPayload } from '../services/jobReportPayload';
+import { JobsEtagTracker } from '../services/jobsEtag';
 import { LocationSharingService } from '../services/locationService';
 import type { TapNotice } from '../services/notification-tap-notice';
 import {
@@ -626,6 +627,13 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
     );
     // Server time minus phone time; keeps duty events on the server's clock.
     const serverClockOffsetRef = useRef(0);
+    // The ETag belongs to the exact list the server sent. Any other list
+    // (restored, changed here, cleared) has none, so the next fetch is full.
+    const jobsEtags = useMemo(() => new JobsEtagTracker(), []);
+    const jobsRef = useRef<DispatchJob[]>(jobs);
+    useEffect(() => {
+        jobsRef.current = jobs;
+    }, [jobs]);
     const [shiftInfo, setShiftInfo] = useState<ShiftInfo>({
         status: 'off_shift',
         dutyStatus: 'off_duty',
@@ -1019,9 +1027,19 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         setJobsError(null);
 
         try {
-            const assignedJobs = (await apiClient.fetchAssignedJobs()) || [];
-            setJobs(assignedJobs);
-            rememberJobs(assignedJobs);
+            const answer = await apiClient.fetchAssignedJobsIfChanged(
+                jobsEtags.etagFor(jobsRef.current),
+            );
+
+            if (answer.status === 'not_modified') {
+                // The server confirmed what is shown; refresh "last updated".
+                rememberJobs(jobsRef.current);
+            } else {
+                jobsRef.current = answer.jobs;
+                jobsEtags.remember(answer.jobs, answer.etag);
+                setJobs(answer.jobs);
+                rememberJobs(answer.jobs);
+            }
         } catch (error: unknown) {
             if (
                 error instanceof ApiClientError &&
@@ -1049,6 +1067,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         handleLogout,
         handleRequestFailure,
         isOnline,
+        jobsEtags,
         rememberJobs,
         status,
     ]);
