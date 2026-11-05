@@ -719,6 +719,84 @@ export class CommandOutboxManager {
         }
     }
 
+    /**
+     * Pulls in what another instance on the same store (the screen or the
+     * background task) saved or changed. Only adds and updates: a command is
+     * replaced when the stored copy is newer, never dropped.
+     *
+     * @returns the ids present in the store
+     */
+    private async mergeFromStore(): Promise<Set<string>> {
+        const actorId = this.activeActorId;
+
+        if (actorId === null) {
+            return new Set();
+        }
+
+        const stored = await this.repository.listForActor(actorId);
+
+        if (this.activeActorId !== actorId) {
+            return new Set();
+        }
+
+        let changed = false;
+
+        for (const row of stored) {
+            const local = this.commands.get(row.id);
+
+            if (!local || row.updatedAt > local.updatedAt) {
+                this.commands.set(row.id, row);
+                changed = true;
+            }
+        }
+
+        if (changed) {
+            this.notify();
+        }
+
+        return new Set(stored.map((row) => row.id));
+    }
+
+    public async refreshFromStore(): Promise<void> {
+        await this.mergeFromStore();
+    }
+
+    /**
+     * Takes each command in the batch for sending. A command someone else
+     * already took, sent or deleted is left alone, and forgotten here if it
+     * is gone from the store.
+     */
+    private async claimBatch(
+        actorId: number,
+        batch: OutboxCommand[],
+    ): Promise<OutboxCommand[]> {
+        const claimed: OutboxCommand[] = [];
+        const lost: OutboxCommand[] = [];
+
+        for (const command of batch) {
+            const won = await this.repository.claimForSending(
+                actorId,
+                command.id,
+                this.now().toISOString(),
+            );
+
+            (won ? claimed : lost).push(command);
+        }
+
+        if (lost.length > 0) {
+            const stored = await this.mergeFromStore();
+            const gone = lost.filter((command) => !stored.has(command.id));
+
+            gone.forEach((command) => this.commands.delete(command.id));
+
+            if (gone.length > 0) {
+                this.notify();
+            }
+        }
+
+        return claimed;
+    }
+
     public async processQueue(
         apiClient: FieldApiClient,
     ): Promise<OutboxProcessResult> {
@@ -734,6 +812,8 @@ export class CommandOutboxManager {
         const sentInBatch = new Set<string>();
 
         try {
+            await this.mergeFromStore();
+
             const ordered = this.getCommands().sort((left, right) => {
                 const leftPriority = left.priority === 'emergency' ? 0 : 1;
                 const rightPriority = right.priority === 'emergency' ? 0 : 1;
@@ -823,7 +903,7 @@ export class CommandOutboxManager {
                 }
 
                 // A backlog of pings goes out many per request.
-                const batch =
+                let batch =
                     isLocationPing(command) &&
                     typeof apiClient.shareLocationBatch === 'function'
                         ? collectPingBatch(
@@ -836,10 +916,19 @@ export class CommandOutboxManager {
 
                 batch.forEach((item) => sentInBatch.add(item.id));
 
+                // The screen and the background task share one store; only
+                // the instance that wins the claim may send a command.
+                batch = await this.claimBatch(actorId, batch);
+
+                if (batch.length === 0) {
+                    blockedScopes.add(scope);
+                    continue;
+                }
+
                 if (batch.length > 1) {
                     await this.sendPingBatch(batch, apiClient, result);
                 } else {
-                    await this.executeCommand(command, apiClient, result);
+                    await this.executeCommand(batch[0], apiClient, result);
                 }
 
                 if (result.requiresAuthentication) {

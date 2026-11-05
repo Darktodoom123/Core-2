@@ -76,6 +76,51 @@ describe('Background location task executor', () => {
         });
     });
 
+    test('sends saved actions after saving the samples, and survives a failed send', async () => {
+        const order: string[] = [];
+        const outbox = {
+            activateActor: async () => undefined,
+            deactivateActor: () => undefined,
+            enqueueShareLocation: async () => {
+                order.push('enqueue');
+
+                return {} as OutboxCommand;
+            },
+        };
+        const execute = createBackgroundLocationTaskExecutor({
+            loadContext: async () => context,
+            outbox,
+            drain: async () => {
+                order.push('drain');
+
+                throw new Error('network down');
+            },
+        });
+
+        await execute(taskBody([location()]));
+
+        assert.deepEqual(order, ['enqueue', 'drain']);
+    });
+
+    test('does not send when there is no tracking context', async () => {
+        let drained = false;
+        const execute = createBackgroundLocationTaskExecutor({
+            loadContext: async () => null,
+            outbox: {
+                activateActor: async () => undefined,
+                deactivateActor: () => undefined,
+                enqueueShareLocation: async () => ({}) as OutboxCommand,
+            },
+            drain: async () => {
+                drained = true;
+            },
+        });
+
+        await execute(taskBody([location()]));
+
+        assert.equal(drained, false);
+    });
+
     test('does not enqueue mocked or invalid provider samples', async () => {
         const commands: LocationSharePayload[] = [];
         const execute = createBackgroundLocationTaskExecutor({
