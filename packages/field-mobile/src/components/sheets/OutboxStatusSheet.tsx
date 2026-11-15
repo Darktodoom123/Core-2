@@ -343,7 +343,7 @@ export const OutboxStatusSheet: React.FC<OutboxStatusSheetProps> = ({
                             telemetry ? (
                                 <ListRow
                                     icon="location"
-                                    subtitle={`${telemetry.count} location ping${telemetry.count === 1 ? '' : 's'}, sent in batches`}
+                                    subtitle={`${telemetry.count} location ping${telemetry.count === 1 ? '' : 's'}, sent in batches\n${telemetry.detail}`}
                                     testID="outbox-telemetry-card"
                                     title="Background GPS"
                                 />

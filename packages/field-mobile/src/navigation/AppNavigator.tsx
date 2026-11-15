@@ -3194,8 +3194,10 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                                 style={{
                                                     alignSelf: 'flex-end',
                                                     marginTop: 8,
-                                                    paddingHorizontal: 10,
-                                                    paddingVertical: 5,
+                                                    minHeight: 48,
+                                                    justifyContent: 'center',
+                                                    paddingHorizontal: 12,
+                                                    paddingVertical: 8,
                                                     backgroundColor: '#DC2626',
                                                     borderRadius: 4,
                                                 }}

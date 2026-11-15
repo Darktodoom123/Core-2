@@ -1282,8 +1282,11 @@ const styles = StyleSheet.create({
     doleContinuousRestBtn: {
         backgroundColor: '#D97706',
         borderRadius: 8,
-        paddingHorizontal: 10,
+        minHeight: 48,
+        paddingHorizontal: 12,
         paddingVertical: 6,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     darkDoleContinuousRestBtn: {
         backgroundColor: '#F59E0B',
@@ -1362,6 +1365,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         gap: 6,
         backgroundColor: '#2563EB',
+        minHeight: 48,
         paddingVertical: 12,
         paddingHorizontal: 10,
         borderRadius: 8,
@@ -1384,6 +1388,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#FFF3C4',
         borderColor: '#FFBF00',
         borderWidth: 1,
+        minHeight: 48,
         paddingVertical: 12,
         paddingHorizontal: 10,
         borderRadius: 8,

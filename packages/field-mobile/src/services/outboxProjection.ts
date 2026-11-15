@@ -66,6 +66,66 @@ export interface TelemetryGroupSummary {
     latestTimestamp: string;
     state: 'queued' | 'syncing' | 'failed';
     samplePings: OutboxItemDisplay[];
+    /** Why the pings are waiting, in words the operator can act on. */
+    detail: string;
+}
+
+function retryWaitLabel(seconds: number): string {
+    return seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)} min`;
+}
+
+/**
+ * One plain sentence or two on where the background pings stand: sending,
+ * waiting for signal, waiting to retry (and why), or refused by the server.
+ */
+export function describeTelemetry(
+    items: readonly OutboxItemDisplay[],
+    isOnline: boolean | null,
+): string {
+    if (items.some((item) => item.state === 'syncing')) {
+        return 'Sending now.';
+    }
+
+    const isRefused = (item: OutboxItemDisplay): boolean =>
+        item.state === 'conflict' ||
+        (item.state === 'failed' && !item.retryable);
+    const refused = items.filter(isRefused).length;
+    const pending = items.filter((item) => !isRefused(item));
+    const sentences: string[] = [];
+
+    if (pending.length > 0) {
+        const retrying = pending
+            .filter((item) => (item.nextRetryDelaySeconds ?? 0) > 0)
+            .sort(
+                (a, b) =>
+                    (a.nextRetryDelaySeconds ?? 0) -
+                    (b.nextRetryDelaySeconds ?? 0),
+            )[0];
+
+        if (isOnline === false) {
+            sentences.push(
+                'Waiting for signal. Sends on its own once the phone is online.',
+            );
+        } else if (retrying) {
+            const wait = retryWaitLabel(retrying.nextRetryDelaySeconds ?? 0);
+
+            sentences.push(
+                retrying.rawError?.code === 'RATE_LIMITED'
+                    ? `The server asked the phone to slow down. Retrying in ${wait}.`
+                    : `The server could not be reached. Retrying in ${wait}.`,
+            );
+        } else {
+            sentences.push('Ready to send. Goes out on the next sync.');
+        }
+    }
+
+    if (refused > 0) {
+        sentences.push(
+            `${refused} ping${refused === 1 ? '' : 's'} refused by the server.`,
+        );
+    }
+
+    return sentences.join(' ');
 }
 
 export interface OutboxProjection {
@@ -966,6 +1026,7 @@ export function projectOutbox(
             latestTimestamp: latest,
             state,
             samplePings: telemetryItems.slice(0, 3),
+            detail: describeTelemetry(telemetryItems, isOnline),
         };
     }
 

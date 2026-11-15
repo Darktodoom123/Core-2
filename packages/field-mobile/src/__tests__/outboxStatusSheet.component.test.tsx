@@ -169,6 +169,40 @@ describe('OutboxStatusSheet & Home top bar Integration Component Tests', () => {
         expect(view.getByTestId('outbox-telemetry-card')).toBeTruthy();
     });
 
+    it('says why the background GPS pings are waiting', async () => {
+        const retrying: OutboxCommand = {
+            id: 'cmd-gps-retry',
+            actorId: 101,
+            payloadHash: 'hash-gps-retry',
+            type: 'share_location',
+            payload: { latitude: 14.5995, longitude: 120.9842 },
+            createdAt: '2026-09-20T08:16:00Z',
+            updatedAt: '2026-09-20T08:16:00Z',
+            attempts: 3,
+            state: 'queued',
+            nextAttemptAt: new Date(Date.now() + 120_000).toISOString(),
+            error: {
+                code: 'NETWORK_RETRY_SCHEDULED',
+                message: 'Connection unavailable. This command will retry.',
+                retryable: true,
+            },
+        };
+        const view = await render(
+            <ThemeProvider initialMode="light">
+                <OutboxStatusSheet
+                    commands={[retrying]}
+                    isOnline={true}
+                    onClose={jest.fn()}
+                    visible={true}
+                />
+            </ThemeProvider>,
+        );
+
+        expect(view.getByTestId('outbox-telemetry-card')).toBeTruthy();
+        expect(view.getByText(/1 location ping/)).toBeTruthy();
+        expect(view.getByText(/server could not be reached/i)).toBeTruthy();
+    });
+
     it('filters commands via category tabs (Attention, Queued, Synced)', async () => {
         const view = await render(
             <ThemeProvider initialMode="light">

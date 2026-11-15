@@ -538,8 +538,11 @@ const createStyles = (theme: ThemeColors) =>
             flex: 1,
         },
         retryBtn: {
-            paddingHorizontal: 10,
-            paddingVertical: 4,
+            minHeight: 48,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            justifyContent: 'center',
+            alignItems: 'center',
             backgroundColor: theme.hazardRed,
             borderRadius: 6,
         },

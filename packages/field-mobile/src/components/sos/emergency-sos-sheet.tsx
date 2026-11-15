@@ -109,6 +109,7 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
     const [isActivating, setIsActivating] = useState(false);
     const [isHolding, setIsHolding] = useState(false);
     const [cancelUntil, setCancelUntil] = useState<number | null>(null);
+    const [escalationNow, setEscalationNow] = useState(() => Date.now());
     const [reduceMotion, setReduceMotion] = useState(false);
     const holdTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const holdCompletedRef = useRef(false);
@@ -463,6 +464,31 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
 
     useEffect(() => clearHold, [clearHold]);
 
+    const escalationDueAt = activeIncident?.escalation_due_at ?? null;
+    const trackEscalationCountdown =
+        visible &&
+        !isTerminalState &&
+        Boolean(escalationDueAt) &&
+        (deliveryState === 'sending' || deliveryState === 'delivered');
+
+    useEffect(() => {
+        if (!trackEscalationCountdown) {
+            return;
+        }
+
+        const immediate = setTimeout(() => {
+            setEscalationNow(Date.now());
+        }, 0);
+        const timer = setInterval(() => {
+            setEscalationNow(Date.now());
+        }, 1000);
+
+        return () => {
+            clearTimeout(immediate);
+            clearInterval(timer);
+        };
+    }, [trackEscalationCountdown]);
+
     const handleAccessibilityAction = () => {
         // A screen-reader activation is a deliberate action. It receives the
         // same two-second progress window rather than bypassing the safety hold.
@@ -496,6 +522,8 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
               deliveryState as SosSentState,
               activeIncident?.responder?.name ?? null,
               cancelUntil !== null,
+              escalationDueAt,
+              escalationNow,
           )
         : [];
 

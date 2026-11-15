@@ -94,6 +94,32 @@ export interface SosStepRow {
 export const ESCALATION_RULE =
     'If no manager acknowledges in 3 min, your alert is marked for escalation.';
 
+export function formatEscalationSubtitle(
+    escalationDueAt?: string | null,
+    nowMs: number = Date.now(),
+): string {
+    if (!escalationDueAt) {
+        return ESCALATION_RULE;
+    }
+
+    const dueMs = Date.parse(escalationDueAt);
+
+    if (!Number.isFinite(dueMs)) {
+        return ESCALATION_RULE;
+    }
+
+    const remainingSec = Math.max(0, Math.ceil((dueMs - nowMs) / 1000));
+
+    if (remainingSec <= 0) {
+        return ESCALATION_RULE;
+    }
+
+    const mins = Math.floor(remainingSec / 60);
+    const secs = String(remainingSec % 60).padStart(2, '0');
+
+    return `Escalates in ${mins}:${secs} if no manager acknowledges.`;
+}
+
 const ESCALATION: SosStepRow = {
     key: 'escalation',
     icon: 'clock',
@@ -120,12 +146,19 @@ export function sosNextSteps(
     state: SosSentState,
     responderName: string | null,
     inCancelWindow: boolean,
+    escalationDueAt?: string | null,
+    nowMs?: number,
 ): SosStepRow[] {
+    const escalationRow: SosStepRow = {
+        ...ESCALATION,
+        subtitle: formatEscalationSubtitle(escalationDueAt, nowMs),
+    };
+
     switch (state) {
         case 'sending':
             return [
                 managers('See it as soon as it arrives'),
-                ESCALATION,
+                escalationRow,
                 ...(inCancelWindow
                     ? [
                           {
@@ -138,7 +171,7 @@ export function sosNextSteps(
                     : []),
             ];
         case 'delivered':
-            return [managers('Have your alert · no reply yet'), ESCALATION];
+            return [managers('Have your alert · no reply yet'), escalationRow];
         case 'acknowledged':
             return [
                 {
