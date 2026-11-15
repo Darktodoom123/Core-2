@@ -441,7 +441,11 @@ final class OperationsWorkspaceViewModel
                     ->groupBy('subject_id')
                     ->map(static fn (Collection $events): ?AuditEvent => $events->first()));
 
-        return $assets->map(static function (OperationalAsset $asset) use ($latestStatusChanges): array {
+        $inspectionReadiness = app(AssetInspectionReadiness::class);
+        $permitComplianceService = app(AssetPermitCompliance::class);
+        $hosClocksQuery = app(CalculateHosClocksQuery::class);
+
+        return $assets->map(static function (OperationalAsset $asset) use ($latestStatusChanges, $inspectionReadiness, $permitComplianceService, $hosClocksQuery): array {
             $blockingCount = (int) $asset->getAttribute('blocking_work_orders_count');
             $inspectionsCount = $asset->getAttribute('inspections_count');
             $dvirInspectionsCount = $asset->getAttribute('dvir_inspections_count');
@@ -453,10 +457,16 @@ final class OperationsWorkspaceViewModel
             $documentsCount = is_numeric($documentsCount) ? (int) $documentsCount : null;
             $inspections = $asset->relationLoaded('inspections') ? $asset->inspections : collect();
             $maintenanceOrders = $asset->relationLoaded('maintenanceWorkOrders') ? $asset->maintenanceWorkOrders : collect();
-            $latestDvir = $asset->relationLoaded('latestDvirInspection') ? $asset->latestDvirInspection : null;
-            $inspectionBlocked = app(AssetInspectionReadiness::class)->lacksPassingClearance($inspections, $latestDvir);
+            $latestDvir = $asset->relationLoaded('latestDvirInspection')
+                ? $asset->latestDvirInspection
+                : ($asset->relationLoaded('dvirInspections')
+                    ? $asset->dvirInspections
+                        ->sortByDesc(static fn (DvirInspection $dvir): array => [$dvir->completed_at->getTimestamp(), (int) $dvir->id])
+                        ->first()
+                    : null);
+            $inspectionBlocked = $inspectionReadiness->lacksPassingClearance($inspections, $latestDvir);
             $permitCompliance = $asset->relationLoaded('documents')
-                ? app(AssetPermitCompliance::class)->summary($asset, $asset->documents)
+                ? $permitComplianceService->summary($asset, $asset->documents)
                 : null;
             $permitBlocked = $permitCompliance['blocks_dispatch'] ?? false;
             $isDispatchable = $asset->status->dispatchable() && $blockingCount === 0 && ! $inspectionBlocked && ! $permitBlocked;
@@ -503,7 +513,7 @@ final class OperationsWorkspaceViewModel
             $activeOperator = null;
             $hosData = null;
             if ($activeShift !== null) {
-                $hosData = app(CalculateHosClocksQuery::class)->activeShiftSummary($activeShift);
+                $hosData = $hosClocksQuery->activeShiftSummary($activeShift);
 
                 $activeOperator = [
                     'id' => (int) $activeShift->user->id,

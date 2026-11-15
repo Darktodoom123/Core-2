@@ -1,6 +1,6 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ChevronDown } from 'lucide-react';
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { AssetCandidates } from '@/components/dispatch-detail/asset-candidates';
 import { MobileAssignmentActionBar } from '@/components/dispatch-detail/assignment-action-bars';
 import { AssignmentSummary } from '@/components/dispatch-detail/assignment-summary';
@@ -31,9 +31,21 @@ import type {
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
 
-import { FieldExecutionWorkspace } from '@/components/dispatch-detail/field-execution-workspace';
-import { LifecycleControlsPanel } from '@/components/dispatch-detail/lifecycle-controls-panel';
-import { ResourceRequirementEditor } from '@/components/dispatch-resource-requirements/requirement-editor';
+const FieldExecutionWorkspace = lazy(() =>
+    import('@/components/dispatch-detail/field-execution-workspace').then(
+        (m) => ({ default: m.FieldExecutionWorkspace }),
+    ),
+);
+const LifecycleControlsPanel = lazy(() =>
+    import('@/components/dispatch-detail/lifecycle-controls-panel').then(
+        (m) => ({ default: m.LifecycleControlsPanel }),
+    ),
+);
+const ResourceRequirementEditor = lazy(() =>
+    import('@/components/dispatch-resource-requirements/requirement-editor').then(
+        (m) => ({ default: m.ResourceRequirementEditor }),
+    ),
+);
 
 const ASSIGNMENT_FORM_ID = 'assignment-selection-form';
 
@@ -287,7 +299,7 @@ export default function DispatchDetail({
                     )}
 
                     {officeExecution !== null ? (
-                        <>
+                        <Suspense fallback={<DeferredPanelFallback />}>
                             <FieldExecutionWorkspace
                                 job={job}
                                 execution={officeExecution}
@@ -302,7 +314,7 @@ export default function DispatchDetail({
                                 job={job}
                                 capabilities={capabilities}
                             />
-                        </>
+                        </Suspense>
                     ) : (
                         <>
                             <ReadinessChecks checks={readiness} />
@@ -424,13 +436,19 @@ export default function DispatchDetail({
                                         <div className="space-y-4 border-t border-line p-4">
                                             <DispatchContext job={job} />
                                             {showRequirements && (
-                                                <ResourceRequirementEditor
+                                                <Suspense
+                                                    fallback={
+                                                        <DeferredPanelFallback />
+                                                    }
+                                                >
+                                                    <ResourceRequirementEditor
                                                         key={`${job.id}:${job.version}`}
                                                         job={job}
                                                         canEdit={Boolean(
                                                             capabilities.update_requirements,
                                                         )}
-                                                />
+                                                    />
+                                                </Suspense>
                                             )}
                                         </div>
                                     </details>
@@ -464,11 +482,15 @@ export default function DispatchDetail({
                                         assetPage={assetPage}
                                         advicePrefill={advice_prefill}
                                     />
-                                    <LifecycleControlsPanel
+                                    <Suspense
+                                        fallback={<DeferredPanelFallback />}
+                                    >
+                                        <LifecycleControlsPanel
                                             key={`lifecycle-${job.version}`}
                                             job={job}
                                             capabilities={capabilities}
-                                    />
+                                        />
+                                    </Suspense>
                                 </aside>
                             </div>
                             {showActionBar && (
@@ -583,3 +605,12 @@ function CandidateDeferredState({
     );
 }
 
+function DeferredPanelFallback() {
+    return (
+        <div
+            className="h-32 animate-pulse rounded-xl border border-line bg-surface motion-reduce:animate-none"
+            aria-busy="true"
+            aria-live="polite"
+        />
+    );
+}

@@ -1,12 +1,59 @@
 <?php
 
+if (PHP_SAPI === 'cli-server') {
+    $publicPath = getcwd();
+    $uri = urldecode(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/');
+    $realPublic = realpath($publicPath);
+    $realFile = realpath($publicPath.$uri);
+
+    if ($uri !== '/' && $realPublic !== false && $realFile !== false && str_starts_with($realFile, $realPublic.DIRECTORY_SEPARATOR) && is_file($realFile)) {
+        $ext = strtolower(pathinfo($realFile, PATHINFO_EXTENSION));
+        $mimeMap = [
+            'js' => 'application/javascript; charset=utf-8',
+            'mjs' => 'application/javascript; charset=utf-8',
+            'css' => 'text/css; charset=utf-8',
+            'json' => 'application/json; charset=utf-8',
+            'svg' => 'image/svg+xml',
+            'html' => 'text/html; charset=utf-8',
+            'txt' => 'text/plain; charset=utf-8',
+            'xml' => 'application/xml; charset=utf-8',
+            'woff2' => 'font/woff2',
+            'woff' => 'font/woff',
+            'ttf' => 'font/ttf',
+            'webp' => 'image/webp',
+            'png' => 'image/png',
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'gif' => 'image/gif',
+            'ico' => 'image/x-icon',
+        ];
+
+        $compressible = in_array($ext, ['js', 'mjs', 'css', 'json', 'svg', 'html', 'txt', 'xml'], true);
+        if (! $compressible) {
+            ini_set('zlib.output_compression', '0');
+        }
+
+        header('Content-Type: '.($mimeMap[$ext] ?? 'application/octet-stream'));
+        readfile($realFile);
+
+        return true;
+    }
+
+    require_once $publicPath.'/index.php';
+
+    return true;
+}
+
 $root = dirname(__DIR__, 2);
 $browserDatabase = $root.DIRECTORY_SEPARATOR.'storage'.DIRECTORY_SEPARATOR.'framework'.DIRECTORY_SEPARATOR.'testing'.DIRECTORY_SEPARATOR.'browser.sqlite';
 
 $baseUrl = getenv('PLAYWRIGHT_BASE_URL') ?: 'http://127.0.0.1:4173';
 
+$lighthouseAudit = getenv('LIGHTHOUSE_AUDIT') === '1';
+$appDebug = $lighthouseAudit ? 'false' : 'true';
+
 putenv('APP_ENV=testing');
-putenv('APP_DEBUG=true');
+putenv('APP_DEBUG='.$appDebug);
 putenv('APP_URL='.$baseUrl);
 putenv('PHP_CLI_SERVER_WORKERS=4');
 putenv('DB_CONNECTION=sqlite');
@@ -23,7 +70,7 @@ putenv('TELESCOPE_ENABLED=false');
 putenv('NIGHTWATCH_ENABLED=false');
 
 $_ENV['APP_ENV'] = 'testing';
-$_ENV['APP_DEBUG'] = 'true';
+$_ENV['APP_DEBUG'] = $appDebug;
 $_ENV['APP_URL'] = $baseUrl;
 $_ENV['PHP_CLI_SERVER_WORKERS'] = '4';
 $_ENV['DB_CONNECTION'] = 'sqlite';
@@ -40,7 +87,7 @@ $_ENV['TELESCOPE_ENABLED'] = 'false';
 $_ENV['NIGHTWATCH_ENABLED'] = 'false';
 
 $_SERVER['APP_ENV'] = 'testing';
-$_SERVER['APP_DEBUG'] = 'true';
+$_SERVER['APP_DEBUG'] = $appDebug;
 $_SERVER['APP_URL'] = $baseUrl;
 $_SERVER['PHP_CLI_SERVER_WORKERS'] = '4';
 $_SERVER['DB_CONNECTION'] = 'sqlite';
@@ -82,6 +129,17 @@ if ($migrationStatus !== 0) {
         fwrite(STDERR, "=== Laravel Log ===\n".file_get_contents($logFile)."\n");
     }
     exit($migrationStatus);
+}
+
+if ($lighthouseAudit) {
+    passthru($php.' artisan route:cache --ansi');
+    passthru($php.' artisan view:cache --ansi');
+
+    chdir($root.DIRECTORY_SEPARATOR.'public');
+    passthru(
+        $php.' -d zlib.output_compression=On -d zlib.output_compression_level=6 -d opcache.enable=1 -d opcache.enable_cli=1 -S 127.0.0.1:4173 '.escapeshellarg(__FILE__)
+    );
+    exit(0);
 }
 
 passthru($php.' artisan serve --host=127.0.0.1 --port=4173 --no-reload');

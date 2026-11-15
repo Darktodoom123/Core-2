@@ -52,12 +52,58 @@ final class LocationController extends Controller
         $limit = min(max((int) ($request->input('limit') ?? $request->input('per_page') ?? 500), 1), 1000);
 
         $records = $query
+            ->toBase()
             ->orderByDesc('received_at')
             ->orderByDesc('id')
             ->limit($limit)
             ->get();
 
-        $data = $records->map(fn (LatestLocation $location): array => $location->toDtoArray())->values();
+        $nowUnix = CarbonImmutable::now()->getTimestamp();
+
+        $data = $records->map(static function (object $row) use ($nowUnix): array {
+            $sharingEnabled = (bool) $row->sharing_enabled;
+            $capturedAt = is_string($row->captured_at) && $row->captured_at !== ''
+                ? CarbonImmutable::parse($row->captured_at)
+                : null;
+            $receivedAt = is_string($row->received_at) && $row->received_at !== ''
+                ? CarbonImmutable::parse($row->received_at)
+                : null;
+            $freshnessRef = $receivedAt ?? $capturedAt;
+
+            if (! $sharingEnabled || $freshnessRef === null) {
+                $freshnessStatus = 'offline';
+            } else {
+                $secondsAgo = abs($nowUnix - $freshnessRef->getTimestamp());
+                if ($secondsAgo <= 180) {
+                    $freshnessStatus = 'fresh';
+                } elseif ($secondsAgo < 900) {
+                    $freshnessStatus = 'delayed';
+                } elseif ($secondsAgo <= 1800) {
+                    $freshnessStatus = 'stale';
+                } else {
+                    $freshnessStatus = 'offline';
+                }
+            }
+
+            return [
+                'id' => (int) $row->id,
+                'user_id' => $row->user_id !== null ? (int) $row->user_id : null,
+                'operational_asset_id' => $row->operational_asset_id !== null ? (int) $row->operational_asset_id : null,
+                'dispatch_job_id' => $row->dispatch_job_id !== null ? (int) $row->dispatch_job_id : null,
+                'location_sample_id' => $row->location_sample_id !== null ? (int) $row->location_sample_id : null,
+                'latitude' => $sharingEnabled && $row->latitude !== null ? (float) $row->latitude : null,
+                'longitude' => $sharingEnabled && $row->longitude !== null ? (float) $row->longitude : null,
+                'accuracy_metres' => $sharingEnabled && $row->accuracy_metres !== null ? (float) $row->accuracy_metres : null,
+                'speed' => $sharingEnabled && $row->speed !== null ? (float) $row->speed : null,
+                'remarks' => $row->remarks !== null ? (string) $row->remarks : null,
+                'source' => (string) $row->source,
+                'sharing_enabled' => $sharingEnabled,
+                'command_id' => $row->command_id !== null ? (string) $row->command_id : null,
+                'captured_at' => $capturedAt?->toIso8601String(),
+                'received_at' => $receivedAt?->toIso8601String(),
+                'freshness_status' => $freshnessStatus,
+            ];
+        })->values();
 
         if ($data->isEmpty() && $assetId !== null && $assetId !== '') {
             $fallback = LocationSample::query()

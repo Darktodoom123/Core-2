@@ -1,26 +1,85 @@
 import { Head, router, usePage, usePoll } from '@inertiajs/react';
 import type { ConnectionStatus } from 'laravel-echo';
 import { AlertTriangle, Check, Info, LockKeyhole, Plus, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+    Suspense,
+    lazy,
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from 'react';
 import type { ReactNode } from 'react';
 import { Button, EmptyState, Panel } from '@/components/ui';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { TrackingStrip } from '@/components/workspace/tracking-strip';
 import { getEcho, reconnectEcho } from '@/echo';
 
-import { ApprovalsSurface } from '@/components/approvals';
-import { OperationsOverviewDashboard } from '@/components/dashboards/operations-overview-dashboard';
-import { SosResponseQueue } from '@/components/sos/sos-response-queue';
-import { ArchiveSurface } from '@/components/workspace/archive-workspace-section';
-import { AssignWorkspace } from '@/components/workspace/assign/assign-workspace';
-import { AuditSurface } from '@/components/workspace/audit/audit-surface';
-import { DispatchWorkspaceEntry } from '@/components/workspace/dispatch-workspace-entry';
-import { FleetSurface } from '@/components/workspace/fleet';
-import { FuelSurface } from '@/components/workspace/fuel';
-import { GptRecommendationsSurface } from '@/components/workspace/gpt-workspace-section';
-import { NotificationsSurface } from '@/components/workspace/notifications-workspace-section';
-import { UserManagementWorkspaceSection } from '@/components/workspace/personnel/user-management-workspace-section';
-import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
+const OperationsOverviewDashboard = lazy(() =>
+    import('@/components/dashboards/operations-overview-dashboard').then(
+        (m) => ({ default: m.OperationsOverviewDashboard }),
+    ),
+);
+const SosResponseQueue = lazy(() =>
+    import('@/components/sos/sos-response-queue').then((m) => ({
+        default: m.SosResponseQueue,
+    })),
+);
+const AssignWorkspace = lazy(() =>
+    import('@/components/workspace/assign/assign-workspace').then((m) => ({
+        default: m.AssignWorkspace,
+    })),
+);
+const DispatchWorkspaceEntry = lazy(() =>
+    import('@/components/workspace/dispatch-workspace-entry').then((m) => ({
+        default: m.DispatchWorkspaceEntry,
+    })),
+);
+const FleetSurface = lazy(() =>
+    import('@/components/workspace/fleet').then((m) => ({
+        default: m.FleetSurface,
+    })),
+);
+const FuelSurface = lazy(() =>
+    import('@/components/workspace/fuel').then((m) => ({
+        default: m.FuelSurface,
+    })),
+);
+const ApprovalsSurface = lazy(() =>
+    import('@/components/approvals').then((m) => ({
+        default: m.ApprovalsSurface,
+    })),
+);
+const ReportsSurface = lazy(() =>
+    import('@/components/workspace/reports-workspace-section').then((m) => ({
+        default: m.ReportsSurface,
+    })),
+);
+const NotificationsSurface = lazy(() =>
+    import('@/components/workspace/notifications-workspace-section').then(
+        (m) => ({ default: m.NotificationsSurface }),
+    ),
+);
+const ArchiveSurface = lazy(() =>
+    import('@/components/workspace/archive-workspace-section').then((m) => ({
+        default: m.ArchiveSurface,
+    })),
+);
+const GptRecommendationsSurface = lazy(() =>
+    import('@/components/workspace/gpt-workspace-section').then((m) => ({
+        default: m.GptRecommendationsSurface,
+    })),
+);
+const UserManagementWorkspaceSection = lazy(() =>
+    import('@/components/workspace/personnel/user-management-workspace-section').then(
+        (m) => ({ default: m.UserManagementWorkspaceSection }),
+    ),
+);
+const AuditSurface = lazy(() =>
+    import('@/components/workspace/audit/audit-surface').then((m) => ({
+        default: m.AuditSurface,
+    })),
+);
 import { cn } from '@/lib/utils';
 import {
     clearOtherSectionParams,
@@ -922,6 +981,7 @@ export default function Workspace(props: WorkspacePageProps) {
                                 exports={props.reportExports ?? []}
                             />
                         )}
+                    </Suspense>
                 )}
             </LiveWorkspaceShell>
         </>
