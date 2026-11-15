@@ -25,6 +25,7 @@ nimbalyst-local
 .claude
 .nx
 graphify-out
+ui-ux-review
 test-results
 output
 dist
@@ -48,6 +49,7 @@ apps/operations/bootstrap/cache/*.php
 apps/operations/public/build/
 # A leftover Vite dev-server marker makes the image load assets from :5173.
 apps/operations/public/hot
+apps/operations/public/storage
 apps/tracking/.env
 apps/tracking/.env.*
 !apps/tracking/.env.example

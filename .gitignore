@@ -99,8 +99,6 @@ Desktop.ini
 !/Docs/architecture/**
 !/Docs/design/
 !/Docs/design/**
-!/Docs/microservice/
-!/Docs/microservice/**
 !/Docs/prds/
 !/Docs/prds/**
 !/Docs/product/
@@ -112,19 +110,10 @@ Desktop.ini
 !/Docs/srs/
 !/Docs/srs/**
 
-# Keep historical and mixed-status planning material workspace-local.
-/Docs/archive/
+# Keep the long-term vision workspace-local; only the roadmap is shared.
 !/Docs/plans/
 /Docs/plans/*
 !/Docs/plans/Roadmap.md
-!/Docs/plans/fleet-fuel-reports-ux-plan.md
-!/Docs/plans/fuel-management-ui-ux-plan.md
-!/Docs/plans/employee-asset-picker-design.md
-!/Docs/plans/resource-picker-refinement.md
-!/Docs/plans/dispatch-resource-coverage.md
-!/Docs/plans/field-execution-view.md
-!/Docs/plans/ai-gpt-6-luna-migration.md
-/Docs/plans/microservices-migration.md
 # Keep only the shareable Graphify graph and report; rebuild and local state stay untracked.
 /graphify-out/*
 !/graphify-out/GRAPH_REPORT.md

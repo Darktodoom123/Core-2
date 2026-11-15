@@ -143,6 +143,8 @@ export default [
             'tailwind.config.js',
             'vite.config.ts',
             '.agents/**',
+            'scratch/**',
+            'ui-ux-review/**',
         ],
     },
     {

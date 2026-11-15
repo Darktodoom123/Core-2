@@ -22,7 +22,8 @@ services:
     restart: unless-stopped
     init: true
     stop_signal: SIGTERM
-    stop_grace_period: 30s
+    # Report workers may need their full 360s timeout to finish before SIGKILL.
+    stop_grace_period: 390s
     ports:
       - "${PORT:-8000}:80"
       - "${REVERB_FORWARD_PORT:-8080}:8080"

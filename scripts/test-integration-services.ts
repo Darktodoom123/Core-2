@@ -123,7 +123,10 @@ async function removeGeneratedContainers(): Promise<void> {
         '--filter',
         `label=com.docker.compose.project=${projectName}`,
     ]);
-    const containerIds = containerOutput.stdout.trim().split(/\s+/).filter(Boolean);
+    const containerIds = containerOutput.stdout
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
 
     if (containerIds.length > 0) {
         await docker(['rm', '--force', ...containerIds], 30_000);
@@ -156,6 +159,9 @@ function redact(value: string): string {
 
 async function writeGeneratedEnvironment(): Promise<void> {
     const entries: Record<string, string> = {
+        CORE2_APP_IMAGE: process.env.CORE2_APP_IMAGE ?? 'core2/runtime:ci',
+        CORE2_TRACKING_IMAGE:
+            process.env.CORE2_TRACKING_IMAGE ?? 'core2/tracking:ci',
         APP_ENV: 'testing',
         APP_KEY: appKey,
         APP_DEBUG: 'false',
@@ -535,7 +541,10 @@ async function runTrackingReadContract(
         `/internal/v1/locations${rangeQuery}`,
     );
     assert.equal(rangeExport.status, 200, 'Tracking range export query failed');
-    assert.ok(Array.isArray(rangeExport.body?.data), 'Range export data must be an array');
+    assert.ok(
+        Array.isArray(rangeExport.body?.data),
+        'Range export data must be an array',
+    );
     assert.ok(
         rangeExport.body.data.length >= commandIds.length,
         'Range export must include ingested samples',
@@ -579,19 +588,53 @@ async function exerciseMobileBoundary(): Promise<void> {
     assert.equal(opsUp.status, 200, 'Operations /up health check failed');
 
     const opsReady = await fetchJson(`${baseUrl}/ready`);
-    assert.equal(opsReady.status, 200, 'Operations /ready readiness check failed');
-    assert.equal(opsReady.body?.status, 'ready', 'Operations must report ready');
-    assert.equal(opsReady.body?.database, 'ok', 'Operations database must be ok');
-    assert.equal(opsReady.body?.migrations, 'ok', 'Operations migrations must be ok');
+    assert.equal(
+        opsReady.status,
+        200,
+        'Operations /ready readiness check failed',
+    );
+    assert.equal(
+        opsReady.body?.status,
+        'ready',
+        'Operations must report ready',
+    );
+    assert.equal(
+        opsReady.body?.database,
+        'ok',
+        'Operations database must be ok',
+    );
+    assert.equal(
+        opsReady.body?.migrations,
+        'ok',
+        'Operations migrations must be ok',
+    );
 
     const trackingUp = await trackingRequest('GET', '/up', { headers: {} });
     assert.equal(trackingUp.status, 200, 'Tracking /up health check failed');
 
-    const trackingReady = await trackingRequest('GET', '/ready', { headers: {} });
-    assert.equal(trackingReady.status, 200, 'Tracking /ready readiness check failed');
-    assert.equal(trackingReady.body?.status, 'ready', 'Tracking must report ready');
-    assert.equal(trackingReady.body?.database, 'ok', 'Tracking database must be ok');
-    assert.equal(trackingReady.body?.migrations, 'ok', 'Tracking migrations must be ok');
+    const trackingReady = await trackingRequest('GET', '/ready', {
+        headers: {},
+    });
+    assert.equal(
+        trackingReady.status,
+        200,
+        'Tracking /ready readiness check failed',
+    );
+    assert.equal(
+        trackingReady.body?.status,
+        'ready',
+        'Tracking must report ready',
+    );
+    assert.equal(
+        trackingReady.body?.database,
+        'ok',
+        'Tracking database must be ok',
+    );
+    assert.equal(
+        trackingReady.body?.migrations,
+        'ok',
+        'Tracking migrations must be ok',
+    );
 
     const login = await fetchJson(`${baseUrl}/api/v1/auth/login`, {
         method: 'POST',
@@ -773,7 +816,11 @@ async function exerciseMobileBoundary(): Promise<void> {
         recoveryCommand,
     ]);
 
-    await runPlaywright(baseUrl, false);
+    const trackedAssetCode = await queryDatabase(
+        'db',
+        `SELECT code FROM operational_assets WHERE id = ${assetId}`,
+    );
+    await runPlaywright(baseUrl, false, trackedAssetCode);
 
     const oldSample = await queryDatabase(
         'tracking-db',
@@ -832,7 +879,11 @@ fwrite(STDERR, "No matching login code.\n");
 exit(1);
 `;
 
-async function runPlaywright(baseUrl: string, outage: boolean): Promise<void> {
+async function runPlaywright(
+    baseUrl: string,
+    outage: boolean,
+    trackedAssetCode?: string,
+): Promise<void> {
     const playwrightCli = join(
         workspace,
         'node_modules',
@@ -855,6 +906,9 @@ async function runPlaywright(baseUrl: string, outage: boolean): Promise<void> {
                     ...hostEnvironment,
                     PLAYWRIGHT_BASE_URL: baseUrl,
                     CORE2_TRACKING_OUTAGE: outage ? 'true' : 'false',
+                    CORE2_TRACKING_RECOVERED:
+                        trackedAssetCode === undefined ? 'false' : 'true',
+                    CORE2_TRACKED_ASSET_CODE: trackedAssetCode ?? '',
                     CORE2_E2E_OTP_COMMAND: JSON.stringify([
                         'docker',
                         'compose',
@@ -927,6 +981,8 @@ async function main(): Promise<void> {
     );
     await waitForHealthy(['db', 'redis', 'tracking-db', 'tracking', 'app']);
     await seedOperations();
+    const baseUrl = `http://127.0.0.1:${operationsPort}`;
+    await runPlaywright(baseUrl, false);
     await exerciseMobileBoundary();
     console.log(`Integration services passed (${projectName}).`);
 }
