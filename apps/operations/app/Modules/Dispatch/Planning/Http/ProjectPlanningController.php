@@ -77,7 +77,10 @@ final class ProjectPlanningController extends Controller
         $model = ProjectShift::query()->whereHas('phase', fn ($q) => $q->where('project_plan_id', $projectPlan->id))->with('job')->findOrFail($shift);
         $role = $validated['role'];
         $page = User::query()->role($role === 'driver' ? 'crane_operator' : $role)
-            ->when($validated['search'] ?? null, fn ($q, $search) => $q->where('name', 'like', '%'.$search.'%'))
+            ->when($validated['search'] ?? null, function ($q, string $search): void {
+                $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
+                $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern]);
+            })
             ->with(['roles', 'personnelProfile', 'personnelCredentials', 'dispatchAssignments' => fn ($q) => $q->whereNull('active_until')->with('job')])
             ->orderBy('name')->paginate(25);
         $page->through(function (User $user) use ($role, $model, $eligibility) {

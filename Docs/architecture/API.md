@@ -26,7 +26,7 @@ Browser login uses the normalized `username` credential; password reset and emai
 | GET/POST | `/verify-email...` | Notice, signed verification, resend |
 | GET | `/` | Render capability-scoped Inertia workspace |
 | GET | `/operations/dispatch-desk/jobs` | Search and paginate permitted dispatch jobs for the office desk |
-| GET | `/api/user` | Return Sanctum stateful-authenticated user profile |
+| GET | `/api/user` | Return Sanctum bearer-authenticated (`api-token`) user profile |
 
 Local `/dev/*` helpers are development-only and are not production API contracts.
 
@@ -72,7 +72,7 @@ Core 4 owns fleet documents and permits (`asset_documents`) and personnel creden
   - `X-Service-Name: core4`
   - `X-Timestamp`: Unix seconds, accepted within ±300 s
   - `X-Payload-Digest`: SHA-256 of the raw body
-  - `X-Signature`: `HMAC-SHA256(METHOD + "\n" + PATH + "\n" + TIMESTAMP + "\n" + DIGEST, secret)`
+  - `X-Signature`: `HMAC-SHA256(METHOD + "\n" + TARGET + "\n" + TIMESTAMP + "\n" + DIGEST, secret)` where `TARGET` is `PATH` or `PATH?CANONICAL_SORTED_QUERY` when query parameters are present
   - The secret is new and only for Core 4. It is proposed as `CORE4_SIGNING_SECRET`. Production refuses placeholder or short secrets, as Tracking does.
 - The endpoint has no session or user. Audit events record the actor as the Core 4 integration.
 
@@ -550,15 +550,15 @@ When a client exceeds limits, the server returns HTTP `429 Too Many Requests` wi
 
 ## Tracking Microservice Internal REST API (`apps/tracking`)
 
-The Tracking microservice exposes high-throughput GPS ingestion and query endpoints protected by HMAC-SHA256 service signing (`ValidateServiceSignature` middleware). Requests require `X-Service-Name: operations`, `X-Timestamp: <unix-timestamp>`, and `X-Service-Signature: <hmac-sha256>`. Replay defense rejects timestamps older than 300 seconds.
+The Tracking microservice exposes high-throughput GPS ingestion and query endpoints protected by HMAC-SHA256 service signing (`ValidateServiceSignature` middleware) and route-level throttling. Requests require `X-Service-Name: operations`, `X-Timestamp: <unix-timestamp>`, `X-Payload-Digest: <sha256-raw-body>`, and `X-Signature: <hmac-sha256>` (covering `METHOD`, normalized path + canonical sorted query string, timestamp, and payload digest). Replay defense rejects timestamps outside ±300 seconds.
 
 | Method | Path | Middleware | Description |
 | --- | --- | --- | --- |
-| GET | `/ready` | None | Health readiness probe checking database connection and migration state |
-| POST | `/internal/v1/locations` | `ValidateServiceSignature` | Ingest append-only GPS location samples (`user_id`, `operational_asset_id`, `dispatch_job_id`, `latitude`, `longitude`, `speed_kph`, `heading_deg`, `accuracy_m`, `recorded_at`) |
-| GET | `/internal/v1/locations/latest` | `ValidateServiceSignature` | Fetch latest cached coordinate projection by `asset_id` |
-| GET | `/internal/v1/locations/history` | `ValidateServiceSignature` | Query historical coordinate stream for playback |
-| GET | `/internal/v1/locations` | `ValidateServiceSignature` | List locations with filtering |
+| GET | `/ready` | `throttle:tracking-readiness` | Health readiness probe checking database connection and migration state (migration counts returned only when signed) |
+| POST | `/internal/v1/locations` | `throttle:tracking-internal`, `ValidateServiceSignature` | Ingest append-only GPS location samples (`user_id`, `operational_asset_id`, `dispatch_job_id`, `latitude`, `longitude`, `speed_kph`, `heading_deg`, `accuracy_m`, `recorded_at`) |
+| GET | `/internal/v1/locations/latest` | `throttle:tracking-internal`, `ValidateServiceSignature` | Fetch latest cached coordinate projection by `asset_id` |
+| GET | `/internal/v1/locations/history` | `throttle:tracking-internal`, `ValidateServiceSignature` | Query historical coordinate stream for playback |
+| GET | `/internal/v1/locations` | `throttle:tracking-internal`, `ValidateServiceSignature` | List locations with filtering |
 
 *(The identical endpoint group is also aliased under `/api/internal/v1/*` for upstream gateway compatibility).*
 

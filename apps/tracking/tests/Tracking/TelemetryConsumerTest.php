@@ -492,3 +492,105 @@ it('preserves failed message payload in DLQ when delivery attempts are exceeded 
     $exitCode = Artisan::call('tracking:consume-telemetry', ['--once' => true]);
     expect($exitCode)->toBe(0);
 });
+
+it('fails closed in non-testing environments when tracking signing secret is empty or weak', function (string $env, string $secret): void {
+    app()->detectEnvironment(fn () => $env);
+    config()->set('services.tracking.secret', $secret);
+
+    $exitCode = Artisan::call('tracking:consume-telemetry', ['--once' => true]);
+
+    expect($exitCode)->toBe(1);
+})->with([
+    'staging empty' => ['staging', ''],
+    'local placeholder' => ['local', 'test-tracking-service-secret'],
+    'production short' => ['production', 'too-short'],
+]);
+
+it('routes expired or replayed stream timestamps outside the 300s window to DLQ', function (): void {
+    $messageId = '1726500000101-0';
+    $staleTimestamp = (string) (time() - 360);
+    $payloadData = [
+        'user_id' => 42,
+        'latitude' => 14.5995,
+        'longitude' => 120.9842,
+        'sharing_enabled' => true,
+        'command_id' => (string) Str::uuid(),
+        'captured_at' => CarbonImmutable::now()->toIso8601String(),
+    ];
+    $rawPayload = json_encode($payloadData, JSON_THROW_ON_ERROR);
+    $digest = hash('sha256', $rawPayload);
+    $signature = hash_hmac('sha256', "STREAM\ntelemetry.gps.v1\n{$staleTimestamp}\n{$digest}", 'test-tracking-service-secret');
+
+    $message = [
+        'command_id' => $payloadData['command_id'],
+        'user_id' => '42',
+        'payload' => $rawPayload,
+        'signature' => $signature,
+        'timestamp' => $staleTimestamp,
+        'digest' => $digest,
+        'service' => 'operations',
+    ];
+
+    Redis::shouldReceive('xgroup')->andReturnTrue();
+    Redis::shouldReceive('xpending')->andReturn([]);
+    Redis::shouldReceive('xreadgroup')->once()->andReturn([
+        'telemetry.gps.v1' => [
+            $messageId => $message,
+        ],
+    ]);
+
+    Redis::shouldReceive('xadd')
+        ->once()
+        ->withArgs(function ($dlqKey, $id, $fields) use ($messageId): bool {
+            expect($dlqKey)->toBe('telemetry.gps.dlq')
+                ->and($fields['original_id'])->toBe($messageId)
+                ->and($fields['error'])->toContain('outside 300-second freshness window');
+
+            return true;
+        })
+        ->andReturn('dlq-stale-ts-1');
+
+    Redis::shouldReceive('xack')->once()->with('telemetry.gps.v1', 'tracking-ingest-workers', [$messageId])->andReturn(1);
+
+    $exitCode = Artisan::call('tracking:consume-telemetry', ['--once' => true]);
+
+    expect($exitCode)->toBe(0);
+    expect(LocationSample::count())->toBe(0);
+});
+
+it('validates decoded stream payload with IngestLocationRequest rules and routes invalid telemetry to DLQ', function (): void {
+    $messageId = '1726500000102-0';
+    $message = createSignedStreamMessage(
+        userId: 42,
+        assetId: null,
+        jobId: null,
+        lat: 120.0, // invalid latitude > 90
+        lng: 121.0,
+    );
+
+    Redis::shouldReceive('xgroup')->andReturnTrue();
+    Redis::shouldReceive('xpending')->andReturn([]);
+    Redis::shouldReceive('xreadgroup')->once()->andReturn([
+        'telemetry.gps.v1' => [
+            $messageId => $message,
+        ],
+    ]);
+
+    Redis::shouldReceive('xadd')
+        ->once()
+        ->withArgs(function ($dlqKey, $id, $fields) use ($messageId): bool {
+            expect($dlqKey)->toBe('telemetry.gps.dlq')
+                ->and($fields['original_id'])->toBe($messageId)
+                ->and($fields['error'])->toContain('Telemetry payload validation failed');
+
+            return true;
+        })
+        ->andReturn('dlq-invalid-lat-1');
+
+    Redis::shouldReceive('xack')->once()->with('telemetry.gps.v1', 'tracking-ingest-workers', [$messageId])->andReturn(1);
+
+    $exitCode = Artisan::call('tracking:consume-telemetry', ['--once' => true]);
+
+    expect($exitCode)->toBe(0);
+    expect(LocationSample::count())->toBe(0);
+});

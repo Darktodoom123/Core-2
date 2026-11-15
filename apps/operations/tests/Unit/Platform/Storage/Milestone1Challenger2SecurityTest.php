@@ -94,7 +94,7 @@ describe('Adversarial Verification: Cloudflare R2 CORS Specification (config/cor
             ->and($headers)->toContain('x-amz-date')
             ->and($headers)->toContain('x-amz-user-agent')
             ->and($headers)->toContain('Range')
-            ->and($headers)->toContain('*');
+            ->and($headers)->not->toContain('*');
 
         $expose = $rule['ExposeHeaders'];
         expect($expose)->toContain('ETag')

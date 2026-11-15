@@ -15,7 +15,6 @@ use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Shared\Assets\Models\OperationalAsset;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 
 final class DispatchExecutionViewModel
 {
@@ -351,30 +350,6 @@ final class DispatchExecutionViewModel
             'name' => $firstAsset->asset_name ?? 'Heavy Equipment Unit',
         ] : null;
 
-        $mapPhotos = static function (?array $photos): array {
-            $diskName = config('filesystems.default', 'public');
-
-            return array_values(array_map(function ($photo) use ($diskName) {
-                if (is_string($photo)) {
-                    return [
-                        'path' => $photo,
-                        'url' => Storage::disk($diskName)->url($photo),
-                        'label' => 'Evidence Photo',
-                    ];
-                }
-
-                $path = $photo['file_path'] ?? $photo['path'] ?? null;
-                $disk = $photo['storage_disk'] ?? $photo['disk'] ?? $diskName;
-                $url = $photo['url'] ?? ($path ? Storage::disk($disk)->url($path) : null);
-
-                return [
-                    'path' => $path ?? '',
-                    'url' => $url,
-                    'label' => $photo['label'] ?? 'Evidence Photo',
-                ];
-            }, $photos ?? []));
-        };
-
         // Check if rental reservation
         if ($source instanceof RentalReservation) {
             $latest = $source->latestHandoverEvidence;
@@ -408,9 +383,13 @@ final class DispatchExecutionViewModel
                     'condition_notes' => $latest->condition_notes,
                     'damage_noted' => (bool) $latest->damage_noted,
                     'damage_notes' => $latest->damage_notes,
-                    'photos' => $mapPhotos($latest->photos),
+                    'photos' => array_map(static fn (array $photo): array => [
+                        'path' => (string) ($photo['file_path'] ?? $photo['path'] ?? ''),
+                        'url' => $photo['url'] ?? null,
+                        'label' => $photo['label'] ?? 'Evidence Photo',
+                    ], $latest->photoItems(false)),
                     'signature_path' => $latest->signature_path,
-                    'signature_url' => $latest->signature_url,
+                    'signature_url' => $latest->signatureUrl(false),
                     'managerial_status' => $status->value,
                     'managerial_status_label' => str($status->value)->replace('_', ' ')->title()->toString(),
                     'can_checkout' => $user->can(PermissionName::RentalCheckout->value) && $status->canCheckout(),

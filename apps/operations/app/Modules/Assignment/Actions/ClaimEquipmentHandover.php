@@ -112,6 +112,14 @@ final class ClaimEquipmentHandover
             'Cannot claim handover from yourself. Another relief operator must claim the unit.',
         );
 
+        $designatedReliefUserId = $handover['relief_user_id'] ?? $handover['relief_operator']['id'] ?? null;
+
+        abort_if(
+            $designatedReliefUserId !== null && (int) $designatedReliefUserId !== $actor->id,
+            403,
+            'This equipment handover is designated for another relief operator.',
+        );
+
         return DB::transaction(function () use ($actor, $handover): array {
             /** @var DispatchJob $job */
             $job = DispatchJob::query()->lockForUpdate()->findOrFail($handover['dispatch_job_id']);

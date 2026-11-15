@@ -452,14 +452,17 @@ final class DefenseDemoSeeder extends Seeder
 
     private function account(string $username, string $name, RoleName $role): User
     {
-        $user = User::query()->create([
+        $user = new User([
             'name' => $name,
             'username' => $username,
             'email' => $username.'@example.com',
             'password' => Hash::make(self::PASSWORD),
+        ]);
+        $user->forceFill([
             'is_active' => true,
             'email_verified_at' => now(),
         ]);
+        $user->save();
         $user->syncRoles([$role->value]);
 
         return $user;

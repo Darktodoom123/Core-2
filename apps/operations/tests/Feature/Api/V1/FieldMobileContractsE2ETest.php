@@ -168,8 +168,11 @@ it('Tier 1: R1 Live Dispatch - retrieves assigned jobs with live asset metadata 
 });
 
 it('Tier 1: R2 HoS Live Clocks - calculates active shift duration, driving minutes, and rolling cycle history', function (): void {
+    $dispatcher = createE2EUser(RoleName::OperationsManager);
     $operator = createE2EUser(RoleName::CraneOperator);
     $crane = createE2ECraneAsset();
+    $job = createE2EDispatchJob($dispatcher);
+    bindWorkerAndAssetToJob($job, $operator, $crane, $dispatcher);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     // Start shift via domain endpoint

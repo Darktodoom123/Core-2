@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * @property int $id
@@ -58,7 +57,7 @@ class DvirInspectionPhoto extends Model
     }
 
     /**
-     * Accessible URL for the photo.
+     * Server-issued authorized route for the stored DVIR photo.
      *
      * @return Attribute<string, never>
      */
@@ -66,13 +65,11 @@ class DvirInspectionPhoto extends Model
     {
         return Attribute::make(
             get: function (): string {
-                if (str_starts_with($this->file_path, 'http://') || str_starts_with($this->file_path, 'https://') || str_starts_with($this->file_path, 'data:')) {
-                    return $this->file_path;
+                if ($this->getKey() === null) {
+                    return '';
                 }
 
-                $disk = $this->storage_disk ?: (string) config('filesystems.dvir_disk', 'public');
-
-                return Storage::disk($disk)->url($this->file_path);
+                return route('operations.dvir.photos.show', ['photo' => $this->getKey()], false);
             },
         );
     }

@@ -16,6 +16,7 @@ use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -93,6 +94,13 @@ test('CreateDvirInspectionAction locks asset and creates blocking maintenance or
         'name' => '100T Rough Terrain Crane',
         'kind' => 'crane',
         'status' => AssetStatus::Available,
+    ]);
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
     ]);
 
     $payload = [

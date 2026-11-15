@@ -302,7 +302,7 @@ RUN set -eux; \
     su-exec www-data php artisan package:discover --ansi; \
     php-fpm -tt
 
-EXPOSE 80 8080
+EXPOSE 80
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=40s --retries=6 \
     CMD curl --fail --silent http://127.0.0.1/up || exit 1

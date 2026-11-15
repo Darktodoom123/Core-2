@@ -45,12 +45,15 @@ abstract class TestCase extends BaseTestCase
         ?string $secret = null,
     ): array {
         $timestamp = $timestamp ?? time();
-        $secret = $secret ?? (string) (config('services.tracking.secret') ?: env('TRACKING_SERVICE_SECRET', 'test-tracking-service-secret'));
+        $secret = $secret ?? (string) (config('services.tracking.secret') ?: env('TRACKING_SERVICE_SECRET', ''));
         $rawBody = is_array($payload) ? (string) json_encode($payload) : (string) $payload;
         $digest = hash('sha256', $rawBody);
-        $path = '/'.ltrim((string) parse_url($uri, PHP_URL_PATH), '/');
+        $path = '/'.trim((string) parse_url($uri, PHP_URL_PATH), '/');
+        $rawQuery = (string) (parse_url($uri, PHP_URL_QUERY) ?? '');
+        $canonicalQuery = $this->canonicalizeQueryString($rawQuery);
+        $target = $canonicalQuery !== '' ? $path.'?'.$canonicalQuery : $path;
 
-        $signatureString = strtoupper($method)."\n".$path."\n".$timestamp."\n".$digest;
+        $signatureString = strtoupper($method)."\n".$target."\n".$timestamp."\n".$digest;
         $signature = hash_hmac('sha256', $signatureString, $secret);
 
         $headers = [
@@ -64,6 +67,55 @@ abstract class TestCase extends BaseTestCase
         }
 
         return $headers;
+    }
+
+    private function canonicalizeQueryString(string $rawQuery): string
+    {
+        if ($rawQuery === '') {
+            return '';
+        }
+
+        $parsed = [];
+        parse_str($rawQuery, $parsed);
+        $normalized = $this->normalizeQueryArray($parsed);
+
+        if ($normalized === []) {
+            return '';
+        }
+
+        return http_build_query($normalized, '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $params
+     * @return array<array-key, mixed>
+     */
+    private function normalizeQueryArray(array $params): array
+    {
+        $normalized = [];
+
+        foreach ($params as $key => $value) {
+            if ($value === null) {
+                continue;
+            }
+
+            if (is_array($value)) {
+                $nested = $this->normalizeQueryArray($value);
+                if ($nested !== []) {
+                    $normalized[$key] = $nested;
+                }
+            } elseif (is_bool($value)) {
+                $normalized[$key] = $value ? '1' : '0';
+            } else {
+                $normalized[$key] = (string) $value;
+            }
+        }
+
+        if (! array_is_list($normalized)) {
+            ksort($normalized, SORT_STRING);
+        }
+
+        return $normalized;
     }
 
     /**

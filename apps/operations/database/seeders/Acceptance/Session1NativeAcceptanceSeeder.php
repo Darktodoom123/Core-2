@@ -60,12 +60,14 @@ final class Session1NativeAcceptanceSeeder extends Seeder
             [
                 'name' => 'Session 1 Secondary Operator',
                 'username' => 'operator-secondary',
-                'email_verified_at' => now(),
                 'password' => Hash::make($fixturePassword),
-                'is_active' => true,
-                'suspended_at' => null,
             ],
         );
+        $secondaryOperator->forceFill([
+            'email_verified_at' => now(),
+            'is_active' => true,
+            'suspended_at' => null,
+        ])->save();
         $secondaryOperator->syncRoles([RoleName::CraneOperator->value]);
 
         $assignedJob = DispatchJob::query()->updateOrCreate(

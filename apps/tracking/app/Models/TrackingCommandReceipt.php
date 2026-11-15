@@ -22,7 +22,16 @@ final class TrackingCommandReceipt extends Model
 {
     protected $table = 'tracking_command_receipts';
 
-    protected $guarded = [];
+    protected $fillable = [
+        'command_id',
+        'action',
+        'payload_hash',
+        'user_id',
+        'location_sample_id',
+        'status_code',
+        'response_payload',
+        'received_at',
+    ];
 
     /** @return array<string, string> */
     protected function casts(): array

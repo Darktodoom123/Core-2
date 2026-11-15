@@ -43,7 +43,23 @@ class DvirInspection extends Model
 {
     protected $table = 'dvir_inspections';
 
-    protected $guarded = ['id'];
+    protected $fillable = [
+        'user_id',
+        'operational_asset_id',
+        'dispatch_job_id',
+        'inspection_type',
+        'asset_code',
+        'asset_name',
+        'inspector_name',
+        'starting_odometer_km',
+        'ending_odometer_km',
+        'engine_hours',
+        'has_defects',
+        'critical_defects_count',
+        'signature_captured',
+        'remarks',
+        'completed_at',
+    ];
 
     protected function casts(): array
     {

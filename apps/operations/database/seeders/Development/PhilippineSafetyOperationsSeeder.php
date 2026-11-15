@@ -22,16 +22,21 @@ final class PhilippineSafetyOperationsSeeder extends Seeder
     public function run(): void
     {
         // 1. Safety Officer (Dev Operations Manager)
-        $safetyOfficer = User::query()->firstOrCreate(
+        $safetyOfficer = User::query()->firstOrNew(
             ['email' => 'manager@example.com'],
             [
                 'name' => 'Dev Operations Manager',
                 'username' => Username::fromEmail('manager@example.com'),
                 'password' => Hash::make('password'),
-                'is_active' => true,
-                'email_verified_at' => Carbon::now(),
             ]
         );
+        if (! $safetyOfficer->exists) {
+            $safetyOfficer->forceFill([
+                'is_active' => true,
+                'email_verified_at' => Carbon::now(),
+            ]);
+            $safetyOfficer->save();
+        }
         $safetyOfficer->syncRoles([RoleName::OperationsManager->value]);
 
         PersonnelCredential::query()->updateOrCreate(
@@ -47,16 +52,21 @@ final class PhilippineSafetyOperationsSeeder extends Seeder
         );
 
         // 2. Field Foreman (Dev Crane Operator)
-        $foreman = User::query()->firstOrCreate(
+        $foreman = User::query()->firstOrNew(
             ['email' => 'operator@example.com'],
             [
                 'name' => 'Dev Crane Operator',
                 'username' => Username::fromEmail('operator@example.com'),
                 'password' => Hash::make('password'),
-                'is_active' => true,
-                'email_verified_at' => Carbon::now(),
             ]
         );
+        if (! $foreman->exists) {
+            $foreman->forceFill([
+                'is_active' => true,
+                'email_verified_at' => Carbon::now(),
+            ]);
+            $foreman->save();
+        }
         $foreman->syncRoles([RoleName::CraneOperator->value]);
 
         PersonnelCredential::query()->updateOrCreate(

@@ -4,8 +4,10 @@ namespace App\Modules\Rental\Http\Requests;
 
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalReservation;
+use App\Modules\Rental\Support\HandoverEvidenceMedia;
 use App\Platform\Identity\Enums\PermissionName;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
 
 class SubmitRentalHandoverRequest extends FormRequest
@@ -66,10 +68,15 @@ class SubmitRentalHandoverRequest extends FormRequest
             'damage_noted' => ['nullable', 'boolean'],
             'damage_notes' => ['nullable', 'string', 'max:5000'],
             'photos' => ['nullable', 'array', 'max:10'],
-            'photos.*.base64' => ['nullable', 'string'],
-            'photos.*.file_path' => ['nullable', 'string'],
+            'photos.*' => ['required', 'array'],
+            'photos.*.base64' => ['required', 'string'],
+            'photos.*.file_path' => ['prohibited'],
+            'photos.*.path' => ['prohibited'],
+            'photos.*.url' => ['prohibited'],
+            'photos.*.storage_disk' => ['prohibited'],
             'photos.*.label' => ['nullable', 'string', 'max:100'],
             'signature_base64' => ['nullable', 'string'],
+            'signature_path' => ['prohibited'],
             'signee_name' => ['required', 'string', 'max:255'],
             'signee_role' => ['nullable', 'string', 'max:255'],
             'command_id' => ['nullable', 'uuid'],
@@ -106,6 +113,40 @@ class SubmitRentalHandoverRequest extends FormRequest
                     $v->errors()->add('operational_asset_id', 'The selected asset is not part of this rental reservation.');
                 }
             }
+
+            $maxBytes = HandoverEvidenceMedia::maxBytes();
+
+            $signatureBase64 = $this->input('signature_base64');
+            if (is_string($signatureBase64)) {
+                $this->collectMediaErrors($v, $signatureBase64, $maxBytes, 'signature_base64');
+            }
+
+            $photos = $this->input('photos');
+            if (is_array($photos)) {
+                foreach ($photos as $index => $photo) {
+                    if (! is_array($photo)) {
+                        continue;
+                    }
+
+                    $photoBase64 = $photo['base64'] ?? null;
+                    if (is_string($photoBase64)) {
+                        $this->collectMediaErrors($v, $photoBase64, $maxBytes, "photos.{$index}.base64");
+                    }
+                }
+            }
         });
+    }
+
+    private function collectMediaErrors(Validator $validator, string $base64Data, int $maxBytes, string $field): void
+    {
+        try {
+            HandoverEvidenceMedia::validateAndDecode($base64Data, $maxBytes, $field);
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $errorField => $messages) {
+                foreach ($messages as $message) {
+                    $validator->errors()->add($errorField, $message);
+                }
+            }
+        }
     }
 }

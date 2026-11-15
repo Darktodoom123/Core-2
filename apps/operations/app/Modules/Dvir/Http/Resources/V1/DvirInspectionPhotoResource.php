@@ -24,7 +24,7 @@ class DvirInspectionPhotoResource extends JsonResource
             'mime_type' => $this->mime_type,
             'storage_disk' => $this->storage_disk,
             'sha256_checksum' => $this->sha256_checksum,
-            'url' => $this->url,
+            'url' => route('api.v1.dvir.photos.show', ['photo' => $this->getKey()], false),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

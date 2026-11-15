@@ -7,6 +7,7 @@ use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Enums\ReportExportStatus;
 use App\Platform\Reporting\Exports\ReportExportCatalog;
 use App\Platform\Reporting\Models\ReportExport;
+use App\Platform\Reporting\Support\CsvFormulaGuard;
 use App\Platform\Storage\Contracts\StorageFallbackServiceInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -270,19 +271,7 @@ class GenerateReportExportJob implements ShouldQueue
 
     private function sanitizeCsvValue(mixed $value): string
     {
-        $str = (string) ($value ?? '');
-
-        if ($str === '') {
-            return '';
-        }
-
-        // Prevent CSV / Excel formula injection (CVE-2014-3524)
-        $firstChar = substr($str, 0, 1);
-        if (in_array($firstChar, ['=', '+', '-', '@', "\t", "\r"], true)) {
-            return "'".$str;
-        }
-
-        return $str;
+        return CsvFormulaGuard::sanitize($value);
     }
 
     private function escapeHtml(mixed $value): string

@@ -26,7 +26,21 @@ class ProjectPlan extends Model
 {
     protected $table = 'dispatch_project_plans';
 
-    protected $guarded = ['id'];
+    /** @var list<string> */
+    protected $fillable = [
+        'source_reference',
+        'name',
+        'client',
+        'site',
+        'status',
+        'version',
+        'approved_version',
+        'created_by',
+        'submitted_by',
+        'approved_by',
+        'approved_at',
+        'decision_reason',
+    ];
 
     protected function casts(): array
     {

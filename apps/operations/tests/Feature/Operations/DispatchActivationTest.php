@@ -398,7 +398,7 @@ it('revalidates assigned personnel eligibility at activation time', function () 
     $manager = activationUser(RoleName::OperationsManager, 'Personnel Safety Manager');
     $job = activationJob($manager, 'CON-6703');
     $resources = assignActivationResources($job, $manager, '6703');
-    $resources['driver']->update(['is_active' => false]);
+    $resources['driver']->forceFill(['is_active' => false])->save();
 
     $this->actingAs($manager)
         ->get("/operations/dispatch-jobs/{$job->id}")

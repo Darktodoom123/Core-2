@@ -47,11 +47,14 @@ DB_PORT=5432
 DB_DATABASE=core2
 DB_USERNAME=core2
 DB_PASSWORD=<local-only-password>
+DB_SSLMODE=disable
+REDIS_PASSWORD=<local-only-redis-password>
+SESSION_SECURE_COOKIE=false
 REVERB_APP_ID=core2-local
 REVERB_APP_KEY=<public-browser-key>
 REVERB_APP_SECRET=<server-only-secret>
 VITE_REVERB_HOST=localhost
-VITE_REVERB_PORT=8080
+VITE_REVERB_PORT=8000
 VITE_REVERB_SCHEME=http
 # Public browser map configuration; these values are compiled into the bundle.
 VITE_MAP_PROVIDER=stadia
@@ -84,11 +87,11 @@ Tracking uses `DB_HOST=tracking-db` and Redis for telemetry ingestion; its file
 cache lives in its own storage volume. Operations publishes signed telemetry to
 Redis with the default `TRACKING_SERVICE_DRIVER=stream`, or calls Tracking at
 `http://tracking` with `TRACKING_SERVICE_DRIVER=http`. Both paths use the shared
-`TRACKING_SERVICE_SECRET`. The server-side Reverb process runs inside `app`, so Compose sets its host to
-`127.0.0.1` and its internal port to `8080`; do not replace those with a
-host-machine address. `APP_URL` and the public `VITE_REVERB_*` values must use
-the published host ports. If `PORT` or `REVERB_FORWARD_PORT` changes, update
-`APP_URL` or `VITE_REVERB_PORT` too.
+`TRACKING_SERVICE_SECRET`. The server-side Reverb process runs inside `app` bound to `127.0.0.1:8080` so it
+is reachable only through the container's Nginx `/app/` proxy on port `80` (not
+published directly on host port `8080`). `APP_URL` and the public `VITE_REVERB_*`
+values must use the published HTTP host port (`PORT`, default `8000`). If `PORT`
+changes, update `APP_URL` and `VITE_REVERB_PORT` too.
 
 Validate before starting the stack:
 
@@ -109,13 +112,13 @@ reuse an older cached security update layer.
 
 | Service | Purpose | Host endpoint | Compose endpoint |
 | --- | --- | --- | --- |
-| `app` | Nginx, PHP-FPM, queue, scheduler, Reverb | `http://localhost:8000`, `ws://localhost:8080` | `app:80`, `app:8080` |
+| `app` | Nginx, PHP-FPM, queue, scheduler, Reverb (`/app/` proxied on `:80`) | `http://localhost:8000` | `app:80` |
 | `tracking` | Nginx, PHP-FPM, retention scheduler, telemetry consumers | not published | `tracking:80` |
 | `db` | Local PostgreSQL 16 | not published | `db:5432` |
 | `tracking-db` | Isolated Tracking PostgreSQL 16 | not published | `tracking-db:5432` |
-| `redis` | Redis 7 | not published | `redis:6379` |
+| `redis` | Redis 7 (`--requirepass` enabled) | not published | `redis:6379` |
 
-Set `PORT` and `REVERB_FORWARD_PORT` to change the two host ports. The named
+Set `PORT` to change the published host port. The named
 volumes are:
 
 - `storage-data` for Laravel storage and logs;
@@ -334,10 +337,10 @@ check external email, object storage, maps, and AI integrations separately.
 - If `app` exits during startup, inspect `docker compose logs app`; migration
   failures and missing Reverb/database variables are intentional fail-fast
   conditions.
-- If a host port is already in use, set `PORT` or `REVERB_FORWARD_PORT` and
+- If a host port is already in use, set `PORT` and
   update the matching public URL variables in `.env`.
 - If the browser cannot connect to Reverb, rebuild after changing the public
-  `REVERB_APP_KEY`/`VITE_REVERB_*` values and verify the host port.
+  `REVERB_APP_KEY`/`VITE_REVERB_*` values and verify the host `PORT`.
 - If the browser uses stale frontend settings, rebuild the `app` image after
   changing any `VITE_*` value. The CI-equivalent bundle check is:
 
@@ -348,7 +351,7 @@ check external email, object storage, maps, and AI integrations separately.
   ```
 
   when the six `VITE_*` values are set in the current shell.
-- If ports are busy, set `PORT` or `REVERB_FORWARD_PORT`; fixed
+- If ports are busy, set `PORT`; fixed
   `container_name` values are intentionally not used, so Compose project
   names and scaling remain available.
 - If local data must be retained, stop with `docker compose down` and do not

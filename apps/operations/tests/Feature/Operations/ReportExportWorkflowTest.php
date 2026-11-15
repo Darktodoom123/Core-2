@@ -718,7 +718,7 @@ it('cleans private PDF files and renderer workspace when mPDF fails', function (
 it('rechecks permission and account activity when queued export generation begins', function (): void {
     $manager = createExportUser(RoleName::OperationsManager);
     $export = createQueuedExport($manager, ReportExportType::JobReports, 'csv');
-    $manager->update(['is_active' => false, 'suspended_at' => now()]);
+    $manager->forceFill(['is_active' => false, 'suspended_at' => now()])->save();
 
     expect(fn () => GenerateReportExportJob::dispatchSync($export->id))
         ->toThrow(AuthorizationException::class);
@@ -767,7 +767,7 @@ it('denies signed download after the user is suspended or export permission is r
     $manager->syncRoles([]);
     $this->actingAs($manager->fresh())->get($url)->assertForbidden();
 
-    $manager->update(['is_active' => false, 'suspended_at' => now()]);
+    $manager->forceFill(['is_active' => false, 'suspended_at' => now()])->save();
     $this->actingAs($manager->fresh())->get($url)->assertRedirect(route('login'));
 });
 

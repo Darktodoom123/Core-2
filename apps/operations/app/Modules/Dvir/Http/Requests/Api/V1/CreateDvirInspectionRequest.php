@@ -4,14 +4,20 @@ namespace App\Modules\Dvir\Http\Requests\Api\V1;
 
 use App\Modules\Dvir\Enums\DvirCheckStatus;
 use App\Modules\Dvir\Enums\DvirInspectionType;
+use App\Modules\Dvir\Models\DvirInspection;
+use App\Modules\Dvir\Support\DvirPhotoValidator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Illuminate\Validation\Validator;
 
 class CreateDvirInspectionRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() !== null && $this->user()->is_active;
+        $user = $this->user();
+
+        return $user !== null && $user->can('create', DvirInspection::class);
     }
 
     /**
@@ -47,10 +53,38 @@ class CreateDvirInspectionRequest extends FormRequest
             'photos' => ['nullable', 'array', 'max:8'],
             'photos.*.angle' => ['required', 'string', 'in:front,back,driver_side,passenger_side,cab,defect'],
             'photos.*.file_name' => ['nullable', 'string', 'max:255'],
-            'photos.*.file_size' => ['nullable', 'integer', 'max:15728640'],
-            'photos.*.base64' => ['nullable', 'string'],
+            'photos.*.file_size' => ['nullable', 'integer', 'min:1', 'max:'.DvirPhotoValidator::maxBytes()],
+            'photos.*.base64' => ['required', 'string'],
             'photos.*.uri' => ['nullable', 'string', 'max:1000'],
             'command_id' => ['nullable', 'uuid'],
+        ];
+    }
+
+    /**
+     * Validate decoded image payload, MIME signature, and size before side effects run.
+     *
+     * @return array<int, callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                if ($validator->errors()->has('photos') || $validator->errors()->has('photos.*')) {
+                    return;
+                }
+
+                foreach ($this->photosPayload() as $index => $photoItem) {
+                    try {
+                        DvirPhotoValidator::decodeAndValidate($photoItem, $index);
+                    } catch (ValidationException $e) {
+                        foreach ($e->errors() as $key => $messages) {
+                            foreach ($messages as $message) {
+                                $validator->errors()->add($key, $message);
+                            }
+                        }
+                    }
+                }
+            },
         ];
     }
 

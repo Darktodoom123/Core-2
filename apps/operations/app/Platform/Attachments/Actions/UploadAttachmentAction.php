@@ -36,7 +36,7 @@ final class UploadAttachmentAction
             throw new InvalidArgumentException('Unsupported file MIME type. Only JPEG, PNG, HEIC/HEIF, and PDF are allowed.');
         }
 
-        Gate::forUser($uploader)->authorize('view', $owner);
+        Gate::forUser($uploader)->authorize('uploadTo', [Attachment::class, $owner]);
 
         $disk = $this->storageFallback->resolveProtectedDisk((string) config('attachments.disk'));
         $storedPath = null;

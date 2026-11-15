@@ -109,6 +109,14 @@ final class AuthController extends Controller
             ], Response::HTTP_FORBIDDEN);
         }
 
+        if (! $user->isFieldOnly()) {
+            RateLimiter::hit($throttleKey);
+
+            return response()->json([
+                'message' => 'Field mobile sign-in is restricted to Operator accounts.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
         RateLimiter::clear($throttleKey);
 
         // Check if device is recognized and trusted for this user
@@ -151,12 +159,14 @@ final class AuthController extends Controller
             ? (string) $validated['device_name']
             : 'React Native Field Mobile';
 
-        $token = $user->createToken($deviceName)->plainTextToken;
+        $expiresAt = $this->tokenExpiration();
+        $token = $user->createToken($deviceName, ['api-token'], $expiresAt)->plainTextToken;
 
         return response()->json([
             'requires_verification' => false,
             'data' => [
                 'token' => $token,
+                'expires_at' => $expiresAt->toIso8601String(),
                 'user' => new UserResource($user),
             ],
         ]);
@@ -203,6 +213,12 @@ final class AuthController extends Controller
             ], Response::HTTP_FORBIDDEN);
         }
 
+        if (! $user->isFieldOnly()) {
+            return response()->json([
+                'message' => 'Field mobile sign-in is restricted to Operator accounts.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
         $otpService->verifyCode(
             user: $user,
             purpose: EmailOneTimeCode::PURPOSE_LOGIN,
@@ -221,12 +237,14 @@ final class AuthController extends Controller
             $trustToken = $issued['token'];
         }
 
-        $token = $user->createToken($deviceName)->plainTextToken;
+        $expiresAt = $this->tokenExpiration();
+        $token = $user->createToken($deviceName, ['api-token'], $expiresAt)->plainTextToken;
         $signInAlert->send($user, $deviceName, $request->ip());
 
         return response()->json([
             'data' => [
                 'token' => $token,
+                'expires_at' => $expiresAt->toIso8601String(),
                 'user' => new UserResource($user),
                 'trust_token' => $trustToken,
                 'device_trust_token' => $trustToken,
@@ -257,7 +275,7 @@ final class AuthController extends Controller
         /** @var User|null $user */
         $user = $record->user;
 
-        if (! $user || ! $user->is_active || $user->suspended_at !== null || ! $user->hasVerifiedEmail()) {
+        if (! $user || ! $user->is_active || $user->suspended_at !== null || ! $user->hasVerifiedEmail() || ! $user->isFieldOnly()) {
             return response()->json([
                 'message' => 'This account is not eligible for verification.',
             ], Response::HTTP_FORBIDDEN);
@@ -343,5 +361,12 @@ final class AuthController extends Controller
         return response()->json([
             'data' => new UserResource($user),
         ]);
+    }
+
+    private function tokenExpiration(): CarbonImmutable
+    {
+        return CarbonImmutable::now()->addMinutes(
+            max(1, (int) config('sanctum.expiration', 60 * 24 * 30)),
+        );
     }
 }

@@ -137,7 +137,7 @@ Core-2/
 - Operations is the single source of truth for user identities, passwords, sessions, CSRF, Sanctum bearer tokens, and Spatie roles/permissions.
 - APP_KEY and users/credentials tables are never shared with Tracking.
 - Service-to-service internal requests between Operations and Tracking use signed request assertions (HMAC-SHA256) with:
-  - Headers: `X-Service-Name: operations`, `X-Timestamp`, `X-Payload-Digest` (SHA-256 of raw body), `X-Signature`.
+  - Headers: `X-Service-Name: operations`, `X-Timestamp`, `X-Payload-Digest` (SHA-256 of raw body), `X-Signature` (over `METHOD`, normalized path with canonical sorted query string if present, timestamp, and payload digest).
   - Timestamp validity window: 300 seconds.
   - Secret hardening: Development placeholder secrets (`test-tracking-service-secret`, etc.) and secrets shorter than 16 characters are rejected with HTTP 500 in production environments.
 - Ingestion requests with future `captured_at` timestamps exceeding 300s clock drift tolerance are rejected with HTTP 422.

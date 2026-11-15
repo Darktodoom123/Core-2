@@ -24,7 +24,15 @@ class ProjectPhase extends Model
 {
     protected $table = 'dispatch_project_phases';
 
-    protected $guarded = ['id'];
+    /** @var list<string> */
+    protected $fillable = [
+        'project_plan_id',
+        'name',
+        'kind',
+        'starts_at',
+        'ends_at',
+        'coverage',
+    ];
 
     protected function casts(): array
     {

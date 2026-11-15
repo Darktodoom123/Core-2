@@ -2,6 +2,8 @@
 
 namespace App\Platform\Reporting\AssetWeekly;
 
+use App\Platform\Reporting\Support\CsvFormulaGuard;
+
 /**
  * Writes the asset weekly report as one CSV with titled sections, so it opens
  * cleanly in Excel or Sheets. Money columns are plain numbers labelled PHP.
@@ -153,18 +155,7 @@ final class AssetWeeklyReportCsvWriter
 
     private function cell(mixed $value): string
     {
-        if ($value === null) {
-            return '';
-        }
-
-        if (is_int($value) || is_float($value)) {
-            return (string) $value;
-        }
-
-        $text = (string) $value;
-
-        // Spreadsheet formula injection guard (matches the export job writer).
-        return $text !== '' && in_array($text[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'".$text : $text;
+        return CsvFormulaGuard::sanitize($value);
     }
 
     private function hours(int|float|null $minutes): ?float

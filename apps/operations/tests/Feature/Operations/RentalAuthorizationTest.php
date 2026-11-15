@@ -128,7 +128,7 @@ it('requires authentication and an active verified account before Rental writes'
     $this->postJson('/operations/rental-reservations', $payload)->assertUnauthorized();
 
     $inactive = r0AuthUser(RoleName::OperationsManager);
-    $inactive->update(['is_active' => false]);
+    $inactive->forceFill(['is_active' => false])->save();
     $this->actingAs($inactive)->postJson('/operations/rental-reservations', $payload)->assertForbidden();
 
     $unverified = User::factory()->unverified()->create();

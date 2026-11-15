@@ -16,7 +16,19 @@ final class IngestLocationRequest extends FormRequest
     /** @return array<string, array<int, string>> */
     public function rules(): array
     {
-        $sharing = $this->has('sharing_enabled') ? $this->boolean('sharing_enabled') : true;
+        return self::rulesFor($this->all());
+    }
+
+    /**
+     * Build location ingestion validation rules for an HTTP or stream payload.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, array<int, string>>
+     */
+    public static function rulesFor(array $data): array
+    {
+        $rawSharing = $data['sharing_enabled'] ?? null;
+        $sharing = $rawSharing === null ? true : filter_var($rawSharing, FILTER_VALIDATE_BOOLEAN);
 
         return [
             'command_id' => ['nullable', 'string', 'max:64'],
@@ -39,6 +51,20 @@ final class IngestLocationRequest extends FormRequest
         ];
     }
 
+    public static function validateCapturedAt(Validator $validator, mixed $capturedAtRaw): void
+    {
+        if (is_string($capturedAtRaw) && $capturedAtRaw !== '') {
+            try {
+                $parsed = CarbonImmutable::parse($capturedAtRaw);
+                if ($parsed->greaterThan(now()->addSeconds(300))) {
+                    $validator->errors()->add('captured_at', 'The captured_at timestamp cannot be in the future beyond clock drift tolerance.');
+                }
+            } catch (\Throwable) {
+                $validator->errors()->add('captured_at', 'The captured_at timestamp is invalid.');
+            }
+        }
+    }
+
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
@@ -56,17 +82,7 @@ final class IngestLocationRequest extends FormRequest
                 $validator->errors()->add('command_id', "The {$headerName} header and command_id body field must match.");
             }
 
-            $capturedAtRaw = $this->input('captured_at');
-            if (is_string($capturedAtRaw) && $capturedAtRaw !== '') {
-                try {
-                    $parsed = CarbonImmutable::parse($capturedAtRaw);
-                    if ($parsed->greaterThan(now()->addSeconds(300))) {
-                        $validator->errors()->add('captured_at', 'The captured_at timestamp cannot be in the future beyond clock drift tolerance.');
-                    }
-                } catch (\Throwable) {
-                    $validator->errors()->add('captured_at', 'The captured_at timestamp is invalid.');
-                }
-            }
+            self::validateCapturedAt($validator, $this->input('captured_at'));
         });
     }
 }

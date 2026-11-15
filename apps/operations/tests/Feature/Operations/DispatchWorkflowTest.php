@@ -234,7 +234,7 @@ it('rejects unavailable, suspended, and role-mismatched personnel', function () 
     $unavailableDriver->personnelProfile()->create(['availability_status' => 'on_leave']);
     addWorkflowCredential($unavailableDriver, 'driver_license');
     $suspendedDriver = operationsUser(RoleName::CraneOperator);
-    $suspendedDriver->update(['suspended_at' => now()]);
+    $suspendedDriver->forceFill(['suspended_at' => now()])->save();
     addWorkflowCredential($suspendedDriver, 'driver_license');
     $admin = operationsUser(RoleName::SystemAdministrator);
     addWorkflowCredential($admin, 'driver_license');

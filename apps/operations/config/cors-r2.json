@@ -21,8 +21,7 @@
       "x-amz-content-sha256",
       "x-amz-date",
       "x-amz-user-agent",
-      "Range",
-      "*"
+      "Range"
     ],
     "ExposeHeaders": [
       "ETag",

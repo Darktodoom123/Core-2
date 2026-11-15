@@ -12,6 +12,13 @@ it('sets required security headers and strips information disclosure headers on 
     $response->assertHeader('X-Frame-Options', 'SAMEORIGIN');
     $response->assertHeader('X-Content-Type-Options', 'nosniff');
     $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    $permissionsPolicy = (string) $response->headers->get('Permissions-Policy');
+    expect($permissionsPolicy)
+        ->toContain('camera=(self)')
+        ->toContain('geolocation=(self)')
+        ->toContain('microphone=()')
+        ->toContain('payment=()');
     $response->assertHeaderMissing('X-Powered-By');
     $response->assertHeaderMissing('Server');
 });
@@ -25,6 +32,7 @@ it('enforces security headers on authenticated web requests', function (): void 
     $response->assertHeader('X-Frame-Options', 'SAMEORIGIN');
     $response->assertHeader('X-Content-Type-Options', 'nosniff');
     $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
     $response->assertHeaderMissing('X-Powered-By');
 });
 
@@ -35,6 +43,7 @@ it('enforces security headers on error and 404 responses', function (): void {
     $response->assertHeader('X-Frame-Options', 'SAMEORIGIN');
     $response->assertHeader('X-Content-Type-Options', 'nosniff');
     $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
     $response->assertHeaderMissing('X-Powered-By');
 });
 
@@ -48,6 +57,7 @@ it('enforces security headers and strips information disclosure headers on api r
     $response->assertHeader('X-Frame-Options', 'SAMEORIGIN');
     $response->assertHeader('X-Content-Type-Options', 'nosniff');
     $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
     $response->assertHeaderMissing('X-Powered-By');
     $response->assertHeaderMissing('Server');
 });
@@ -59,8 +69,11 @@ it('applies Strict-Transport-Security header when request is served over HTTPS',
     $response->assertHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
 });
 
-it('attaches Content-Security-Policy when enabled in configuration', function (): void {
-    config(['security.csp.enabled' => true]);
+it('attaches hardened Content-Security-Policy with nonce and externalized theme script when enabled', function (): void {
+    config([
+        'security.csp.enabled' => true,
+        'app.url' => 'https://core-2.alibaton-ph.com',
+    ]);
 
     $response = $this->get(route('login'));
 
@@ -68,16 +81,108 @@ it('attaches Content-Security-Policy when enabled in configuration', function ()
     $csp = (string) $response->headers->get('Content-Security-Policy');
     expect($csp)->not->toBeEmpty()
         ->and($csp)->toContain("default-src 'self'")
-        ->and($csp)->toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'")
+        ->and($csp)->toMatch("/script-src 'self' 'nonce-[A-Za-z0-9]+'[^;]*/")
         ->and($csp)->toContain("style-src 'self' 'unsafe-inline' https://fonts.bunny.net")
         ->and($csp)->toContain("font-src 'self' data: https://fonts.bunny.net")
         ->and($csp)->toContain("img-src 'self' data: blob: https://*.stadiamaps.com")
-        ->and($csp)->toContain("connect-src 'self' ws: wss: http: https: data: blob:")
+        ->and($csp)->toContain("connect-src 'self' data: blob: https://*.stadiamaps.com")
         ->and($csp)->toContain("worker-src 'self' blob:")
         ->and($csp)->toContain("object-src 'none'")
         ->and($csp)->toContain("frame-ancestors 'self'")
         ->and($csp)->toContain("base-uri 'self'")
-        ->and($csp)->toContain("form-action 'self'");
+        ->and($csp)->toContain("form-action 'self'")
+        ->and($csp)->not->toContain("'unsafe-eval'")
+        ->and($csp)->not->toContain('localhost')
+        ->and($csp)->not->toContain('127.0.0.1');
+
+    // Verify script-src does not permit unsafe-inline or wildcard https:
+    preg_match('/script-src ([^;]+)/', $csp, $scriptSrcMatch);
+    expect($scriptSrcMatch[1] ?? '')
+        ->not->toContain("'unsafe-inline'")
+        ->not->toContain("'unsafe-eval'")
+        ->not->toContain('https:');
+
+    // Verify bare scheme wildcards are absent from connect-src and img-src
+    preg_match('/connect-src ([^;]+)/', $csp, $connectSrcMatch);
+    expect(explode(' ', $connectSrcMatch[1] ?? ''))
+        ->not->toContain('http:')
+        ->not->toContain('https:')
+        ->not->toContain('ws:')
+        ->not->toContain('wss:');
+
+    preg_match('/img-src ([^;]+)/', $csp, $imgSrcMatch);
+    expect(explode(' ', $imgSrcMatch[1] ?? ''))
+        ->not->toContain('http:')
+        ->not->toContain('https:');
+
+    // Verify theme script is externalized and receives the request nonce
+    preg_match("/'nonce-([A-Za-z0-9]+)'/", $scriptSrcMatch[1] ?? '', $nonceMatch);
+    $nonce = $nonceMatch[1] ?? '';
+    expect($nonce)->not->toBeEmpty();
+
+    $html = (string) $response->getContent();
+    expect($html)
+        ->toContain('src="/js/theme-init.js"')
+        ->toContain('nonce="'.$nonce.'"')
+        ->not->toContain('core2-theme-preference');
+});
+
+it('enables Content-Security-Policy by default in production without localhost origins', function (): void {
+    app()->detectEnvironment(static fn (): string => 'production');
+    config([
+        'security.csp.enabled' => null,
+        'app.url' => 'https://ops.example.com',
+    ]);
+
+    $response = $this->get(route('login'));
+
+    $response->assertOk();
+    $csp = (string) $response->headers->get('Content-Security-Policy');
+    expect($csp)
+        ->toContain("default-src 'self'")
+        ->toContain('https://ops.example.com')
+        ->toContain('wss://ops.example.com')
+        ->not->toContain("'unsafe-eval'")
+        ->not->toContain('localhost')
+        ->not->toContain('127.0.0.1');
+});
+
+it('includes configured Reverb, R2 storage, and custom map style origins in CSP', function (): void {
+    config([
+        'security.csp.enabled' => true,
+        'app.url' => 'https://ops.example.com',
+        'services.reverb_client.host' => 'ws.example.com',
+        'services.reverb_client.port' => '8443',
+        'services.reverb_client.scheme' => 'https',
+        'filesystems.disks.r2.url' => 'https://pub-media.r2.dev',
+        'filesystems.disks.r2-private.endpoint' => 'https://acct123.r2.cloudflarestorage.com',
+        'security.csp_options.map_style_url' => 'https://maps.example.org/style.json',
+    ]);
+
+    $response = $this->get(route('login'));
+
+    $response->assertOk();
+    $csp = (string) $response->headers->get('Content-Security-Policy');
+
+    expect($csp)
+        ->toContain('wss://ws.example.com:8443')
+        ->toContain('https://ws.example.com:8443')
+        ->toContain('https://pub-media.r2.dev')
+        ->toContain('https://acct123.r2.cloudflarestorage.com')
+        ->toContain('https://maps.example.org');
+});
+
+it('includes localhost origins in CSP only in local environment', function (): void {
+    app()->detectEnvironment(static fn (): string => 'local');
+    config(['security.csp.enabled' => true]);
+
+    $response = $this->get(route('login'));
+
+    $response->assertOk();
+    $csp = (string) $response->headers->get('Content-Security-Policy');
+    expect($csp)
+        ->toContain('http://localhost:*')
+        ->toContain('ws://localhost:*');
 });
 
 it('allows custom Content-Security-Policy overrides via configuration', function (): void {
@@ -95,6 +200,7 @@ it('allows custom security header value overrides via configuration', function (
         'security.headers.x_frame_options' => 'DENY',
         'security.headers.referrer_policy' => 'no-referrer',
         'security.headers.permissions_policy' => 'camera=(), microphone=()',
+        'security.headers.cross_origin_opener_policy' => 'same-origin-allow-popups',
     ]);
 
     $response = $this->get(route('login'));
@@ -103,4 +209,5 @@ it('allows custom security header value overrides via configuration', function (
     $response->assertHeader('X-Frame-Options', 'DENY');
     $response->assertHeader('Referrer-Policy', 'no-referrer');
     $response->assertHeader('Permissions-Policy', 'camera=(), microphone=()');
+    $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
 });

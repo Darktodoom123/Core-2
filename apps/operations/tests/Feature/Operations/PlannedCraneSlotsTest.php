@@ -108,3 +108,76 @@ test('validates planned crane slots input', function (): void {
         'planned_crane_slots.0.site_longitude',
     ]);
 });
+
+test('rejects unsafe characters and XSS payloads in planned crane slot_key', function (string $invalidSlotKey): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-TEST-SLOTS-003',
+        'client' => 'Parklinks Ayala Land',
+        'title' => 'Erection Lift Package',
+        'site' => 'Parklinks Pasig Complex',
+        'scheduled_start' => now()->addDay(),
+        'scheduled_end' => now()->addDays(2),
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::Draft,
+        'created_by' => $manager->id,
+        'version' => 1,
+    ]);
+
+    $response = $this->actingAs($manager)->patch("/operations/dispatch-jobs/{$job->id}/crane-slots", [
+        'planned_crane_slots' => [
+            [
+                'slot_key' => $invalidSlotKey,
+                'name' => 'North Core Tower Crane',
+                'jib_radius_meters' => 60,
+                'site_latitude' => 14.57682,
+                'site_longitude' => 121.08520,
+            ],
+        ],
+    ]);
+
+    $response->assertSessionHasErrors(['planned_crane_slots.0.slot_key']);
+})->with([
+    'html tag' => ['<img src=x onerror=alert(1)>'],
+    'script tag' => ['<script>alert(1)</script>'],
+    'space' => ['TC 1'],
+    'slash' => ['TC/1'],
+    'dot' => ['TC.1'],
+    'semicolon' => ['TC;1'],
+]);
+
+test('accepts alphanumeric, hyphen, and underscore values in planned crane slot_key', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-TEST-SLOTS-004',
+        'client' => 'Parklinks Ayala Land',
+        'title' => 'Erection Lift Package',
+        'site' => 'Parklinks Pasig Complex',
+        'scheduled_start' => now()->addDay(),
+        'scheduled_end' => now()->addDays(2),
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::Draft,
+        'created_by' => $manager->id,
+        'version' => 1,
+    ]);
+
+    $response = $this->actingAs($manager)->patch("/operations/dispatch-jobs/{$job->id}/crane-slots", [
+        'planned_crane_slots' => [
+            [
+                'slot_key' => 'TC_Slot-01',
+                'name' => 'North Core Tower Crane',
+                'jib_radius_meters' => 60,
+                'site_latitude' => 14.57682,
+                'site_longitude' => 121.08520,
+            ],
+        ],
+    ]);
+
+    $response->assertRedirect();
+    $response->assertSessionHasNoErrors();
+    expect($job->fresh()->planned_crane_slots[0]['slot_key'])->toBe('TC_Slot-01');
+});

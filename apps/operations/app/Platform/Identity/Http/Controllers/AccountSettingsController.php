@@ -260,10 +260,10 @@ final class AccountSettingsController extends Controller
         }
 
         $oldEmail = $user->email;
-        $user->update([
+        $user->forceFill([
             'email' => $newEmail,
             'email_verified_at' => now(),
-        ]);
+        ])->save();
 
         // Invalidate affected trust and pending challenges
         $user->trustedDevices()->delete();
@@ -322,6 +322,9 @@ final class AccountSettingsController extends Controller
             // Revoke pending OTP challenges
             EmailOneTimeCode::query()->where('user_id', $user->id)->delete();
 
+            // Revoke all Sanctum bearer tokens issued to this account
+            $user->tokens()->delete();
+
             // Track active session and revoke all other web sessions and remember-me access
             ValidateActiveSession::track($user, $request);
 
@@ -331,12 +334,10 @@ final class AccountSettingsController extends Controller
                 ->delete();
         });
 
-        // Note: Existing mobile and API personal access tokens remain active
-        // to prevent operational disruptions for field crane and dispatch workers.
         $deviceInfo = UserAgentParser::parse($request->userAgent());
         $audit->handle($user, $user, 'user.password_changed', null, [
             'sessions_revoked' => true,
-            'mobile_tokens_preserved' => true,
+            'tokens_revoked' => true,
             'trust_revoked' => true,
             'device' => $deviceInfo['label'],
             'user_agent' => $request->userAgent(),

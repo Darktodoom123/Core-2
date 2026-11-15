@@ -8,6 +8,7 @@ use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Broadcasting\Broadcasters\Broadcaster;
 use Illuminate\Broadcasting\BroadcastException;
@@ -92,6 +93,7 @@ it('verifies operational asset relationships to dvir inspections, active shift, 
 
 it('automatically locks asset to UnderMaintenance and creates dispatch-blocking work order on critical DVIR defects', function (): void {
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $asset = OperationalAsset::query()->create([
@@ -99,6 +101,13 @@ it('automatically locks asset to UnderMaintenance and creates dispatch-blocking 
         'name' => '80T Demag Crane',
         'kind' => 'crane',
         'status' => AssetStatus::Available,
+    ]);
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
     ]);
 
     $response = $this->withToken($token)
@@ -152,6 +161,7 @@ it('automatically locks asset to UnderMaintenance and creates dispatch-blocking 
 
 it('resolves asset by asset_code fallback and triggers lockout when operational_asset_id is missing', function (): void {
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $asset = OperationalAsset::query()->create([
@@ -159,6 +169,13 @@ it('resolves asset by asset_code fallback and triggers lockout when operational_
         'name' => '100T Grove Crane',
         'kind' => 'crane',
         'status' => AssetStatus::Available,
+    ]);
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
     ]);
 
     $response = $this->withToken($token)
@@ -188,6 +205,7 @@ it('resolves asset by asset_code fallback and triggers lockout when operational_
 
 it('triggers lockout when inspection contains an attention check', function (): void {
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $asset = OperationalAsset::query()->create([
@@ -195,6 +213,13 @@ it('triggers lockout when inspection contains an attention check', function (): 
         'name' => 'Tadano GT-550E',
         'kind' => 'crane',
         'status' => AssetStatus::Available,
+    ]);
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
     ]);
 
     $this->withToken($token)
@@ -332,6 +357,7 @@ it('allows authorized operations manager to clear lockout via managerial overrid
 
 it('locks the unit when the operator declares it unsafe without picking a defect', function (): void {
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $asset = OperationalAsset::query()->create([
@@ -339,6 +365,13 @@ it('locks the unit when the operator declares it unsafe without picking a defect
         'name' => 'Tadano GR-600',
         'kind' => 'crane',
         'status' => AssetStatus::Available,
+    ]);
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
     ]);
 
     $this->withToken($token)
@@ -363,6 +396,7 @@ it('locks the unit when the operator declares it unsafe without picking a defect
 
 it('leaves the unit available after a clean inspection', function (): void {
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $asset = OperationalAsset::query()->create([
@@ -370,6 +404,13 @@ it('leaves the unit available after a clean inspection', function (): void {
         'name' => 'Grove GMK 4100',
         'kind' => 'crane',
         'status' => AssetStatus::Available,
+    ]);
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
     ]);
 
     $this->withToken($token)
@@ -389,6 +430,7 @@ it('leaves the unit available after a clean inspection', function (): void {
 
 it('locks a tower crane from the payload the field phone sends', function (): void {
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $asset = OperationalAsset::query()->create([
@@ -396,6 +438,13 @@ it('locks a tower crane from the payload the field phone sends', function (): vo
         'name' => 'Potain MDT 219',
         'kind' => 'tower_crane',
         'status' => AssetStatus::Available,
+    ]);
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
     ]);
 
     // Mirrors buildDvirSubmitPayload in packages/field-mobile/src/screens/dvir/dvir-record-builder.ts.
@@ -462,6 +511,7 @@ it('still answers 201 with the unit locked when live updates are down, so the ph
     ]);
 
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $asset = OperationalAsset::query()->create([
@@ -469,6 +519,13 @@ it('still answers 201 with the unit locked when live updates are down, so the ph
         'name' => 'Kato SR-250',
         'kind' => 'crane',
         'status' => AssetStatus::Available,
+    ]);
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
     ]);
 
     $this->withToken($token)

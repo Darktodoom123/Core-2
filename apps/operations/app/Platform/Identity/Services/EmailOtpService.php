@@ -64,10 +64,6 @@ class EmailOtpService
         $codeHash = hash_hmac('sha256', $code, (string) config('app.key'));
         $expiresAt = now()->addMinutes(5);
 
-        if (app()->environment('local')) {
-            Log::info("Local OTP Code for User {$user->id} ({$user->email}): {$code}");
-        }
-
         EmailOneTimeCode::query()->create([
             'user_id' => $user->id,
             'challenge_id' => $challengeId,
@@ -180,10 +176,6 @@ class EmailOtpService
         $codeHash = hash_hmac('sha256', $code, (string) config('app.key'));
         $expiresAt = now()->addMinutes(5);
 
-        if (app()->environment('local')) {
-            Log::info("Local OTP Code for User {$user->id} ({$user->email}): {$code}");
-        }
-
         EmailOneTimeCode::query()->create([
             'user_id' => $user->id,
             'challenge_id' => $newChallengeId,
@@ -272,7 +264,7 @@ class EmailOtpService
             ]);
         }
 
-        if ($record->isExpired() && ! app()->environment('local')) {
+        if ($record->isExpired()) {
             RateLimiter::hit($verifyThrottleKey, 300);
             throw ValidationException::withMessages([
                 'code' => 'This verification code has expired. Please request a new code.',
@@ -286,7 +278,9 @@ class EmailOtpService
             ]);
         }
 
-        $isLocalDevBypass = app()->environment('local') && trim($code) === '123456';
+        $isLocalDevBypass = app()->environment('local')
+            && config('auth.dev_otp_bypass') === true
+            && trim($code) === '123456';
         $expectedHash = hash_hmac('sha256', trim($code), (string) config('app.key'));
         if (! $isLocalDevBypass && ! hash_equals($record->code_hash, $expectedHash)) {
             // Persist the attempt count immediately outside any rollback

@@ -53,7 +53,7 @@ flowchart TD
     
     subgraph HostForge Platform Environment
         Edge -->|HTTP :80| NginxOps[Nginx - Operations]
-        Edge -->|WebSocket :8080| Reverb[Laravel Reverb Server]
+        NginxOps -->|/app/ WS 127.0.0.1:8080| Reverb[Laravel Reverb Server]
 
         NginxOps -->|FastCGI| FPMOps[PHP-FPM Workers]
         FPMOps --> AppOps[Laravel 13 Operations BFF]
@@ -94,6 +94,9 @@ SESSION_ENCRYPT=true
 SESSION_DOMAIN=.alibaton-ph.com
 SESSION_SECURE_COOKIE=true
 SANCTUM_STATEFUL_DOMAINS=core-2.alibaton-ph.com
+CORS_ALLOWED_ORIGINS=https://core-2.alibaton-ph.com
+# Set explicitly to your ingress/load-balancer IP or CIDR (defaults to empty).
+TRUSTED_PROXIES=<ingress-proxy-ip-or-cidr>
 
 # Operations Database Connection (PostgreSQL)
 DB_CONNECTION=pgsql

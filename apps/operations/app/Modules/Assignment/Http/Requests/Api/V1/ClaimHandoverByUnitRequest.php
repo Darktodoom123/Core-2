@@ -2,13 +2,18 @@
 
 namespace App\Modules\Assignment\Http\Requests\Api\V1;
 
+use App\Platform\Identity\Enums\PermissionName;
 use Illuminate\Foundation\Http\FormRequest;
 
 final class ClaimHandoverByUnitRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() !== null && $this->user()->is_active;
+        $user = $this->user();
+
+        return $user !== null
+            && $user->is_active
+            && $user->can(PermissionName::TrackingShareOwn->value);
     }
 
     /** @return array<string, mixed> */

@@ -6,7 +6,11 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Validator as ValidationValidator;
 use Throwable;
+use Tracking\Http\Middleware\ValidateServiceSignature;
+use Tracking\Http\Requests\IngestLocationRequest;
 use Tracking\Services\TelemetryIngestService;
 
 final class ConsumeTelemetryStreamCommand extends Command
@@ -54,10 +58,25 @@ final class ConsumeTelemetryStreamCommand extends Command
             });
         }
 
-        $secret = (string) config('services.tracking.secret', '');
-        if (app()->environment('production') && (strlen($secret) < 16 || in_array($secret, ['test-tracking-service-secret', 'placeholder', 'secret', 'default-tracking-secret', 'changeme'], true))) {
-            $this->error('Insecure tracking service secret configured for production.');
-            Log::critical('Telemetry stream consumer terminated: insecure tracking secret configured for production.');
+        $secret = trim((string) config('services.tracking.secret', ''));
+        $isWeakSecret = $secret === ''
+            || strlen($secret) < 16
+            || in_array(strtolower($secret), [
+                'test-tracking-service-secret',
+                'placeholder',
+                'secret',
+                'default-tracking-secret',
+                'changeme',
+                '<local-only-shared-secret>',
+                'password',
+            ], true);
+
+        if (! app()->environment('testing') && $isWeakSecret) {
+            $env = app()->environment();
+            $this->error("Insecure or missing tracking service secret configured for [{$env}] environment.");
+            Log::critical('Telemetry stream consumer terminated: insecure or missing tracking secret configured.', [
+                'environment' => $env,
+            ]);
 
             return self::FAILURE;
         }
@@ -303,24 +322,49 @@ final class ConsumeTelemetryStreamCommand extends Command
                 continue;
             }
 
-            // Validate HMAC-SHA256 signature
-            if ($secret !== '') {
-                $stringToSign = "STREAM\n{$stream}\n{$timestamp}\n{$digest}";
-                $expectedSig = hash_hmac('sha256', $stringToSign, $secret);
-                $expectedDigest = hash('sha256', $rawPayload);
+            // Validate timestamp freshness within 300-second replay window
+            if ($timestamp === '' || ! is_numeric($timestamp) || abs(time() - (int) $timestamp) > ValidateServiceSignature::TOLERANCE_WINDOW_SECONDS) {
+                $this->routeToDeadLetterQueue(
+                    $stream,
+                    $group,
+                    $dlq,
+                    $id,
+                    'Stream entry timestamp missing, invalid, or outside 300-second freshness window',
+                    $rawPayload
+                );
 
-                if (! hash_equals($expectedDigest, $digest) || ! hash_equals($expectedSig, $signature)) {
-                    $this->routeToDeadLetterQueue(
-                        $stream,
-                        $group,
-                        $dlq,
-                        $id,
-                        'HMAC payload integrity validation failed (signature or digest mismatch)',
-                        $rawPayload
-                    );
+                continue;
+            }
 
-                    continue;
-                }
+            // Validate HMAC-SHA256 signature (fail closed even if secret is empty)
+            if ($secret === '') {
+                $this->routeToDeadLetterQueue(
+                    $stream,
+                    $group,
+                    $dlq,
+                    $id,
+                    'Tracking service secret is not configured',
+                    $rawPayload
+                );
+
+                continue;
+            }
+
+            $stringToSign = "STREAM\n{$stream}\n{$timestamp}\n{$digest}";
+            $expectedSig = hash_hmac('sha256', $stringToSign, $secret);
+            $expectedDigest = hash('sha256', $rawPayload);
+
+            if (! hash_equals($expectedDigest, $digest) || ! hash_equals($expectedSig, $signature)) {
+                $this->routeToDeadLetterQueue(
+                    $stream,
+                    $group,
+                    $dlq,
+                    $id,
+                    'HMAC payload integrity validation failed (signature or digest mismatch)',
+                    $rawPayload
+                );
+
+                continue;
             }
 
             $decoded = json_decode($rawPayload, true);
@@ -356,14 +400,22 @@ final class ConsumeTelemetryStreamCommand extends Command
                 }
             }
 
-            $userId = isset($decoded['user_id']) ? (int) $decoded['user_id'] : 0;
-            if ($userId <= 0) {
+            $validator = Validator::make($decoded, IngestLocationRequest::rulesFor($decoded));
+            $validator->after(static function (ValidationValidator $validator) use ($decoded): void {
+                IngestLocationRequest::validateCapturedAt($validator, $decoded['captured_at'] ?? null);
+            });
+
+            if ($validator->fails()) {
+                $reason = $validator->errors()->has('user_id')
+                    ? 'Invalid or missing user_id in telemetry payload'
+                    : 'Telemetry payload validation failed: '.$validator->errors()->first();
+
                 $this->routeToDeadLetterQueue(
                     $stream,
                     $group,
                     $dlq,
                     $id,
-                    'Invalid or missing user_id in telemetry payload',
+                    $reason,
                     $rawPayload
                 );
 
@@ -372,7 +424,7 @@ final class ConsumeTelemetryStreamCommand extends Command
 
             $validSamples[] = [
                 'stream_id' => $id,
-                'data' => $decoded,
+                'data' => $validator->validated(),
             ];
         }
 

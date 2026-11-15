@@ -40,12 +40,13 @@ final class UserManagementController extends Controller
                 ->select(['id', 'name', 'username', 'email', 'phone', 'is_active', 'suspended_at', 'email_otp_enabled'])
                 ->with('roles:id,name')
                 ->when($search !== '', function ($query) use ($search): void {
-                    $term = '%'.mb_strtolower($search).'%';
+                    $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search));
+                    $term = '%'.$escaped.'%';
 
                     $query->where(function ($query) use ($term): void {
-                        $query->whereRaw('LOWER(name) LIKE ?', [$term])
-                            ->orWhereRaw('LOWER(username) LIKE ?', [$term])
-                            ->orWhereRaw('LOWER(email) LIKE ?', [$term]);
+                        $query->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$term])
+                            ->orWhereRaw("LOWER(username) LIKE ? ESCAPE '!'", [$term])
+                            ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '!'", [$term]);
                     });
                 })
                 ->when(isset($filters['role']) && $filters['role'] !== '', fn ($query) => $query->whereHas('roles', fn ($roles) => $roles->where('name', $filters['role'])))
@@ -146,19 +147,22 @@ final class UserManagementController extends Controller
         ]);
 
         $tempPassword = ! empty($validated['generate_temp_password'])
-            ? Str::password(14, true, true, false)
+            ? Str::password(14, true, true, true)
             : null;
 
         $user = DB::transaction(function () use ($request, $validated, $tempPassword, $audit): User {
-            $user = User::query()->create([
+            $user = new User([
                 'name' => $validated['name'],
                 'username' => $validated['username'],
                 'email' => $validated['email'],
                 'phone' => $validated['phone'] ?? null,
                 'password' => Hash::make($tempPassword ?? Str::password(40)),
+            ]);
+            $user->forceFill([
                 'is_active' => true,
                 'email_verified_at' => $tempPassword !== null ? now() : null,
             ]);
+            $user->save();
             $user->syncRoles([$validated['role']]);
             $audit->handle($request->user(), $user, 'user.created', null, [
                 'email' => $user->email,
@@ -169,6 +173,7 @@ final class UserManagementController extends Controller
             return $user->load('roles:id,name');
         });
 
+        // One-time admin display only: no outbound invite email is sent on account creation.
         return response()->json([
             'data' => $user,
             'temporary_password' => $tempPassword,
@@ -179,13 +184,13 @@ final class UserManagementController extends Controller
     {
         Gate::authorize(PermissionName::UsersManage->value);
 
-        $tempPassword = Str::password(14, true, true, false);
+        $tempPassword = Str::password(14, true, true, true);
 
         DB::transaction(function () use ($request, $user, $tempPassword, $audit): void {
-            $user->update([
+            $user->forceFill([
                 'password' => Hash::make($tempPassword),
                 'email_verified_at' => $user->email_verified_at ?? now(),
-            ]);
+            ])->save();
             $user->tokens()->delete();
             $user->trustedDevices()->delete();
             $user->deviceTokens()->active()->update(['is_active' => false, 'revoked_at' => now()]);
@@ -197,6 +202,7 @@ final class UserManagementController extends Controller
             ]);
         });
 
+        // One-time admin display only: plaintext temporary password is never persisted or re-readable.
         return response()->json([
             'message' => 'Temporary password generated successfully.',
             'temporary_password' => $tempPassword,
@@ -242,7 +248,10 @@ final class UserManagementController extends Controller
             }
             if (array_key_exists('is_active', $validated)) {
                 $isActive = (bool) $validated['is_active'];
-                $user->update(['is_active' => $isActive, 'suspended_at' => $isActive ? null : now()]);
+                $user->forceFill([
+                    'is_active' => $isActive,
+                    'suspended_at' => $isActive ? null : now(),
+                ])->save();
 
                 if (! $isActive || $roleChanged) {
                     $user->tokens()->delete();

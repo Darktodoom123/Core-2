@@ -103,7 +103,7 @@ class AppServiceProvider extends ServiceProvider
             app()->isProduction(),
         );
 
-        Password::defaults(fn (): ?Password => app()->isProduction()
+        Password::defaults(fn (): ?Password => ! app()->environment(['local', 'testing'])
             ? Password::min(12)
                 ->mixedCase()
                 ->letters()

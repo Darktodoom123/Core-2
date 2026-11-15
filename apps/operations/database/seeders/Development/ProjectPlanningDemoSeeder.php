@@ -79,7 +79,14 @@ final class ProjectPlanningDemoSeeder extends Seeder
 
     private function user(string $username, string $name, string $role): User
     {
-        $user = User::query()->firstOrCreate(['username' => $username], ['name' => $name, 'email' => $username.'@example.test', 'password' => 'PlanningDemo!2026', 'is_active' => true, 'email_verified_at' => now()]);
+        $user = User::query()->firstOrNew(
+            ['username' => $username],
+            ['name' => $name, 'email' => $username.'@example.test', 'password' => 'PlanningDemo!2026'],
+        );
+        if (! $user->exists) {
+            $user->forceFill(['is_active' => true, 'email_verified_at' => now()]);
+            $user->save();
+        }
         $user->syncRoles([$role]);
 
         return $user;

@@ -242,7 +242,7 @@ it('resending code invalidates earlier codes for that purpose', function (): voi
     expect($verified->isVerified())->toBeTrue();
 });
 
-it('allows password update, revokes other web sessions, and preserves mobile API tokens', function (): void {
+it('allows password update, revokes other web sessions, and revokes all mobile API tokens', function (): void {
     $user = User::factory()->create([
         'password' => Hash::make('OldPassword123!'),
         'email_verified_at' => now(),
@@ -292,8 +292,8 @@ it('allows password update, revokes other web sessions, and preserves mobile API
     $newSessionId = session()->getId();
     expect(DB::table('sessions')->where('user_id', $user->id)->count())->toBe(1);
 
-    // Mobile Sanctum token was NOT deleted
-    expect(PersonalAccessToken::query()->where('tokenable_id', $user->id)->exists())->toBeTrue();
+    // All Sanctum bearer tokens are revoked on web password change
+    expect(PersonalAccessToken::query()->where('tokenable_id', $user->id)->exists())->toBeFalse();
 
     // Audit event recorded without passwords or hashes
     $audit = AuditEvent::query()

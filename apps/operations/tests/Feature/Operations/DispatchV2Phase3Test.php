@@ -205,7 +205,7 @@ it('requires an explicit accepted lead, serializes designation and replacement, 
 it('keeps optional declines non-blocking while reporting authoritative personnel and asset safety blockers', function (): void {
     $aggregate = phase3Aggregate(true);
     $worker = $aggregate['worker'];
-    $worker->update(['suspended_at' => now()]);
+    $worker->forceFill(['suspended_at' => now()])->save();
     $mandatory = DispatchAssignmentOffer::query()->create([
         'attempt_id' => $aggregate['attempt']->id,
         'plan_version_id' => $aggregate['plan']->id,

@@ -29,7 +29,22 @@ final class LatestLocation extends Model
 {
     protected $table = 'latest_locations';
 
-    protected $guarded = [];
+    protected $fillable = [
+        'user_id',
+        'operational_asset_id',
+        'dispatch_job_id',
+        'location_sample_id',
+        'latitude',
+        'longitude',
+        'accuracy_metres',
+        'speed',
+        'remarks',
+        'source',
+        'sharing_enabled',
+        'command_id',
+        'captured_at',
+        'received_at',
+    ];
 
     /** @return array<string, string> */
     protected function casts(): array

@@ -29,6 +29,7 @@ const operationsUser = `ops_${suffix}`;
 const trackingUser = `tracking_${suffix}`;
 const operationsPassword = randomBytes(24).toString('base64url');
 const trackingPassword = randomBytes(24).toString('base64url');
+const redisPassword = randomBytes(24).toString('base64url');
 
 const reverbAppId = `core2-it-${suffix}`;
 const reverbAppKey = `core2-it-key-${suffix}`;
@@ -140,6 +141,7 @@ function redact(value: string): string {
         serviceSecret,
         operationsPassword,
         trackingPassword,
+        redisPassword,
         operationsUser,
         trackingUser,
         reverbAppId,
@@ -173,6 +175,7 @@ async function writeGeneratedEnvironment(): Promise<void> {
         DB_USERNAME: operationsUser,
         DB_PASSWORD: operationsPassword,
         DB_SSLMODE: 'disable',
+        REDIS_PASSWORD: redisPassword,
         TRACKING_APP_KEY: trackingAppKey,
         TRACKING_DB_CONNECTION: 'pgsql',
         TRACKING_DB_HOST: 'tracking-db',

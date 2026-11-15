@@ -579,6 +579,7 @@ jobs:
       DB_USERNAME: core2_ci
       DB_PASSWORD: core2-ci-database-password
       DB_SSLMODE: disable
+      REDIS_PASSWORD: core2-ci-redis-password
       REVERB_APP_ID: core2-ci
       REVERB_APP_KEY: core2-ci-public-key
       REVERB_APP_SECRET: core2-ci-reverb-secret

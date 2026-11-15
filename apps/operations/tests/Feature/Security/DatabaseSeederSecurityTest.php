@@ -33,15 +33,18 @@ it('rejects a production bootstrap password before writing any records', functio
 });
 
 it('bootstraps production administration without creating or re-enabling fixture accounts', function (): void {
-    $fixture = User::query()->create([
+    $fixture = new User([
         'name' => 'Existing Dispatcher Fixture',
         'username' => 'dispatcher',
         'email' => 'dispatcher@example.com',
-        'email_verified_at' => now(),
         'password' => Hash::make('existing-secret'),
+    ]);
+    $fixture->forceFill([
+        'email_verified_at' => now(),
         'is_active' => false,
         'suspended_at' => now(),
     ]);
+    $fixture->save();
     $existingPasswordHash = $fixture->getRawOriginal('password');
     $originalEnvironment = app()->environment();
     $originalPassword = config('auth.bootstrap_admin_password');

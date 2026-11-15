@@ -56,7 +56,7 @@ return [
         'providers' => array_values(array_filter(array_map('trim', explode(',', (string) env('GEOCODING_PROVIDERS', 'stadia,photon,bigdatacloud'))))),
         'timeout' => (float) env('GEOCODING_TIMEOUT', 4.0),
         'retry_after_minutes' => (int) env('GEOCODING_RETRY_AFTER_MINUTES', 15),
-        'stadia_key' => env('STADIA_MAPS_API_KEY') ?: env('VITE_STADIA_MAPS_API_KEY'),
+        'stadia_key' => env('STADIA_MAPS_API_KEY', ''),
         // Address search (site pins) is limited to this ISO country code.
         'search_country' => env('GEOCODING_SEARCH_COUNTRY', 'PH'),
     ],
@@ -72,7 +72,7 @@ return [
     'tracking' => [
         'driver' => env('TRACKING_SERVICE_DRIVER', 'database'),
         'url' => env('TRACKING_SERVICE_URL', 'http://localhost:8001'),
-        'secret' => env('TRACKING_SERVICE_SECRET', 'test-tracking-service-secret'),
+        'secret' => env('TRACKING_SERVICE_SECRET', ''),
         'timeout' => (float) env('TRACKING_SERVICE_TIMEOUT', 5.0),
         'connect_timeout' => (float) env('TRACKING_SERVICE_CONNECT_TIMEOUT', 3.0),
         'allow_ingest_fallback' => (bool) env('TRACKING_ALLOW_INGEST_FALLBACK', false),

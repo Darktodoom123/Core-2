@@ -5,8 +5,11 @@ use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dvir\Models\DvirInspection;
 use App\Modules\Dvir\Models\DvirInspectionPhoto;
+use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -17,6 +20,45 @@ uses(RefreshDatabase::class);
 beforeEach(function (): void {
     $this->seed(RolePermissionSeeder::class);
 });
+
+/**
+ * @return array{0: User, 1: string, 2: OperationalAsset}
+ */
+function assignedOperatorForDvir(string $assetCode = 'ALB-CRN-050'): array
+{
+    /** @var User $operator */
+    $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    $asset = OperationalAsset::query()->firstOrCreate(
+        ['code' => $assetCode],
+        ['name' => '50T Tadano All-Terrain Crane', 'kind' => 'crane', 'status' => AssetStatus::Available->value],
+    );
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
+    ]);
+
+    $token = $operator->createToken('Mobile Token')->plainTextToken;
+
+    return [$operator, $token, $asset];
+}
+
+function validDvirPngBytes(): string
+{
+    return base64_decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        true,
+    ) ?: '';
+}
+
+function validDvirPngBase64(?string $bytes = null): string
+{
+    return 'data:image/png;base64,'.base64_encode($bytes ?? validDvirPngBytes());
+}
 
 function dvirPayload(array $overrides = []): array
 {
@@ -57,6 +99,7 @@ it('rejects inactive users', function (): void {
 
 it('requires an activated assignment for a job-linked pre-trip DVIR', function (): void {
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $operatorToken = $operator->createToken('Mobile Token')->plainTextToken;
     $asset = OperationalAsset::query()->create([
         'code' => 'CRN-DVIR-JOB', 'name' => 'Job crane', 'kind' => 'crane', 'status' => 'available',
@@ -88,7 +131,7 @@ it('requires an activated assignment for a job-linked pre-trip DVIR', function (
     ])->assertUnprocessable()->assertJsonValidationErrors(['completed_at']);
     $this->withToken($operatorToken)->postJson('/api/v1/dvir/inspections', [
         ...$payload, 'operational_asset_id' => $otherAsset->id,
-    ])->assertUnprocessable()->assertJsonValidationErrors(['operational_asset_id']);
+    ])->assertForbidden();
     $this->withToken($operatorToken)->postJson('/api/v1/dvir/inspections', $payload)
         ->assertCreated()->assertJsonPath('data.dispatch_job_id', $job->id)
         ->assertJsonPath('data.operational_asset_id', $asset->id);
@@ -97,6 +140,7 @@ it('requires an activated assignment for a job-linked pre-trip DVIR', function (
 it('rejects a job-linked pre-trip DVIR from a worker outside the dispatch', function (): void {
     $manager = User::factory()->create(['is_active' => true]);
     $outsider = User::factory()->create(['is_active' => true]);
+    $outsider->syncRoles([RoleName::CraneOperator->value]);
     $token = $outsider->createToken('Mobile Token')->plainTextToken;
     $asset = OperationalAsset::query()->create([
         'code' => 'CRN-OTHER-WORKER', 'name' => 'Crane', 'kind' => 'crane', 'status' => 'available',
@@ -112,13 +156,11 @@ it('rejects a job-linked pre-trip DVIR from a worker outside the dispatch', func
 
     $this->withToken($token)->postJson('/api/v1/dvir/inspections', dvirPayload([
         'dispatch_job_id' => $job->id, 'operational_asset_id' => $asset->id,
-    ]))->assertUnprocessable()->assertJsonValidationErrors(['dispatch_job_id']);
+    ]))->assertForbidden();
 });
 
 it('stores a completed dvir inspection with its checks', function (): void {
-    /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
-    $token = $operator->createToken('Mobile Token')->plainTextToken;
+    [$operator, $token] = assignedOperatorForDvir();
 
     $response = $this->withToken($token)
         ->postJson('/api/v1/dvir/inspections', dvirPayload([
@@ -169,16 +211,8 @@ it('stores a completed dvir inspection with its checks', function (): void {
 });
 
 it('snapshots asset identifiers from the operational asset record', function (): void {
-    /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
-    $token = $operator->createToken('Mobile Token')->plainTextToken;
-
-    $asset = OperationalAsset::query()->create([
-        'code' => 'CRN-SNAPSHOT-01',
-        'name' => '80T Grove Crane',
-        'kind' => 'crane',
-        'status' => 'available',
-    ]);
+    [$operator, $token, $asset] = assignedOperatorForDvir('CRN-SNAPSHOT-01');
+    $asset->update(['name' => '80T Grove Crane']);
 
     $response = $this->withToken($token)
         ->postJson('/api/v1/dvir/inspections', dvirPayload([
@@ -193,9 +227,7 @@ it('snapshots asset identifiers from the operational asset record', function ():
 });
 
 it('requires an asset code when no operational asset is provided', function (): void {
-    /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
-    $token = $operator->createToken('Mobile Token')->plainTextToken;
+    [$operator, $token] = assignedOperatorForDvir();
 
     $this->withToken($token)
         ->postJson('/api/v1/dvir/inspections', dvirPayload(['asset_code' => null]))
@@ -204,9 +236,7 @@ it('requires an asset code when no operational asset is provided', function (): 
 });
 
 it('validates inspection type and check statuses', function (): void {
-    /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
-    $token = $operator->createToken('Mobile Token')->plainTextToken;
+    [$operator, $token] = assignedOperatorForDvir();
 
     $this->withToken($token)
         ->postJson('/api/v1/dvir/inspections', dvirPayload(['inspection_type' => 'annual_audit']))
@@ -367,38 +397,37 @@ it('hides another operator inspection from the show endpoint', function (): void
 });
 
 it('stores a dvir inspection with walkaround photos and verifies database and storage', function (): void {
-    Storage::fake('public');
+    config(['filesystems.protected_disk' => 'private']);
+    Storage::fake('private');
 
-    /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
-    $token = $operator->createToken('Mobile Token')->plainTextToken;
+    [$operator, $token] = assignedOperatorForDvir();
 
-    $sampleBase64 = 'data:image/jpeg;base64,'.base64_encode('fake-image-binary-data');
+    $sampleBase64 = validDvirPngBase64();
 
     $response = $this->withToken($token)
         ->postJson('/api/v1/dvir/inspections', dvirPayload([
             'photos' => [
                 [
                     'angle' => 'front',
-                    'file_name' => 'front_photo.jpg',
+                    'file_name' => 'front_photo.png',
                     'file_size' => 1024,
                     'base64' => $sampleBase64,
                 ],
                 [
                     'angle' => 'back',
-                    'file_name' => 'back_photo.jpg',
+                    'file_name' => 'back_photo.png',
                     'file_size' => 2048,
                     'base64' => $sampleBase64,
                 ],
                 [
                     'angle' => 'driver_side',
-                    'file_name' => 'driver_photo.jpg',
+                    'file_name' => 'driver_photo.png',
                     'file_size' => 1500,
                     'base64' => $sampleBase64,
                 ],
                 [
                     'angle' => 'passenger_side',
-                    'file_name' => 'passenger_photo.jpg',
+                    'file_name' => 'passenger_photo.png',
                     'file_size' => 1600,
                     'base64' => $sampleBase64,
                 ],
@@ -413,7 +442,8 @@ it('stores a dvir inspection with walkaround photos and verifies database and st
     $this->assertDatabaseCount('dvir_inspection_photos', 4);
     $this->assertDatabaseHas('dvir_inspection_photos', [
         'angle' => 'front',
-        'file_name' => 'front_photo.jpg',
+        'file_name' => 'front_photo.png',
+        'storage_disk' => 'private',
     ]);
 
     $inspectionId = $response->json('data.internal_id');
@@ -426,20 +456,18 @@ it('stores a dvir inspection with walkaround photos and verifies database and st
 });
 
 it('replays the original dvir result for an identical command after response loss', function (): void {
-    config(['filesystems.dvir_disk' => 'public']);
-    Storage::fake('public');
+    config(['filesystems.protected_disk' => 'private']);
+    Storage::fake('private');
 
-    /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
-    $token = $operator->createToken('Mobile Token')->plainTextToken;
+    [$operator, $token] = assignedOperatorForDvir();
     $commandId = (string) Str::uuid();
     $payload = dvirPayload([
         'photos' => [[
             'angle' => 'front',
-            'file_name' => 'front.jpg',
-            'file_size' => 12,
-            'base64' => 'data:image/jpeg;base64,'.base64_encode('same-photo-bytes'),
-            'uri' => 'file:///device/attachments/original-front.jpg',
+            'file_name' => 'front.png',
+            'file_size' => 68,
+            'base64' => validDvirPngBase64(),
+            'uri' => 'file:///device/attachments/original-front.png',
         ]],
     ]);
 
@@ -460,20 +488,18 @@ it('replays the original dvir result for an identical command after response los
 });
 
 it('rejects changed attachment content or local reference under the same command id', function (): void {
-    config(['filesystems.dvir_disk' => 'public']);
-    Storage::fake('public');
+    config(['filesystems.protected_disk' => 'private']);
+    Storage::fake('private');
 
-    /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
-    $token = $operator->createToken('Mobile Token')->plainTextToken;
+    [$operator, $token] = assignedOperatorForDvir();
     $commandId = (string) Str::uuid();
     $basePayload = dvirPayload([
         'photos' => [[
             'angle' => 'front',
-            'file_name' => 'front.jpg',
-            'file_size' => 12,
-            'base64' => 'data:image/jpeg;base64,'.base64_encode('original-photo-bytes'),
-            'uri' => 'file:///device/attachments/original-front.jpg',
+            'file_name' => 'front.png',
+            'file_size' => 68,
+            'base64' => validDvirPngBase64(),
+            'uri' => 'file:///device/attachments/original-front.png',
         ]],
     ]);
 
@@ -483,7 +509,7 @@ it('rejects changed attachment content or local reference under the same command
         ->assertCreated();
 
     $changedContent = $basePayload;
-    $changedContent['photos'][0]['base64'] = 'data:image/jpeg;base64,'.base64_encode('replacement-photo-bytes');
+    $changedContent['photos'][0]['base64'] = validDvirPngBase64(validDvirPngBytes().'extra');
 
     $this->withToken($token)
         ->withHeader('Idempotency-Key', $commandId)
@@ -492,7 +518,7 @@ it('rejects changed attachment content or local reference under the same command
         ->assertJsonValidationErrors(['command_id']);
 
     $changedReference = $basePayload;
-    $changedReference['photos'][0]['uri'] = 'file:///device/attachments/restored-front.jpg';
+    $changedReference['photos'][0]['uri'] = 'file:///device/attachments/restored-front.png';
 
     $this->withToken($token)
         ->withHeader('Idempotency-Key', $commandId)
@@ -505,22 +531,26 @@ it('rejects changed attachment content or local reference under the same command
     $this->assertDatabaseCount('command_logs', 1);
 });
 
-it('supports storing dvir inspection photos to configured cloud storage disk', function (): void {
-    config(['filesystems.dvir_disk' => 'r2']);
-    Storage::fake('r2');
+it('supports storing dvir inspection photos to configured private cloud storage disk', function (): void {
+    config([
+        'filesystems.protected_disk' => 'r2-private',
+        'filesystems.disks.r2-private.key' => 'test-key',
+        'filesystems.disks.r2-private.secret' => 'test-secret',
+        'filesystems.disks.r2-private.bucket' => 'private-bucket',
+    ]);
+    Storage::fake('r2-private');
 
-    /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
-    $token = $operator->createToken('Mobile Token')->plainTextToken;
+    [$operator, $token] = assignedOperatorForDvir();
 
-    $sampleBase64 = 'data:image/jpeg;base64,'.base64_encode('cloud-r2-inspection-photo');
+    $pngBytes = validDvirPngBytes();
+    $sampleBase64 = validDvirPngBase64($pngBytes);
 
     $response = $this->withToken($token)
         ->postJson('/api/v1/dvir/inspections', dvirPayload([
             'photos' => [
                 [
                     'angle' => 'front',
-                    'file_name' => 'cloud_front.jpg',
+                    'file_name' => 'cloud_front.png',
                     'file_size' => 1024,
                     'base64' => $sampleBase64,
                 ],
@@ -529,35 +559,33 @@ it('supports storing dvir inspection photos to configured cloud storage disk', f
 
     $response->assertCreated()
         ->assertJsonCount(1, 'data.photos')
-        ->assertJsonPath('data.photos.0.storage_disk', 'r2');
+        ->assertJsonPath('data.photos.0.storage_disk', 'r2-private');
 
     $photoRecord = DvirInspectionPhoto::query()->where('angle', 'front')->latest('id')->firstOrFail();
-    expect($photoRecord->storage_disk)->toBe('r2');
-    expect($photoRecord->sha256_checksum)->toBe(hash('sha256', 'cloud-r2-inspection-photo'));
-    Storage::disk('r2')->assertExists($photoRecord->file_path);
+    expect($photoRecord->storage_disk)->toBe('r2-private');
+    expect($photoRecord->sha256_checksum)->toBe(hash('sha256', $pngBytes));
+    Storage::disk('r2-private')->assertExists($photoRecord->file_path);
 });
 
-it('gracefully falls back to public disk when r2 disk is unconfigured', function (): void {
+it('gracefully falls back to private disk when r2-private disk is unconfigured', function (): void {
     config([
-        'filesystems.dvir_disk' => 'r2',
-        'filesystems.disks.r2.key' => null,
-        'filesystems.disks.r2.secret' => null,
-        'filesystems.disks.r2.bucket' => null,
+        'filesystems.protected_disk' => 'r2-private',
+        'filesystems.disks.r2-private.key' => null,
+        'filesystems.disks.r2-private.secret' => null,
+        'filesystems.disks.r2-private.bucket' => null,
     ]);
-    Storage::fake('public');
+    Storage::fake('private');
 
-    /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
-    $token = $operator->createToken('Mobile Token')->plainTextToken;
+    [$operator, $token] = assignedOperatorForDvir();
 
-    $sampleBase64 = 'data:image/jpeg;base64,'.base64_encode('fallback-photo-content');
+    $sampleBase64 = validDvirPngBase64();
 
     $response = $this->withToken($token)
         ->postJson('/api/v1/dvir/inspections', dvirPayload([
             'photos' => [
                 [
                     'angle' => 'front',
-                    'file_name' => 'fallback_front.jpg',
+                    'file_name' => 'fallback_front.png',
                     'file_size' => 1024,
                     'base64' => $sampleBase64,
                 ],
@@ -566,27 +594,26 @@ it('gracefully falls back to public disk when r2 disk is unconfigured', function
 
     $response->assertCreated()
         ->assertJsonCount(1, 'data.photos')
-        ->assertJsonPath('data.photos.0.storage_disk', 'public');
+        ->assertJsonPath('data.photos.0.storage_disk', 'private');
 
     $photoRecord = DvirInspectionPhoto::query()->where('angle', 'front')->latest('id')->firstOrFail();
-    expect($photoRecord->storage_disk)->toBe('public');
-    Storage::disk('public')->assertExists($photoRecord->file_path);
+    expect($photoRecord->storage_disk)->toBe('private');
+    Storage::disk('private')->assertExists($photoRecord->file_path);
 });
 
 it('accepts a cab / dashboard photo and defect close-ups alongside the walkaround', function (): void {
-    Storage::fake('public');
-    config(['filesystems.dvir_disk' => 'public']);
+    Storage::fake('private');
+    config(['filesystems.protected_disk' => 'private']);
 
-    /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    [$operator, $token] = assignedOperatorForDvir();
     $photo = fn (string $angle): array => [
         'angle' => $angle,
-        'file_name' => "{$angle}.jpg",
-        'file_size' => 64,
-        'base64' => 'data:image/jpeg;base64,'.base64_encode("bytes-{$angle}"),
+        'file_name' => "{$angle}.png",
+        'file_size' => 68,
+        'base64' => validDvirPngBase64(),
     ];
 
-    $this->withToken($operator->createToken('Mobile Token')->plainTextToken)
+    $this->withToken($token)
         ->postJson('/api/v1/dvir/inspections', dvirPayload([
             'has_defects' => true,
             'photos' => [
@@ -606,12 +633,11 @@ it('accepts a cab / dashboard photo and defect close-ups alongside the walkaroun
 });
 
 it('still rejects photo angles it does not know', function (): void {
-    /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    [$operator, $token] = assignedOperatorForDvir();
 
-    $this->withToken($operator->createToken('Mobile Token')->plainTextToken)
+    $this->withToken($token)
         ->postJson('/api/v1/dvir/inspections', dvirPayload([
-            'photos' => [['angle' => 'roof', 'base64' => 'data:image/jpeg;base64,'.base64_encode('x')]],
+            'photos' => [['angle' => 'roof', 'base64' => validDvirPngBase64()]],
         ]))
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['photos.0.angle']);

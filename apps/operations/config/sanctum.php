@@ -50,7 +50,18 @@ return [
     |
     */
 
-    'expiration' => null,
+    /*
+    |--------------------------------------------------------------------------
+    | Expiration Minutes
+    |--------------------------------------------------------------------------
+    |
+    | Mobile field-operator tokens expire after 30 days (43,200 minutes) to align
+    | with long field shifts and the 30-day trusted-device lifecycle while
+    | bounding credential exposure. Override via SANCTUM_TOKEN_EXPIRATION.
+    |
+    */
+
+    'expiration' => max(1, (int) env('SANCTUM_TOKEN_EXPIRATION', 60 * 24 * 30)),
 
     /*
     |--------------------------------------------------------------------------

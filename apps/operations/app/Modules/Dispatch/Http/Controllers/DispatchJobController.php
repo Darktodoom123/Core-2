@@ -277,7 +277,7 @@ final class DispatchJobController extends Controller
 
         $validated = $request->validate([
             'planned_crane_slots' => ['required', 'array'],
-            'planned_crane_slots.*.slot_key' => ['required', 'string', 'max:50'],
+            'planned_crane_slots.*.slot_key' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9_-]+$/'],
             'planned_crane_slots.*.name' => ['required', 'string', 'max:100'],
             'planned_crane_slots.*.required_type' => ['nullable', 'string', 'max:50'],
             'planned_crane_slots.*.jib_radius_meters' => ['required', 'numeric', 'min:10', 'max:150'],

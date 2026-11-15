@@ -7,6 +7,7 @@ use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Modules\HoursOfService\Services\DutyLocationSnapshotService;
+use App\Modules\HoursOfService\Support\AssertShiftAssignment;
 use App\Modules\HoursOfService\Support\DutyEventTime;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\UnitLinkReleaseReason;
@@ -66,6 +67,8 @@ class CertifyAndCompleteShiftAction
 
             // Pessimistic lock on user record to serialize concurrent shift operations per operator
             User::query()->whereKey($user->id)->lockForUpdate()->first();
+
+            AssertShiftAssignment::assertAssigned($user, $operationalAssetId, $dispatchJobId);
 
             /** @var OperatorShift|null $shift */
             $shift = OperatorShift::query()

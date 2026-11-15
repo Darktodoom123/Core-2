@@ -36,6 +36,46 @@ const ANGLE_LABELS: Record<string, string> = {
     defect: 'Defect Close-up',
 };
 
+const SERVER_DVIR_PHOTO_PATH =
+    /^\/(?:operations\/dvir-photos|api\/v1\/dvir\/photos)\/\d+(?:\?[^#]*)?$/;
+
+export function resolveSafeServerPhotoUrl(
+    rawUrl: string | null | undefined,
+): string | null {
+    if (typeof rawUrl !== 'string') {
+        return null;
+    }
+
+    const trimmed = rawUrl.trim();
+
+    if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) {
+        return null;
+    }
+
+    if (SERVER_DVIR_PHOTO_PATH.test(trimmed)) {
+        return trimmed;
+    }
+
+    if (typeof window !== 'undefined') {
+        try {
+            const parsed = new URL(trimmed);
+
+            if (
+                parsed.origin === window.location.origin &&
+                SERVER_DVIR_PHOTO_PATH.test(
+                    `${parsed.pathname}${parsed.search}`,
+                )
+            ) {
+                return `${parsed.pathname}${parsed.search}`;
+            }
+        } catch {
+            return null;
+        }
+    }
+
+    return null;
+}
+
 export function DvirWalkaroundModal({
     isOpen,
     onClose,
@@ -81,6 +121,9 @@ export function DvirWalkaroundModal({
     }
 
     const currentPhoto = photos[selectedPhotoIndex] ?? null;
+    const safeCurrentPhotoUrl = currentPhoto
+        ? resolveSafeServerPhotoUrl(currentPhoto.url)
+        : null;
     const isCritical =
         dvir.status === 'critical_defect' || dvir.critical_defects_count > 0;
     const isDefect = dvir.status === 'defect_flagged' || dvir.has_defects;
@@ -199,26 +242,38 @@ export function DvirWalkaroundModal({
                         <div className="relative flex aspect-4/3 w-full items-center justify-center overflow-hidden rounded-xl border border-line bg-zinc-950">
                             {currentPhoto ? (
                                 <>
-                                    <img
-                                        src={currentPhoto.url}
-                                        alt={`${(currentPhoto.angle && ANGLE_LABELS[currentPhoto.angle]) ?? currentPhoto.angle ?? 'Photo'} for asset ${assetCode}`}
-                                        className="h-full w-full object-contain"
-                                    />
+                                    {safeCurrentPhotoUrl ? (
+                                        <>
+                                            <img
+                                                src={safeCurrentPhotoUrl}
+                                                alt={`${(currentPhoto.angle && ANGLE_LABELS[currentPhoto.angle]) ?? currentPhoto.angle ?? 'Photo'} for asset ${assetCode}`}
+                                                className="h-full w-full object-contain"
+                                            />
+                                            <a
+                                                href={safeCurrentPhotoUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="absolute top-3 right-3 rounded-lg bg-black/70 p-1.5 text-white/80 backdrop-blur-xs hover:text-white"
+                                                title="Open full resolution in new tab"
+                                            >
+                                                <ExternalLink className="h-4 w-4" />
+                                            </a>
+                                        </>
+                                    ) : (
+                                        <div className="flex flex-col items-center justify-center p-8 text-center text-zinc-400">
+                                            <Camera className="mb-2 h-10 w-10 stroke-1 opacity-50" />
+                                            <p className="text-xs">
+                                                Photo unavailable — unverified
+                                                source blocked
+                                            </p>
+                                        </div>
+                                    )}
                                     <div className="absolute top-3 left-3 rounded-lg bg-black/70 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-xs">
                                         {ANGLE_LABELS[currentPhoto.angle] ??
                                             (currentPhoto.angle
                                                 ? humanize(currentPhoto.angle)
                                                 : 'Photo')}
                                     </div>
-                                    <a
-                                        href={currentPhoto.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="absolute top-3 right-3 rounded-lg bg-black/70 p-1.5 text-white/80 backdrop-blur-xs hover:text-white"
-                                        title="Open full resolution in new tab"
-                                    >
-                                        <ExternalLink className="h-4 w-4" />
-                                    </a>
 
                                     {/* Carousel navigation controls */}
                                     {photos.length > 1 && (
@@ -291,11 +346,23 @@ export function DvirWalkaroundModal({
                                                     : 'border-line opacity-75 hover:opacity-100',
                                             )}
                                         >
-                                            <img
-                                                src={photo.url}
-                                                alt={angleLabel}
-                                                className="h-full w-full object-cover"
-                                            />
+                                            {resolveSafeServerPhotoUrl(
+                                                photo.url,
+                                            ) ? (
+                                                <img
+                                                    src={
+                                                        resolveSafeServerPhotoUrl(
+                                                            photo.url,
+                                                        ) ?? undefined
+                                                    }
+                                                    alt={angleLabel}
+                                                    className="h-full w-full object-cover"
+                                                />
+                                            ) : (
+                                                <div className="flex h-full w-full items-center justify-center bg-zinc-900 text-zinc-500">
+                                                    <Camera className="h-4 w-4" />
+                                                </div>
+                                            )}
                                             <span className="absolute inset-x-0 bottom-0 truncate bg-black/70 px-1 py-0.5 text-[9px] font-semibold text-white">
                                                 {angleLabel}
                                             </span>

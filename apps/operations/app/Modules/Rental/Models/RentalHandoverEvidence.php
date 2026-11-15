@@ -9,7 +9,6 @@ use App\Shared\Assets\Models\OperationalAsset;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * @property int $id
@@ -23,7 +22,7 @@ use Illuminate\Support\Facades\Storage;
  * @property string|null $condition_notes
  * @property bool $damage_noted
  * @property string|null $damage_notes
- * @property array<string>|null $photos
+ * @property array<int, array<string, mixed>|string>|null $photos
  * @property string|null $signature_path
  * @property string $signee_name
  * @property string $signee_role
@@ -102,11 +101,56 @@ class RentalHandoverEvidence extends Model
 
     public function getSignatureUrlAttribute(): ?string
     {
+        return $this->signatureUrl();
+    }
+
+    public function signatureUrl(?bool $api = null): ?string
+    {
         if (! $this->signature_path) {
             return null;
         }
 
-        return Storage::disk(config('filesystems.default', 'public'))->url($this->signature_path);
+        $useApiRoute = $api ?? request()->is('api/*');
+        $routeName = $useApiRoute
+            ? 'api.v1.rentals.handover-evidence.signature'
+            : 'rental.handover-evidence.signature';
+
+        return route($routeName, ['rentalHandoverEvidence' => $this->id], false);
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function photoItems(?bool $api = null): array
+    {
+        $photos = is_array($this->photos) ? array_values($this->photos) : [];
+        $useApiRoute = $api ?? request()->is('api/*');
+        $routeName = $useApiRoute
+            ? 'api.v1.rentals.handover-evidence.photo'
+            : 'rental.handover-evidence.photo';
+
+        $items = [];
+        foreach ($photos as $index => $photo) {
+            if (is_string($photo)) {
+                $items[] = [
+                    'file_path' => $photo,
+                    'url' => route($routeName, [
+                        'rentalHandoverEvidence' => $this->id,
+                        'photoIndex' => $index,
+                    ], false),
+                    'label' => 'Photo '.($index + 1),
+                ];
+
+                continue;
+            }
+
+            $item = $photo;
+            $item['url'] = route($routeName, [
+                'rentalHandoverEvidence' => $this->id,
+                'photoIndex' => $index,
+            ], false);
+            $items[] = $item;
+        }
+
+        return $items;
     }
 
     /** @return array<string, mixed> */
@@ -126,9 +170,9 @@ class RentalHandoverEvidence extends Model
             'condition_notes' => $this->condition_notes,
             'damage_noted' => (bool) $this->damage_noted,
             'damage_notes' => $this->damage_notes,
-            'photos' => $this->photos ?? [],
+            'photos' => $this->photoItems(),
             'signature_path' => $this->signature_path,
-            'signature_url' => $this->signature_url,
+            'signature_url' => $this->signatureUrl(),
             'signee_name' => $this->signee_name,
             'signee_role' => $this->signee_role,
             'submitted_at' => $this->submitted_at?->toIso8601String(),

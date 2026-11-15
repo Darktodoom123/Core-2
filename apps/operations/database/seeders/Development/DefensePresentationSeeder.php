@@ -169,11 +169,13 @@ final class DefensePresentationSeeder extends Seeder
                     'name' => $names[$number - 1],
                     'email' => $this->spareEmail($bj, $number),
                     'password' => Hash::make($this->sparePassword),
-                    'email_verified_at' => now(),
-                    'is_active' => true,
-                    'suspended_at' => null,
                 ],
             );
+            $user->forceFill([
+                'email_verified_at' => now(),
+                'is_active' => true,
+                'suspended_at' => null,
+            ])->save();
             $user->syncRoles([RoleName::CraneOperator->value]);
             $spares[] = $user;
         }

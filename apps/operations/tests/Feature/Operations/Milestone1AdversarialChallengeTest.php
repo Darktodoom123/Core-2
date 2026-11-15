@@ -23,6 +23,7 @@ use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -55,6 +56,13 @@ describe('Safety Lockout Adversarial Permutations', function (): void {
             'name' => 'Adversarial 60T Crane',
             'kind' => 'crane',
             'status' => AssetStatus::Available,
+        ]);
+
+        UnitLink::query()->create([
+            'operational_asset_id' => $asset->id,
+            'user_id' => $operator->id,
+            'linked_by' => $operator->id,
+            'linked_at' => now(),
         ]);
 
         $response = $this->withToken($token)
@@ -95,6 +103,13 @@ describe('Safety Lockout Adversarial Permutations', function (): void {
             'status' => AssetStatus::Available,
         ]);
 
+        UnitLink::query()->create([
+            'operational_asset_id' => $asset->id,
+            'user_id' => $operator->id,
+            'linked_by' => $operator->id,
+            'linked_at' => now(),
+        ]);
+
         $response = $this->withToken($token)
             ->postJson('/api/v1/dvir/inspections', [
                 'inspection_type' => 'pre_trip',
@@ -130,6 +145,13 @@ describe('Safety Lockout Adversarial Permutations', function (): void {
             'name' => 'Compound Crane',
             'kind' => 'crane',
             'status' => AssetStatus::Available,
+        ]);
+
+        UnitLink::query()->create([
+            'operational_asset_id' => $asset->id,
+            'user_id' => $operator->id,
+            'linked_by' => $operator->id,
+            'linked_at' => now(),
         ]);
 
         $response = $this->withToken($token)
@@ -168,6 +190,13 @@ describe('Safety Lockout Adversarial Permutations', function (): void {
             'status' => AssetStatus::Available,
         ]);
 
+        UnitLink::query()->create([
+            'operational_asset_id' => $asset->id,
+            'user_id' => $operator->id,
+            'linked_by' => $operator->id,
+            'linked_at' => now(),
+        ]);
+
         $response = $this->withToken($token)
             ->postJson('/api/v1/dvir/inspections', [
                 'inspection_type' => 'pre_trip',
@@ -197,6 +226,13 @@ describe('Safety Lockout Adversarial Permutations', function (): void {
             'name' => 'Spoof Target Crane',
             'kind' => 'crane',
             'status' => AssetStatus::Available,
+        ]);
+
+        UnitLink::query()->create([
+            'operational_asset_id' => $asset->id,
+            'user_id' => $operator->id,
+            'linked_by' => $operator->id,
+            'linked_at' => now(),
         ]);
 
         // Malicious client explicitly claims has_defects: false, but submits a critical check
@@ -237,6 +273,13 @@ describe('Safety Lockout Adversarial Permutations', function (): void {
             'status' => AssetStatus::Available,
         ]);
 
+        UnitLink::query()->create([
+            'operational_asset_id' => $asset->id,
+            'user_id' => $operator->id,
+            'linked_by' => $operator->id,
+            'linked_at' => now(),
+        ]);
+
         $response = $this->withToken($token)
             ->postJson('/api/v1/dvir/inspections', [
                 'inspection_type' => 'pre_trip',
@@ -273,6 +316,13 @@ describe('Safety Lockout Adversarial Permutations', function (): void {
             'status' => AssetStatus::Available,
         ]);
 
+        UnitLink::query()->create([
+            'operational_asset_id' => $asset->id,
+            'user_id' => $operator->id,
+            'linked_by' => $operator->id,
+            'linked_at' => now(),
+        ]);
+
         $response = $this->withToken($token)
             ->postJson('/api/v1/dvir/inspections', [
                 'inspection_type' => 'pre_trip',
@@ -307,6 +357,13 @@ describe('Safety Lockout Adversarial Permutations', function (): void {
             'name' => 'Target Asset by ID',
             'kind' => 'crane',
             'status' => AssetStatus::Available,
+        ]);
+
+        UnitLink::query()->create([
+            'operational_asset_id' => $targetAsset->id,
+            'user_id' => $operator->id,
+            'linked_by' => $operator->id,
+            'linked_at' => now(),
         ]);
 
         $decoyAsset = OperationalAsset::query()->create([
