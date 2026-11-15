@@ -27,7 +27,7 @@ enum RentalOperatorType: string
     {
         return match ($asset->kind) {
             'truck', 'vehicle' => self::Driver,
-            'crane', 'mobile_crane', 'equipment' => self::CraneOperator,
+            'crane', 'mobile_crane', 'tower_crane', 'equipment' => self::CraneOperator,
             default => null,
         };
     }

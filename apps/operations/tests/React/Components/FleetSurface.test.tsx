@@ -17,6 +17,7 @@ import {
     MapErrorBoundary,
     SafetyLockoutBanner,
 } from '@/components/workspace/fleet';
+import { FleetBlockerStrip } from '@/components/workspace/fleet/fleet-blocker-strip';
 import type {
     AssetPermitComplianceViewModel,
     AssetPermitItemViewModel,
@@ -276,8 +277,8 @@ describe('FleetSurface & Modular Fleet Components', () => {
             // Calm Operate-mode title
             expect(
                 screen.getByRole('heading', {
-                    level: 1,
-                    name: 'Fleet & Equipment',
+                    level: 2,
+                    name: 'All assets',
                 }),
             ).toBeInTheDocument();
 
@@ -903,24 +904,28 @@ describe('FleetSurface & Modular Fleet Components', () => {
             });
             fireEvent.click(lockdownBtn);
 
-            // Modal dialog opens
-            expect(
-                screen.getByRole('heading', {
-                    level: 3,
-                    name: 'Fleet Safety Recall Lockdown',
-                }),
-            ).toBeInTheDocument();
-
-            const textarea = screen.getByLabelText(
-                /mandatory safety recall reason/i,
+            // The break-glass dialog names the asset and lists what happens.
+            const dialog = screen.getByRole('alertdialog', {
+                name: 'Lock down CRN-001?',
+            });
+            expect(dialog).toHaveTextContent(
+                'CRN-001 is taken off every dispatch it is on now.',
             );
+            expect(dialog).toHaveTextContent('Its status becomes Unavailable');
+
+            const enforceBtn = screen.getByRole('button', {
+                name: 'Lock down CRN-001',
+            });
+            const textarea = screen.getByLabelText(/reason \(required\)/i);
+
+            // A reason is required before the red confirm is enabled.
+            fireEvent.change(textarea, { target: { value: 'leak' } });
+            expect(enforceBtn).toBeDisabled();
+
             fireEvent.change(textarea, {
                 target: { value: 'Critical hairline crack in outrigger weld' },
             });
-
-            const enforceBtn = screen.getByRole('button', {
-                name: /enforce safety lockdown/i,
-            });
+            expect(enforceBtn).toBeEnabled();
             fireEvent.click(enforceBtn);
 
             expect(mockPost).toHaveBeenCalledWith(
@@ -2836,5 +2841,75 @@ describe('Fleet workbench (UI Phase 4)', () => {
         expect(
             screen.queryByRole('region', { name: /cannot be dispatched/ }),
         ).toBeNull();
+    });
+});
+
+describe('Fleet blockers and warnings', () => {
+    it('shows blockers in red and warnings in amber, each with its fix', () => {
+        const onOpenTab = vi.fn();
+        const asset = createAsset(5, 'TWR-5', 'tower_crane', 'available', {
+            is_dispatchable: false,
+            dispatchability: {
+                blockers: [
+                    {
+                        code: 'inspection',
+                        label: 'Workshop inspection required',
+                        detail: 'Record a passing inspection.',
+                    },
+                ],
+            },
+            latest_dvir: {
+                has_defects: true,
+                critical_defects_count: 0,
+            },
+        } as unknown as Partial<AssetViewModel>);
+
+        render(
+            <FleetBlockerStrip
+                asset={asset}
+                capabilities={createCapabilities({ inspect_asset: false })}
+                onOpenTab={onOpenTab}
+                onRecordInspection={vi.fn()}
+            />,
+        );
+
+        const strip = screen.getByRole('region', {
+            name: 'Why TWR-5 cannot be dispatched',
+        });
+        const [blocker, warning] = within(strip).getAllByRole('listitem');
+
+        expect(blocker).toHaveTextContent(
+            'Blocks dispatch: Workshop inspection required',
+        );
+        expect(blocker).toHaveClass('border-l-danger');
+        expect(warning).toHaveTextContent(
+            'Warning: The last DVIR flagged a defect',
+        );
+        expect(warning).toHaveClass('border-l-warning');
+
+        fireEvent.click(
+            within(warning).getByRole('button', { name: 'View inspections' }),
+        );
+        expect(onOpenTab).toHaveBeenCalledWith('inspections');
+    });
+
+    it('shows only warnings on an asset that can be dispatched', () => {
+        const asset = createAsset(6, 'CRN-6', 'crane', 'available', {
+            is_dispatchable: true,
+            permit_compliance: { state: 'expiring', blocks_dispatch: false },
+        } as unknown as Partial<AssetViewModel>);
+
+        render(
+            <FleetBlockerStrip
+                asset={asset}
+                capabilities={createCapabilities()}
+                onOpenTab={vi.fn()}
+                onRecordInspection={vi.fn()}
+            />,
+        );
+
+        expect(
+            screen.getByRole('region', { name: 'Warnings for CRN-6' }),
+        ).toHaveTextContent('A permit expires soon');
     });
 });

@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import React, { useMemo, useState } from 'react';
-import { Button, EmptyState, Panel } from '@/components/ui';
+import { Button, EmptyState } from '@/components/ui';
+import { SectionCard } from '@/components/ui/surface';
 import { formatDate } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
@@ -406,7 +407,7 @@ export function PersonnelWorkspaceSection({
                 )}
             >
                 {/* Users List Sidebar */}
-                <Panel
+                <SectionCard
                     className={cn(
                         'flex min-w-0 flex-col overflow-hidden p-0',
                         showMobileDetail && 'hidden lg:flex',
@@ -552,7 +553,7 @@ export function PersonnelWorkspaceSection({
                             })
                         )}
                     </div>
-                </Panel>
+                </SectionCard>
 
                 {/* Personnel Details and Credentials Main Panel */}
                 {selectedUser ? (
@@ -572,7 +573,7 @@ export function PersonnelWorkspaceSection({
                             All personnel
                         </Button>
                         {/* Profile Header */}
-                        <Panel className="min-w-0 overflow-hidden p-0">
+                        <SectionCard className="min-w-0 overflow-hidden p-0">
                             <div className="flex min-w-0 flex-wrap items-start justify-between gap-4 p-4 sm:p-5">
                                 <div className="min-w-0 flex-1">
                                     <h3 className="text-xl leading-tight font-semibold break-words text-ink sm:text-2xl">
@@ -878,10 +879,10 @@ export function PersonnelWorkspaceSection({
                                     </div>
                                 )}
                             </section>
-                        </Panel>
+                        </SectionCard>
                     </div>
                 ) : (
-                    <Panel>
+                    <SectionCard>
                         <EmptyState
                             icon={UserIcon}
                             title={
@@ -896,7 +897,7 @@ export function PersonnelWorkspaceSection({
                             }
                             compact
                         />
-                    </Panel>
+                    </SectionCard>
                 )}
             </div>
 

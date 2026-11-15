@@ -1,4 +1,3 @@
-import { router } from '@inertiajs/react';
 import { ChevronLeft, Download, Search } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui';
@@ -58,7 +57,7 @@ export function ReportsSurface({
 
         return Number.isInteger(id) && id > 0 ? id : null;
     });
-    const [view, setView] = useState<ReportView>(() =>
+    const [view] = useState<ReportView>(() =>
         canViewAssetReports && readUrlParam('report') === 'asset'
             ? 'asset'
             : 'jobs',
@@ -71,23 +70,6 @@ export function ReportsSurface({
         (item) => item.status.value === 'completed' && !item.is_expired,
     ).length;
     const showMobileDetail = selected !== null && mobileDetail;
-
-    const changeView = (next: ReportView) => {
-        setView(next);
-        const url = new URL(window.location.href);
-
-        if (next === 'asset') {
-            url.searchParams.set('report', 'asset');
-        } else {
-            url.searchParams.delete('report');
-        }
-
-        router.replace({
-            url: `${url.pathname}${url.search}${url.hash}`,
-            preserveScroll: true,
-            preserveState: true,
-        });
-    };
 
     const select = (id: number) => {
         query.selectReport(id);
@@ -109,43 +91,6 @@ export function ReportsSurface({
 
     return (
         <div>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3 sm:px-5 lg:px-7">
-                <h1 className="text-lg font-semibold tracking-[-0.01em] text-ink">
-                    {view === 'asset' ? 'Asset reports' : 'Completion records'}
-                </h1>
-            </div>
-
-            {canViewAssetReports && (
-                <div
-                    role="tablist"
-                    aria-label="Report type"
-                    className="flex border-b border-line bg-surface px-4 sm:px-5 lg:px-7"
-                >
-                    {(
-                        [
-                            ['jobs', 'Completion records'],
-                            ['asset', 'Asset weekly report'],
-                        ] as const
-                    ).map(([id, label]) => (
-                        <button
-                            key={id}
-                            type="button"
-                            role="tab"
-                            aria-selected={view === id}
-                            onClick={() => changeView(id)}
-                            className={cn(
-                                'min-h-11 min-w-0 flex-auto border-b-2 px-3 text-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden focus-visible:ring-inset sm:flex-none',
-                                view === id
-                                    ? 'border-brand-strong font-semibold text-ink'
-                                    : 'border-transparent font-medium text-ink-soft hover:text-ink',
-                            )}
-                        >
-                            {label}
-                        </button>
-                    ))}
-                </div>
-            )}
-
             {view === 'asset' ? (
                 <div className="p-4 sm:p-5 lg:px-7">
                     <AssetWeeklyReportView initialAssetId={initialAssetId} />

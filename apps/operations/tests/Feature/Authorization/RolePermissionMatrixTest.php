@@ -24,6 +24,14 @@ it('seeds the exact canonical role and permission catalog', function () {
     }
 });
 
+it('keeps equipment status changes with the office roles, not the field operator', function () {
+    $status = PermissionName::EquipmentUpdateStatus->value;
+
+    expect(Role::findByName(RoleName::CraneOperator->value)->hasPermissionTo($status))->toBeFalse()
+        ->and(Role::findByName(RoleName::OperationsManager->value)->hasPermissionTo($status))->toBeTrue()
+        ->and(Role::findByName(RoleName::SystemAdministrator->value)->hasPermissionTo($status))->toBeTrue();
+});
+
 it('can safely rerun the application seeder', function () {
     $this->seed(DatabaseSeeder::class);
     $this->seed(DatabaseSeeder::class);

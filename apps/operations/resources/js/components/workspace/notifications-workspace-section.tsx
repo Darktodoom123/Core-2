@@ -10,7 +10,8 @@ import {
     X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Button, EmptyState, PageHeading, Panel, Stat } from '@/components/ui';
+import { Button, EmptyState, Stat } from '@/components/ui';
+import { ContextBand, SectionCard } from '@/components/ui/surface';
 import {
     categorizeNotification,
     exactTimestamp,
@@ -273,11 +274,22 @@ export function NotificationsSurface({
 
     return (
         <div className="workspace-width-contained">
-            <PageHeading
-                title="System & dispatch notifications"
-                description="Track live operational alerts, schedule updates, dispatch assignments, safety events, and fuel authorization notices."
-            />
-            <div className="space-y-6 p-4 md:p-6">
+            <ContextBand
+                label="Notifications overview"
+                className="px-4 py-3 sm:px-5 lg:px-7"
+            >
+                <div className="mx-auto max-w-[1600px]">
+                    <h2 className="text-sm font-semibold text-ink">
+                        System &amp; dispatch notifications
+                    </h2>
+                    <p className="mt-0.5 text-xs text-ink-soft">
+                        Track live operational alerts, schedule updates,
+                        dispatch assignments, safety events, and fuel
+                        authorization notices.
+                    </p>
+                </div>
+            </ContextBand>
+            <div className="mx-auto max-w-[1600px] space-y-5 p-4 sm:p-5 lg:p-7">
                 {/* Stats Header Bar */}
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <Stat
@@ -314,9 +326,9 @@ export function NotificationsSurface({
                     />
                 </div>
 
-                <div className="mt-6 space-y-4">
+                <div className="space-y-4">
                     {/* Search & Filter Toolbar */}
-                    <Panel className="p-4">
+                    <SectionCard className="p-4">
                         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                             {/* Categories */}
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -449,27 +461,27 @@ export function NotificationsSurface({
                                 </button>
                             )}
                         </div>
-                    </Panel>
+                    </SectionCard>
 
                     {/* Notifications List */}
                     {allNotifications.length === 0 ? (
-                        <Panel>
+                        <SectionCard>
                             <EmptyState
                                 icon={Bell}
                                 title="No notifications"
                                 message="Alerts regarding assigned jobs, schedule changes, safety events, and completion updates will appear here."
                             />
-                        </Panel>
+                        </SectionCard>
                     ) : filteredNotifications.length === 0 ? (
-                        <Panel>
+                        <SectionCard>
                             <EmptyState
                                 icon={Filter}
                                 title="No matching notifications"
                                 message="No notifications match the active category, read status, or search query."
                             />
-                        </Panel>
+                        </SectionCard>
                     ) : (
-                        <Panel className="overflow-hidden">
+                        <SectionCard>
                             <ul className="divide-y divide-line">
                                 {filteredNotifications.map((n) => {
                                     const unread = isUnread(n);
@@ -590,7 +602,7 @@ export function NotificationsSurface({
                                     );
                                 })}
                             </ul>
-                        </Panel>
+                        </SectionCard>
                     )}
 
                     {loadOlderError && (

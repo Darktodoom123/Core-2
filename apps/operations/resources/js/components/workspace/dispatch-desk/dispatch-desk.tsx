@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
     useCallback,
+    useEffect,
     useMemo,
     useRef,
     useState,
@@ -165,6 +166,7 @@ export function DispatchDesk({
     gptRecommendations = [],
     capabilities,
     canCreate,
+    headerCreateHandled = false,
     refreshing,
     initialServiceRequestId,
     resourceCoverage,
@@ -411,6 +413,28 @@ export function DispatchDesk({
 
     const toggleIntake = () =>
         switchView(state.view === 'incoming' ? 'schedule' : 'incoming');
+    const toggleIntakeRef = useRef(toggleIntake);
+
+    useEffect(() => {
+        toggleIntakeRef.current = toggleIntake;
+    });
+
+    useEffect(() => {
+        const handleToggleIntake = () => {
+            toggleIntakeRef.current();
+        };
+
+        window.addEventListener(
+            'core2:toggle-dispatch-intake',
+            handleToggleIntake,
+        );
+
+        return () =>
+            window.removeEventListener(
+                'core2:toggle-dispatch-intake',
+                handleToggleIntake,
+            );
+    }, []);
 
     const resetFilters = () =>
         changeDesk(() => {
@@ -470,11 +494,11 @@ export function DispatchDesk({
 
     return (
         <div className="workspace-width-contained">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line bg-surface px-4 py-2 sm:px-5 lg:px-7">
-                <h1 className="mr-auto text-lg font-semibold tracking-[-0.01em] text-ink lg:mr-0">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line bg-surface px-4 sm:px-5 lg:px-7">
+                <h2 className="mr-auto py-2.5 text-sm font-semibold tracking-[-0.01em] text-ink lg:mr-0">
                     Dispatch desk
-                </h1>
-                <div className="flex items-center gap-2 lg:order-last lg:ml-auto">
+                </h2>
+                <div className="flex items-center gap-2 py-1.5 lg:order-last lg:ml-auto">
                     <Button
                         ref={resourceTrigger}
                         variant="secondary"
@@ -501,43 +525,48 @@ export function DispatchDesk({
                             People &amp; assets
                         </span>
                     </Button>
-                    {(canCreate || incomingCount > 0) && (
-                        <Button
-                            id="new-dispatch-trigger"
-                            variant={
-                                state.view === 'incoming'
-                                    ? 'secondary'
-                                    : 'primary'
-                            }
-                            className="min-h-11 min-w-11 px-2.5 sm:px-4"
-                            onClick={toggleIntake}
-                            aria-expanded={state.view === 'incoming'}
-                            aria-controls={
-                                state.view === 'incoming'
-                                    ? 'incoming-work-panel'
-                                    : undefined
-                            }
-                        >
-                            {state.view === 'incoming' ? (
-                                <X className="h-4 w-4" aria-hidden="true" />
-                            ) : (
-                                <Plus className="h-4 w-4" aria-hidden="true" />
-                            )}
-                            <span className="sr-only sm:not-sr-only">
-                                {state.view === 'incoming'
-                                    ? 'Back to schedule'
-                                    : 'New dispatch'}
-                            </span>
-                            {incomingCount > 0 && state.view !== 'incoming' && (
-                                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-ink/10 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
-                                    {incomingCount}
+                    {!headerCreateHandled &&
+                        (canCreate || incomingCount > 0) && (
+                            <Button
+                                id="new-dispatch-trigger"
+                                variant={
+                                    state.view === 'incoming'
+                                        ? 'secondary'
+                                        : 'primary'
+                                }
+                                className="min-h-11 min-w-11 px-2.5 sm:px-4"
+                                onClick={toggleIntake}
+                                aria-expanded={state.view === 'incoming'}
+                                aria-controls={
+                                    state.view === 'incoming'
+                                        ? 'incoming-work-panel'
+                                        : undefined
+                                }
+                            >
+                                {state.view === 'incoming' ? (
+                                    <X className="h-4 w-4" aria-hidden="true" />
+                                ) : (
+                                    <Plus
+                                        className="h-4 w-4"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                <span className="sr-only sm:not-sr-only">
+                                    {state.view === 'incoming'
+                                        ? 'Back to schedule'
+                                        : 'New dispatch'}
                                 </span>
-                            )}
-                        </Button>
-                    )}
+                                {incomingCount > 0 &&
+                                    state.view !== 'incoming' && (
+                                        <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-ink/10 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
+                                            {incomingCount}
+                                        </span>
+                                    )}
+                            </Button>
+                        )}
                 </div>
                 <nav
-                    className="flex w-full justify-between gap-1 lg:w-auto lg:justify-start"
+                    className="-mb-px flex w-full justify-between gap-1 lg:w-auto lg:justify-start"
                     aria-label="Dispatch work views"
                 >
                     {VIEW_ITEMS.map(
@@ -546,10 +575,10 @@ export function DispatchDesk({
                                 key={value}
                                 type="button"
                                 className={cn(
-                                    'inline-flex min-h-11 min-w-0 flex-auto items-center justify-center gap-1.5 rounded-lg px-1.5 text-center text-[13px] leading-tight font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden sm:px-3 sm:text-sm lg:flex-none lg:justify-start',
+                                    'inline-flex min-h-11 min-w-0 flex-auto items-center justify-center gap-1.5 border-b-2 px-1.5 text-center text-[13px] leading-tight whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden focus-visible:ring-inset sm:px-3 sm:text-sm lg:flex-none lg:justify-start',
                                     state.view === value
-                                        ? 'bg-brand-soft font-semibold text-ink'
-                                        : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
+                                        ? 'border-brand-strong font-semibold text-ink'
+                                        : 'border-transparent font-medium text-ink-soft hover:text-ink',
                                 )}
                                 aria-current={
                                     state.view === value ? 'page' : undefined
@@ -712,29 +741,40 @@ export function DispatchDesk({
                                         Other dispatches are on later pages.
                                     </p>
                                 )}
-                            <ScheduleSurface
-                                mode={mode}
-                                jobs={filteredJobs}
-                                assets={assets}
-                                users={users.filter(
-                                    (user) =>
-                                        user.role === 'driver' ||
-                                        user.role === 'crane_operator',
+                            <div
+                                className={cn(
+                                    'grid min-w-0 items-start',
+                                    mode === 'calendar' &&
+                                        panelOpen &&
+                                        'lg:grid-cols-[minmax(0,1fr)_25rem]',
                                 )}
-                                conflicts={conflicts}
-                                date={state.date}
-                                period={state.period}
-                                resourceCoverage={resourceCoverage}
-                                onDate={(value) =>
-                                    changeDesk(() => setDate(value))
-                                }
-                                onSelectJob={selectJob}
-                            />
-                            {mode === 'calendar' && panelOpen && (
-                                <div className="max-w-2xl border-t border-line">
-                                    {review}
+                            >
+                                <div className="min-w-0">
+                                    <ScheduleSurface
+                                        mode={mode}
+                                        jobs={filteredJobs}
+                                        assets={assets}
+                                        users={users.filter(
+                                            (user) =>
+                                                user.role === 'driver' ||
+                                                user.role === 'crane_operator',
+                                        )}
+                                        conflicts={conflicts}
+                                        date={state.date}
+                                        period={state.period}
+                                        resourceCoverage={resourceCoverage}
+                                        onDate={(value) =>
+                                            changeDesk(() => setDate(value))
+                                        }
+                                        onSelectJob={selectJob}
+                                    />
                                 </div>
-                            )}
+                                {mode === 'calendar' && panelOpen && (
+                                    <div className="border-t border-line lg:border-t-0 lg:border-l">
+                                        {review}
+                                    </div>
+                                )}
+                            </div>
                         </>
                     )}
 
@@ -743,7 +783,7 @@ export function DispatchDesk({
                             className={cn(
                                 'grid min-w-0 items-start',
                                 panelOpen &&
-                                    'lg:grid-cols-[minmax(0,1fr)_24rem]',
+                                    'lg:grid-cols-[minmax(0,1fr)_25rem]',
                             )}
                         >
                             <div className={cn('min-w-0', hideForReview)}>

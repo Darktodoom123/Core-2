@@ -1,34 +1,39 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ChevronDown } from 'lucide-react';
 import React, { useEffect } from 'react';
+import { AssetCandidates } from '@/components/dispatch-detail/asset-candidates';
+import { MobileAssignmentActionBar } from '@/components/dispatch-detail/assignment-action-bars';
+import { AssignmentSummary } from '@/components/dispatch-detail/assignment-summary';
+import { DispatchAlertBanners } from '@/components/dispatch-detail/dispatch-alert-banners';
+import { DispatchContext } from '@/components/dispatch-detail/dispatch-context';
+import { DispatchDetailHeader } from '@/components/dispatch-detail/dispatch-detail-header';
 import {
-    AssetCandidates,
-    AssignmentSummary,
-    DispatchAlertBanners,
-    DispatchContext,
-    DispatchDetailHeader,
-    FieldExecutionWorkspace,
-    LifecycleControlsPanel,
-    MobileAssignmentActionBar,
-    PersonnelCandidates,
-    ReadinessChecks,
+    firstErrorMessage,
+    getSafeReturnTo,
+} from '@/components/dispatch-detail/dispatch-detail-helpers';
+import {
     deriveNextAction,
     deriveReadiness,
     describeNeeds,
-    firstErrorMessage,
-    getSafeReturnTo,
-    useActivation,
-    useDispatchAssignment,
-} from '@/components/dispatch-detail';
-import { ResourceRequirementEditor } from '@/components/dispatch-resource-requirements/requirement-editor';
+} from '@/components/dispatch-detail/next-action';
+import { PersonnelCandidates } from '@/components/dispatch-detail/personnel-candidates';
+import { ReadinessChecks } from '@/components/dispatch-detail/readiness-checks';
+import { useActivation } from '@/components/dispatch-detail/use-activation';
+import { useDispatchAssignment } from '@/components/dispatch-detail/use-dispatch-assignment';
 import { Button, SectionCard, SectionCardHeader } from '@/components/ui';
+import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { cn } from '@/lib/utils';
+import { navigationUrl } from '@/lib/workspace-navigation';
 import type {
     CandidatePageViewModel,
     AssetCandidateViewModel,
     DispatchDetailPageProps,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+
+import { FieldExecutionWorkspace } from '@/components/dispatch-detail/field-execution-workspace';
+import { LifecycleControlsPanel } from '@/components/dispatch-detail/lifecycle-controls-panel';
+import { ResourceRequirementEditor } from '@/components/dispatch-resource-requirements/requirement-editor';
 
 const ASSIGNMENT_FORM_ID = 'assignment-selection-form';
 
@@ -42,6 +47,7 @@ export default function DispatchDetail({
     project_context,
     advice_prefill,
     advice_notice,
+    navigation = [],
 }: DispatchDetailPageProps) {
     const { flash, errors, auth } = usePage().props;
     const pageUrl = usePage().url;
@@ -201,14 +207,28 @@ export default function DispatchDetail({
             <Head
                 title={`${job.reference} ${officeExecution !== null ? 'field execution' : 'assignment workspace'}`}
             />
-            <div className="min-h-screen bg-canvas">
-                <a
-                    href="#dispatch-detail-main"
-                    className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-ink focus:ring-2 focus:ring-brand-strong"
-                >
-                    Skip to main content
-                </a>
-
+            <LiveWorkspaceShell
+                navigation={navigation}
+                section="dispatch"
+                stale={false}
+                refreshing={false}
+                title="Dispatch"
+                showNotifications={false}
+                onNavigate={(item) =>
+                    router.visit(
+                        navigationUrl(
+                            navigation,
+                            item,
+                            `${window.location.origin}/`,
+                        ).toString(),
+                    )
+                }
+                onSectionChange={(nextSection) =>
+                    router.visit(`/?view=${encodeURIComponent(nextSection)}`)
+                }
+                onRefresh={() => router.reload()}
+                onRefreshNotifications={() => undefined}
+            >
                 <DispatchDetailHeader
                     job={job}
                     capabilities={capabilities}
@@ -216,11 +236,11 @@ export default function DispatchDetail({
                     onConfirmLeave={confirmLeave}
                 />
 
-                <main
+                <div
                     id="dispatch-detail-main"
                     tabIndex={-1}
                     className={cn(
-                        'mx-auto max-w-[96rem] space-y-4 px-4 py-4 outline-none md:px-6',
+                        'mx-auto max-w-[1600px] space-y-4 px-4 py-4 outline-none sm:px-5 lg:px-7',
                         showActionBar &&
                             'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6',
                     )}
@@ -405,18 +425,21 @@ export default function DispatchDetail({
                                             <DispatchContext job={job} />
                                             {showRequirements && (
                                                 <ResourceRequirementEditor
-                                                    key={`${job.id}:${job.version}`}
-                                                    job={job}
-                                                    canEdit={Boolean(
-                                                        capabilities.update_requirements,
-                                                    )}
+                                                        key={`${job.id}:${job.version}`}
+                                                        job={job}
+                                                        canEdit={Boolean(
+                                                            capabilities.update_requirements,
+                                                        )}
                                                 />
                                             )}
                                         </div>
                                     </details>
                                 </div>
 
-                                <aside className="min-w-0 space-y-4 lg:sticky lg:top-4">
+                                <aside
+                                    aria-label="Assignment sidebar"
+                                    className="min-w-0 space-y-4 lg:sticky lg:top-4"
+                                >
                                     <AssignmentSummary
                                         job={job}
                                         capabilities={capabilities}
@@ -442,9 +465,9 @@ export default function DispatchDetail({
                                         advicePrefill={advice_prefill}
                                     />
                                     <LifecycleControlsPanel
-                                        key={`lifecycle-${job.version}`}
-                                        job={job}
-                                        capabilities={capabilities}
+                                            key={`lifecycle-${job.version}`}
+                                            job={job}
+                                            capabilities={capabilities}
                                     />
                                 </aside>
                             </div>
@@ -463,8 +486,8 @@ export default function DispatchDetail({
                             )}
                         </>
                     )}
-                </main>
-            </div>
+                </div>
+            </LiveWorkspaceShell>
         </>
     );
 }
@@ -559,3 +582,4 @@ function CandidateDeferredState({
         </div>
     );
 }
+

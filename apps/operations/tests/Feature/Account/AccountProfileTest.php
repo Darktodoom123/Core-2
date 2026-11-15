@@ -189,3 +189,15 @@ it('provides challenge_id and status in Inertia props on email change request', 
         ->where('challenge_id', fn ($val) => is_string($val) && ! empty($val))
     );
 });
+
+it('gives the account page the same v2 sidebar as the workspace', function (): void {
+    $manager = User::factory()->create(['email_verified_at' => now()]);
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    $this->actingAs($manager)->get('/account')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('account')
+            ->where('navigation.0.key', 'overview')
+            ->where('navigation', fn ($navigation): bool => collect($navigation)->contains('key', 'assign')));
+});

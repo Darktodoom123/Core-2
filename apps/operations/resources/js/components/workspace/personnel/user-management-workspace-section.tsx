@@ -21,8 +21,6 @@ import {
     InlineNotice,
     Label,
     Modal,
-    PageHeading,
-    Panel,
     Select,
     Table,
     TableBody,
@@ -31,6 +29,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui';
+import { SectionCard } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import type {
     WorkspaceCapabilities,
@@ -938,7 +937,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                 )}
                 data-testid="account-management"
             >
-                <Panel
+                <SectionCard
                     className={cn(
                         'min-w-0 space-y-4 p-4 md:p-5',
                         showMobileDetail && 'hidden min-[960px]:block',
@@ -952,10 +951,10 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                                 tabIndex={-1}
                                 className="text-base font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                             >
-                                Account directory
+                                Account management
                             </h2>
                             <p className="mt-1 text-sm text-ink-soft">
-                                Find and select a sign-in account.
+                                Review sign-in roles and account status.
                             </p>
                         </div>
                         <Button
@@ -1210,10 +1209,10 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                             </div>
                         </>
                     )}
-                </Panel>
+                </SectionCard>
 
                 {loading && !selectedAccount && (
-                    <Panel
+                    <SectionCard
                         className="min-w-0 space-y-4 p-4 md:p-5"
                         aria-label="Loading account details"
                         aria-busy="true"
@@ -1233,11 +1232,11 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                                 className="h-4 w-3/4 animate-pulse rounded-md bg-surface-subtle"
                             />
                         </div>
-                    </Panel>
+                    </SectionCard>
                 )}
 
                 {selectedAccount && (
-                    <Panel
+                    <SectionCard
                         className={cn(
                             'min-w-0 space-y-4 p-4 min-[960px]:sticky min-[960px]:top-20 min-[960px]:max-h-[calc(100vh-6rem)] min-[960px]:overflow-y-auto md:p-5',
                             showMobileDetail
@@ -1613,7 +1612,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                             accountName={selectedAccount.name}
                             canViewAudit={canViewAudit}
                         />
-                    </Panel>
+                    </SectionCard>
                 )}
             </div>
 
@@ -1866,76 +1865,69 @@ export function UserManagementWorkspaceSection({
 
     return (
         <div>
-            <PageHeading
-                title={
-                    activeView === 'accounts'
-                        ? 'Account management'
-                        : 'Personnel credentials'
-                }
-                description={
-                    activeView === 'accounts'
-                        ? 'Review sign-in roles and account status.'
-                        : 'Review qualifications and employee credentials.'
-                }
-            />
-            <div className="p-4 md:p-6">
+            {canManage && (
+                <div className="border-b border-line bg-surface px-4 sm:px-5 lg:px-7">
+                    <div
+                        className="mx-auto -mb-px flex max-w-[1600px] flex-wrap gap-1"
+                        role="tablist"
+                        aria-label="User administration views"
+                    >
+                        <button
+                            id="users-accounts-tab"
+                            type="button"
+                            role="tab"
+                            aria-selected={activeView === 'accounts'}
+                            aria-controls="users-accounts-panel"
+                            tabIndex={activeView === 'accounts' ? 0 : -1}
+                            onClick={() => setActiveView('accounts')}
+                            onKeyDown={handleViewKeyDown}
+                            className={cn(
+                                'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                                activeView === 'accounts'
+                                    ? 'border-brand-strong font-semibold text-ink'
+                                    : 'border-transparent font-medium text-ink-soft hover:text-ink',
+                            )}
+                        >
+                            <UserRound className="h-4 w-4" aria-hidden="true" />
+                            Accounts
+                        </button>
+                        <button
+                            id="users-credentials-tab"
+                            type="button"
+                            role="tab"
+                            aria-selected={activeView === 'credentials'}
+                            aria-controls="users-credentials-panel"
+                            tabIndex={activeView === 'credentials' ? 0 : -1}
+                            onClick={() => setActiveView('credentials')}
+                            onKeyDown={handleViewKeyDown}
+                            className={cn(
+                                'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                                activeView === 'credentials'
+                                    ? 'border-brand-strong font-semibold text-ink'
+                                    : 'border-transparent font-medium text-ink-soft hover:text-ink',
+                            )}
+                        >
+                            <ShieldCheck
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                            />
+                            Personnel credentials
+                        </button>
+                    </div>
+                </div>
+            )}
+            <div className="mx-auto max-w-[1600px] p-4 sm:p-5 lg:p-7">
                 {!canManage ? (
-                    <Panel>
+                    <SectionCard>
                         <EmptyState
                             icon={ShieldCheck}
                             title="User management is unavailable"
                             message="Your account does not have permission to manage users."
                             announce
                         />
-                    </Panel>
+                    </SectionCard>
                 ) : (
                     <>
-                        <div
-                            className="mb-4 flex flex-wrap gap-1 rounded-lg bg-surface-subtle p-1 sm:w-fit"
-                            role="tablist"
-                            aria-label="User administration views"
-                        >
-                            <Button
-                                id="users-accounts-tab"
-                                variant={
-                                    activeView === 'accounts'
-                                        ? 'secondary'
-                                        : 'quiet'
-                                }
-                                role="tab"
-                                aria-selected={activeView === 'accounts'}
-                                aria-controls="users-accounts-panel"
-                                tabIndex={activeView === 'accounts' ? 0 : -1}
-                                onClick={() => setActiveView('accounts')}
-                                onKeyDown={handleViewKeyDown}
-                            >
-                                <UserRound
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                />
-                                Accounts
-                            </Button>
-                            <Button
-                                id="users-credentials-tab"
-                                variant={
-                                    activeView === 'credentials'
-                                        ? 'secondary'
-                                        : 'quiet'
-                                }
-                                role="tab"
-                                aria-selected={activeView === 'credentials'}
-                                aria-controls="users-credentials-panel"
-                                tabIndex={activeView === 'credentials' ? 0 : -1}
-                                onClick={() => setActiveView('credentials')}
-                                onKeyDown={handleViewKeyDown}
-                            >
-                                <ShieldCheck
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                />
-                                Personnel credentials
-                            </Button>
-                        </div>
                         {activeView === 'accounts' ? (
                             <div
                                 id="users-accounts-panel"

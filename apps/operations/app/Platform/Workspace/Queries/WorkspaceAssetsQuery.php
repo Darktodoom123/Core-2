@@ -11,9 +11,27 @@ use Illuminate\Support\Facades\Gate;
 final class WorkspaceAssetsQuery
 {
     /**
+     * Asset kinds per sidebar page, matching the Fleet and CraneEquipment
+     * catalog controllers (BR-AST-001).
+     *
+     * @var array<string, list<string>>
+     */
+    public const SCOPE_KINDS = [
+        'fleet' => ['truck', 'vehicle'],
+        'equipment' => ['crane', 'mobile_crane', 'tower_crane', 'equipment'],
+    ];
+
+    /** The validated `asset_scope` query value, or null for every asset. */
+    public static function scope(mixed $value): ?string
+    {
+        return is_string($value) && array_key_exists($value, self::SCOPE_KINDS) ? $value : null;
+    }
+
+    /**
      * @param  array{
      *     search?: string|null,
      *     category?: string|null,
+     *     scope?: string|null,
      *     page?: int|null,
      *     per_page?: int|null,
      * }  $filters
@@ -29,6 +47,7 @@ final class WorkspaceAssetsQuery
         }
 
         $query = OperationalAsset::query()->visibleTo($user);
+        $this->applyScope($query, $filters['scope'] ?? null);
         $this->applyCategoryFilter($query, $filters['category'] ?? 'all');
 
         $search = trim($filters['search'] ?? '');
@@ -83,7 +102,7 @@ final class WorkspaceAssetsQuery
     }
 
     /**
-     * @param  array{search?: string|null, category?: string|null}  $filters
+     * @param  array{search?: string|null, category?: string|null, scope?: string|null}  $filters
      */
     public function total(User $user, array $filters = []): int
     {
@@ -92,6 +111,7 @@ final class WorkspaceAssetsQuery
         }
 
         $query = OperationalAsset::query()->visibleTo($user);
+        $this->applyScope($query, $filters['scope'] ?? null);
         $this->applyCategoryFilter($query, $filters['category'] ?? 'all');
 
         $search = trim($filters['search'] ?? '');
@@ -105,6 +125,18 @@ final class WorkspaceAssetsQuery
         }
 
         return $query->toBase()->count();
+    }
+
+    /**
+     * @param  Builder<OperationalAsset>  $query
+     */
+    private function applyScope(Builder $query, ?string $scope): void
+    {
+        $kinds = self::SCOPE_KINDS[self::scope($scope) ?? ''] ?? null;
+
+        if ($kinds !== null) {
+            $query->whereIn('kind', $kinds);
+        }
     }
 
     /**

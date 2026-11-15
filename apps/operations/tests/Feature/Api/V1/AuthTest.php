@@ -148,6 +148,8 @@ it('rejects login with invalid credentials', function (): void {
 });
 
 it('accepts legacy email login during the mobile compatibility window', function (): void {
+    $this->travelTo('2026-11-01 12:00:00');
+
     /** @var User $user */
     $user = User::factory()->create([
         'email' => 'legacy@example.com',

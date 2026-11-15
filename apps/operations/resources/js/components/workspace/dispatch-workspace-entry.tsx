@@ -37,6 +37,9 @@ export function DispatchWorkspaceEntry({
     return (
         <DispatchDesk
             {...dispatchProps}
+            headerCreateHandled={Boolean(
+                dispatchProps.capabilities.create_dispatch,
+            )}
             resourceCoverage={
                 planning ? (
                     <ResourceCoverageWorkspace

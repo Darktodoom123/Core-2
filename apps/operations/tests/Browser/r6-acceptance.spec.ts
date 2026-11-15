@@ -54,10 +54,10 @@ test.describe('R6 deterministic authenticated acceptance', () => {
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
         await expect(
-            page.getByRole('button', { name: 'Job reports' }),
+            page.getByRole('button', { name: 'Completion records' }),
         ).toBeVisible();
         await expect(
-            page.getByRole('button', { name: 'GPT AI Advisory' }),
+            page.getByRole('button', { name: 'AI advice' }),
         ).toHaveCount(0);
         await expect(
             page.getByRole('navigation', {
@@ -74,7 +74,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await signIn(page, fixtures.users.manager, fixtures.password);
         await page.goto('/?view=reports');
         await expect(
-            page.getByRole('heading', { name: /Job reports/i }),
+            page.getByRole('heading', { name: /Completion records/i }),
         ).toBeVisible();
         await page.getByRole('button', { name: /Export records/i }).click();
         const exportDialog = page.getByRole('dialog', {
@@ -125,147 +125,179 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         expect(attachment.disposition).toContain('r6-report.txt');
     });
 
-    test('tracking asset filter supports multiple selections and keyboard close', async ({
+    test('fleet asset filter supports category selection and keyboard close', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto('/?view=tracking');
+        await page.goto('/?view=assets');
 
         const trigger = page.getByRole('button', {
-            name: /Asset type filter:/,
+            name: /Filter assets:/,
         });
         await expect(trigger).toBeVisible();
         await expect(trigger).toHaveAttribute(
             'aria-label',
-            'Asset type filter: All Types',
+            'Filter assets: All assets',
         );
         await trigger.click();
 
         const menu = page.getByRole('menu', {
-            name: 'Asset type filters',
+            name: 'Fleet asset category and state filters',
         });
-        const trucks = menu.getByRole('menuitemcheckbox', {
-            name: /Trucks/,
+        const mobileCranes = menu.getByRole('menuitemradio', {
+            name: /Mobile cranes/,
         });
-        const cranes = menu.getByRole('menuitemcheckbox', {
-            name: /^Cranes/i,
-        });
+        await mobileCranes.click();
 
-        await trucks.click();
-        await cranes.click();
-
-        await expect(trucks).toHaveAttribute('aria-checked', 'true');
-        await expect(cranes).toHaveAttribute('aria-checked', 'true');
         await expect(
-            page.getByRole('button', { name: 'Asset type filter: 2 Types' }),
+            page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
         ).toBeVisible();
 
+        const updatedTrigger = page.getByRole('button', {
+            name: 'Filter assets: Mobile cranes',
+        });
+        await updatedTrigger.click();
+        await expect(menu).toBeVisible();
         await page.keyboard.press('Escape');
-        await expect(trigger).toBeFocused();
+        await expect(updatedTrigger).toBeFocused();
         await expect(menu).toBeHidden();
     });
 
-    test('dashboard field tracking preview supports the same asset multi-select', async ({
+    test('today readiness opens fleet map and fleet filters persist between map and list', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
         await expect(
-            page.getByRole('heading', { name: 'Field tracking' }),
+            page.getByRole('heading', { name: 'Readiness', exact: true }),
         ).toBeVisible();
+        await expect(page.getByText(/Live tracking ·/)).toBeVisible();
 
+        await page
+            .getByRole('button', { name: 'Open map', exact: true })
+            .click();
+        await expect(page).toHaveURL(/view=assets/);
+        await expect(page).toHaveURL(/asset_view=map/);
+
+        await page
+            .getByRole('button', { name: 'Show list', exact: true })
+            .click();
         const trigger = page.getByRole('button', {
-            name: 'Asset type filter: All Types',
+            name: 'Filter assets: All assets',
         });
         await trigger.click();
-
         const menu = page.getByRole('menu', {
-            name: 'Asset type filters',
+            name: 'Fleet asset category and state filters',
         });
-        await menu.getByRole('menuitemcheckbox', { name: /Trucks/ }).click();
         await menu
-            .getByRole('menuitemcheckbox', { name: /Mobile Cranes/ })
+            .getByRole('menuitemradio', { name: /Mobile cranes/ })
             .click();
-
         await expect(
-            page.getByRole('button', { name: 'Asset type filter: 2 Types' }),
+            page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
+        ).toBeVisible();
+
+        await page
+            .getByRole('button', { name: 'Show map', exact: true })
+            .click();
+        await expect(page).toHaveURL(/asset_category=mobile_cranes/);
+        await page
+            .getByRole('button', { name: 'Show list', exact: true })
+            .click();
+        await expect(
+            page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
         ).toBeVisible();
     });
 
-    test('manager action queue stays above tracking when attention is required', async ({
+    test('manager Do now queue precedes readiness and tracking', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.manager, fixtures.password);
 
-        await expect(
-            page.getByRole('region', {
-                name: 'Manager action & exception queue',
-            }),
-        ).toBeVisible();
-        await expect(
-            page.getByRole('region', { name: 'Field tracking' }),
-        ).toBeVisible();
-        await expect(
-            page
-                .getByRole('region', { name: 'Field tracking' })
-                .getByRole('group', { name: 'Unit freshness' }),
-        ).toBeVisible();
+        const doNow = page.getByRole('region', { name: 'Do now', exact: true });
+        const readiness = page.getByRole('region', {
+            name: 'Readiness',
+            exact: true,
+        });
+        await expect(doNow).toBeVisible();
+        await expect(readiness).toBeVisible();
+        await expect(readiness.getByText(/Live tracking ·/)).toBeVisible();
 
-        const queueBox = await page
-            .getByRole('region', { name: 'Manager action & exception queue' })
-            .boundingBox();
-        const trackingBox = await page
-            .getByRole('region', { name: 'Field tracking' })
-            .boundingBox();
+        const queueBox = await doNow.boundingBox();
+        const readinessBox = await readiness.boundingBox();
 
-        if (!queueBox || !trackingBox) {
-            throw new Error('Could not measure the manager overview sections.');
+        if (!queueBox || !readinessBox) {
+            throw new Error('Could not measure the manager Today sections.');
         }
 
-        expect(queueBox.y).toBeLessThan(trackingBox.y);
+        expect(queueBox.x).toBeLessThan(readinessBox.x);
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        const mobileQueueBox = await doNow.boundingBox();
+        const mobileReadinessBox = await readiness.boundingBox();
+
+        if (!mobileQueueBox || !mobileReadinessBox) {
+            throw new Error(
+                'Could not measure the mobile manager Today sections.',
+            );
+        }
+
+        expect(mobileQueueBox.y).toBeLessThan(mobileReadinessBox.y);
     });
 
-    test('dispatcher overview prioritizes schedule and telemetry exceptions', async ({
+    test('dispatcher overview and schedule fit mobile without horizontal overflow', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await page.setViewportSize({ width: 390, height: 844 });
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-
         await expect(
-            page.getByRole('heading', {
-                name: /Dispatch overview|Dispatch schedule|Assigned Work Schedule/i,
-            }),
+            page.getByRole('heading', { level: 1, name: 'Today' }),
         ).toBeVisible();
+        expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(390);
 
-        const documentWidth = await page.evaluate(
-            () => document.documentElement.scrollWidth,
-        );
-        expect(documentWidth).toBeLessThanOrEqual(390);
+        await page.goto('/?view=dispatch');
+        await expect(
+            page.getByRole('heading', { name: 'Dispatch desk', exact: true }),
+        ).toBeVisible();
+        expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(390);
     });
 
-    test('dispatcher schedule shows active work before upcoming scheduled work', async ({
+    test('dispatcher schedule shows active work alongside upcoming scheduled work', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const tomorrowDate = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
 
-        const schedule = page.locator(
-            'section[aria-labelledby="manager-schedule-heading"], section[aria-labelledby="dispatcher-jobs-heading"], section[aria-labelledby="field-schedule-heading"]',
-        );
-        const scheduleRows = schedule.locator('ul').first().locator('li');
+        await page.goto('/?view=dispatch');
+        const views = page.getByRole('navigation', {
+            name: 'Dispatch work views',
+        });
+        await views.getByRole('button', { name: /^In progress/ }).click();
+        await expect(
+            page
+                .getByRole('region', { name: 'Dispatch list' })
+                .getByText('R6-BROWSER-002'),
+        ).toBeVisible();
 
-        await expect(scheduleRows.nth(0)).toContainText('R6-BROWSER-002');
-        await expect(scheduleRows.nth(1)).toContainText(
-            /R6-BROWSER-001|R6-BROWSER-003/,
-        );
+        await views.getByRole('button', { name: /^Schedule/ }).click();
+        await page.getByLabel('Selected schedule date').fill(tomorrowDate);
+        const list = page.getByRole('region', { name: 'Dispatch list' });
+        await expect(list.getByText('R6-BROWSER-002')).toBeVisible();
+        await expect(list.getByText('R6-BROWSER-001')).toBeVisible();
     });
 
     test('GPT failure, stale, accept, reject, and retry are visible and keyboard safe', async ({
@@ -598,12 +630,12 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await expect(openNavigation).toBeFocused();
 
         await openNavigation.click();
-        await page.getByRole('button', { name: 'Job reports' }).click();
-        // The compact header repeats the page title, so check the page heading.
+        await page.getByRole('button', { name: 'Completion records' }).click();
         await expect(
-            page
-                .locator('#workspace-content')
-                .getByRole('heading', { name: /Job reports/i }),
+            page.getByRole('heading', {
+                level: 1,
+                name: /Completion records/i,
+            }),
         ).toBeVisible();
 
         const skipLink = page.getByRole('link', { name: 'Skip to workspace' });
@@ -624,11 +656,11 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
         await page.goto(`/operations/dispatch-jobs/${fixtures.job_id}`);
 
-        const main = page.locator('#dispatch-detail-main');
+        const main = page.locator('#workspace-content');
         await expect(main).toBeVisible();
 
         const skipLink = page.getByRole('link', {
-            name: 'Skip to main content',
+            name: 'Skip to workspace',
         });
         await skipLink.focus();
         await expect(skipLink).toBeVisible();

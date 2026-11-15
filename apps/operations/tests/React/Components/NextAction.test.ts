@@ -217,8 +217,8 @@ describe('next action state table', () => {
             enabled: false,
             reason: 'TRK-01 is not currently safe for dispatch: A passing workshop inspection is still required.',
             fix: {
-                label: 'Open TRK-01 in Fleet & Equipment',
-                href: '/?view=assets&asset_search=TRK-01',
+                label: 'Open TRK-01 in Cranes & equipment',
+                href: '/?view=assets&asset_scope=equipment&asset_search=TRK-01',
             },
         });
     });
@@ -430,11 +430,34 @@ describe('readiness checks', () => {
             state: 'blocked',
             detail: 'TRK-01 is not currently safe for dispatch: A passing workshop inspection is still required.',
             fix: {
-                label: 'Open TRK-01 in Fleet & Equipment',
-                href: '/?view=assets&asset_search=TRK-01',
+                label: 'Open TRK-01 in Cranes & equipment',
+                href: '/?view=assets&asset_scope=equipment&asset_search=TRK-01',
             },
         });
         expect(before).toMatchObject({ state: 'missing' });
+    });
+
+    it('sends the fix for an unsafe truck to the Fleet page', () => {
+        const [, equipment] = deriveReadiness({
+            job: job({
+                personnel_assignments: [savedOperator],
+                asset_assignments: [
+                    { ...savedCrane, code: 'TRK-02', type: 'truck' },
+                ],
+            }),
+            activation: {
+                ready: false,
+                blockers: [
+                    'TRK-02 is not currently safe for dispatch: Inspection required.',
+                ],
+            },
+            picked: nothingPicked,
+        });
+
+        expect(equipment.fix).toEqual({
+            label: 'Open TRK-02 in Fleet',
+            href: '/?view=assets&asset_scope=fleet&asset_search=TRK-02',
+        });
     });
 
     it('blocks the last check on other recorded blockers once crew and equipment are saved', () => {

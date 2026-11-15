@@ -736,7 +736,7 @@ describe('DispatchDesk', () => {
         expect(screen.queryByRole('form')).not.toBeInTheDocument();
     });
 
-    it('opens the detail panel only for a selection and hides the status column while it is open', () => {
+    it('opens the detail panel only for a selection and keeps status beside each reference', () => {
         window.history.replaceState({}, '', '/?dispatch_view=schedule');
         render(
             <DispatchDesk
@@ -755,11 +755,12 @@ describe('DispatchDesk', () => {
             within(list)
                 .getAllByRole('columnheader')
                 .map((header) => header.textContent),
-        ).toEqual(['Time', 'Dispatch', 'Crew', 'Next step', 'Status']);
+        ).toEqual(['Time', 'Dispatch', 'Crew', 'Readiness']);
         expect(within(list).getAllByText('09:00–11:00')).toHaveLength(2);
-        expect(
-            within(list).getAllByText('Needs crew and equipment'),
-        ).toHaveLength(2);
+        // Readiness is chips, separate from the lifecycle status chip.
+        expect(within(list).getAllByText('Crew missing')).toHaveLength(2);
+        expect(within(list).getAllByText('Equipment missing')).toHaveLength(2);
+        expect(within(list).getAllByText(/^draft$/i)).toHaveLength(1);
 
         fireEvent.click(screen.getByRole('button', { name: /DSP-8/ }));
 
@@ -768,7 +769,7 @@ describe('DispatchDesk', () => {
             within(list)
                 .getAllByRole('columnheader')
                 .map((header) => header.textContent),
-        ).toEqual(['Time', 'Dispatch', 'Crew', 'Next step']);
+        ).toEqual(['Time', 'Dispatch', 'Crew', 'Readiness']);
         const panel = screen.getByRole('region', { name: 'Dispatch details' });
         const checks = within(panel).getByRole('region', {
             name: 'Readiness checks',

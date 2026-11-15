@@ -19,6 +19,8 @@ export interface UserAccountMenuProps {
     canManageUsers?: boolean;
     /** @deprecated Secondary navigation items are consolidated in My Account */
     onNavigateSection?: (section: WorkspaceSection) => void;
+    /** Opens below the trigger by default; `above` for a trigger at the bottom of the sidebar. */
+    placement?: 'below' | 'above';
 }
 
 const THEME_OPTIONS = [
@@ -34,10 +36,12 @@ export function UserAccountMenu({
     isOpen,
     onClose,
     triggerRef,
+    placement = 'below',
 }: UserAccountMenuProps) {
     const { theme, setTheme } = useTheme();
     const shouldReduceMotion = useReducedMotion();
     const menuRef = useRef<HTMLDivElement>(null);
+    const offsetY = placement === 'above' ? 4 : -4;
 
     // Initial focus on menu opening
     useEffect(() => {
@@ -251,14 +255,19 @@ export function UserAccountMenu({
             aria-label="User account options"
             tabIndex={-1}
             onKeyDown={handleMenuKeyDown}
-            initial={{ opacity: 0, scale: 0.96, y: -4 }}
+            initial={{ opacity: 0, scale: 0.96, y: offsetY }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: -4 }}
+            exit={{ opacity: 0, scale: 0.96, y: offsetY }}
             transition={{
                 duration: shouldReduceMotion ? 0 : 0.15,
                 ease: [0.16, 1, 0.3, 1],
             }}
-            className="absolute top-full right-0 z-50 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-line bg-surface p-1.5 shadow-xl shadow-ink/10 dark:shadow-2xl dark:ring-1 dark:shadow-black/70 dark:ring-white/[0.08]"
+            className={cn(
+                'absolute z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-line bg-surface p-1.5 shadow-xl shadow-ink/10 dark:shadow-2xl dark:ring-1 dark:shadow-black/70 dark:ring-white/[0.08]',
+                placement === 'above'
+                    ? 'bottom-full left-0 mb-1.5'
+                    : 'top-full right-0 mt-1.5',
+            )}
         >
             {/* Identity Header */}
             <div className="flex items-center gap-2.5 px-2 py-1.5">

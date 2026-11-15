@@ -292,8 +292,8 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         // Header and operate-mode queue from FleetSurface
         expect(
             screen.getByRole('heading', {
-                level: 1,
-                name: /fleet (management|& equipment)/i,
+                level: 2,
+                name: /all assets|trucks and vehicles|cranes and equipment/i,
             }),
         ).toBeInTheDocument();
         expect(screen.getAllByText('CRN-501').length).toBeGreaterThanOrEqual(1);
@@ -332,8 +332,8 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         // The tracking section opens Fleet on its map; the asset detail is one click away.
         expect(
             screen.getByRole('heading', {
-                level: 1,
-                name: /fleet (management|& equipment)/i,
+                level: 2,
+                name: /all assets|trucks and vehicles|cranes and equipment/i,
             }),
         ).toBeInTheDocument();
         expect(
@@ -363,11 +363,9 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         );
 
         // Operate-mode title from FuelSurface
+        // The title is in the shell header; the page shows its fuel views.
         expect(
-            screen.getByRole('heading', {
-                level: 1,
-                name: /fuel (management|requests)/i,
-            }),
+            screen.getByRole('navigation', { name: 'Fuel views' }),
         ).toBeInTheDocument();
         expect(screen.getByText('FUEL-2026-0001')).toBeInTheDocument();
         // The purpose is part of the request detail, opened from its row.
@@ -403,11 +401,9 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         );
 
         // Operate-mode title and queue from ReportsSurface
+        // The title is in the shell header; the page shows the record list.
         expect(
-            screen.getByRole('heading', {
-                level: 1,
-                name: /completion records/i,
-            }),
+            screen.getByRole('region', { name: 'Completion record list' }),
         ).toBeInTheDocument();
         expect(
             screen.getAllByText('DISP-2026-0891').length,
@@ -441,8 +437,8 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
 
         expect(
             screen.getByRole('heading', {
-                level: 1,
-                name: /fleet (management|& equipment)/i,
+                level: 2,
+                name: /all assets|trucks and vehicles|cranes and equipment/i,
             }),
         ).toBeInTheDocument();
         expect(screen.getAllByText('CRN-999').length).toBeGreaterThanOrEqual(1);
@@ -460,11 +456,9 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
             />,
         );
 
+        // The title is in the shell header; the page shows its fuel views.
         expect(
-            screen.getByRole('heading', {
-                level: 1,
-                name: /fuel (management|requests)/i,
-            }),
+            screen.getByRole('navigation', { name: 'Fuel views' }),
         ).toBeInTheDocument();
         expect(screen.getByText('FUEL-2026-0001')).toBeInTheDocument();
         expect(screen.queryByText('CRN-999')).not.toBeInTheDocument();
@@ -482,11 +476,9 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
             />,
         );
 
+        // The title is in the shell header; the page shows the record list.
         expect(
-            screen.getByRole('heading', {
-                level: 1,
-                name: /completion records/i,
-            }),
+            screen.getByRole('region', { name: 'Completion record list' }),
         ).toBeInTheDocument();
         expect(
             screen.getAllByText('Tower Crane Erection').length,

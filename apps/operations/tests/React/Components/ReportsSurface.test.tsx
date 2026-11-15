@@ -220,11 +220,9 @@ describe('Completion records workbench', () => {
             },
         });
 
+        // The page title is in the shell header; the list is a named region.
         expect(
-            screen.getByRole('heading', {
-                level: 1,
-                name: 'Completion records',
-            }),
+            screen.getByRole('region', { name: 'Completion record list' }),
         ).toBeInTheDocument();
         const filters = screen.getByRole('group', { name: 'Report filters' });
         expect(
@@ -488,19 +486,23 @@ describe('Completion records workbench', () => {
         ).toBeNull();
     });
 
-    it('shows the asset weekly tab only to people who can open asset reports', () => {
+    it('opens the asset weekly report from the Reports item only for people who can see it', () => {
+        // The sidebar's Reports item opens this section with report=asset.
+        window.history.replaceState({}, '', '/?view=reports&report=asset');
         const { unmount } = renderReports(SAMPLE);
         expect(
-            screen.getByRole('tab', { name: 'Asset weekly report' }),
-        ).toBeInTheDocument();
+            screen.queryByRole('group', { name: 'Report filters' }),
+        ).toBeNull();
+        expect(screen.queryByRole('tab')).toBeNull();
         unmount();
 
         renderReports(SAMPLE, {
             capabilities: createCapabilities({ view_asset_reports: false }),
         });
         expect(
-            screen.queryByRole('tab', { name: 'Asset weekly report' }),
-        ).toBeNull();
+            screen.getByRole('group', { name: 'Report filters' }),
+        ).toBeInTheDocument();
+        window.history.replaceState({}, '', '/?view=reports');
     });
 
     it('gives each empty list one cause and one way on', () => {

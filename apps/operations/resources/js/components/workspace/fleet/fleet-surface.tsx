@@ -36,6 +36,12 @@ export interface FleetSurfaceProps {
     pagination?: PaginationMeta;
 }
 
+/** List names for the sidebar's asset pages (`asset_scope`). */
+const LIST_TITLES: Record<string, string> = {
+    fleet: 'Trucks and vehicles',
+    equipment: 'Cranes and equipment',
+};
+
 const FLEET_FILTER_VALUES: readonly FleetCategoryFilter[] = [
     'all',
     'tower_cranes',
@@ -133,6 +139,16 @@ export function FleetSurface({
     const initialFleetFilter = readFleetFilterFromUrl(
         typeof window === 'undefined' ? page.url : window.location.href,
     );
+    // The page title is in the shell header; this names the list on it.
+    const listTitle =
+        LIST_TITLES[
+            new URLSearchParams(
+                (typeof window === 'undefined'
+                    ? page.url
+                    : window.location.href
+                ).split('?')[1] ?? '',
+            ).get('asset_scope') ?? ''
+        ] ?? 'All assets';
     const [viewMode, setViewMode] = useState<FleetViewMode>(
         initialFleetFilter.view ?? initialViewMode,
     );
@@ -491,9 +507,9 @@ export function FleetSurface({
     return (
         <div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3 sm:px-5 lg:px-7">
-                <h1 className="text-lg font-semibold tracking-[-0.01em] text-ink">
-                    Fleet &amp; Equipment
-                </h1>
+                <h2 className="text-base font-semibold tracking-[-0.01em] text-ink">
+                    {listTitle}
+                </h2>
                 <Button
                     variant="secondary"
                     className="min-h-11 lg:min-h-9"

@@ -170,12 +170,14 @@ it('routes web reopen workflow through DispatchV2Commands::reopen', function ():
 
     $response = $this->actingAs($fixture['manager'])
         ->post("/operations/dispatch-jobs/{$fixture['job']->id}/reopen", [
-            'version' => $fixture['attempt']->version,
+            // The page sends the dispatch job's version, not the execution attempt's.
+            'version' => $fixture['job']->fresh()->version,
             'reason' => 'Web reopen reason',
         ]);
 
     $response->assertRedirect();
     expect(DispatchExecutionAttempt::query()->where('handoff_id', $fixture['handoff']->id)->count())->toBe(2);
+    expect($fixture['job']->fresh()->version)->toBe($fixture['job']->version + 1);
 });
 
 it('routes web archive workflow through DispatchV2Commands::archive', function (): void {

@@ -46,6 +46,11 @@ return new class extends Migration
     {
         Schema::dropIfExists('tower_crane_shift_logs');
 
+        // Dropped later by 2026_11_02_100000_drop_critical_lift_plans_table.
+        if (! Schema::hasTable('critical_lift_plans')) {
+            return;
+        }
+
         Schema::table('critical_lift_plans', function (Blueprint $table): void {
             $table->dropColumn([
                 'net_load_weight_tons',

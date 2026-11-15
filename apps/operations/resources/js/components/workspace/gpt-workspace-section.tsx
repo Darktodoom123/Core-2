@@ -10,7 +10,7 @@ import {
     RefreshCw,
     ShieldAlert,
     ShieldCheck,
-    Sparkles,
+    Cpu,
     Truck,
     User,
     XCircle,
@@ -18,7 +18,8 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { PauseAiDialog } from '@/components/dashboards/admin/pause-ai-dialog';
-import { Button, Modal, PageHeading, Panel } from '@/components/ui';
+import { Button, Modal } from '@/components/ui';
+import { ContextBand, SectionCard } from '@/components/ui/surface';
 import {
     formatDateTime,
     formatResourceCount,
@@ -338,11 +339,22 @@ export function GptRecommendationsSurface({
 
     return (
         <div className="workspace-width-contained">
-            <PageHeading
-                title="GPT AI Advisory & Resource Recommendations"
-                description="Review explainable AI dispatch and resource proposals. All recommendations are purely advisory and require explicit human confirmation to apply."
-                actions={
-                    telemetry && (
+            <ContextBand
+                label="AI advisory governance"
+                className="px-4 py-3 sm:px-5 lg:px-7"
+            >
+                <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                        <h2 className="text-xl font-semibold text-ink">
+                            GPT AI Advisory &amp; Resource Recommendations
+                        </h2>
+                        <p className="mt-0.5 text-sm text-ink-soft">
+                            Review explainable AI dispatch and resource
+                            proposals. All recommendations are purely advisory
+                            and require explicit human confirmation to apply.
+                        </p>
+                    </div>
+                    {telemetry && (
                         <Button
                             variant={
                                 telemetry.circuit_breaker_active
@@ -363,11 +375,11 @@ export function GptRecommendationsSurface({
                                     : 'Resume AI advice'
                                 : 'Pause AI advice'}
                         </Button>
-                    )
-                }
-            />
+                    )}
+                </div>
+            </ContextBand>
 
-            <div className="space-y-6 p-4 md:p-6">
+            <div className="mx-auto max-w-[1600px] space-y-5 p-4 sm:p-5 lg:p-7">
                 {/* Circuit Breaker Error Notification */}
                 {circuitBreakerError && (
                     <div className="flex items-center justify-between gap-3 rounded-xl border border-danger/40 bg-danger-soft/60 p-4 text-xs font-medium text-danger-strong">
@@ -399,7 +411,7 @@ export function GptRecommendationsSurface({
 
                 {/* AI Governance & Spend Telemetry Cards */}
                 {telemetry?.blocker_advice && (
-                    <Panel className="mb-3 p-3.5 text-xs text-ink-soft">
+                    <SectionCard className="mb-3 p-3.5 text-xs text-ink-soft">
                         <span className="font-semibold text-ink">
                             Resource blocker advice this month
                         </span>
@@ -424,7 +436,7 @@ export function GptRecommendationsSurface({
                             {telemetry.blocker_advice.failed} failed ·{' '}
                             {telemetry.blocker_advice.stale} stale
                         </p>
-                    </Panel>
+                    </SectionCard>
                 )}
 
                 {telemetry && (
@@ -487,16 +499,16 @@ export function GptRecommendationsSurface({
                 )}
 
                 {telemetryLoading && (
-                    <Panel
+                    <SectionCard
                         role="status"
                         aria-live="polite"
                         className="p-4 text-sm text-ink-soft"
                     >
                         Loading AI governance status…
-                    </Panel>
+                    </SectionCard>
                 )}
                 {telemetryError && (
-                    <Panel
+                    <SectionCard
                         role="alert"
                         className="flex flex-wrap items-center justify-between gap-3 border-danger/30 p-4"
                     >
@@ -510,7 +522,7 @@ export function GptRecommendationsSurface({
                         >
                             Retry governance status
                         </Button>
-                    </Panel>
+                    </SectionCard>
                 )}
 
                 {/* Informational Guidance Banner */}
@@ -531,16 +543,16 @@ export function GptRecommendationsSurface({
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
                         <h3 className="flex items-center gap-2 text-base font-semibold text-ink">
-                            <Sparkles className="h-5 w-5 text-brand-strong" />
+                            <Cpu className="h-5 w-5 text-brand-strong" />
                             Pending Human Review ({pending.length})
                         </h3>
                     </div>
 
                     {pending.length === 0 ? (
-                        <Panel className="overflow-hidden">
+                        <SectionCard className="overflow-hidden">
                             <div className="p-6 text-center md:p-8">
                                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-brand-soft text-brand-strong">
-                                    <Sparkles className="h-6 w-6" />
+                                    <Cpu className="h-6 w-6" />
                                 </div>
                                 <h4 className="mt-3 text-base font-bold text-ink">
                                     No pending AI advisory proposals
@@ -558,7 +570,7 @@ export function GptRecommendationsSurface({
                                         <div className="flex items-center gap-2 text-xs font-bold text-ink">
                                             <span>Crane Load Matching</span>
                                         </div>
-                                        <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
+                                        <p className="mt-1 text-xs leading-relaxed text-ink-soft">
                                             Calculates required rated capacity,
                                             verifies zero maintenance work order
                                             blocks, and checks pre-shift
@@ -570,9 +582,9 @@ export function GptRecommendationsSurface({
                                         <div className="flex items-center gap-2 text-xs font-bold text-ink">
                                             <span>Operator Licensing</span>
                                         </div>
-                                        <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
+                                        <p className="mt-1 text-xs leading-relaxed text-ink-soft">
                                             Validates operator qualification,
-                                            active NCCCO certificates, and
+                                            active TESDA NC II certificates, and
                                             non-expired safety credentials.
                                         </p>
                                     </div>
@@ -581,7 +593,7 @@ export function GptRecommendationsSurface({
                                         <div className="flex items-center gap-2 text-xs font-bold text-ink">
                                             <span>Conflict Prevention</span>
                                         </div>
-                                        <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
+                                        <p className="mt-1 text-xs leading-relaxed text-ink-soft">
                                             Guarantees zero overlapping
                                             schedules across Service, Rental,
                                             and Hauling modes before deployment.
@@ -604,7 +616,7 @@ export function GptRecommendationsSurface({
                                     </div>
                                 )}
                             </div>
-                        </Panel>
+                        </SectionCard>
                     ) : (
                         <div className="grid gap-6 lg:grid-cols-2">
                             {pending.map((rec) => (
@@ -643,7 +655,7 @@ export function GptRecommendationsSurface({
                             <Clock className="h-5 w-5 text-brand-strong" />
                             Processing Proposals ({processing.length})
                         </h3>
-                        <Panel className="space-y-2">
+                        <SectionCard className="space-y-2">
                             {processing.map((rec) => (
                                 <div
                                     key={rec.id}
@@ -671,12 +683,12 @@ export function GptRecommendationsSurface({
                                     </span>
                                 </div>
                             ))}
-                        </Panel>
+                        </SectionCard>
                     </div>
                 )}
 
                 {pollingStopped && (
-                    <Panel className="flex flex-wrap items-center justify-between gap-3 border-warning/30 bg-warning-soft/40">
+                    <SectionCard className="flex flex-wrap items-center justify-between gap-3 border-warning/30 bg-warning-soft/40">
                         <p className="text-sm text-ink" role="status">
                             Automatic polling stopped. Click below to refresh
                             latest AI proposal status.
@@ -692,7 +704,7 @@ export function GptRecommendationsSurface({
                             />
                             Refresh Recommendations
                         </Button>
-                    </Panel>
+                    </SectionCard>
                 )}
 
                 {/* Historical AI Decision Table */}
@@ -788,7 +800,7 @@ export function GptRecommendationsSurface({
                     </div>
 
                     {history.length === 0 ? (
-                        <Panel className="p-6">
+                        <SectionCard className="p-6">
                             <div className="mx-auto max-w-xl text-center">
                                 <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-surface-subtle text-ink-soft">
                                     <Clock className="h-5 w-5" />
@@ -804,9 +816,9 @@ export function GptRecommendationsSurface({
                                     latency, and cost) will appear here.
                                 </p>
                             </div>
-                        </Panel>
+                        </SectionCard>
                     ) : (
-                        <Panel className="overflow-hidden">
+                        <SectionCard className="overflow-hidden">
                             <div
                                 className="workspace-scroll-region"
                                 role="region"
@@ -1003,7 +1015,7 @@ export function GptRecommendationsSurface({
                                     </tbody>
                                 </table>
                             </div>
-                        </Panel>
+                        </SectionCard>
                     )}
                     {historyPagination && historyPagination.last_page > 1 && (
                         <nav
@@ -1144,7 +1156,7 @@ function PendingRecommendationCard({
 
     if (rec.purpose === 'dispatch_blocker_resolution') {
         return (
-            <Panel
+            <SectionCard
                 data-testid={`gpt-recommendation-card-${rec.id}`}
                 className="space-y-3 p-5"
             >
@@ -1158,12 +1170,12 @@ function PendingRecommendationCard({
                         Dismiss advice
                     </Button>
                 )}
-            </Panel>
+            </SectionCard>
         );
     }
 
     return (
-        <Panel
+        <SectionCard
             data-testid={`gpt-recommendation-card-${rec.id}`}
             className="space-y-4 border-brand-strong/30 bg-surface p-5 shadow-sm"
         >
@@ -1343,7 +1355,7 @@ function PendingRecommendationCard({
                     </div>
                 )}
             </div>
-        </Panel>
+        </SectionCard>
     );
 }
 

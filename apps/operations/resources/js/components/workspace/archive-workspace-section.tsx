@@ -5,8 +5,7 @@ import type { FormEvent } from 'react';
 import {
     Button,
     EmptyState,
-    PageHeading,
-    Panel,
+    Modal,
     Table,
     TableBody,
     TableCell,
@@ -14,6 +13,11 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui';
+import {
+    FilterBar,
+    SectionCard,
+    SectionCardHeader,
+} from '@/components/ui/surface';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { formatDateTime } from '@/lib/formatters';
 import type {
@@ -57,58 +61,68 @@ export function ArchiveSurface({
 
     return (
         <div className="workspace-width-contained">
-            <PageHeading
-                title="Archived & canceled dispatches"
-                description="View soft-deleted operational dispatches, review archive reasons, and restore dispatches to active state."
-            />
-            <div className="space-y-6 p-4 md:p-6">
-                {/* Search Bar */}
-                {jobs.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="relative w-full sm:w-72">
-                            <Search className="absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft" />
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Search by reference, client, or reason…"
-                                className="h-11 w-full rounded-lg border border-line bg-surface pr-14 pl-8 text-xs text-ink placeholder:text-ink-soft focus:border-brand-strong focus:outline-none"
-                            />
-                            {searchQuery && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearchQuery('')}
-                                    className="absolute top-1/2 right-1 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-ink-soft hover:text-ink"
-                                    aria-label="Clear search"
-                                >
-                                    <X className="h-3.5 w-3.5" />
-                                </button>
-                            )}
-                        </div>
-                        <span className="text-xs text-ink-soft">
-                            {filteredJobs.length} of {jobs.length} archived
-                        </span>
-                    </div>
-                )}
+            <div className="mx-auto max-w-[1600px] space-y-4 p-4 sm:p-5 lg:p-7">
+                <SectionCard>
+                    <SectionCardHeader
+                        title="Archived & canceled dispatches"
+                        description="View soft-deleted operational dispatches, review archive reasons, and restore dispatches to active state."
+                        actions={
+                            jobs.length > 0 ? (
+                                <span className="font-mono text-xs text-ink-soft">
+                                    {filteredJobs.length} of {jobs.length}{' '}
+                                    archived
+                                </span>
+                            ) : undefined
+                        }
+                    />
+                    {jobs.length > 0 && (
+                        <FilterBar
+                            label="Filter archived dispatches"
+                            className="bg-surface-subtle/50"
+                        >
+                            <div className="relative w-full sm:w-80">
+                                <Search
+                                    className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft"
+                                    aria-hidden="true"
+                                />
+                                <input
+                                    id="archive-search"
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) =>
+                                        setSearchQuery(e.target.value)
+                                    }
+                                    placeholder="Search by reference, client, or reason…"
+                                    aria-label="Search archived dispatches"
+                                    className="h-11 w-full rounded-lg border border-line bg-surface pr-11 pl-8 text-xs text-ink placeholder:text-ink-soft focus:border-brand-strong focus:outline-none"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchQuery('')}
+                                        className="absolute top-1/2 right-0 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-ink-soft hover:text-ink"
+                                        aria-label="Clear search"
+                                    >
+                                        <X className="h-3.5 w-3.5" />
+                                    </button>
+                                )}
+                            </div>
+                        </FilterBar>
+                    )}
 
-                {jobs.length === 0 ? (
-                    <Panel>
+                    {jobs.length === 0 ? (
                         <EmptyState
                             icon={Archive}
                             title="No archived dispatches"
                             message="Dispatches soft-deleted or archived by administrators will appear here for audit and restoration."
                         />
-                    </Panel>
-                ) : filteredJobs.length === 0 ? (
-                    <Panel>
+                    ) : filteredJobs.length === 0 ? (
                         <EmptyState
                             icon={Filter}
                             title="No matching dispatches"
                             message="No archived dispatches match the search term."
                         />
-                    </Panel>
-                ) : (
-                    <Panel className="overflow-hidden">
+                    ) : (
                         <Table
                             containerClassName="border-0 rounded-none"
                             aria-label="Archived dispatches table"
@@ -156,7 +170,7 @@ export function ArchiveSurface({
                                         <TableCell className="text-xs text-ink-soft">
                                             {job.deleted_at
                                                 ? formatDateTime(job.deleted_at)
-                                                : 'N/A'}
+                                                : 'Not recorded'}
                                         </TableCell>
                                         <TableCell className="text-right">
                                             {capabilities.restore_dispatch && (
@@ -176,8 +190,8 @@ export function ArchiveSurface({
                                 ))}
                             </TableBody>
                         </Table>
-                    </Panel>
-                )}
+                    )}
+                </SectionCard>
 
                 {selectedJob && (
                     <RestoreJobModal
@@ -217,68 +231,49 @@ function RestoreJobModal({
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-            <Panel className="w-full max-w-lg space-y-4 p-6 shadow-xl">
-                <div className="flex items-center justify-between border-b border-line pb-3">
-                    <h3 className="text-lg font-bold text-ink">
-                        Restore Dispatch {job.reference}
-                    </h3>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="rounded-lg p-1 text-ink-soft hover:bg-surface-subtle hover:text-ink"
+        <Modal
+            open
+            onClose={onClose}
+            title={`Restore Dispatch ${job.reference}`}
+            description="Restoring this dispatch will remove its archived soft-delete flag and return it to active workspace operations."
+            size="md"
+        >
+            <form onSubmit={submit} className="space-y-4" noValidate>
+                <div>
+                    <label
+                        htmlFor="restore-job-reason"
+                        className="block text-xs font-semibold text-ink"
                     >
-                        <X className="h-4 w-4" />
-                    </button>
+                        Reason for restoration (optional)
+                    </label>
+                    <input
+                        id="restore-job-reason"
+                        type="text"
+                        value={form.data.reason}
+                        onChange={(e) => form.setData('reason', e.target.value)}
+                        className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm focus:border-brand-strong focus:outline-none"
+                        placeholder="e.g. Accidental archive / Reopened with client approval"
+                    />
+                    {form.errors.reason && (
+                        <p className="mt-1 text-xs text-danger">
+                            {form.errors.reason}
+                        </p>
+                    )}
                 </div>
-                <p className="text-sm text-ink-soft">
-                    Restoring this dispatch will remove its archived soft-delete
-                    flag and return it to active workspace operations.
-                </p>
-                <form onSubmit={submit} className="space-y-4" noValidate>
-                    <div>
-                        <label className="block text-xs font-semibold text-ink uppercase">
-                            Reason for restoration *
-                        </label>
-                        <input
-                            type="text"
-                            value={form.data.reason}
-                            onChange={(e) =>
-                                form.setData('reason', e.target.value)
-                            }
-                            className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm focus:border-brand-strong focus:outline-none"
-                            placeholder="e.g. Accidental archive / Reopened with client approval"
-                            required
-                        />
-                        {form.errors.reason && (
-                            <p className="mt-1 text-xs text-danger">
-                                {form.errors.reason}
-                            </p>
-                        )}
-                    </div>
 
-                    <div className="flex justify-end gap-3 border-t border-line pt-3">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={onClose}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            type="submit"
-                            variant="primary"
-                            disabled={
-                                form.processing || !form.data.reason.trim()
-                            }
-                        >
-                            {form.processing
-                                ? 'Restoring…'
-                                : 'Confirm Restoration'}
-                        </Button>
-                    </div>
-                </form>
-            </Panel>
-        </div>
+                <div className="flex justify-end gap-3 border-t border-line pt-3">
+                    <Button type="button" variant="secondary" onClick={onClose}>
+                        Cancel
+                    </Button>
+                    <Button
+                        type="submit"
+                        variant="primary"
+                        disabled={form.processing}
+                    >
+                        {form.processing ? 'Restoring…' : 'Confirm Restoration'}
+                    </Button>
+                </div>
+            </form>
+        </Modal>
     );
 }

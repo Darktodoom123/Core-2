@@ -1,4 +1,4 @@
-import { ArrowUpRight, Cpu, FileText, Sparkles, Users } from 'lucide-react';
+import { ArrowUpRight, Cpu, FileText, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Skeleton } from '@/components/ui';
@@ -108,7 +108,7 @@ export function AdminMetricStrip({
 
             <MetricCell
                 label="AI advice this month"
-                icon={Sparkles}
+                icon={Cpu}
                 openLabel={
                     canOpen('gpt-recommendations') ? 'Open AI advisory' : null
                 }

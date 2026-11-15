@@ -231,7 +231,7 @@ describe('OperationsOverviewDashboard', () => {
         vi.unstubAllGlobals();
     });
 
-    it('routes operations managers to the manager dashboard', async () => {
+    it('gives operations managers Today: Do now, the agenda and readiness', async () => {
         mockAuthRole = 'operations_manager';
         mockAuthRoleLabel = 'Operations Manager';
 
@@ -239,44 +239,94 @@ describe('OperationsOverviewDashboard', () => {
             <OperationsOverviewDashboard
                 jobs={mockJobs}
                 assets={mockAssets}
-                fuelRequests={mockFuelRequests}
+                fuelRequests={[
+                    {
+                        ...mockFuelRequests[0],
+                        reference: 'FR-20',
+                        fuel_type: 'diesel',
+                        requester: { id: 3, name: 'Field Operator' },
+                        logs: [],
+                    } as unknown as FuelRequestViewModel,
+                ]}
                 locations={mockLocations}
                 approvals={[]}
                 users={mockUsers}
+                capabilities={
+                    {
+                        ...capabilities,
+                        forward_fuel: true,
+                    } as WorkspaceCapabilities
+                }
+                availableSections={availableSections}
+                onSectionChange={mockOnSectionChange}
+            />,
+        );
+
+        const doNow = screen.getByRole('region', { name: 'Do now' });
+
+        // The waiting fuel request is a decision for this manager.
+        expect(doNow).toHaveTextContent('150 L');
+        expect(
+            screen.getByRole('region', { name: 'Readiness' }),
+        ).toHaveTextContent('Live tracking · 1 of 1 reporting now');
+        expect(
+            await screen.findByText('No dispatches are scheduled for today.'),
+        ).toBeInTheDocument();
+
+        // The old dashboard pieces and the map are gone from Today.
+        expect(
+            screen.queryByRole('heading', { name: /operation dashboard/i }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByTestId('live-tracking-preview'),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /Users & Credentials/i }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('opens the map with its view param from the readiness card', () => {
+        mockAuthRole = 'operations_manager';
+
+        render(
+            <OperationsOverviewDashboard
+                jobs={[]}
+                assets={mockAssets}
+                fuelRequests={[]}
+                locations={mockLocations}
+                approvals={[]}
                 capabilities={capabilities}
                 availableSections={availableSections}
                 onSectionChange={mockOnSectionChange}
             />,
         );
 
-        expect(
-            screen.getByRole('heading', {
-                level: 1,
-                name: /operation dashboard/i,
-            }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('region', { name: 'Today at a glance' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('region', {
-                name: 'Manager action & exception queue',
-            }),
-        ).toBeInTheDocument();
-        expect(screen.getByTestId('live-tracking-preview')).toBeInTheDocument();
+        screen.getByRole('button', { name: 'Open map' }).click();
 
-        // Administrator tooling stays out of the manager view.
-        expect(
-            screen.queryByRole('button', { name: /Users & Credentials/i }),
-        ).not.toBeInTheDocument();
+        expect(mockOnSectionChange).toHaveBeenCalledWith('assets', {
+            params: { asset_view: 'map' },
+        });
+    });
 
-        // Upcoming work from the overview props fills the empty schedule.
-        expect(
-            await screen.findByText("No dispatches on today's schedule"),
-        ).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: 'JOB-101' })).toHaveAttribute(
-            'href',
-            '/operations/dispatch-jobs/1?return_to=%2F%3Fview%3Doverview',
+    it('gives administrators Today with credential and account items', async () => {
+        render(
+            <OperationsOverviewDashboard
+                jobs={[]}
+                assets={[]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                users={mockUsers}
+                capabilities={capabilities}
+                availableSections={['overview', 'users']}
+                onSectionChange={mockOnSectionChange}
+            />,
         );
+
+        const doNow = screen.getByRole('region', { name: 'Do now' });
+
+        expect(doNow).toHaveTextContent('1 credential expired');
+        expect(doNow).toHaveTextContent('1 account suspended');
+        expect(await screen.findByText('System health')).toBeInTheDocument();
     });
 });

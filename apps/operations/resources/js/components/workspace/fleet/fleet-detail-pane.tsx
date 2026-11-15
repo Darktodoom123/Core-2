@@ -1,4 +1,3 @@
-import { useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
     AlertTriangle,
@@ -17,7 +16,7 @@ import {
     Wrench,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Panel } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
@@ -40,6 +39,7 @@ import { FleetQuickActionToolbar } from '@/components/workspace/fleet/fleet-quic
 import { presentFleetSpecifications } from '@/components/workspace/fleet/fleet-specifications';
 import { FleetStatusForm } from '@/components/workspace/fleet/fleet-status-form';
 import { HosDutyBadge } from '@/components/workspace/fleet/hos-duty-badge';
+import { SafetyLockdownDialog } from '@/components/workspace/fleet/safety-lockdown-dialog';
 import { SafetyLockoutBanner } from '@/components/workspace/fleet/safety-lockout-banner';
 import { resolveAssetDisplayStatus } from '@/components/workspace/resource-schedule-status';
 import { formatDateTime, humanize } from '@/lib/formatters';
@@ -122,15 +122,10 @@ export function FleetDetailPane({
     >(null);
     const [showLockdownModal, setShowLockdownModal] = useState(false);
     const lockdownTriggerRef = useRef<HTMLButtonElement | null>(null);
-    const lockdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
     const tabRefs = useRef<
         Partial<Record<DetailTab, HTMLButtonElement | null>>
     >({});
     const tabListRef = useRef<HTMLDivElement | null>(null);
-
-    const lockdownForm = useForm({
-        reason: '',
-    });
 
     const hasFreshLocation =
         assetLocation &&
@@ -244,43 +239,8 @@ export function FleetDetailPane({
         }
     }, [activeTab]);
 
-    useEffect(() => {
-        if (showLockdownModal) {
-            lockdownTextareaRef.current?.focus();
-
-            const handleKeyDown = (e: KeyboardEvent) => {
-                if (e.key === 'Escape') {
-                    setShowLockdownModal(false);
-                    lockdownForm.clearErrors();
-                    lockdownTriggerRef.current?.focus();
-                }
-            };
-
-            window.addEventListener('keydown', handleKeyDown);
-
-            return () => window.removeEventListener('keydown', handleKeyDown);
-        }
-    }, [showLockdownModal, lockdownForm]);
-
-    const handleSafetyLockdown = (e: FormEvent) => {
-        e.preventDefault();
-        lockdownForm.post(
-            `/operations/admin/assets/${asset.id}/safety-lockdown`,
-            {
-                preserveScroll: true,
-                preserveState: true,
-                onSuccess: () => {
-                    setShowLockdownModal(false);
-                    lockdownForm.reset();
-                    lockdownTriggerRef.current?.focus();
-                },
-            },
-        );
-    };
-
     const handleCloseLockdownModal = () => {
         setShowLockdownModal(false);
-        lockdownForm.clearErrors();
         lockdownTriggerRef.current?.focus();
     };
 
@@ -476,135 +436,10 @@ export function FleetDetailPane({
             />
 
             {showLockdownModal && (
-                <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="lockdown-dialog-title"
-                >
-                    <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-2xl">
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger-strong">
-                                <ShieldAlert
-                                    className="h-6 w-6"
-                                    aria-hidden="true"
-                                />
-                            </div>
-                            <div>
-                                <h3
-                                    id="lockdown-dialog-title"
-                                    className="text-lg font-bold text-ink"
-                                >
-                                    Fleet Safety Recall Lockdown
-                                </h3>
-                                <p className="text-xs text-ink-soft">
-                                    Asset: {asset.code} ({asset.name})
-                                </p>
-                            </div>
-                        </div>
-
-                        {(
-                            lockdownForm.errors as Record<
-                                string,
-                                string | undefined
-                            >
-                        ).message && (
-                            <div
-                                role="alert"
-                                className="mt-3 rounded-lg bg-danger-soft p-3 text-xs font-medium text-danger-strong"
-                            >
-                                {
-                                    (
-                                        lockdownForm.errors as Record<
-                                            string,
-                                            string | undefined
-                                        >
-                                    ).message
-                                }
-                            </div>
-                        )}
-
-                        <p className="mt-3 text-xs leading-5 text-ink-soft">
-                            Safety lockdown immediately revokes assignment
-                            eligibility for this equipment, ends any active
-                            dispatch assignment, and marks the unit{' '}
-                            <strong>Unavailable</strong>.
-                        </p>
-
-                        <form
-                            onSubmit={handleSafetyLockdown}
-                            className="mt-4 space-y-4"
-                            noValidate
-                        >
-                            <div>
-                                <label
-                                    htmlFor="lockdown-reason"
-                                    className="block text-xs font-semibold text-ink"
-                                >
-                                    Mandatory Safety Recall Reason *
-                                </label>
-                                <textarea
-                                    id="lockdown-reason"
-                                    ref={lockdownTextareaRef}
-                                    required
-                                    rows={3}
-                                    minLength={6}
-                                    maxLength={500}
-                                    value={lockdownForm.data.reason}
-                                    onChange={(e) =>
-                                        lockdownForm.setData(
-                                            'reason',
-                                            e.target.value,
-                                        )
-                                    }
-                                    aria-invalid={Boolean(
-                                        lockdownForm.errors.reason,
-                                    )}
-                                    aria-describedby={
-                                        lockdownForm.errors.reason
-                                            ? 'lockdown-reason-error'
-                                            : undefined
-                                    }
-                                    placeholder="Specify safety defect, hydraulic fault, structural crack, or regulatory recall notice…"
-                                    className={cn(
-                                        'mt-1 w-full rounded-lg border bg-surface p-2.5 text-xs text-ink placeholder:text-ink-soft focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden',
-                                        lockdownForm.errors.reason
-                                            ? 'border-danger focus:border-danger'
-                                            : 'border-line focus:border-brand-strong',
-                                    )}
-                                />
-                                {lockdownForm.errors.reason && (
-                                    <p
-                                        id="lockdown-reason-error"
-                                        role="alert"
-                                        className="mt-1 text-xs font-medium text-danger"
-                                    >
-                                        {lockdownForm.errors.reason}
-                                    </p>
-                                )}
-                            </div>
-
-                            <div className="flex justify-end gap-2 border-t border-line pt-2">
-                                <Button
-                                    variant="quiet"
-                                    onClick={handleCloseLockdownModal}
-                                    disabled={lockdownForm.processing}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    variant="danger"
-                                    type="submit"
-                                    disabled={lockdownForm.processing}
-                                >
-                                    {lockdownForm.processing
-                                        ? 'Applying…'
-                                        : 'Enforce Safety Lockdown'}
-                                </Button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+                <SafetyLockdownDialog
+                    asset={asset}
+                    onClose={handleCloseLockdownModal}
+                />
             )}
 
             <div className="relative -mx-4 border-b border-line md:-mx-6">

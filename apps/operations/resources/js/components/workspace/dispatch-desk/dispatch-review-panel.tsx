@@ -1,10 +1,11 @@
 import { Link } from '@inertiajs/react';
-import { AlertTriangle, ClipboardList, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ClipboardList, Cpu, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ReadinessChecks } from '@/components/dispatch-detail/readiness-checks';
 import { Button, EmptyState } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { DispatchGptAdvisory } from '@/components/workspace/dispatch-gpt-advisory';
+import { DispatchStatusTracker } from '@/components/workspace/dispatch-status-tracker';
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
 import { formatWorkWindow } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -226,6 +227,12 @@ export function DispatchReviewPanel({
                 )}
             </header>
 
+            <DispatchStatusTracker
+                status={job.status.value}
+                statusLabel={job.status.label}
+                compact
+            />
+
             <dl className="divide-y divide-line/60 border-y border-line/60">
                 <Fact label="When">
                     {formatWorkWindow(job.scheduled_start, job.scheduled_end)}
@@ -315,7 +322,7 @@ export function DispatchReviewPanel({
                             }}
                             className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
                         >
-                            <Sparkles
+                            <Cpu
                                 className="h-3.5 w-3.5 text-brand-strong"
                                 aria-hidden="true"
                             />

@@ -51,6 +51,8 @@ final class OperationsWorkspaceController extends Controller
     private const SECTION_PROPS = [
         'overview' => ['jobs', 'clients', 'serviceRequests', 'assets', 'assets_total', 'fuelRequests', 'locations', 'approvals', 'users', 'gptRecommendations'],
         'dispatch' => ['jobs', 'clients', 'serviceRequests', 'rentalHandoffs', 'incoming_total', 'assets', 'assets_total', 'approvals', 'dispatchResourceUsers', 'gptRecommendations', 'projectPlanning'],
+        // Assign: People & assets for a day (FR-DSP-051) and coverage plans (FR-PLN-001).
+        'assign' => ['jobs', 'assets', 'assets_total', 'dispatchResourceUsers', 'projectPlanning'],
         'assets' => ['assets', 'assets_total', 'assets_pagination', 'locations'],
         'tracking' => ['assets', 'assets_total', 'locations'],
         'fuel' => ['fuelRequests', 'fuelRequests_total', 'fuelRequests_stats', 'fuelRequests_pagination', 'assets', 'assets_total'],
@@ -77,8 +79,9 @@ final class OperationsWorkspaceController extends Controller
         $activeSos = $this->fetchActiveSosIncidents($user);
         $initialSection = $this->initialSection($request, $navigation, $user, $activeSos);
 
-        /** @var array{search?: string|null, category?: string|null, page?: int|null, per_page?: int|null} $assetFilters */
+        /** @var array{search?: string|null, category?: string|null, scope?: string|null, page?: int|null, per_page?: int|null} $assetFilters */
         $assetFilters = [
+            'scope' => WorkspaceAssetsQuery::scope($request->query('asset_scope')),
             'search' => $request->query('asset_search') ?? ($initialSection === 'assets' ? ($request->query('search') ?? $request->query('q')) : null),
             'category' => $request->query('asset_category') ?? ($initialSection === 'assets' ? $request->query('category') : null),
             'page' => $request->integer('asset_page') ?: ($initialSection === 'assets' ? $request->integer('page', 1) : 1),

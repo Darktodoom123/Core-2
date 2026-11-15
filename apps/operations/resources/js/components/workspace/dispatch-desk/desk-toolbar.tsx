@@ -31,12 +31,6 @@ const SOURCE_FILTERS: Array<{ value: DispatchSourceFilter; label: string }> = [
     { value: 'manual', label: 'Manual intake' },
 ];
 
-const MODES: Array<[DispatchDeskMode, string]> = [
-    ['list', 'List'],
-    ['calendar', 'Calendar'],
-    ['resources', 'Resource coverage'],
-];
-
 const SEGMENT =
     'h-7 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-hidden';
 const SEGMENT_ON =
@@ -178,6 +172,31 @@ function DeskDateControl({
     );
 }
 
+type DisplayChoice = 'list' | DispatchDeskPeriod;
+
+const DISPLAY_CHOICES: Array<[DisplayChoice, string]> = [
+    ['list', 'List'],
+    ['day', 'Day'],
+    ['week', 'Week'],
+    ['month', 'Month'],
+];
+
+/** Which of List, Day, Week and Month is showing; none while coverage is open. */
+export function displayChoice(
+    mode: DispatchDeskMode,
+    period: DispatchDeskPeriod,
+): DisplayChoice | null {
+    if (mode === 'list') {
+        return 'list';
+    }
+
+    return mode === 'calendar' ? period : null;
+}
+
+/**
+ * List, Day, Week and Month in one control (v2). Day, Week and Month are the
+ * calendar at that period. Resource coverage is opened from Assign.
+ */
 function ScheduleDisplay({
     mode,
     period,
@@ -189,54 +208,38 @@ function ScheduleDisplay({
     onMode: (value: DispatchDeskMode) => void;
     onPeriod: (value: DispatchDeskPeriod) => void;
 }) {
-    // Calendar and coverage need the width of a desktop screen.
+    const current = displayChoice(mode, period);
+
+    // The calendar needs the width of a desktop screen.
     return (
-        <div className="hidden items-center gap-2 lg:flex">
-            {mode === 'calendar' && (
-                <div
-                    className="flex items-center gap-0.5 rounded-lg border border-line/80 bg-surface-subtle p-0.5"
-                    role="group"
-                    aria-label="Schedule period"
-                >
-                    {(['day', 'week', 'month'] as DispatchDeskPeriod[]).map(
-                        (value) => (
-                            <button
-                                key={value}
-                                type="button"
-                                aria-pressed={period === value}
-                                onClick={() => onPeriod(value)}
-                                className={cn(
-                                    SEGMENT,
-                                    'capitalize',
-                                    period === value ? SEGMENT_ON : SEGMENT_OFF,
-                                )}
-                            >
-                                {value}
-                            </button>
-                        ),
+        <div
+            className="hidden items-center gap-0.5 rounded-lg border border-line/80 bg-surface-subtle p-0.5 lg:flex"
+            role="group"
+            aria-label="Schedule display"
+        >
+            {DISPLAY_CHOICES.map(([value, label]) => (
+                <button
+                    key={value}
+                    type="button"
+                    aria-pressed={current === value}
+                    onClick={() => {
+                        if (value === 'list') {
+                            onMode('list');
+
+                            return;
+                        }
+
+                        onPeriod(value);
+                        onMode('calendar');
+                    }}
+                    className={cn(
+                        SEGMENT,
+                        current === value ? SEGMENT_ON : SEGMENT_OFF,
                     )}
-                </div>
-            )}
-            <div
-                className="flex items-center gap-0.5 rounded-lg border border-line/80 bg-surface-subtle p-0.5"
-                role="group"
-                aria-label="Schedule display"
-            >
-                {MODES.map(([value, label]) => (
-                    <button
-                        key={value}
-                        type="button"
-                        aria-pressed={mode === value}
-                        onClick={() => onMode(value)}
-                        className={cn(
-                            SEGMENT,
-                            mode === value ? SEGMENT_ON : SEGMENT_OFF,
-                        )}
-                    >
-                        {label}
-                    </button>
-                ))}
-            </div>
+                >
+                    {label}
+                </button>
+            ))}
         </div>
     );
 }

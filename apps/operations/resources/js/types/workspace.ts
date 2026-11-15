@@ -963,6 +963,7 @@ export interface ReportExportViewModel {
 export type WorkspaceSection =
     | 'overview'
     | 'dispatch'
+    | 'assign'
     | 'assets'
     | 'fuel'
     | 'tracking'
@@ -975,9 +976,18 @@ export type WorkspaceSection =
     | 'audit'
     | 'sos';
 
+export type WorkspaceNavigationGroup = 'records' | 'administration';
+
 export interface WorkspaceNavigationItem {
+    /** The workspace section this item opens. Several items can share one. */
     id: WorkspaceSection;
+    /** Unique per item, e.g. `fleet` and `equipment` both open `assets`. */
+    key?: string;
     label: string;
+    /** Sidebar group; null or absent is the ungrouped top block. */
+    group?: WorkspaceNavigationGroup | null;
+    /** Query parameters that pick the item's view within its section. */
+    params?: Record<string, string>;
 }
 
 export interface WorkspaceCapabilities {
@@ -1258,6 +1268,7 @@ export interface WorkspacePageProps {
         pending_approvals: number;
         unread_notifications: number;
         blocking_assets: number;
+        blocking_assets_by_scope?: Record<string, number>;
         pending_fuel?: number;
         active_sos?: number;
     };
@@ -1561,4 +1572,5 @@ export interface DispatchDetailPageProps {
         request_gpt_assistance?: boolean;
         blocker_resolution_enabled?: boolean;
     };
+    navigation?: WorkspaceNavigationItem[];
 }

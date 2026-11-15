@@ -1,6 +1,6 @@
 import { usePage } from '@inertiajs/react';
-import { SystemAdminDashboard } from '@/components/dashboards/admin/admin-dashboard';
-import { OperationsManagerDashboard } from '@/components/dashboards/manager/manager-dashboard';
+import { AdminToday } from '@/components/dashboards/today/admin-today';
+import { ManagerToday } from '@/components/dashboards/today/manager-today';
 import type {
     ApprovalViewModel,
     AssetViewModel,
@@ -38,7 +38,11 @@ export interface OperationsOverviewDashboardProps {
     realtimeConnected?: boolean;
     onSectionChange: (
         section: WorkspaceSection,
-        options?: { serviceRequestId?: number; tab?: string },
+        options?: {
+            serviceRequestId?: number;
+            tab?: string;
+            params?: Record<string, string>;
+        },
     ) => void;
 }
 
@@ -55,20 +59,38 @@ export function OperationsOverviewDashboard(
     }>().props;
 
     const canonicalRole = auth?.role ?? 'operations_manager';
+    const onNavigate = (
+        section: WorkspaceSection,
+        params?: Record<string, string>,
+    ) => props.onSectionChange(section, params ? { params } : undefined);
 
+    // Today (Design.md, "Web redesign v2"): administrators get the platform
+    // view; operations managers and other office roles the operations view.
     if (canonicalRole === 'system_administrator') {
         return (
-            <div className="workspace-width-contained p-4 md:p-6">
-                <SystemAdminDashboard {...props} />
-            </div>
+            <AdminToday
+                users={props.users}
+                activeSosIncidents={props.activeSosIncidents}
+                availableSections={props.availableSections}
+                realtimeConnected={props.realtimeConnected}
+                onNavigate={onNavigate}
+            />
         );
     }
 
-    // Operations managers and other office roles share the manager view;
-    // it renders its own heading, freshness state, and action queue.
     return (
-        <div className="workspace-width-contained p-4 md:p-6">
-            <OperationsManagerDashboard {...props} />
-        </div>
+        <ManagerToday
+            assets={props.assets}
+            assetsTotal={props.assetsTotal}
+            fuelRequests={props.fuelRequests}
+            locations={props.locations}
+            activeSosIncidents={props.activeSosIncidents}
+            approvals={props.approvals}
+            gptRecommendations={props.gptRecommendations}
+            capabilities={props.capabilities}
+            availableSections={props.availableSections}
+            workspaceRefresh={props.workspaceRefresh}
+            onNavigate={onNavigate}
+        />
     );
 }

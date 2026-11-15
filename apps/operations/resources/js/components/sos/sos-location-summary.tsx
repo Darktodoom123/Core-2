@@ -7,7 +7,7 @@ import {
     ShieldAlert,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Badge, EmptyState, Panel, StatusBadge } from '@/components/ui';
+import { Badge, EmptyState, StatusBadge } from '@/components/ui';
 import type { SosIncidentViewModel } from '@/types/workspace';
 import {
     describeSosAccuracy,
@@ -34,14 +34,14 @@ export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
 
     if (!location || latitude === null || longitude === null) {
         return (
-            <Panel>
+            <div className="rounded-xl border border-line bg-surface-subtle p-3">
                 <EmptyState
                     compact
                     icon={ShieldAlert}
                     title="No location captured"
                     message="GPS is optional for SOS. The alert was not blocked because a location was unavailable. Call the worker to confirm where they are."
                 />
-            </Panel>
+            </div>
         );
     }
 

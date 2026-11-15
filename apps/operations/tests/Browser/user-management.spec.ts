@@ -319,7 +319,7 @@ test.describe('system administrator account management', () => {
         await signIn(page, fixtures.users.manager, fixtures.password);
         await page.goto('/?view=users');
         await expect(
-            page.getByRole('heading', { name: 'Operation Dashboard' }),
+            page.getByRole('heading', { name: 'Today', exact: true }),
         ).toBeVisible();
 
         const moduleNavigation = page.getByRole('navigation', {

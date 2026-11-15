@@ -8,7 +8,8 @@ import {
     UserRound,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Panel, StatusBadge } from '@/components/ui';
+import { StatusBadge } from '@/components/ui';
+import { SectionCard } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import type { PlaceViewModel, SosIncidentViewModel } from '@/types/workspace';
 import { SosAcknowledgeControl } from './sos-acknowledge-control';
@@ -28,7 +29,7 @@ interface SosIncidentDetailProps {
 export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
     if (!incident) {
         return (
-            <Panel className="flex min-h-80 items-center justify-center p-6">
+            <SectionCard className="flex min-h-80 items-center justify-center p-6">
                 <div className="max-w-sm text-center">
                     <Siren
                         className="mx-auto h-8 w-8 text-ink-soft"
@@ -42,7 +43,7 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                         action.
                     </p>
                 </div>
-            </Panel>
+            </SectionCard>
         );
     }
 
@@ -50,7 +51,7 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
 
     return (
         <div className="min-w-0 space-y-4">
-            <Panel className="overflow-hidden">
+            <SectionCard className="overflow-hidden">
                 <div className="border-b border-danger/20 bg-danger-soft/60 px-4 py-4 md:px-5">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="min-w-0">
@@ -138,9 +139,9 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                 <div className="p-4 md:p-5">
                     <SosLocationSummary incident={incident} />
                 </div>
-            </Panel>
+            </SectionCard>
 
-            <Panel className="p-4 md:p-5">
+            <SectionCard className="p-4 md:p-5">
                 <h3 className="text-base font-semibold text-ink">
                     Incident details
                 </h3>
@@ -195,9 +196,9 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                         value={formatSosTimestamp(incident.acknowledged_at)}
                     />
                 </dl>
-            </Panel>
+            </SectionCard>
 
-            <Panel className="p-4 md:p-5">
+            <SectionCard className="p-4 md:p-5">
                 <div>
                     <h3 className="text-base font-semibold text-ink">
                         Delivery evidence
@@ -238,11 +239,24 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                         snapshot.
                     </p>
                 )}
-            </Panel>
+            </SectionCard>
 
-            <Panel className="p-4 md:p-5">
-                <SosResolutionForm incident={incident} />
-            </Panel>
+            {incident.can_resolve || incident.can_cancel ? (
+                <SectionCard className="p-4 md:p-5">
+                    <SosResolutionForm incident={incident} />
+                </SectionCard>
+            ) : (
+                <SectionCard className="p-4 md:p-5">
+                    <h3 className="text-base font-semibold text-ink">
+                        Response (view only)
+                    </h3>
+                    <p className="mt-1 text-sm leading-5 text-ink-soft">
+                        System Administrators can monitor SOS telemetry and
+                        delivery status. Only Operations Managers can
+                        acknowledge or resolve active incidents.
+                    </p>
+                </SectionCard>
+            )}
         </div>
     );
 }

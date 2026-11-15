@@ -133,7 +133,7 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
             await page.goto('/?view=fuel');
             await expect(page.locator('html')).toHaveClass(/dark/);
             await expect(
-                page.getByRole('region', { name: 'Unresolved emergency' }),
+                page.getByRole('button', { name: /^SOS:.*Open incident/ }),
             ).toBeVisible();
             await expect(
                 page.getByRole('status').filter({ hasText: 'Live tracking' }),

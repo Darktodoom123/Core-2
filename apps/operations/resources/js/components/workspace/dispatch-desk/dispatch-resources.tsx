@@ -65,6 +65,7 @@ export function DispatchResources({
     refreshing,
     selectedJob,
     onSelectJob,
+    fullPage = false,
 }: {
     users: DispatchResourceUserViewModel[];
     assets: AssetViewModel[];
@@ -74,6 +75,8 @@ export function DispatchResources({
     refreshing: boolean;
     selectedJob?: DispatchJobViewModel | null;
     onSelectJob?: (id: number) => void;
+    /** On its own page (Assign) the list grows with the page instead of scrolling inside a short box. */
+    fullPage?: boolean;
 }) {
     const [kind, setKind] = useState<'people' | 'assets'>('people');
     const [query, setQuery] = useState('');
@@ -322,7 +325,10 @@ export function DispatchResources({
                 tabIndex={0}
                 role="region"
                 aria-label="Resource results"
-                className="mt-3 max-h-96 overflow-y-auto rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                className={cn(
+                    'mt-3 rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden',
+                    !fullPage && 'max-h-96 overflow-y-auto',
+                )}
             >
                 {rows.length === 0 ? (
                     <p className="p-5 text-sm text-ink-soft">

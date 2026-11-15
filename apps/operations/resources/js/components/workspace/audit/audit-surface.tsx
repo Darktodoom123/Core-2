@@ -1,13 +1,7 @@
 import { Download, FileText, RefreshCw, Search, X } from 'lucide-react';
 import { useState } from 'react';
-import {
-    Button,
-    EmptyState,
-    Input,
-    PageHeading,
-    Select,
-    Skeleton,
-} from '@/components/ui';
+import { Button, EmptyState, Input, Select, Skeleton } from '@/components/ui';
+import { SectionCard } from '@/components/ui/surface';
 import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
@@ -137,10 +131,34 @@ export function AuditSurface({
 
     return (
         <div>
-            <PageHeading
-                title="Audit trail"
-                description="Every recorded sign-in, access change, dispatch decision, and override. Records cannot be edited or deleted."
-                actions={
+            <div className="border-b border-line bg-surface px-4 py-2.5 sm:px-5 lg:px-7">
+                <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
+                    <FilterGroup
+                        label="Filter by category"
+                        className="w-fit max-w-full"
+                    >
+                        {(
+                            [
+                                'all',
+                                ...AUDIT_CATEGORIES,
+                            ] as AuditCategoryFilter[]
+                        ).map((key) => (
+                            <FilterButton
+                                key={key}
+                                label={
+                                    key === 'all'
+                                        ? 'All'
+                                        : AUDIT_CATEGORY_LABELS[key]
+                                }
+                                count={result?.counts[key] ?? 0}
+                                pressed={category === key}
+                                emphasis={
+                                    key === 'overrides' ? 'danger' : 'neutral'
+                                }
+                                onClick={() => resetPage(setCategory)(key)}
+                            />
+                        ))}
+                    </FilterGroup>
                     <Button
                         variant="secondary"
                         size="sm"
@@ -150,136 +168,118 @@ export function AuditSurface({
                         <Download className="size-3.5" aria-hidden="true" />
                         Export
                     </Button>
-                }
-            />
+                </div>
+            </div>
 
-            <div className="space-y-4 p-4 md:p-6">
-                <FilterGroup
-                    label="Filter by category"
-                    className="w-fit max-w-full"
-                >
-                    {(
-                        ['all', ...AUDIT_CATEGORIES] as AuditCategoryFilter[]
-                    ).map((key) => (
-                        <FilterButton
-                            key={key}
-                            label={
-                                key === 'all'
-                                    ? 'All'
-                                    : AUDIT_CATEGORY_LABELS[key]
-                            }
-                            count={result?.counts[key] ?? 0}
-                            pressed={category === key}
-                            emphasis={
-                                key === 'overrides' ? 'danger' : 'neutral'
-                            }
-                            onClick={() => resetPage(setCategory)(key)}
-                        />
-                    ))}
-                </FilterGroup>
-
-                <div className="grid gap-3 rounded-xl border border-line bg-surface p-3 shadow-2xs md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-end">
-                    <label className="block">
-                        <span className="text-xs font-medium text-ink-soft">
-                            Search
-                        </span>
-                        <span className="relative mt-1 block">
-                            <Search
-                                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-soft"
-                                aria-hidden="true"
-                            />
-                            <Input
-                                type="search"
-                                value={search}
-                                placeholder="Action, reason, or request ID"
-                                className="pl-9"
+            <div className="mx-auto max-w-[1600px] space-y-4 p-4 sm:p-5 lg:p-7">
+                <SectionCard className="p-3">
+                    <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-end">
+                        <label className="block">
+                            <span className="text-xs font-medium text-ink-soft">
+                                Search
+                            </span>
+                            <span className="relative mt-1 block">
+                                <Search
+                                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-soft"
+                                    aria-hidden="true"
+                                />
+                                <Input
+                                    type="search"
+                                    value={search}
+                                    placeholder="Action, reason, or request ID"
+                                    className="pl-9"
+                                    onChange={(event) =>
+                                        resetPage(setSearch)(event.target.value)
+                                    }
+                                />
+                            </span>
+                        </label>
+                        <label className="block">
+                            <span className="text-xs font-medium text-ink-soft">
+                                Person
+                            </span>
+                            <Select
+                                className="mt-1"
+                                value={actor}
                                 onChange={(event) =>
-                                    resetPage(setSearch)(event.target.value)
+                                    resetPage(setActor)(event.target.value)
                                 }
-                            />
-                        </span>
-                    </label>
-                    <label className="block">
-                        <span className="text-xs font-medium text-ink-soft">
-                            Person
-                        </span>
-                        <Select
-                            className="mt-1"
-                            value={actor}
-                            onChange={(event) =>
-                                resetPage(setActor)(event.target.value)
-                            }
-                        >
-                            <option value="all">Everyone</option>
-                            <option value="system">
-                                System (no signed-in user)
-                            </option>
-                            {result?.actors.map((person) => (
-                                <option
-                                    key={person.id}
-                                    value={String(person.id)}
-                                >
-                                    {person.name}
+                            >
+                                <option value="all">Everyone</option>
+                                <option value="system">
+                                    System (no signed-in user)
                                 </option>
-                            ))}
-                        </Select>
-                    </label>
-                    <div>
-                        <span
-                            className="text-xs font-medium text-ink-soft"
-                            id="audit-range-label"
-                        >
-                            Dates
-                        </span>
-                        <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <FilterGroup label="Date range">
-                                {(
-                                    Object.keys(RANGE_LABELS) as Exclude<
-                                        RangePreset,
-                                        'custom'
-                                    >[]
-                                ).map((key) => (
-                                    <button
-                                        key={key}
-                                        type="button"
-                                        aria-pressed={preset === key}
-                                        onClick={() => choosePreset(key)}
-                                        className={cn(
-                                            'min-h-11 rounded-md px-2.5 font-medium transition-colors md:min-h-9',
-                                            preset === key
-                                                ? 'bg-surface font-semibold text-ink shadow-xs ring-1 ring-line'
-                                                : 'text-ink-soft hover:text-ink',
-                                        )}
+                                {result?.actors.map((person) => (
+                                    <option
+                                        key={person.id}
+                                        value={String(person.id)}
                                     >
-                                        {RANGE_LABELS[key]}
-                                    </button>
+                                        {person.name}
+                                    </option>
                                 ))}
-                            </FilterGroup>
-                            <Input
-                                type="date"
-                                aria-label="From date"
-                                className="w-auto"
-                                value={fromDate}
-                                max={toDate || undefined}
-                                onChange={(event) => {
-                                    setPreset('custom');
-                                    resetPage(setFromDate)(event.target.value);
-                                }}
-                            />
-                            <Input
-                                type="date"
-                                aria-label="To date"
-                                className="w-auto"
-                                value={toDate}
-                                min={fromDate || undefined}
-                                onChange={(event) => {
-                                    setPreset('custom');
-                                    resetPage(setToDate)(event.target.value);
-                                }}
-                            />
+                            </Select>
+                        </label>
+                        <div>
+                            <span
+                                className="text-xs font-medium text-ink-soft"
+                                id="audit-range-label"
+                            >
+                                Dates
+                            </span>
+                            <div className="mt-1 flex flex-wrap items-center gap-2">
+                                <FilterGroup label="Date range">
+                                    {(
+                                        Object.keys(RANGE_LABELS) as Exclude<
+                                            RangePreset,
+                                            'custom'
+                                        >[]
+                                    ).map((key) => (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            aria-pressed={preset === key}
+                                            onClick={() => choosePreset(key)}
+                                            className={cn(
+                                                'min-h-11 rounded-md px-2.5 font-medium transition-colors md:min-h-9',
+                                                preset === key
+                                                    ? 'bg-surface font-semibold text-ink shadow-xs ring-1 ring-line'
+                                                    : 'text-ink-soft hover:text-ink',
+                                            )}
+                                        >
+                                            {RANGE_LABELS[key]}
+                                        </button>
+                                    ))}
+                                </FilterGroup>
+                                <Input
+                                    type="date"
+                                    aria-label="From date"
+                                    className="w-auto"
+                                    value={fromDate}
+                                    max={toDate || undefined}
+                                    onChange={(event) => {
+                                        setPreset('custom');
+                                        resetPage(setFromDate)(
+                                            event.target.value,
+                                        );
+                                    }}
+                                />
+                                <Input
+                                    type="date"
+                                    aria-label="To date"
+                                    className="w-auto"
+                                    value={toDate}
+                                    min={fromDate || undefined}
+                                    onChange={(event) => {
+                                        setPreset('custom');
+                                        resetPage(setToDate)(
+                                            event.target.value,
+                                        );
+                                    }}
+                                />
+                            </div>
                         </div>
                     </div>
-                </div>
+                </SectionCard>
 
                 <section
                     aria-labelledby="audit-results-heading"

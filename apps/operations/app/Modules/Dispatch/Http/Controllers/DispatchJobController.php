@@ -207,6 +207,7 @@ final class DispatchJobController extends Controller
                     && ($user->can(PermissionName::GptUseDispatch->value) || $user->can(PermissionName::GptUseOperations->value)),
                 'blocker_resolution_enabled' => (bool) config('services.openai.blocker_resolution_enabled', false),
             ],
+            'navigation' => OperationsWorkspaceViewModel::navigation($user),
         ]);
     }
 

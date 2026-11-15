@@ -84,7 +84,7 @@ export function AuditExportsPanel({
                                         : 'Queued'}
                                     <span
                                         className={cn(
-                                            'ml-2 rounded px-1.5 py-0.5 align-middle text-[11px] font-semibold',
+                                            'ml-2 rounded px-1.5 py-0.5 align-middle text-xs font-semibold',
                                             STATUS_TONE[item.status.value] ??
                                                 STATUS_TONE.expired,
                                         )}

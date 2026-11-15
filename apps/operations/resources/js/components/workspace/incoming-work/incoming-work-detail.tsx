@@ -294,6 +294,10 @@ function DetailFrame({
                 <span className="font-mono text-sm font-semibold text-ink">
                     {reference}
                 </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs font-medium text-ink-soft">
+                    <Lock className="size-3" aria-hidden="true" />
+                    Read-only
+                </span>
                 {badges}
             </div>
             <h3

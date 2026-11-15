@@ -3,6 +3,69 @@ import { expect, test } from '@playwright/test';
 import { browserFixtures, signIn } from './browser-fixtures';
 
 test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
+    test('Lifecycle Operations Journey: Reassignment, cancellation with reason, and reopen to draft', async ({
+        page,
+    }) => {
+        const fixtures = browserFixtures();
+
+        await signIn(page, fixtures.users.manager, fixtures.password);
+        await page.goto(
+            `/operations/dispatch-jobs/${fixtures.lifecycle_job_id ?? fixtures.job_id}`,
+        );
+
+        // 1. Open administrative lifecycle panel
+        const adminSummary = page.locator('#administrative-actions > summary');
+        await expect(adminSummary).toBeVisible();
+        await adminSummary.click();
+        await expect(page.locator('#administrative-actions')).toHaveAttribute(
+            'open',
+            '',
+        );
+
+        // 2. Click cancel dispatch
+        const cancelBtn = page.getByRole('button', { name: 'Cancel dispatch' });
+        await expect(cancelBtn).toBeVisible();
+        await cancelBtn.click();
+
+        // 3. Cancellation requires reason
+        const cancelReason = page.getByLabel('Cancellation reason (required)');
+        await expect(cancelReason).toBeVisible();
+
+        // Confirm button is disabled when reason is empty
+        const confirmCancel = page.getByRole('button', {
+            name: 'Confirm cancellation',
+        });
+        await expect(confirmCancel).toBeDisabled();
+
+        // Fill reason
+        await cancelReason.fill('Customer requested job schedule change');
+        await expect(confirmCancel).toBeEnabled();
+        await confirmCancel.click();
+
+        // 4. Verify job status transitions to cancelled
+        await expect(page.getByLabel('Status: Cancelled')).toBeVisible();
+
+        // 5. Reopen cancelled job
+        await page.locator('#administrative-actions > summary').click();
+        const reopenBtn = page.getByRole('button', {
+            name: 'Reopen job as draft',
+        });
+
+        if (await reopenBtn.isVisible()) {
+            await reopenBtn.click();
+            await page
+                .getByRole('button', { name: 'Confirm reopen to draft' })
+                .click();
+            await expect(page.getByLabel('Status: Draft')).toBeVisible();
+        }
+
+        // 6. Verify accessibility
+        const results = await new AxeBuilder({ page })
+            .disableRules(['color-contrast'])
+            .analyze();
+        expect(results.violations).toEqual([]);
+    });
+
     test('Dispatcher Journey: candidates show whether they can be assigned, and a saved selection is tagged Saved', async ({
         page,
     }) => {
@@ -10,7 +73,7 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
 
         await signIn(page, fixtures.users.manager, fixtures.password);
         await page.goto(
-            `/operations/dispatch-jobs/${fixtures.assignment_review_job_id}`,
+            `/operations/dispatch-jobs/${fixtures.lifecycle_job_id ?? fixtures.job_id}`,
         );
 
         // 1. Readiness sits above the candidate lists and the summary.
@@ -67,73 +130,6 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
         ).toHaveCount(0);
 
         // 7. Verify accessibility
-        const results = await new AxeBuilder({ page })
-            .disableRules(['color-contrast'])
-            .analyze();
-        expect(results.violations).toEqual([]);
-    });
-
-    test('Lifecycle Operations Journey: Reassignment, cancellation with reason, and reopen to draft', async ({
-        page,
-    }) => {
-        const fixtures = browserFixtures();
-
-        await signIn(page, fixtures.users.manager, fixtures.password);
-        await page.goto(
-            `/operations/dispatch-jobs/${fixtures.lifecycle_job_id ?? fixtures.job_id}`,
-        );
-
-        // 1. Open administrative lifecycle panel
-        const adminSummary = page.locator('#administrative-actions > summary');
-        await expect(adminSummary).toBeVisible();
-        await adminSummary.click();
-        await expect(page.locator('#administrative-actions')).toHaveAttribute(
-            'open',
-            '',
-        );
-
-        // 2. Click cancel dispatch
-        const cancelBtn = page.getByRole('button', { name: 'Cancel dispatch' });
-        await expect(cancelBtn).toBeVisible();
-        await cancelBtn.click();
-
-        // 3. Cancellation requires reason
-        const cancelReason = page.getByLabel('Cancellation reason (required)');
-        await expect(cancelReason).toBeVisible();
-
-        // Confirm button is disabled when reason is empty
-        const confirmCancel = page.getByRole('button', {
-            name: 'Confirm cancellation',
-        });
-        await expect(confirmCancel).toBeDisabled();
-
-        // Fill reason
-        await cancelReason.fill('Customer requested job schedule change');
-        await expect(confirmCancel).toBeEnabled();
-        await confirmCancel.click();
-
-        // 4. Verify job status transitions to cancelled
-        await expect(
-            page.getByText('Cancelled', { exact: true }),
-        ).toBeVisible();
-
-        // 5. Reopen cancelled job
-        await page.locator('#administrative-actions > summary').click();
-        const reopenBtn = page.getByRole('button', {
-            name: 'Reopen job as draft',
-        });
-
-        if (await reopenBtn.isVisible()) {
-            await reopenBtn.click();
-            await page
-                .getByRole('button', { name: 'Confirm reopen to draft' })
-                .click();
-            await expect(
-                page.getByText('Draft', { exact: true }),
-            ).toBeVisible();
-        }
-
-        // 6. Verify accessibility
         const results = await new AxeBuilder({ page })
             .disableRules(['color-contrast'])
             .analyze();

@@ -7,25 +7,25 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
         await signIn(page, fixtures.users.manager, fixtures.password);
     });
 
-    test('Scenario 1: SOS strip shows the incident on one line and opens it', async ({
+    test('Scenario 1: SOS badge shows the incident in the header and opens it', async ({
         page,
     }) => {
         await page.goto('/');
 
-        // One red line: what, who, how long ago and the state, with no dismiss.
-        const strip = page.getByRole('region', {
-            name: 'Unresolved emergency',
-        });
-        await expect(strip).toBeVisible();
-        await expect(strip).toContainText('SOS:');
-        await expect(strip).toContainText(/not (acknowledged|resolved)/);
+        // Compact header badge: what, who, how long ago and the state, with no dismiss.
+        const badge = page.getByRole('button', { name: /^SOS:/ });
+        await expect(badge).toBeVisible();
+        await expect(badge).toHaveAccessibleName(/SOS:/);
+        await expect(badge).toHaveAccessibleName(/not (acknowledged|resolved)/);
         await expect(
-            strip.getByRole('button', { name: /dismiss|close/i }),
+            page
+                .locator('header')
+                .getByRole('button', { name: /dismiss|close/i }),
         ).toHaveCount(0);
-        const box = await strip.boundingBox();
+        const box = await badge.boundingBox();
         expect(box?.height ?? 0).toBeLessThanOrEqual(64);
 
-        await strip.getByRole('button', { name: /^Open incident/ }).click();
+        await badge.click();
         await expect(
             page.getByRole('heading', { name: 'Emergency Response Queue' }),
         ).toBeVisible();
@@ -41,7 +41,9 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
 
         // Check active incident list item
         await expect(
-            page.getByRole('button', { name: /Browser Crane Operator/i }),
+            page
+                .locator('#workspace-content')
+                .getByRole('button', { name: /Browser Crane Operator/i }),
         ).toBeVisible();
 
         // Inspect incident detail panel terms

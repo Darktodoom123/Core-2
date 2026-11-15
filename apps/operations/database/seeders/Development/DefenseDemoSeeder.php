@@ -46,7 +46,7 @@ use LogicException;
  * different stage so the whole lifecycle can be shown live: intake → convert → link assets →
  * activation → field execution (DVIR, HoS, fuel) → completion record → job completed.
  *
- * See Docs/product/defense-demo.md for the walkthrough.
+ * Opt-in demo data for the capstone defense walkthrough.
  */
 final class DefenseDemoSeeder extends Seeder
 {

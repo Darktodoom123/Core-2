@@ -997,13 +997,23 @@ final class OperationsWorkspaceViewModel
         })->values()->all();
     }
 
-    /** @return array<int, array{id: string, label: string}> */
+    /**
+     * The v2 sidebar (Docs/design/Design.md, "Web redesign v2" → Navigation).
+     *
+     * `id` is the workspace section the item opens, so every existing
+     * "can this user open section X" check keeps working. `key` is unique per
+     * item: Fleet and Cranes & equipment both open the assets section with a
+     * different `asset_scope`.
+     *
+     * @return list<array{id: string, key: string, label: string, group: string|null, params: array<string, string>}>
+     */
     public static function navigation(User $user): array
     {
         $items = [
             [
                 'id' => 'overview',
-                'label' => 'Operation Dashboard',
+                'key' => 'overview',
+                'label' => 'Today',
                 'permissions' => [
                     PermissionName::DispatchViewAll,
                     PermissionName::FleetViewAll,
@@ -1017,36 +1027,48 @@ final class OperationsWorkspaceViewModel
                 ],
             ],
             [
-                'id' => 'users',
-                'label' => 'Users & access',
-                'permissions' => [PermissionName::UsersManage],
-            ],
-            [
                 'id' => 'dispatch',
-                'label' => 'Dispatch workspace',
-                'permissions' => [
-                    PermissionName::DispatchViewAll,
-                ],
+                'key' => 'dispatch',
+                'label' => 'Dispatch',
+                'permissions' => [PermissionName::DispatchViewAll],
             ],
             [
+                // People & assets for a day and the coverage plans (FR-DSP-051, FR-PLN-001).
+                'id' => 'assign',
+                'key' => 'assign',
+                'label' => 'Assign',
+                'permissions' => [PermissionName::AssignmentsCreate],
+                'requires' => [PermissionName::DispatchViewAll],
+                // Day-to-day assigning is the manager's work; administrators assign from a dispatch.
+                'hidden_for' => [RoleName::SystemAdministrator],
+            ],
+            [
+                // Trucks and vehicles (BR-AST-001).
                 'id' => 'assets',
-                'label' => 'Fleet & Equipment',
-                'permissions' => [
-                    PermissionName::FleetViewAll,
-                    PermissionName::EquipmentViewAll,
-                    PermissionName::TrackingViewAll,
-                ],
+                'key' => 'fleet',
+                'label' => 'Fleet',
+                'permissions' => [PermissionName::FleetViewAll],
+                'params' => ['asset_scope' => 'fleet'],
+            ],
+            [
+                // Cranes, tower cranes and equipment (BR-AST-001).
+                'id' => 'assets',
+                'key' => 'equipment',
+                'label' => 'Cranes & equipment',
+                'permissions' => [PermissionName::EquipmentViewAll],
+                'params' => ['asset_scope' => 'equipment'],
             ],
             [
                 'id' => 'fuel',
-                'label' => 'Fuel Management',
-                'permissions' => [
-                    PermissionName::FuelViewAll,
-                ],
+                'key' => 'fuel',
+                'label' => 'Fuel',
+                'permissions' => [PermissionName::FuelViewAll],
             ],
             [
                 'id' => 'reports',
+                'key' => 'reports',
                 'label' => 'Completion records',
+                'group' => 'records',
                 'permissions' => [
                     PermissionName::ReportsViewAll,
                     PermissionName::ReportsViewDispatch,
@@ -1056,28 +1078,55 @@ final class OperationsWorkspaceViewModel
             ],
             [
                 'id' => 'archive',
+                'key' => 'archive',
                 'label' => 'Archived dispatches',
+                'group' => 'records',
+                'permissions' => [PermissionName::ArchiveManage],
+            ],
+            [
+                // The asset weekly report, a tab of the reports section.
+                'id' => 'reports',
+                'key' => 'asset-reports',
+                'label' => 'Reports',
+                'group' => 'records',
                 'permissions' => [
-                    PermissionName::ArchiveManage,
+                    PermissionName::ReportsViewAll,
+                    PermissionName::FleetViewAll,
+                    PermissionName::EquipmentViewAll,
                 ],
+                'hidden_for' => [RoleName::SystemAdministrator],
+                'params' => ['report' => 'asset'],
+            ],
+            [
+                'id' => 'users',
+                'key' => 'users',
+                'label' => 'Users & access',
+                'group' => 'administration',
+                'permissions' => [PermissionName::UsersManage],
             ],
             [
                 'id' => 'gpt-recommendations',
-                'label' => 'GPT AI Advisory',
-                'permissions' => [
-                    PermissionName::GptConfigure,
-                ],
+                'key' => 'gpt-recommendations',
+                'label' => 'AI advice',
+                'group' => 'administration',
+                'permissions' => [PermissionName::GptConfigure],
             ],
             [
                 'id' => 'audit',
+                'key' => 'audit',
                 'label' => 'Audit trail',
+                'group' => 'administration',
                 'permissions' => [PermissionName::AuditView],
             ],
         ];
 
-        return collect($items)
+        return array_values(collect($items)
             ->filter(static function (array $item) use ($user): bool {
                 if (collect($item['hidden_for'] ?? [])->contains(static fn (RoleName $role): bool => $user->hasRole($role->value))) {
+                    return false;
+                }
+
+                if (collect($item['requires'] ?? [])->contains(static fn (PermissionName $permission): bool => ! $user->can($permission->value))) {
                     return false;
                 }
 
@@ -1086,8 +1135,11 @@ final class OperationsWorkspaceViewModel
             })
             ->map(static fn (array $item): array => [
                 'id' => $item['id'],
+                'key' => $item['key'],
                 'label' => $item['label'],
-            ])->values()->all();
+                'group' => $item['group'] ?? null,
+                'params' => $item['params'] ?? [],
+            ])->all());
     }
 
     /** @return array<string, mixed> */

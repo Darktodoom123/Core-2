@@ -1,18 +1,31 @@
 import { Head, router, usePage, usePoll } from '@inertiajs/react';
 import type { ConnectionStatus } from 'laravel-echo';
-import { AlertTriangle, Check, Info, LockKeyhole, X } from 'lucide-react';
+import { AlertTriangle, Check, Info, LockKeyhole, Plus, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { OperationsOverviewDashboard } from '@/components/dashboards/operations-overview-dashboard';
-import { ActiveSosBanner } from '@/components/sos/active-sos-banner';
-import { SosResponseQueue } from '@/components/sos/sos-response-queue';
 import { Button, EmptyState, Panel } from '@/components/ui';
-import { DispatchWorkspaceEntry } from '@/components/workspace/dispatch-workspace-entry';
-import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { TrackingStrip } from '@/components/workspace/tracking-strip';
 import { getEcho, reconnectEcho } from '@/echo';
+
+import { ApprovalsSurface } from '@/components/approvals';
+import { OperationsOverviewDashboard } from '@/components/dashboards/operations-overview-dashboard';
+import { SosResponseQueue } from '@/components/sos/sos-response-queue';
+import { ArchiveSurface } from '@/components/workspace/archive-workspace-section';
+import { AssignWorkspace } from '@/components/workspace/assign/assign-workspace';
+import { AuditSurface } from '@/components/workspace/audit/audit-surface';
+import { DispatchWorkspaceEntry } from '@/components/workspace/dispatch-workspace-entry';
+import { FleetSurface } from '@/components/workspace/fleet';
+import { FuelSurface } from '@/components/workspace/fuel';
+import { GptRecommendationsSurface } from '@/components/workspace/gpt-workspace-section';
+import { NotificationsSurface } from '@/components/workspace/notifications-workspace-section';
+import { UserManagementWorkspaceSection } from '@/components/workspace/personnel/user-management-workspace-section';
+import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import { cn } from '@/lib/utils';
+import {
+    clearOtherSectionParams,
+    navigationUrl,
+} from '@/lib/workspace-navigation';
 import { resolveRequestedSection } from '@/lib/workspace-section';
 import type {
     RefreshMode,
@@ -22,6 +35,7 @@ import type {
     WorkspacePageProps,
     WorkspaceFreshness,
     WorkspaceScopeFreshness,
+    WorkspaceNavigationItem,
     WorkspaceRefreshState,
     WorkspaceSection,
 } from '@/types/workspace';
@@ -55,6 +69,13 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'approvals',
         'dispatchResourceUsers',
         'gptRecommendations',
+    ],
+    assign: [
+        'projectPlanning',
+        'jobs',
+        'assets',
+        'assets_total',
+        'dispatchResourceUsers',
     ],
     assets: ['assets', 'assets_total', 'assets_pagination', 'locations'],
     tracking: ['assets', 'assets_total', 'locations'],
@@ -91,6 +112,12 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
     sos: [],
 };
 
+function urlSearchOf(url: string): string {
+    const index = url.indexOf('?');
+
+    return index === -1 ? '' : url.slice(index);
+}
+
 function hasSectionProps(
     props: WorkspacePageProps,
     section: WorkspaceSection,
@@ -99,7 +126,8 @@ function hasSectionProps(
 }
 
 export default function Workspace(props: WorkspacePageProps) {
-    const { flash } = usePage().props;
+    const page = usePage();
+    const { flash } = page.props;
     const [section, setSection] = useState<WorkspaceSection | null>(
         props.initial_section,
     );
@@ -487,11 +515,15 @@ export default function Workspace(props: WorkspacePageProps) {
 
     const changeSection = (
         nextSection: WorkspaceSection,
-        options?: { serviceRequestId?: number; tab?: string },
+        options?: {
+            serviceRequestId?: number;
+            tab?: string;
+            /** View params for the section, e.g. `asset_scope` or `asset_view`. */
+            params?: Record<string, string>;
+        },
     ) => {
-        setSection(nextSection);
-        setSelectedServiceRequestId(options?.serviceRequestId ?? null);
         const url = new URL(window.location.href);
+        clearOtherSectionParams(props.navigation, nextSection, url);
         url.searchParams.set('view', nextSection);
 
         // A tab only applies to the section it was opened with.
@@ -500,6 +532,29 @@ export default function Workspace(props: WorkspacePageProps) {
         } else {
             url.searchParams.delete('tab');
         }
+
+        Object.entries(options?.params ?? {}).forEach(([name, value]) =>
+            url.searchParams.set(name, value),
+        );
+
+        visitSection(nextSection, url, options?.serviceRequestId ?? null);
+    };
+
+    /** Opens a sidebar item: its section plus the params that pick its view. */
+    const openNavigationItem = (item: WorkspaceNavigationItem) => {
+        visitSection(
+            item.id,
+            navigationUrl(props.navigation, item, window.location.href),
+        );
+    };
+
+    const visitSection = (
+        nextSection: WorkspaceSection,
+        url: URL,
+        serviceRequestId: number | null = null,
+    ) => {
+        setSection(nextSection);
+        setSelectedServiceRequestId(serviceRequestId);
 
         const navigationId = ++navigationSequence.current;
         navigationPending.current = true;
@@ -580,18 +635,63 @@ export default function Workspace(props: WorkspacePageProps) {
                 r.status.value === 'forwarded' ||
                 r.status.value === 'submitted',
         ).length;
-    const activeSosCount =
-        (props.activeSosIncidents ?? []).filter(
-            (i) =>
-                i.status.value === 'active' || i.status.value === 'escalated',
-        ).length ||
-        (props.badges?.active_sos ?? 0);
-    const blockingAssetCount =
-        props.badges?.blocking_assets ??
-        (props.assets ?? []).filter((a) => a.blocking_work_orders_count > 0)
-            .length;
+    // Sidebar items that share a section (Fleet / Cranes & equipment,
+    // Completion records / Reports) remount it so its view state starts fresh.
+    const pageParams = new URLSearchParams(urlSearchOf(page.url));
+    const sectionViewKey =
+        availableSection === 'assets'
+            ? `assets-${pageParams.get('asset_scope') ?? 'all'}`
+            : availableSection === 'reports'
+              ? `reports-${pageParams.get('report') ?? 'jobs'}`
+              : (availableSection ?? 'none');
+    const dispatchClassic = pageParams.get('dispatch_workspace') === 'classic';
+    const dispatchIncoming = pageParams.get('dispatch_view') === 'incoming';
     const sectionReady =
         availableSection !== null && hasSectionProps(props, availableSection);
+    // Header primary action: "New dispatch" on Today and Dispatch.
+    const primaryAction =
+        availableSection === 'overview' &&
+        props.capabilities.create_dispatch &&
+        props.navigation.some((item) => item.id === 'dispatch')
+            ? {
+                  label: 'New dispatch',
+                  icon: Plus,
+                  onClick: () => {
+                      const url = new URL(window.location.href);
+                      clearOtherSectionParams(
+                          props.navigation,
+                          'dispatch',
+                          url,
+                      );
+                      url.searchParams.set('view', 'dispatch');
+                      url.searchParams.set('dispatch_view', 'incoming');
+                      url.searchParams.delete('tab');
+                      visitSection('dispatch', url);
+                  },
+              }
+            : availableSection === 'dispatch' &&
+                sectionReady &&
+                !dispatchClassic &&
+                props.capabilities.create_dispatch
+              ? {
+                    id: 'new-dispatch-trigger',
+                    label: dispatchIncoming
+                        ? 'Back to schedule'
+                        : 'New dispatch',
+                    icon: dispatchIncoming ? X : Plus,
+                    variant: (dispatchIncoming ? 'secondary' : 'primary') as
+                        'primary' | 'secondary',
+                    ariaExpanded: dispatchIncoming,
+                    ariaControls: dispatchIncoming
+                        ? 'incoming-work-panel'
+                        : undefined,
+                    onClick: () => {
+                        window.dispatchEvent(
+                            new CustomEvent('core2:toggle-dispatch-intake'),
+                        );
+                    },
+                }
+              : null;
     const inlineFlash = flash?.tone === 'success' ? null : flash;
     const hasInlineNotices = Boolean(inlineFlash || showStaleNotice);
 
@@ -604,22 +704,19 @@ export default function Workspace(props: WorkspacePageProps) {
                 stale={showStaleNotice}
                 refreshing={refreshing}
                 updatedAt={refreshState.workspace.refreshed_at}
-                unreadNotificationCount={unreadNotificationCount}
                 pendingApprovalCount={pendingApprovalCount}
                 pendingFuelCount={pendingFuelCount}
-                activeSosCount={activeSosCount}
-                blockingAssetCount={blockingAssetCount}
+                blockingAssetsByScope={props.badges?.blocking_assets_by_scope}
                 notifications={props.notifications ?? []}
+                sosIncidents={
+                    props.capabilities.view_sos ? props.activeSosIncidents : []
+                }
+                primaryAction={primaryAction}
+                onNavigate={openNavigationItem}
                 onSectionChange={changeSection}
                 onRefresh={refreshWorkspace}
                 onRefreshNotifications={refreshNotifications}
             >
-                {props.capabilities.view_sos && (
-                    <ActiveSosBanner
-                        incidents={props.activeSosIncidents}
-                        onOpenQueue={() => changeSection('sos')}
-                    />
-                )}
                 <TrackingStrip
                     tracking={props.workspace.tracking}
                     refreshing={refreshing}
@@ -677,84 +774,154 @@ export default function Workspace(props: WorkspacePageProps) {
                     </div>
                 ) : !sectionReady ? (
                     <WorkspaceSectionLoading section={availableSection} />
-                ) : availableSection === 'sos' ? (
-                    <SosResponseQueue
-                        incidents={props.activeSosIncidents}
-                        refreshing={refreshing}
-                        onRefresh={refreshWorkspace}
-                    />
-                ) : availableSection === 'overview' ? (
-                    <OperationsOverviewDashboard
-                        jobs={props.jobs ?? []}
-                        clients={props.clients ?? []}
-                        serviceRequests={props.serviceRequests ?? []}
-                        assets={props.assets ?? []}
-                        assetsTotal={props.assets_total}
-                        fuelRequests={props.fuelRequests ?? []}
-                        locations={props.locations ?? []}
-                        activeSosIncidents={props.activeSosIncidents}
-                        approvals={props.approvals ?? []}
-                        users={props.users ?? []}
-                        gptRecommendations={props.gptRecommendations ?? []}
-                        capabilities={props.capabilities}
-                        availableSections={props.navigation.map(
-                            (item) => item.id,
-                        )}
-                        refresh={refreshState.tracking}
-                        workspaceRefresh={refreshState.workspace}
-                        realtimeConnected={wsState === 'connected'}
-                        onSectionChange={changeSection}
-                    />
-                ) : availableSection === 'dispatch' ? (
-                    <DispatchWorkspaceEntry
-                        planning={props.projectPlanning}
-                        jobs={props.jobs ?? []}
-                        clients={props.clients ?? []}
-                        serviceRequests={props.serviceRequests ?? []}
-                        rentalHandoffs={props.rentalHandoffs ?? []}
-                        incomingTotal={props.incoming_total ?? 0}
-                        assets={props.assets ?? []}
-                        approvals={props.approvals ?? []}
-                        users={props.dispatchResourceUsers ?? []}
-                        gptRecommendations={props.gptRecommendations ?? []}
-                        capabilities={props.capabilities}
-                        canCreate={props.capabilities.create_dispatch}
-                        refreshing={refreshing}
-                        initialServiceRequestId={selectedServiceRequestId}
-                    />
                 ) : (
-                    <LiveWorkspaceSection
-                        section={availableSection}
-                        assets={props.assets ?? []}
-                        assetsTotal={props.assets_total}
-                        assetsPagination={props.assets_pagination}
-                        fuelRequests={props.fuelRequests ?? []}
-                        fuelRequestsTotal={props.fuelRequests_total}
-                        fuelRequestsStats={props.fuelRequests_stats}
-                        fuelRequestsPagination={props.fuelRequests_pagination}
-                        locations={props.locations ?? []}
-                        approvals={props.approvals ?? []}
-                        capabilities={props.capabilities}
-                        jobReports={props.jobReports}
-                        jobReportsTotal={props.jobReports_total}
-                        jobReportsPagination={props.jobReports_pagination}
-                        reportExports={props.reportExports}
-                        notifications={props.notifications}
-                        notificationsTotal={props.notifications_total}
-                        notificationsHasMore={props.notifications_has_more}
-                        unreadNotificationCount={unreadNotificationCount}
-                        archivedJobs={props.archivedJobs}
-                        gptRecommendations={props.gptRecommendations}
-                        gptRecommendationHistoryPagination={
-                            props.gptRecommendationHistory_pagination
+                    <Suspense
+                        fallback={
+                            <WorkspaceSectionLoading
+                                section={availableSection}
+                            />
                         }
-                        gptSelectedRecommendation={
-                            props.gptSelectedRecommendation
-                        }
-                        users={props.users ?? []}
-                        activeSosIncidents={props.activeSosIncidents}
-                        onSectionChange={changeSection}
-                    />
+                    >
+                        {availableSection === 'sos' ? (
+                            <SosResponseQueue
+                                incidents={props.activeSosIncidents}
+                                refreshing={refreshing}
+                                onRefresh={refreshWorkspace}
+                            />
+                        ) : availableSection === 'overview' ? (
+                            <OperationsOverviewDashboard
+                                jobs={props.jobs ?? []}
+                                clients={props.clients ?? []}
+                                serviceRequests={props.serviceRequests ?? []}
+                                assets={props.assets ?? []}
+                                assetsTotal={props.assets_total}
+                                fuelRequests={props.fuelRequests ?? []}
+                                locations={props.locations ?? []}
+                                activeSosIncidents={props.activeSosIncidents}
+                                approvals={props.approvals ?? []}
+                                users={props.users ?? []}
+                                gptRecommendations={
+                                    props.gptRecommendations ?? []
+                                }
+                                capabilities={props.capabilities}
+                                availableSections={props.navigation.map(
+                                    (item) => item.id,
+                                )}
+                                refresh={refreshState.tracking}
+                                workspaceRefresh={refreshState.workspace}
+                                realtimeConnected={wsState === 'connected'}
+                                onSectionChange={changeSection}
+                            />
+                        ) : availableSection === 'assign' ? (
+                            <AssignWorkspace
+                                users={props.dispatchResourceUsers ?? []}
+                                assets={props.assets ?? []}
+                                jobs={props.jobs ?? []}
+                                planning={props.projectPlanning}
+                                refreshing={refreshing}
+                            />
+                        ) : availableSection === 'dispatch' ? (
+                            <DispatchWorkspaceEntry
+                                planning={props.projectPlanning}
+                                jobs={props.jobs ?? []}
+                                clients={props.clients ?? []}
+                                serviceRequests={props.serviceRequests ?? []}
+                                rentalHandoffs={props.rentalHandoffs ?? []}
+                                incomingTotal={props.incoming_total ?? 0}
+                                assets={props.assets ?? []}
+                                approvals={props.approvals ?? []}
+                                users={props.dispatchResourceUsers ?? []}
+                                gptRecommendations={
+                                    props.gptRecommendations ?? []
+                                }
+                                capabilities={props.capabilities}
+                                canCreate={props.capabilities.create_dispatch}
+                                refreshing={refreshing}
+                                initialServiceRequestId={
+                                    selectedServiceRequestId
+                                }
+                            />
+                        ) : availableSection === 'assets' ||
+                          availableSection === 'tracking' ? (
+                            <FleetSurface
+                                key={sectionViewKey}
+                                assets={props.assets ?? []}
+                                assetsTotal={props.assets_total}
+                                locations={props.locations ?? []}
+                                activeSosIncidents={props.activeSosIncidents}
+                                capabilities={props.capabilities}
+                                onSectionChange={changeSection}
+                                initialViewMode={
+                                    availableSection === 'tracking'
+                                        ? 'map'
+                                        : undefined
+                                }
+                                pagination={props.assets_pagination}
+                            />
+                        ) : availableSection === 'fuel' ? (
+                            <FuelSurface
+                                key={sectionViewKey}
+                                requests={props.fuelRequests ?? []}
+                                capabilities={props.capabilities}
+                                total={props.fuelRequests_total}
+                                stats={props.fuelRequests_stats}
+                                pagination={props.fuelRequests_pagination}
+                            />
+                        ) : availableSection === 'approvals' ? (
+                            <ApprovalsSurface
+                                key={sectionViewKey}
+                                approvals={props.approvals ?? []}
+                                canDecide={props.capabilities.decide_approval}
+                            />
+                        ) : availableSection === 'reports' ? (
+                            <ReportsSurface
+                                key={sectionViewKey}
+                                reports={props.jobReports ?? []}
+                                exports={props.reportExports ?? []}
+                                capabilities={props.capabilities}
+                                total={props.jobReports_total}
+                                pagination={props.jobReports_pagination}
+                            />
+                        ) : availableSection === 'notifications' ? (
+                            <NotificationsSurface
+                                key={sectionViewKey}
+                                notifications={props.notifications ?? []}
+                                total={props.notifications_total}
+                                hasMore={props.notifications_has_more ?? false}
+                                unreadCount={unreadNotificationCount}
+                                onNavigate={changeSection}
+                            />
+                        ) : availableSection === 'archive' ? (
+                            <ArchiveSurface
+                                key={sectionViewKey}
+                                jobs={props.archivedJobs ?? []}
+                                capabilities={props.capabilities}
+                            />
+                        ) : availableSection === 'gpt-recommendations' ? (
+                            <GptRecommendationsSurface
+                                key={sectionViewKey}
+                                recommendations={props.gptRecommendations ?? []}
+                                historyPagination={
+                                    props.gptRecommendationHistory_pagination
+                                }
+                                selectedRecommendation={
+                                    props.gptSelectedRecommendation
+                                }
+                                capabilities={props.capabilities}
+                                onSectionChange={changeSection}
+                            />
+                        ) : availableSection === 'users' ? (
+                            <UserManagementWorkspaceSection
+                                key={sectionViewKey}
+                                users={props.users ?? []}
+                                capabilities={props.capabilities}
+                            />
+                        ) : (
+                            <AuditSurface
+                                key={sectionViewKey}
+                                exports={props.reportExports ?? []}
+                            />
+                        )}
                 )}
             </LiveWorkspaceShell>
         </>

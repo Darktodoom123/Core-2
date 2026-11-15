@@ -12,6 +12,7 @@ use App\Platform\Identity\Services\DeviceTrustService;
 use App\Platform\Identity\Services\EmailOtpService;
 use App\Platform\Identity\Support\IpLocationResolver;
 use App\Platform\Identity\Support\UserAgentParser;
+use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -134,6 +135,8 @@ final class AccountSettingsController extends Controller
             });
 
         return Inertia::render('account', [
+            // The v2 sidebar, from the same role and permission source as the workspace.
+            'navigation' => OperationsWorkspaceViewModel::navigation($user),
             'profile' => [
                 'name' => $user->name,
                 'username' => $user->username,

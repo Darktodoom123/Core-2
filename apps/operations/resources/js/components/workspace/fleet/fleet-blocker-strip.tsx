@@ -1,5 +1,6 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Ban } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { cn } from '@/lib/utils';
 import type {
     AssetDispatchabilityBlockerViewModel,
     AssetViewModel,
@@ -74,9 +75,63 @@ function fixFor(
     }
 }
 
+export interface FleetIssue {
+    key: string;
+    tone: 'blocks' | 'warns';
+    label: string;
+    detail: string;
+    fix: BlockerFix;
+}
+
 /**
- * What stops this asset from being dispatched, each with the action that
- * fixes it. The server decides dispatchability; this only presents it.
+ * Recorded issues that do not stop dispatch but need attention: a permit
+ * that expires soon, or a defect flagged on the latest DVIR. Both come from
+ * the asset's own data; the server's dispatchability decides what blocks.
+ */
+export function warningsFor(
+    asset: AssetViewModel,
+    onOpenTab: FleetBlockerStripProps['onOpenTab'],
+): FleetIssue[] {
+    const warnings: FleetIssue[] = [];
+
+    if (
+        asset.permit_compliance?.state === 'expiring' &&
+        !asset.permit_compliance.blocks_dispatch
+    ) {
+        warnings.push({
+            key: 'permit-expiring',
+            tone: 'warns',
+            label: 'A permit expires soon',
+            detail: 'Renew it before it lapses, or this asset will be blocked.',
+            fix: {
+                label: 'View permits',
+                onClick: () => onOpenTab('documents'),
+            },
+        });
+    }
+
+    const dvir = asset.latest_dvir;
+
+    if (dvir && dvir.has_defects && dvir.critical_defects_count === 0) {
+        warnings.push({
+            key: 'dvir-defect',
+            tone: 'warns',
+            label: 'The last DVIR flagged a defect',
+            detail: 'Not critical, so dispatch is allowed. Review it with the crew.',
+            fix: {
+                label: 'View inspections',
+                onClick: () => onOpenTab('inspections'),
+            },
+        });
+    }
+
+    return warnings;
+}
+
+/**
+ * Each recorded issue with the action that fixes it (FR-FLT-001): red when
+ * it blocks dispatch, amber when it only warns. The server decides
+ * dispatchability; this only presents it.
  */
 export function FleetBlockerStrip({
     asset,
@@ -84,50 +139,74 @@ export function FleetBlockerStrip({
     onOpenTab,
     onRecordInspection,
 }: FleetBlockerStripProps) {
-    const blockers = blockersFor(asset);
+    const blocking: FleetIssue[] = asset.is_dispatchable
+        ? []
+        : blockersFor(asset).map((blocker) => ({
+              key: `${blocker.code}-${blocker.label}`,
+              tone: 'blocks',
+              label: blocker.label,
+              detail: blocker.detail,
+              fix: fixFor(blocker, capabilities, onOpenTab, onRecordInspection),
+          }));
+    const issues = [...blocking, ...warningsFor(asset, onOpenTab)];
 
-    if (asset.is_dispatchable || blockers.length === 0) {
+    if (issues.length === 0) {
         return null;
     }
 
     return (
         <section
-            aria-label={`Why ${asset.code} cannot be dispatched`}
-            className="rounded-lg border border-warning/40 bg-warning-soft/50"
+            aria-label={
+                blocking.length > 0
+                    ? `Why ${asset.code} cannot be dispatched`
+                    : `Warnings for ${asset.code}`
+            }
+            className="overflow-hidden rounded-lg border border-line"
         >
-            <ul className="divide-y divide-warning/20">
-                {blockers.map((blocker) => {
-                    const fix = fixFor(
-                        blocker,
-                        capabilities,
-                        onOpenTab,
-                        onRecordInspection,
-                    );
+            <ul className="divide-y divide-line">
+                {issues.map((issue) => {
+                    const blocks = issue.tone === 'blocks';
+                    const Icon = blocks ? Ban : AlertTriangle;
 
                     return (
                         <li
-                            key={`${blocker.code}-${blocker.label}`}
-                            className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5"
+                            key={issue.key}
+                            className={cn(
+                                'flex flex-wrap items-center gap-x-3 gap-y-2 border-l-[3px] px-3 py-2.5',
+                                blocks
+                                    ? 'border-l-danger bg-danger-soft/50'
+                                    : 'border-l-warning bg-warning-soft/50',
+                            )}
                         >
-                            <AlertTriangle
-                                className="h-4 w-4 shrink-0 text-warning-strong"
+                            <Icon
+                                className={cn(
+                                    'h-4 w-4 shrink-0',
+                                    blocks
+                                        ? 'text-danger-strong'
+                                        : 'text-warning-strong',
+                                )}
                                 aria-hidden="true"
                             />
                             <div className="min-w-0 flex-1 basis-48">
                                 <p className="text-sm font-semibold text-ink">
-                                    {blocker.label}
+                                    <span className="sr-only">
+                                        {blocks
+                                            ? 'Blocks dispatch: '
+                                            : 'Warning: '}
+                                    </span>
+                                    {issue.label}
                                 </p>
                                 <p className="text-xs text-ink-soft">
-                                    {blocker.detail}
+                                    {issue.detail}
                                 </p>
                             </div>
                             <Button
                                 size="sm"
                                 variant="secondary"
                                 className="min-h-11 lg:min-h-9"
-                                onClick={fix.onClick}
+                                onClick={issue.fix.onClick}
                             >
-                                {fix.label}
+                                {issue.fix.label}
                             </Button>
                         </li>
                     );

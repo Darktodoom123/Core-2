@@ -120,6 +120,41 @@ it('assigns a qualified operator to a reserved rental item', function (): void {
     ]);
 });
 
+it('assigns a crane operator to a rented tower crane', function (): void {
+    $dispatcher = rentalOperatorUser(RoleName::OperationsManager, 'Rental dispatcher');
+    $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental tower crane operator');
+    rentalOperatorCredential($operator, RentalOperatorType::CraneOperator);
+    $reservation = rentalOperatorReservation($dispatcher, rentalOperatorAsset('tower_crane'));
+    $item = $reservation->items->sole();
+
+    $this->actingAs($dispatcher)
+        ->postJson("/operations/rental-reservations/{$reservation->id}/operators", [
+            'rental_reservation_item_id' => $item->id,
+            'user_id' => $operator->id,
+            'operator_type' => RentalOperatorType::CraneOperator->value,
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.user_id', $operator->id);
+});
+
+it('words the operator error clearly when the rented asset has no operator type', function (): void {
+    $dispatcher = rentalOperatorUser(RoleName::OperationsManager, 'Rental dispatcher');
+    $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental crane operator');
+    rentalOperatorCredential($operator, RentalOperatorType::CraneOperator);
+    $reservation = rentalOperatorReservation($dispatcher, rentalOperatorAsset('unknown_kind'));
+    $item = $reservation->items->sole();
+
+    $response = $this->actingAs($dispatcher)
+        ->postJson("/operations/rental-reservations/{$reservation->id}/operators", [
+            'rental_reservation_item_id' => $item->id,
+            'user_id' => $operator->id,
+            'operator_type' => RentalOperatorType::CraneOperator->value,
+        ])
+        ->assertUnprocessable();
+
+    expect($response->json('errors.operator_type.0'))->toBe('This equipment requires a qualified operator.');
+});
+
 it('rejects an operator whose role and credential do not match the rented asset', function (): void {
     $dispatcher = rentalOperatorUser(RoleName::OperationsManager, 'Rental dispatcher');
     $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental driver');

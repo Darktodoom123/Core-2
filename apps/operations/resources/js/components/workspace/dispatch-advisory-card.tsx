@@ -7,7 +7,7 @@ import {
     Construction,
     LoaderCircle,
     RefreshCw,
-    Sparkles,
+    Cpu,
     Truck,
     User,
     Users,
@@ -292,7 +292,7 @@ export function DispatchAdvisoryCard({
                         id={`dispatch-gpt-advisory-${jobId}`}
                         className="flex items-center gap-1.5 text-sm font-semibold text-ink"
                     >
-                        <Sparkles
+                        <Cpu
                             className="h-4 w-4 shrink-0 text-brand-strong"
                             aria-hidden="true"
                         />

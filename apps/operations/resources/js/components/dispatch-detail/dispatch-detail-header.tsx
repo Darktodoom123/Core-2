@@ -1,9 +1,10 @@
 import { Link, router } from '@inertiajs/react';
-import { ChevronLeft, Sparkles } from 'lucide-react';
+import { ChevronLeft, Cpu } from 'lucide-react';
 import React from 'react';
 import type { MouseEvent } from 'react';
 import { Button } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
+import { DispatchStatusTracker } from '@/components/workspace/dispatch-status-tracker';
 import { formatWorkWindow } from '@/lib/formatters';
 import type { DispatchDetailPageProps } from '@/types/workspace';
 
@@ -29,8 +30,11 @@ export function DispatchDetailHeader({
     ].filter((fact): fact is string => Boolean(fact));
 
     return (
-        <header className="border-b border-line bg-surface">
-            <div className="mx-auto max-w-[96rem] px-4 py-3 md:px-6">
+        <section
+            aria-label="Dispatch context"
+            className="border-b border-line bg-surface"
+        >
+            <div className="mx-auto max-w-[1600px] px-4 py-3 sm:px-5 lg:px-7">
                 <Link
                     href={returnTo}
                     onClick={onConfirmLeave}
@@ -42,18 +46,23 @@ export function DispatchDetailHeader({
                 <div className="mt-1 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                            <h1 className="text-xl font-semibold text-ink">
+                            <h2 className="text-xl font-semibold text-ink">
                                 {job.reference}{' '}
                                 <span className="font-normal text-ink-soft">
                                     {job.title}
                                 </span>
-                            </h1>
+                            </h2>
                             <CanonicalStatusBadge status={job.status} />
                             <CanonicalStatusBadge status={job.priority} />
                         </div>
                         <p className="mt-0.5 text-[0.8125rem] text-ink-soft">
                             {facts.join(' · ')}
                         </p>
+                        <DispatchStatusTracker
+                            status={job.status.value}
+                            statusLabel={job.status.label}
+                            className="mt-2.5 max-w-xl"
+                        />
                     </div>
                     {capabilities.request_gpt_assistance && (
                         <Button
@@ -67,12 +76,12 @@ export function DispatchDetailHeader({
                                 });
                             }}
                         >
-                            <Sparkles className="size-4" aria-hidden="true" />
+                            <Cpu className="size-4" aria-hidden="true" />
                             Suggest a crew
                         </Button>
                     )}
                 </div>
             </div>
-        </header>
+        </section>
     );
 }

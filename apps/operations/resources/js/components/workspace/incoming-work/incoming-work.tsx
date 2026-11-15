@@ -132,6 +132,11 @@ export function IncomingWork({
                             Job orders and rentals sent from Core 1. Open one,
                             check it, then create its dispatch.
                         </p>
+                        <p className="mt-1 max-w-2xl text-xs text-ink-soft">
+                            Core 2 does not check whether an order repeats a
+                            dispatch already on the schedule. Check before you
+                            create one.
+                        </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
                         {capabilities.create_service_request && (

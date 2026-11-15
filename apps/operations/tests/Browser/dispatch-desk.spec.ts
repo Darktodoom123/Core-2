@@ -132,13 +132,10 @@ test('office dispatch desk preserves schedule context and separates operational 
     await page
         .getByRole('button', { name: 'Clear filters', exact: true })
         .click();
-    await page
-        .getByRole('group', { name: 'Schedule display' })
-        .getByRole('button', { name: 'Calendar', exact: true })
-        .click();
-    const periods = page.getByRole('group', { name: 'Schedule period' });
+    // List, Day, Week and Month share one control in v2.
+    const periods = page.getByRole('group', { name: 'Schedule display' });
 
-    for (const period of ['week', 'month', 'day']) {
+    for (const period of ['Week', 'Month', 'Day', 'List']) {
         const button = periods.getByRole('button', {
             name: period,
             exact: true,

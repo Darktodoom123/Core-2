@@ -1998,7 +1998,7 @@ function CompactMapToolbar({
                     <Button
                         variant="secondary"
                         size="icon"
-                        className="h-10 w-10"
+                        className="h-11 w-11 md:h-10 md:w-10"
                         aria-label={
                             isFullscreen
                                 ? 'Exit fullscreen'
@@ -2082,7 +2082,7 @@ function CompactMapToolbar({
                             aria-pressed={mobileView === view}
                             onClick={() => onMobileViewChange(view)}
                             className={cn(
-                                'min-h-9 flex-1 rounded-md px-3 text-xs font-semibold capitalize transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
+                                'min-h-11 flex-1 rounded-md px-3 text-xs font-semibold capitalize transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none md:min-h-9',
                                 mobileView === view
                                     ? 'bg-surface text-ink shadow-sm'
                                     : 'text-ink-soft hover:text-ink',

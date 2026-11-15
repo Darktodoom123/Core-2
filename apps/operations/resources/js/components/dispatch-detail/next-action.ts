@@ -144,14 +144,21 @@ function fixFor(blocker: string, job: Job): FixLink | undefined {
     }
 
     const code = blocker.split(' ')[0];
+    const assignment = job.asset_assignments.find(
+        (candidate) => candidate.code === code,
+    );
 
-    if (!job.asset_assignments.some((assignment) => assignment.code === code)) {
+    if (!assignment) {
         return undefined;
     }
 
+    // Trucks and vehicles live on Fleet; cranes and equipment on their own page (BR-AST-001).
+    const kind = assignment.kind ?? assignment.type;
+    const fleet = kind === 'truck' || kind === 'vehicle';
+
     return {
-        label: `Open ${code} in Fleet & Equipment`,
-        href: `/?view=assets&asset_search=${encodeURIComponent(code)}`,
+        label: `Open ${code} in ${fleet ? 'Fleet' : 'Cranes & equipment'}`,
+        href: `/?view=assets&asset_scope=${fleet ? 'fleet' : 'equipment'}&asset_search=${encodeURIComponent(code)}`,
     };
 }
 

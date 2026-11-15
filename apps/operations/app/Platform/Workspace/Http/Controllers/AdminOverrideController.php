@@ -14,6 +14,7 @@ use App\Platform\Notifications\Models\Notification;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -99,7 +100,7 @@ final class AdminOverrideController extends Controller
         ]);
     }
 
-    public function safetyLockdownAsset(Request $request, OperationalAsset $asset, RecordAuditEvent $audit): JsonResponse
+    public function safetyLockdownAsset(Request $request, OperationalAsset $asset, RecordAuditEvent $audit): JsonResponse|RedirectResponse
     {
         $actor = $request->user();
         abort_unless(
@@ -142,8 +143,18 @@ final class AdminOverrideController extends Controller
             );
         });
 
+        $message = "Asset {$asset->code} placed on Emergency Safety Lockdown. Assignment eligibility revoked.";
+
+        // The Fleet workspace submits this through an Inertia form, which needs a redirect, not JSON.
+        if ($request->header('X-Inertia')) {
+            return back()->with('flash', [
+                'tone' => 'success',
+                'message' => $message,
+            ]);
+        }
+
         return response()->json([
-            'message' => "Asset {$asset->code} placed on Emergency Safety Lockdown. Assignment eligibility revoked.",
+            'message' => $message,
             'asset' => $asset->refresh(),
         ]);
     }

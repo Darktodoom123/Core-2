@@ -286,6 +286,25 @@ it('keeps blocking activation while assigned equipment has maintenance due befor
         ->and($job->refresh()->status)->toBe(DispatchStatus::Draft);
 });
 
+it('shows a missing workshop inspection as an activation blocker before the manager clicks activate', function () {
+    $manager = activationUser(RoleName::OperationsManager, 'Readiness Manager');
+    $job = activationJob($manager, 'CON-6180');
+    $resources = assignActivationResources($job, $manager, '6180');
+    $resources['asset']->inspections()->delete();
+
+    $this->actingAs($manager)
+        ->get("/operations/dispatch-jobs/{$job->id}")
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('activation.ready', false)
+            ->where('activation.blockers.0', fn (string $blocker) => str_contains($blocker, 'TR-6180')
+                && str_contains($blocker, 'workshop inspection')));
+
+    $this->actingAs($manager)
+        ->from("/operations/dispatch-jobs/{$job->id}")
+        ->post("/operations/dispatch-jobs/{$job->id}/activate", ['version' => 1])
+        ->assertSessionHasErrors('assets');
+});
+
 it('forbids activation without dispatch permissions while auditing the attempt', function () {
     $manager = activationUser(RoleName::OperationsManager, 'Authorized Manager');
     // A web user with no dispatch permissions; operators never reach these routes.

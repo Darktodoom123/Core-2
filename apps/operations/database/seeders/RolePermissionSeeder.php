@@ -67,7 +67,7 @@ final class RolePermissionSeeder extends Seeder
             ]),
             RoleName::CraneOperator->value => self::values([
                 PermissionName::DispatchViewAssigned, PermissionName::DispatchRespondOwn, PermissionName::DispatchUpdateOwnStatus, PermissionName::RentalOperate,
-                PermissionName::AssignmentsViewOwn, PermissionName::FleetViewAssigned, PermissionName::EquipmentViewAssigned, PermissionName::EquipmentUpdateStatus,
+                PermissionName::AssignmentsViewOwn, PermissionName::FleetViewAssigned, PermissionName::EquipmentViewAssigned,
                 PermissionName::FuelViewOwn, PermissionName::FuelRequest, PermissionName::FuelRecord,
                 PermissionName::TrackingShareOwn, PermissionName::ReportsViewOwn,
                 PermissionName::SosTrigger,

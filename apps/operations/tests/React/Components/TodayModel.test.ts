@@ -1,0 +1,372 @@
+import { describe, expect, it } from 'vitest';
+import { agendaRows } from '@/components/dashboards/today/today-agenda';
+import {
+    buildAdminDoNow,
+    buildManagerDoNow,
+    dayHint,
+} from '@/components/dashboards/today/today-model';
+import type {
+    AssetViewModel,
+    DispatchJobViewModel,
+    FuelRequestViewModel,
+    GptRecommendationViewModel,
+    SosIncidentViewModel,
+    WorkspaceCapabilities,
+} from '@/types/workspace';
+
+// 13 Nov 2026, 14:00 local time.
+const now = new Date(2026, 10, 13, 14, 0).getTime();
+const at = (day: number, hours: number) =>
+    new Date(2026, 10, day, hours, 0).toISOString();
+
+const capabilities = {
+    forward_fuel: true,
+    approve_fuel: true,
+    verify_fuel: false,
+} as WorkspaceCapabilities;
+
+function job(
+    id: number,
+    overrides: Partial<DispatchJobViewModel> = {},
+): DispatchJobViewModel {
+    return {
+        id,
+        reference: `DSP-${id}`,
+        title: `Lift ${id}`,
+        client: 'Arcwell',
+        site: 'Pier 4',
+        status: { value: 'scheduled', label: 'Scheduled' },
+        priority: { value: 'routine', label: 'Routine' },
+        scheduled_start: at(13, 15),
+        scheduled_end: at(13, 18),
+        personnel_assignments: [
+            {
+                user_id: 7,
+                name: 'Alex Reyes',
+                response_status: { value: 'accepted', label: 'Accepted' },
+            },
+        ],
+        asset_assignments: [
+            { id: 1, operational_asset_id: 5, code: 'CRN-1', name: 'Crane' },
+        ],
+        ...overrides,
+    } as unknown as DispatchJobViewModel;
+}
+
+function asset(overrides: Partial<AssetViewModel> = {}): AssetViewModel {
+    return {
+        id: 5,
+        code: 'CRN-1',
+        name: 'Crane',
+        kind: 'crane',
+        status: { value: 'available', label: 'Available' },
+        blocking_work_orders_count: 0,
+        maintenance_work_orders: [],
+        hos: null,
+        ...overrides,
+    } as unknown as AssetViewModel;
+}
+
+const sos = {
+    id: 'sos-1',
+    category: { value: 'site_accident', label: 'Site accident' },
+    status: { value: 'active', label: 'Active' },
+    worker: { id: 7, name: 'Alex Reyes', phone: null },
+    received_at: at(13, 13),
+    acknowledged_by: null,
+    dispatch: { id: 1, reference: 'DSP-1', title: 'Lift', site: 'Pier 4' },
+    asset: null,
+    location: null,
+    can_acknowledge: true,
+} as unknown as SosIncidentViewModel;
+
+const fuel = {
+    id: 20,
+    reference: 'FR-20',
+    status: { value: 'submitted', label: 'Submitted' },
+    quantity_litres: '150',
+    fuel_type: 'diesel',
+    requester: { id: 3, name: 'Field Operator' },
+    asset: { id: 5, code: 'CRN-1', name: 'Crane' },
+    submitted_at: at(13, 12),
+    logs: [
+        {
+            id: 1,
+            is_anomaly: true,
+            anomaly_reason: 'Burn rate above baseline',
+            recorded_at: at(12, 10),
+        },
+    ],
+} as unknown as FuelRequestViewModel;
+
+const ai = {
+    id: 9,
+    subject_type: 'dispatch_job',
+    subject_id: 2,
+    status: 'pending_review',
+    is_expired: false,
+    is_stale: false,
+    response_summary: 'Use CRN-2 and Alex Reyes',
+    prompt_summary: null,
+    requested_by: { id: 4, name: 'Mia Cruz' },
+    generated_at: at(13, 13),
+} as unknown as GptRecommendationViewModel;
+
+function input(overrides: Partial<Parameters<typeof buildManagerDoNow>[0]>) {
+    return {
+        activeSosIncidents: [],
+        assets: [],
+        approvals: [],
+        fuelRequests: [],
+        capabilities,
+        todayJobs: [],
+        gptRecommendations: [],
+        canDecideAi: true,
+        availableSections: ['overview', 'dispatch', 'assets', 'fuel'] as const,
+        ...overrides,
+    } as Parameters<typeof buildManagerDoNow>[0];
+}
+
+describe('manager Do now', () => {
+    it('ranks SOS, readiness, conflicts, decisions, hours, then anomalies', () => {
+        const overlapA = job(3, {
+            personnel_assignments: [
+                {
+                    user_id: 8,
+                    name: 'Ben Cruz',
+                    response_status: { value: 'accepted', label: 'Accepted' },
+                },
+            ] as DispatchJobViewModel['personnel_assignments'],
+            asset_assignments: [
+                { id: 3, operational_asset_id: 7, code: 'CRN-7', name: 'C7' },
+            ] as DispatchJobViewModel['asset_assignments'],
+        });
+        const overlapB = job(4, {
+            personnel_assignments: [
+                {
+                    user_id: 8,
+                    name: 'Ben Cruz',
+                    response_status: { value: 'accepted', label: 'Accepted' },
+                },
+            ] as DispatchJobViewModel['personnel_assignments'],
+            asset_assignments: [
+                { id: 2, operational_asset_id: 6, code: 'CRN-2', name: 'C2' },
+            ] as DispatchJobViewModel['asset_assignments'],
+        });
+        const items = buildManagerDoNow(
+            input({
+                activeSosIncidents: [sos],
+                fuelRequests: [fuel],
+                gptRecommendations: [ai],
+                todayJobs: [
+                    job(2, { personnel_assignments: [] }),
+                    overlapA,
+                    overlapB,
+                ],
+                assets: [
+                    asset({
+                        id: 9,
+                        code: 'CRN-9',
+                        active_operator: { id: 8, name: 'Ben Cruz' },
+                        hos: {
+                            dole_warning: true,
+                            fatigue_status: 'warning',
+                            hours_elapsed: 9.2,
+                            duty_status_label: 'Operating',
+                        },
+                    } as unknown as Partial<AssetViewModel>),
+                ],
+            }),
+            now,
+        );
+
+        expect(items.map((item) => item.icon)).toEqual([
+            'sos',
+            'readiness',
+            'conflict',
+            'fuel',
+            'ai',
+            'hours',
+            'anomaly',
+        ]);
+        expect(items[1].title).toBe('DSP-2 needs crew');
+        expect(items[1].when).toMatch(/^starts /);
+        expect(items[2].facts).toContain('Ben Cruz');
+        expect(items[5].title).toBe('Ben Cruz is past the 9 h warning');
+        expect(items[5].action).toMatchObject({
+            kind: 'section',
+            section: 'assets',
+            params: { asset_scope: 'equipment', asset_search: 'CRN-9' },
+        });
+    });
+
+    it('shows a schedule overlap once, not once per dispatch', () => {
+        const shared = {
+            personnel_assignments: [
+                {
+                    user_id: 8,
+                    name: 'Ben Cruz',
+                    response_status: { value: 'accepted', label: 'Accepted' },
+                },
+            ] as DispatchJobViewModel['personnel_assignments'],
+        };
+        const conflicts = buildManagerDoNow(
+            input({ todayJobs: [job(3, shared), job(4, shared)] }),
+            now,
+        ).filter((item) => item.icon === 'conflict');
+
+        expect(conflicts).toHaveLength(2);
+        expect(new Set(conflicts.map((item) => item.facts)).size).toBe(2);
+    });
+
+    it('leaves out AI suggestions the user cannot decide, or that are stale', () => {
+        expect(
+            buildManagerDoNow(
+                input({ gptRecommendations: [ai], canDecideAi: false }),
+                now,
+            ),
+        ).toEqual([]);
+        expect(
+            buildManagerDoNow(
+                input({
+                    gptRecommendations: [{ ...ai, is_stale: true }],
+                }),
+                now,
+            ),
+        ).toEqual([]);
+    });
+
+    it('names a dispatch that already started yesterday as started', () => {
+        const [item] = buildManagerDoNow(
+            input({
+                todayJobs: [
+                    job(5, {
+                        asset_assignments: [],
+                        scheduled_start: at(12, 23),
+                        scheduled_end: at(13, 7),
+                    }),
+                ],
+            }),
+            now,
+        );
+
+        expect(item.title).toBe('DSP-5 needs equipment');
+        expect(item.when).toMatch(/^started yesterday /);
+    });
+
+    it('offers no section action the user cannot open', () => {
+        const [item] = buildManagerDoNow(
+            input({
+                fuelRequests: [{ ...fuel, logs: [] }],
+                availableSections: ['overview'],
+            }),
+            now,
+        );
+
+        expect(item.icon).toBe('fuel');
+        expect(item.action).toBeNull();
+    });
+});
+
+describe('crew who rejected an assignment', () => {
+    it('is a readiness item with a Reassign action', () => {
+        const [item] = buildManagerDoNow(
+            input({
+                todayJobs: [
+                    job(6, {
+                        personnel_assignments: [
+                            {
+                                id: 61,
+                                user_id: 9,
+                                name: 'Cara Diaz',
+                                response_status: {
+                                    value: 'rejected',
+                                    label: 'Rejected',
+                                },
+                            },
+                        ] as unknown as DispatchJobViewModel['personnel_assignments'],
+                    }),
+                ],
+            }),
+            now,
+        );
+
+        expect(item).toMatchObject({
+            icon: 'readiness',
+            facts: 'Cara Diaz rejected the assignment on DSP-6.',
+            action: { kind: 'link', label: 'Reassign' },
+        });
+    });
+});
+
+describe('admin Do now', () => {
+    it('puts SOS first, view only, then the flagged items', () => {
+        const items = buildAdminDoNow(
+            [
+                {
+                    id: 'credentials-missing',
+                    tone: 'warning',
+                    title: '2 operators without credentials',
+                    detail: 'Arlene, Jose',
+                    action: {
+                        label: 'Add credentials',
+                        section: 'users',
+                        tab: 'credentials',
+                    },
+                },
+            ],
+            [{ ...sos, can_acknowledge: false }],
+            now,
+        );
+
+        expect(items.map((item) => item.icon)).toEqual(['sos', 'access']);
+        expect(items[0].action).toMatchObject({
+            kind: 'sos',
+            label: 'View incident',
+        });
+        expect(items[1].action).toEqual({
+            kind: 'section',
+            label: 'Add credentials',
+            section: 'users',
+            params: { tab: 'credentials' },
+        });
+    });
+});
+
+describe('dayHint', () => {
+    it('words dates around today', () => {
+        expect(dayHint(new Date(2026, 10, 13, 8), now)).toBe('');
+        expect(dayHint(new Date(2026, 10, 12, 23), now)).toBe('Yesterday ');
+        expect(dayHint(new Date(2026, 10, 14, 1), now)).toBe('Tomorrow ');
+        expect(dayHint(new Date(2026, 10, 20, 1), now)).not.toBe('');
+    });
+});
+
+describe('agenda rows', () => {
+    it('orders by start and puts now before the first later start', () => {
+        const { rows, nowIndex } = agendaRows(
+            [
+                job(1, {
+                    scheduled_start: at(13, 16),
+                    scheduled_end: at(13, 18),
+                }),
+                job(2, {
+                    scheduled_start: at(12, 23),
+                    scheduled_end: at(13, 7),
+                }),
+                job(3, {
+                    scheduled_start: at(13, 9),
+                    scheduled_end: at(13, 15),
+                }),
+            ],
+            now,
+        );
+
+        expect(rows.map((row) => row.job.reference)).toEqual([
+            'DSP-2',
+            'DSP-3',
+            'DSP-1',
+        ]);
+        expect(nowIndex).toBe(2);
+    });
+});

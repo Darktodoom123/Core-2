@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import {
     AlertTriangle,
+    Ban,
     CalendarDays,
     CheckCircle2,
     FileText,
@@ -8,6 +9,7 @@ import {
     Truck,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import type { ReadinessCheck } from '@/components/dispatch-detail/next-action';
 import { Button, EmptyState, Skeleton } from '@/components/ui';
 import {
     Table,
@@ -21,7 +23,12 @@ import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-ba
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
 import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
-import { deskNextStep, formatDeskTime } from './dispatch-desk-helpers';
+import {
+    deskNextStep,
+    deskReadiness,
+    formatDeskTime,
+    jobGroup,
+} from './dispatch-desk-helpers';
 import type { DeskNextStep } from './dispatch-desk-helpers';
 
 function crewLabel(job: DispatchJobViewModel): string | null {
@@ -73,6 +80,85 @@ function NextStepText({ step }: { step: DeskNextStep }) {
     );
 }
 
+const CHIP_STYLE: Record<ReadinessCheck['state'], string> = {
+    done: 'border-success/30 bg-success-soft text-success-strong',
+    missing:
+        'border-warning/40 bg-warning-soft text-warning-strong dark:text-warning-on-dark',
+    blocked: 'border-danger/30 bg-danger-soft text-danger-strong',
+    selected: 'border-line bg-surface-subtle text-ink-soft',
+};
+
+const CHIP_WORD: Record<ReadinessCheck['state'], string> = {
+    done: 'ready',
+    missing: 'missing',
+    blocked: 'blocked',
+    selected: 'picked, not saved',
+};
+
+/**
+ * Readiness as small chips beside the status, never as a status of its own
+ * (Design.md, "Status and readiness are separate"). "Before activation" only
+ * appears when something recorded blocks it; the job page's check decides.
+ */
+export function ReadinessChips({ checks }: { checks: ReadinessCheck[] }) {
+    const shown = checks.filter(
+        (check) => check.id !== 'before' || check.state === 'blocked',
+    );
+
+    return (
+        <ul className="flex flex-wrap gap-1" aria-label="Readiness">
+            {shown.map((check) => {
+                const Icon =
+                    check.state === 'done'
+                        ? CheckCircle2
+                        : check.state === 'blocked'
+                          ? Ban
+                          : AlertTriangle;
+
+                return (
+                    <li
+                        key={check.id}
+                        title={check.detail}
+                        className={cn(
+                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap',
+                            CHIP_STYLE[check.state],
+                        )}
+                    >
+                        <Icon className="size-3" aria-hidden="true" />
+                        {check.id === 'before'
+                            ? 'Activation blocked'
+                            : `${check.title} ${CHIP_WORD[check.state]}`}
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
+/**
+ * Readiness chips for a job still being prepared, plus the next step when it
+ * comes from a recorded issue (an approval, an overlap, declined crew) that
+ * the chips alone do not name.
+ */
+function PreparationReadiness({
+    job,
+    conflicts,
+}: {
+    job: DispatchJobViewModel;
+    conflicts: DerivedConflict[];
+}) {
+    const step = deskNextStep(job, conflicts);
+    const fromIssue =
+        step.tone === 'attention' && !step.label.startsWith('Needs');
+
+    return (
+        <div className="space-y-1">
+            <ReadinessChips checks={deskReadiness(job, conflicts)} />
+            {fromIssue && <NextStepText step={step} />}
+        </div>
+    );
+}
+
 export interface DeskJobTableProps {
     jobs: DispatchJobViewModel[];
     conflicts: DerivedConflict[];
@@ -86,8 +172,9 @@ export interface DeskJobTableProps {
 }
 
 /**
- * The dispatch list: time, dispatch, crew and next step, plus status while no
- * dispatch is open beside it. Below 760px each row stacks with its labels.
+ * The dispatch list: time, dispatch with its status, crew, and readiness
+ * chips (or the next step once work is underway). Below 760px each row
+ * stacks with its labels.
  */
 export function DeskJobTable({
     jobs,
@@ -98,8 +185,6 @@ export function DeskJobTable({
     empty,
     onSelectJob,
 }: DeskJobTableProps) {
-    const showStatus = selectedJobId === null;
-
     return (
         <section className="min-w-0 bg-surface" aria-label="Dispatch list">
             {refreshing && jobs.length === 0 ? (
@@ -114,13 +199,12 @@ export function DeskJobTable({
                 >
                     <TableHeader>
                         <TableRow hoverable={false}>
-                            <TableHead className="w-28 pl-4 sm:pl-5 lg:pl-7">
+                            <TableHead className="w-32 pl-4 sm:pl-5 lg:pl-7">
                                 Time
                             </TableHead>
                             <TableHead>Dispatch</TableHead>
                             <TableHead>Crew</TableHead>
-                            <TableHead>Next step</TableHead>
-                            {showStatus && <TableHead>Status</TableHead>}
+                            <TableHead>Readiness</TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -132,12 +216,16 @@ export function DeskJobTable({
                                 <TableRow
                                     key={job.id}
                                     selected={selected}
-                                    className="cursor-pointer align-top"
+                                    className={cn(
+                                        'cursor-pointer align-top',
+                                        selected &&
+                                            'shadow-[inset_3px_0_0_var(--color-brand)]',
+                                    )}
                                     onClick={() => onSelectJob(job.id)}
                                 >
                                     <TableCell
                                         label="Time"
-                                        className="pl-4 text-xs whitespace-nowrap text-ink-soft tabular-nums sm:pl-5 lg:pl-7"
+                                        className="w-32 pl-4 text-xs text-ink-soft tabular-nums sm:pl-5 lg:pl-7"
                                     >
                                         {formatDeskTime(job, dateKey)}
                                     </TableCell>
@@ -161,6 +249,9 @@ export function DeskJobTable({
                                                 <span className="font-mono font-medium tracking-tight">
                                                     {job.reference}
                                                 </span>
+                                                <CanonicalStatusBadge
+                                                    status={job.status}
+                                                />
                                                 {job.priority.value !==
                                                     'routine' && (
                                                     <span
@@ -197,10 +288,20 @@ export function DeskJobTable({
                                     >
                                         {crew ?? 'None yet'}
                                     </TableCell>
-                                    <TableCell label="Next step">
-                                        <NextStepText
-                                            step={deskNextStep(job, conflicts)}
-                                        />
+                                    <TableCell label="Readiness">
+                                        {jobGroup(job) === 'preparation' ? (
+                                            <PreparationReadiness
+                                                job={job}
+                                                conflicts={conflicts}
+                                            />
+                                        ) : (
+                                            <NextStepText
+                                                step={deskNextStep(
+                                                    job,
+                                                    conflicts,
+                                                )}
+                                            />
+                                        )}
                                         {job.latest_delay && (
                                             <Link
                                                 href={`/operations/dispatch-jobs/${job.id}#reported-delays`}
@@ -219,13 +320,6 @@ export function DeskJobTable({
                                             </Link>
                                         )}
                                     </TableCell>
-                                    {showStatus && (
-                                        <TableCell label="Status">
-                                            <CanonicalStatusBadge
-                                                status={job.status}
-                                            />
-                                        </TableCell>
-                                    )}
                                 </TableRow>
                             );
                         })}

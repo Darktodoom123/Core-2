@@ -164,12 +164,6 @@ export function FuelSurface({
 
     return (
         <div>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3 sm:px-5 lg:px-7">
-                <h1 className="text-lg font-semibold tracking-[-0.01em] text-ink">
-                    Fuel Management
-                </h1>
-            </div>
-
             <nav
                 aria-label="Fuel views"
                 className="flex border-b border-line bg-surface px-4 sm:px-5 lg:px-7"
@@ -240,7 +234,7 @@ export function FuelSurface({
             <div
                 className={cn(
                     'grid min-w-0 items-start',
-                    selected && 'lg:grid-cols-[minmax(0,1fr)_24rem]',
+                    selected && 'lg:grid-cols-[minmax(0,1fr)_25rem]',
                 )}
             >
                 <section

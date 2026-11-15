@@ -41,7 +41,7 @@ use RuntimeException;
  *
  * Safe to re-run before each rehearsal: it cancels jobs still open for the demo operators,
  * ends their open shifts, and tops up the Core 1 queue. Outside local it runs only with
- * DEMO_SEED=true and a DEMO_OPERATOR_PASSWORD. See Docs/product/defense-presentation.md.
+ * DEMO_SEED=true and a DEMO_OPERATOR_PASSWORD.
  */
 final class DefensePresentationSeeder extends Seeder
 {
