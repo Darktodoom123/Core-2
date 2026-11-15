@@ -105,6 +105,13 @@ Code: `app/Modules/HoursOfService/`.
   within 180 seconds; a capture more than 300 seconds in the future is
   rejected. Event coordinates are kept 30 days.
   `config/hours_of_service.php`
+- **BR-HOS-006** · Implemented — Starting a shift, changing duty status or
+  certifying a shift against a job or unit requires the Operator to be
+  assigned to it (a declined assignment does not count) or to hold an open
+  unit link for it. An assignment counts from up to 180 minutes before it
+  becomes active, so the drive to site can be logged before the scheduled
+  start. `AssertShiftAssignment`, `shift_early_start_minutes` in
+  `config/hours_of_service.php`
 - **FR-HOS-002** · Implemented — Standby time may be marked as demurrage
   billable, and the clock shows when demurrage is accruing.
 - **FR-HOS-003** · Implemented — A shift can be certified by the Operator, and

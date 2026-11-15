@@ -30,6 +30,19 @@ return [
     */
     'equipment_usage_policies' => [],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Early shift start
+    |--------------------------------------------------------------------------
+    |
+    | Crew assignments become active at the job's scheduled start, but
+    | operators drive to site before then. A shift may start, and duty status
+    | may be logged, against an assignment that becomes active within this
+    | many minutes. Set to 0 to require the assignment to be active already.
+    |
+    */
+    'shift_early_start_minutes' => (int) env('HOS_SHIFT_EARLY_START_MINUTES', 180),
+
     // Matches the existing tracking precision-retention requirement.
     'location_retention_days' => 30,
 ];

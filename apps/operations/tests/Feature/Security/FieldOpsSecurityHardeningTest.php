@@ -31,6 +31,7 @@ use App\Platform\Reporting\Support\CsvFormulaGuard;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Models\UnitLink;
+use Carbon\CarbonInterface;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -234,6 +235,56 @@ it('allows HoS shift start when operator holds an open UnitLink for the asset', 
         'operational_asset_id' => $crane->id,
         'dispatch_job_id' => $job->id,
     ])->assertCreated();
+});
+
+function secScheduledAssignment(User $operator, User $manager, OperationalAsset $crane, DispatchJob $job, CarbonInterface $activeFrom): void
+{
+    DispatchPersonnelAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'user_id' => $operator->id,
+        'assignment_type' => 'crane_operator',
+        'assigned_by' => $manager->id,
+        'response_status' => AssignmentResponse::Accepted,
+        'active_from' => $activeFrom,
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'operational_asset_id' => $crane->id,
+        'assignment_type' => 'crane',
+        'assigned_by' => $manager->id,
+        'active_from' => $activeFrom,
+    ]);
+}
+
+it('lets an operator start a shift within the early-start window before the scheduled start', function (): void {
+    config(['hours_of_service.shift_early_start_minutes' => 180]);
+    $operator = secUser(RoleName::CraneOperator, 'Early Op');
+    $manager = secUser(RoleName::OperationsManager, 'Manager');
+    $crane = secAsset('HOS-EARLY-1');
+    $job = secJob($manager, 'DSP-HOS-EARLY', DispatchStatus::Accepted);
+    secScheduledAssignment($operator, $manager, $crane, $job, now()->addMinutes(45));
+
+    secPost($operator, '/api/v1/hos/shifts/start', [
+        'operational_asset_id' => $crane->id,
+        'dispatch_job_id' => $job->id,
+    ])->assertCreated();
+});
+
+it('rejects a shift start earlier than the early-start window before the scheduled start', function (): void {
+    config(['hours_of_service.shift_early_start_minutes' => 180]);
+    $operator = secUser(RoleName::CraneOperator, 'Too Early Op');
+    $manager = secUser(RoleName::OperationsManager, 'Manager');
+    $crane = secAsset('HOS-EARLY-2');
+    $job = secJob($manager, 'DSP-HOS-TOO-EARLY', DispatchStatus::Accepted);
+    secScheduledAssignment($operator, $manager, $crane, $job, now()->addMinutes(181));
+
+    secPost($operator, '/api/v1/hos/shifts/start', [
+        'dispatch_job_id' => $job->id,
+    ])->assertUnprocessable()->assertJsonValidationErrors(['dispatch_job_id']);
+
+    secPost($operator, '/api/v1/hos/shifts/start', [
+        'operational_asset_id' => $crane->id,
+    ])->assertUnprocessable()->assertJsonValidationErrors(['operational_asset_id']);
 });
 
 it('enforces positive permission scoping on DispatchJobV2Controller index and show/readiness', function (): void {

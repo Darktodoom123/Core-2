@@ -60,8 +60,7 @@ final class AssertShiftAssignment
             ->when($dispatchJobId !== null, fn (Builder $query) => $query->where('dispatch_job_id', $dispatchJobId))
             ->select('dispatch_job_id');
 
-        return DispatchAssetAssignment::query()
-            ->active()
+        return self::startsWithinEarlyWindow(DispatchAssetAssignment::query()->open())
             ->where('operational_asset_id', $operationalAssetId)
             ->whereIn('dispatch_job_id', $assignedJobIds)
             ->exists();
@@ -70,12 +69,29 @@ final class AssertShiftAssignment
     /** @return Builder<DispatchPersonnelAssignment> */
     private static function activePersonnelAssignmentsQuery(User $user): Builder
     {
-        return DispatchPersonnelAssignment::query()
-            ->active()
+        return self::startsWithinEarlyWindow(DispatchPersonnelAssignment::query()->open())
             ->where('user_id', $user->id)
             ->where(function (Builder $query): void {
                 $query->whereNull('response_status')
                     ->orWhere('response_status', '!=', AssignmentResponse::Rejected->value);
             });
+    }
+
+    /**
+     * Accept assignments that are already active or become active within the
+     * configured early-start window, so operators can log the drive to site.
+     *
+     * @template TModel of DispatchPersonnelAssignment|DispatchAssetAssignment
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    private static function startsWithinEarlyWindow(Builder $query): Builder
+    {
+        $earliestActiveFrom = now()->addMinutes(max(0, (int) config('hours_of_service.shift_early_start_minutes', 0)));
+
+        return $query->where(function (Builder $query) use ($earliestActiveFrom): void {
+            $query->whereNull('active_from')->orWhere('active_from', '<=', $earliestActiveFrom);
+        });
     }
 }
