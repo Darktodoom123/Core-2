@@ -50,8 +50,9 @@ the **shared asset rules** that also apply to cranes and equipment
   `next_due_at` of the most recent work order that sets one. Due before the
   job ends: warning while planning, blocker at activation, until maintenance
   is recorded with a later due date.
-- **FR-AST-005** · Implemented — A System Administrator may lock down a
-  compromised asset immediately (break-glass); the action is audited.
+- **FR-AST-005** · Implemented — A System Administrator or an Operations
+  Manager (or anyone holding `system.configure`) may lock down a compromised
+  asset immediately (break-glass) with a reason; the action is audited.
   `AdminOverrideController`
 
 ## 3.2 Permits
@@ -107,9 +108,11 @@ DVIR is a feature of Fleet; it also covers cranes. Code: `app/Modules/Dvir/`.
   `driver_side`, `passenger_side`, `cab` or `defect`; each photo is at most
   15 MiB. Photos are uploaded before the database transaction and deleted
   again if the transaction fails.
-- **FR-DVR-002** · Partial — The phone guides a 4-angle walkaround (`front`,
-  `back`, `driver_side`, `passenger_side`) with photos of defects. *Gap:* the
-  server accepts a DVIR without those photos.
+- **FR-DVR-002** · Implemented — The phone guides a 4-angle walkaround
+  (`front`, `back`, `driver_side`, `passenger_side`) and defect close-ups.
+  The walkaround photos are optional on pre- and post-trip (decided
+  2026-10-23); whatever is taken is sent with the inspection, and neither the
+  phone nor the server requires them.
 - **FR-DVR-003** · Implemented — Office users see each asset's DVIR history,
   filterable by all, needs attention, pre-trip and post-trip, with photos.
 - **FR-DVR-004** · Planned — Post-trip DVIR required on completion, and the

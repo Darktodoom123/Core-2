@@ -4,9 +4,6 @@
 **Planning rule:** Use outcome gates instead of calendar promises until team
 capacity and rollout dates are known.
 
-The historical session-level execution sequence for earlier roadmap work is
-preserved in the [Capstone Completion Plan (Historical Archive)](../archive/CAPSTONE_COMPLETION_PLAN.md).
-
 **Current implementation note:** Sessions 1 and 2 are complete for the accepted
 Android-phone scope. Secure logout retains a failed revocation only in a
 SecureStore revocation-only slot, clears local identity state, blocks new
@@ -86,13 +83,13 @@ and [SRS overview](../srs/overview.md).
   distinct semantic orange/amber palette, with explicit text and icons.
 - Adopt Inertia redirects, validation error bags, and typed flash for browser
   writes; reserve versioned JSON for mobile.
-- Adopt a managed single-region Laravel web/worker and Supabase PostgreSQL
+- Adopt a managed single-region Laravel web/worker and PostgreSQL (HostForge)
   topology with private object storage.
 - Adopt responsive web and the focused mandatory React Native field application
   as parallel capstone workstreams.
 - Record the accepted uptime, RPO/RTO, location retention/freshness, offline
   duration/conflict policy, attachment limits, and GPT cost/latency limits in
-  [phase-0-baseline.md](../archive/phase-0-baseline.md).
+  [srs/non-functional.md](../srs/non-functional.md).
 
 ### Exit gate
 

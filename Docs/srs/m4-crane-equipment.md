@@ -26,15 +26,17 @@ specific to cranes and equipment.
   open crane and equipment assets (`/operations/equipment/assets`) with
   their status and details.
   `AssetCatalogController`
-- **FR-CEQ-002** · Implemented — An Operator may update the status of an
-  assigned equipment asset (`equipment.update_status`), subject to the
-  status guard and an audited reason (BR-AST-002).
+- **FR-CEQ-002** · Retired 2026-11-03 — Operators no longer change an
+  equipment asset's status. They report problems through the DVIR and the
+  Report a defect action, which lock the asset out automatically
+  (BR-DVR-002); office users change status (BR-AST-002).
 
 ## 4.3 Lifting data
 
-- **FR-CEQ-010** · Partial — Dispatch lift data can record gross and net load,
-  rigging weight, hook block weight, working radius and load moment. *Gap:*
-  the system does not check these against a load chart or safe working load.
+- **FR-CEQ-010** · Retired 2026-11-02 — Dispatch lift data (gross and net
+  load, rigging weight, hook block weight, working radius, load moment) and
+  load-chart checks are out of scope. Lift engineering belongs to the site's
+  lift plan; Core-2 dispatches the crane, operator and permits.
 - **FR-CEQ-011** · Partial — A tower crane shift log model exists (pre-climb,
   harness, ladder, anemometer checks, operating hours, free slew).
   *Gap:* `RecordTowerCraneShiftLog` is not reachable from any route.

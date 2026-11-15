@@ -1,24 +1,14 @@
 # Core Transaction 2 — Database
 
-**Last updated:** 2026-09-25  
+**Last updated:** 2026-10-16  
 **Source of truth:** Laravel migrations and Eloquent models  
-**Production target:** Managed PostgreSQL 16 (or Supabase) databases (`core2_production` for Operations and `core2_tracking_production` for Tracking), accessed only by persistent Laravel web and worker services
+**Production target:** HostForge managed PostgreSQL 16 (`core2_production` for Operations and `core2_tracking_production` for Tracking), accessed only by persistent Laravel web and worker services. Supabase is no longer used.
 
 ## Security boundary
 
-Laravel is the application data boundary. PostgreSQL row-level security is enabled on server-owned tables and privileges are revoked from Supabase `anon` and `authenticated` roles. No RLS policies are created because browser Data API access is intentionally disabled; Laravel authentication, policies, permissions, scopes, validation, and transactions enforce access.
+Laravel is the only client of the database. Browsers and the mobile app never connect to PostgreSQL; they call Laravel, and Laravel authentication, policies, permissions, scopes, validation and transactions enforce access. No database account is issued to any client.
 
-Application compute and Supabase PostgreSQL are co-located in one region.
-Persistent Laravel web services and queue workers utilize Supabase's built-in
-**Supavisor Connection Pooler** in **Transaction Mode (port 6543)** to support
-high concurrency and prevent connection exhaustion. When connecting via the
-transaction pooler, `PDO::ATTR_EMULATE_PREPARES` is enabled (`DB_EMULATE_PREPARES=true`)
-to ensure statement execution compatibility across multiplexed pooler connections,
-and username routing follows the `postgres.<project-ref>` format.
-Artisan migrations, DDL schema updates, and administrative maintenance tasks
-utilize a direct/session connection (`pgsql_direct` on port 5432). The database
-queue is the initial queue topology. Hosting provider, final region, storage
-provider, and monitoring vendor remain undecided.
+Web services and queue workers connect directly to PostgreSQL on port 5432 over HostForge's internal network (see [deployment.md](./deployment.md)). There is no connection pooler, and migrations use the same `pgsql` connection. The database queue is the initial queue topology.
 
 ## Module ownership
 
@@ -40,7 +30,7 @@ owned by Core 1. See [SRS overview](../srs/overview.md) and
 1. **Dispatch Job and Scheduling (Real-Time Activation)** — clients, service requests, dispatch jobs, approval requests, and multi-phase project planning.
 2. **Assign Driver/Operator and Equipment** — personnel and asset assignment relations, and Hours of Service (HoS) compliance records.
 3. **Fleet Management** — fleet vehicle records, roadworthiness lifecycle, and Driver Vehicle Inspection Reports (DVIR).
-4. **Crane and Equipment Management** — crane and heavy equipment records, certifications, load charts, and safety inspections.
+4. **Crane and Equipment Management** — crane and heavy equipment records, permits and certifications (including load test certificates), inspections, and the tower crane shift log. Lift load data and load-chart or safe-working-load checks are out of scope ([FR-CEQ-010](../srs/m4-crane-equipment.md), retired).
 5. **Fuel Management** — fuel requests, verified fuel logs, burn rate baselines, and anomaly detection.
 
 ### Inbound Flow Entities
@@ -77,15 +67,21 @@ erDiagram
     DVIR_INSPECTIONS ||--o{ DVIR_INSPECTION_PHOTOS : documented_by
     USERS ||--o{ OPERATOR_SHIFTS : logs
     OPERATOR_SHIFTS ||--o{ OPERATOR_DUTY_LOGS : segments
-    PROJECT_PLANS ||--o{ PROJECT_PLAN_PHASES : divides
-    PROJECT_PLAN_PHASES ||--o{ PROJECT_PLAN_ALLOCATIONS : reserves
-    PROJECT_PLAN_PHASES ||--o{ PROJECT_PLAN_SHIFTS : rosters
-    PROJECT_PLAN_SHIFTS ||--o| DISPATCH_JOBS : links
+    DISPATCH_PROJECT_PLANS ||--o{ DISPATCH_PROJECT_PHASES : divides
+    DISPATCH_PROJECT_PHASES ||--o{ DISPATCH_PROJECT_ALLOCATIONS : reserves
+    DISPATCH_PROJECT_PHASES ||--o{ DISPATCH_PROJECT_SHIFTS : rosters
+    DISPATCH_PROJECT_SHIFTS ||--o| DISPATCH_JOBS : links
+    DISPATCH_JOBS ||--o{ DISPATCH_JOB_DELAYS : delayed_by
+    OPERATIONAL_ASSETS ||--o{ ASSET_DOCUMENTS : permits
+    OPERATIONAL_ASSETS ||--o{ TOWER_CRANE_SHIFT_LOGS : logged_in
     CLIENTS ||--o{ RENTAL_RESERVATIONS : rents
     RENTAL_RESERVATIONS ||--o{ RENTAL_RESERVATION_ITEMS : contains
     OPERATIONAL_ASSETS ||--o{ RENTAL_RESERVATION_ITEMS : reserved
     RENTAL_RESERVATIONS ||--o| RENTAL_CHECKOUTS : checked_out
     RENTAL_RESERVATIONS ||--o| RENTAL_RETURNS : returned
+    RENTAL_RESERVATIONS ||--o{ RENTAL_HANDOVER_EVIDENCES : evidenced_by
+    USERS ||--o{ USER_DEVICE_TOKENS : registers
+    USER_DEVICE_TOKENS ||--o{ PUSH_DELIVERIES : receives
 ```
 
 ## Table catalog
@@ -100,12 +96,14 @@ the username migration does not replace or rewrite it.
 - Spatie RBAC tables: roles, permissions, and role/user mappings for the **3 canonical system users** (`system_administrator`, `operations_manager`, `operator` / `crane_operator`).
 - `personnel_profiles`: employee number, availability, emergency contact, tracking operational employees who hold Core-2 accounts.
 - `personnel_credentials`: license, certification, or qualification validity and verification (e.g., TESDA Crane NC II, TESDA Rigging NC II, DOLE-BOSH).
-- Laravel tables: sessions, password resets, personal access tokens (issued via Sanctum for mobile field users), cache, jobs, and migrations.
+- `email_one_time_codes`: hashed email one-time codes per user and challenge, with purpose, attempt and resend counters, expiry and verification time.
+- `trusted_devices`: devices a user chose to trust after a code challenge; stores a hashed device key, label, platform, last use and expiry.
+- `user_device_tokens`: Expo push tokens per user and app installation (unique per user and installation), with active and revoked state.
+- `push_deliveries`: one row per push notification sent to a device token: event, deduplication key, provider status and error, and queued, sent, delivered and opened times.
+- Laravel tables: `sessions`, `password_reset_tokens`, `personal_access_tokens` (issued via Sanctum for mobile field users), `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, and `migrations`.
 
 The personal-access-token table is used by the versioned field API. Tokens are
-issued and revoked through Sanctum, and the Data API roles are denied access to
-both personal access tokens and command logs by the follow-up server-only
-migration.
+issued and revoked through Sanctum.
 
 ### Username migration and backfill
 
@@ -134,19 +132,25 @@ collision behavior.
 - `dispatch_personnel_assignments`: job/user, assignment type, pending/accepted/rejected response status, `responded_at` timestamp, optional `response_reason`, assign/reassign and approval metadata, active interval.
 - `dispatch_asset_assignments`: job/asset, assignment type, `site_latitude`, `site_longitude`, assign/approval metadata, active interval.
 - `approval_requests`: polymorphic subject, kind, requested changes, requester, pending/approved/rejected status, decider and reason.
+- `dispatch_job_delays`: a delay reported against a job, optionally tied to an execution attempt and asset: `context` (`transit` or `on_site`), reason code and label, estimated minutes, notes, job version at report time, reporter, `reported_at`, and a unique `command_id` for idempotent retries.
+- `geocoded_places`: cache of reverse-geocoded place names keyed by a rounded coordinate (`coordinate_key`), with provider and resolved or failed time. Used to show readable locations instead of raw coordinates.
 
 ### Dispatch Project Planning tables (`app/Modules/Dispatch/Planning`)
 
-- `project_plans`: unique reference, project title, client, site location, timeline bounds, baseline status (`draft`, or `approved` meaning confirmed by the manager; older `pending` and `rejected` rows read as not confirmed), version, creator, and confirmer (`approved_by`, `approved_at`). Shift `pending_roster` is no longer written; locked-shift crew changes apply at once.
-- `project_plan_phases`: parent project plan, phase name, start/end dates, required operators and drivers per shift.
-- `project_plan_allocations`: phase equipment reservations, asset ID, timeline window, allocation type, and maintenance collision protection.
-- `project_plan_shifts`: linked dispatch job, phase, shift date/times, confirmed crew roster, and 24-hour exception approval status.
+Resource coverage (project planning) is a feature of Module 1. Its tables carry the `dispatch_project_` prefix.
+
+- `dispatch_project_plans`: unique `source_reference`, name, client and site (plain text), status (`draft`, or `approved` meaning confirmed by the manager; older `pending` and `rejected` rows read as not confirmed), `version` and `approved_version`, creator, submitter, confirmer (`approved_by`, `approved_at`) and `decision_reason`.
+- `dispatch_project_phases`: parent plan (`project_plan_id`), name, kind, `starts_at`/`ends_at`, and a `coverage` JSON of the crew and equipment each shift needs.
+- `dispatch_project_allocations`: equipment reserved for a phase: phase, asset, kind, `starts_at`/`ends_at` window (indexed per asset for overlap checks) and notes.
+- `dispatch_project_shifts`: one row per dispatch job generated for a phase (unique `dispatch_job_id`), with `version`, `confirmed_plan_version`, requester and reason. `pending_roster` is no longer written (`2026_10_08_100000_clear_pending_shift_crew_changes`); locked-shift crew changes apply at once.
 
 ### Modules 3–4: Fleet and crane/equipment management
 
 - `operational_assets`: unique code/registration, kind/subtype, manufacturer/model, specifications, capacity, meter, location, lifecycle status, `baseline_burn_rate`, `burn_rate_unit`, soft delete.
 - `inspections`: asset, technician/operator, type, result, checklist, findings, completion time.
 - `maintenance_work_orders`: asset, technician/operator, status, defect, blocking flag, schedule/due dates, work, parts, release evidence and verifier.
+- `asset_documents`: permits and compliance documents for an asset: category (default `road_permits`), document type, title, number, issuing authority, issue and expiry dates, status, notes, creator and updater, soft delete. Expiry drives the permit checks in [Module 3 §3.2](../srs/m3-fleet.md).
+- `tower_crane_shift_logs`: one row per tower crane shift: job, asset, operator, shift date and type, pre-climb checks (harness, ladder), anemometer check, operating hours, lift count, free slew, notes. The table and the `RecordTowerCraneShiftLog` action exist, but no route writes to it ([FR-CEQ-011](../srs/m4-crane-equipment.md)).
 - `unit_links`: which operator (`user_id`) is physically bound to which unit (`operational_asset_id`) on which job (`dispatch_job_id`), from `linked_at` to `released_at`, with `release_reason` (`released`, `shift_ended`, `handover`, `safety_lockout`). Partial unique indexes allow one open link per unit and one per operator. Ending a shift, a DVIR safety lockout, or a claimed handover closes the link.
 
 ### Module 5: Fuel management and shared platform records
@@ -187,6 +191,17 @@ The following five tables are implemented operational mirrors for the partial ba
 - `rental_operator_assignments`: per-rental-item qualified operator, matched operator type, assigning actor, and half-open active interval bounded by the inclusive rental dates; unique item/operator assignment and operator-window index.
 - `rental_checkouts`: one row per reservation through a unique reservation key, actor/time, nullable legacy `condition_before` JSON, and notes.
 - `rental_returns`: one row per reservation through a unique reservation key, actor/time, nullable legacy `condition_after` JSON, and damage notes.
+- `rental_handover_evidences`: evidence captured at a rental handover: reservation, optional job, execution attempt and asset, submitter, `handover_type`, hour meter, fuel percent, condition assessment and notes, damage flag and notes, photos JSON, signature path, signee name and role, and `submitted_at`.
+
+### Unused safety governance tables
+
+`2026_08_29_170000_create_safety_governance_tables` created four tables. Three remain, and no model, action, route or screen uses them. Nothing writes to them; they are listed so the catalog is complete. The fourth, `critical_lift_plans`, was dropped by `2026_11_02_100000_drop_critical_lift_plans_table` when lift load data went out of scope ([FR-CEQ-010](../srs/m4-crane-equipment.md), retired).
+
+- `site_hazard_tickets`: ticket code, site, reporter, category, severity, description, location and coordinates, photo evidence, corrective action, status, work stoppage flag, and rectification by, at and notes.
+- `toolbox_meetings`: site, topic, conductor and role, attendee IDs and count, photo evidence, notes, safety officer sign-off, audit hash.
+- `work_stoppage_notices`: notice number, site, issuer (`issued_by`), DOLE regulation reference, reason, affected assets and area, active flag, and acknowledgement and lifting details.
+
+Whether to build on these tables or drop them is open ([open issues B14](../srs/open-issues.md)).
 
 ### Dispatch V2, reference sequence, and Emergency SOS tables
 
@@ -208,29 +223,14 @@ The Dispatch V2 persistence foundation and monotonic reference sequence generato
 - `sos_emergency_contacts`: prioritized hotline directory with salted SHA-256 phone hashes for fast lookup.
 - `sos_delivery_attempts`: multi-channel delivery tracking (push, SMS, webhook) with idempotency keys and retry counters.
 
-All 65 application and platform tables are subject to the server-only PostgreSQL hardening standard: PostgreSQL RLS is enabled, no Data API policies are created, and `anon`/`authenticated` receive no table or applicable sequence privileges. `FORCE ROW LEVEL SECURITY` is intentionally not used so the Laravel server-owned connection retains access.
+### Former Supabase hardening migrations
 
-The evidence query for a PostgreSQL target is:
+While the project targeted Supabase, migrations such as `2026_07_17_033615_secure_supabase_server_only_tables` and the later `harden_*` migrations enabled PostgreSQL row-level security on many tables and revoked privileges from Supabase's `anon` and `authenticated` roles, so that Supabase's public Data API could not reach them. They stay in the migration history and still run:
 
-```sql
-select c.relname, c.relrowsecurity, c.relforcerowsecurity
-from pg_class c join pg_namespace n on n.oid = c.relnamespace
-where n.nspname = 'public'
-order by c.relname;
+- On PostgreSQL without those roles, such as HostForge and local Docker, the revokes are skipped (the migrations check `pg_roles` first).
+- RLS is enabled with no policies but not forced, so the Laravel connection, which owns the tables, is unaffected.
 
-select schemaname, tablename, policyname
-from pg_policies
-where schemaname = 'public';
-
-select grantee, table_name, privilege_type
-from information_schema.role_table_grants
-where grantee in ('anon', 'authenticated')
-  and table_schema = 'public';
-```
-
-The local PostgreSQL security suite (`apps/operations/tests/PostgreSQL/`) is evidence for the migration behavior. An
-authorized post-DDL catalog query and Supabase Security Advisor run remain open
-for the remote target and are not claimed by this repository change.
+Newer tables were not added to these migrations. That no longer matters: with no Data API, Laravel's own checks are the access boundary ([NFR-SEC-004](../srs/non-functional.md)).
 
 ## Integrity and performance
 
@@ -272,8 +272,7 @@ ordered transitions, post-repair inspection, and assignment-scoped visibility.
 Migration note: `2026_08_09_130000_add_usernames_to_users_table` adds the
 username column, backfills existing users in deterministic bounded batches from
 email local-parts with collision suffixes, verifies completion, and then adds
-the required unique constraint. See
-[Username Login Migration](../archive/username-login-migration.md).
+the required unique constraint.
 
 - Complete exports, archived-record management, and routed UI for the report,
   attachment, notification, and GPT workflows.

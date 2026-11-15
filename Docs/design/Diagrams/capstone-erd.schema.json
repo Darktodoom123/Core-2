@@ -1,5 +1,5 @@
 {
-  "revision": "2026-09-17",
+  "revision": "2026-09-25",
   "scope": "Five operational modules: selected application fields and business relationships; repository schema, not a live database inspection.",
   "entities": [
     {
@@ -202,7 +202,10 @@
         "apps/operations/database/migrations/2026_07_17_033613_align_dispatch_assets_and_operations_tables.php",
         "apps/operations/database/migrations/2026_08_14_120000_add_source_to_dispatch_jobs.php",
         "apps/operations/database/migrations/2026_08_28_140000_add_site_coordinates_to_dispatch_jobs.php",
-        "apps/operations/database/migrations/2026_08_28_160000_add_planned_crane_slots_to_dispatch_jobs.php"
+        "apps/operations/database/migrations/2026_08_28_160000_add_planned_crane_slots_to_dispatch_jobs.php",
+        "apps/operations/database/migrations/2026_09_27_120000_add_finish_timestamps_to_dispatch_jobs.php",
+        "apps/operations/database/migrations/2026_09_27_130000_add_resource_requirements_to_dispatch_jobs.php",
+        "apps/operations/database/migrations/2026_09_28_110000_add_activation_timestamp_to_dispatch_jobs.php"
       ]
     },
     {
@@ -222,7 +225,7 @@
           "type": "foreignId",
           "nullable": false,
           "pk": false,
-          "uk": false,
+          "uk": true,
           "target": "dispatch_jobs",
           "source": "apps/operations/database/migrations/2026_07_17_033614_create_reports_attachments_and_notifications_tables.php"
         },
@@ -254,7 +257,8 @@
       "migration_sources": [
         "apps/operations/database/migrations/2026_07_17_033614_create_reports_attachments_and_notifications_tables.php",
         "apps/operations/database/migrations/2026_08_27_150000_add_telemetry_and_resubmission_to_job_reports.php",
-        "apps/operations/database/migrations/2026_09_06_120000_add_digital_signatures_to_job_reports_table.php"
+        "apps/operations/database/migrations/2026_09_06_120000_add_digital_signatures_to_job_reports_table.php",
+        "apps/operations/database/migrations/2026_10_10_100000_make_job_reports_one_record_per_job.php"
       ]
     },
     {
@@ -468,7 +472,9 @@
         }
       },
       "migration_sources": [
-        "apps/operations/database/migrations/2026_07_17_033612_create_clients_requests_and_personnel_tables.php"
+        "apps/operations/database/migrations/2026_07_17_033612_create_clients_requests_and_personnel_tables.php",
+        "apps/operations/database/migrations/2026_09_18_120000_add_fields_to_personnel_credentials_table.php",
+        "apps/operations/database/migrations/2026_10_07_100000_add_soft_deletes_to_compliance_records.php"
       ]
     },
     {
@@ -720,7 +726,8 @@
         }
       },
       "migration_sources": [
-        "apps/operations/database/migrations/2026_08_31_150000_create_hours_of_service_tables.php"
+        "apps/operations/database/migrations/2026_08_31_150000_create_hours_of_service_tables.php",
+        "apps/operations/database/migrations/2026_09_22_100000_extend_operator_duty_logs_with_event_snapshots.php"
       ]
     },
     {
@@ -974,66 +981,8 @@
       "migration_sources": [
         "apps/operations/database/migrations/2026_07_17_033610_create_maintenance_and_fuel_tables.php",
         "apps/operations/database/migrations/2026_07_17_033613_align_dispatch_assets_and_operations_tables.php",
-        "apps/operations/database/migrations/2026_08_24_120000_add_dispatch_read_model_indexes.php"
-      ]
-    },
-    {
-      "name": "critical_lift_plans",
-      "module": "4",
-      "service": "operations",
-      "fields": {
-        "id": {
-          "type": "id",
-          "nullable": false,
-          "pk": true,
-          "uk": false,
-          "target": null,
-          "source": "apps/operations/database/migrations/2026_08_29_170000_create_safety_governance_tables.php"
-        },
-        "dispatch_job_id": {
-          "type": "foreignId",
-          "nullable": true,
-          "pk": false,
-          "uk": false,
-          "target": "dispatch_jobs",
-          "source": "apps/operations/database/migrations/2026_08_29_170000_create_safety_governance_tables.php"
-        },
-        "operational_asset_id": {
-          "type": "foreignId",
-          "nullable": true,
-          "pk": false,
-          "uk": false,
-          "target": "operational_assets",
-          "source": "apps/operations/database/migrations/2026_08_29_170000_create_safety_governance_tables.php"
-        },
-        "crane_operator_id": {
-          "type": "foreignId",
-          "nullable": true,
-          "pk": false,
-          "uk": false,
-          "target": "users",
-          "source": "apps/operations/database/migrations/2026_08_29_170000_create_safety_governance_tables.php"
-        },
-        "lift_reference": {
-          "type": "string",
-          "nullable": false,
-          "pk": false,
-          "uk": true,
-          "target": null,
-          "source": "apps/operations/database/migrations/2026_08_29_170000_create_safety_governance_tables.php"
-        },
-        "status": {
-          "type": "string",
-          "nullable": false,
-          "pk": false,
-          "uk": false,
-          "target": null,
-          "source": "apps/operations/database/migrations/2026_08_29_170000_create_safety_governance_tables.php"
-        }
-      },
-      "migration_sources": [
-        "apps/operations/database/migrations/2026_08_29_170000_create_safety_governance_tables.php",
-        "apps/operations/database/migrations/2026_08_30_140000_create_lifting_and_tower_crane_shift_tables.php"
+        "apps/operations/database/migrations/2026_08_24_120000_add_dispatch_read_model_indexes.php",
+        "apps/operations/database/migrations/2026_09_17_110000_add_completed_at_to_maintenance_work_orders_table.php"
       ]
     },
     {
@@ -1159,7 +1108,8 @@
       "migration_sources": [
         "apps/operations/database/migrations/2026_07_17_033610_create_maintenance_and_fuel_tables.php",
         "apps/operations/database/migrations/2026_09_07_020000_add_operator_shift_id_to_fuel_requests_table.php",
-        "apps/operations/database/migrations/2026_09_07_120000_add_mobile_idempotency_to_fuel_requests.php"
+        "apps/operations/database/migrations/2026_09_07_120000_add_mobile_idempotency_to_fuel_requests.php",
+        "apps/operations/database/migrations/2026_09_25_120000_add_request_context_and_receipt_controls_to_fuel.php"
       ]
     },
     {
@@ -1211,7 +1161,8 @@
       "migration_sources": [
         "apps/operations/database/migrations/2026_07_17_033610_create_maintenance_and_fuel_tables.php",
         "apps/operations/database/migrations/2026_07_17_033613_align_dispatch_assets_and_operations_tables.php",
-        "apps/operations/database/migrations/2026_08_27_170000_add_variance_and_anomaly_to_fuel_logs.php"
+        "apps/operations/database/migrations/2026_08_27_170000_add_variance_and_anomaly_to_fuel_logs.php",
+        "apps/operations/database/migrations/2026_09_25_120000_add_request_context_and_receipt_controls_to_fuel.php"
       ]
     }
   ],
@@ -1255,7 +1206,7 @@
       "child": "job_reports",
       "fk": "dispatch_job_id",
       "parent_card": "one",
-      "child_card": "zero_many",
+      "child_card": "zero_one",
       "points": [
         [
           347,
@@ -1672,31 +1623,6 @@
     },
     {
       "parent": "operational_assets",
-      "child": "critical_lift_plans",
-      "fk": "operational_asset_id",
-      "parent_card": "zero_one",
-      "child_card": "zero_many",
-      "points": [
-        [
-          799,
-          564
-        ],
-        [
-          799,
-          706
-        ],
-        [
-          1015,
-          706
-        ],
-        [
-          1015,
-          768
-        ]
-      ]
-    },
-    {
-      "parent": "operational_assets",
       "child": "tower_crane_shift_logs",
       "fk": "operational_asset_id",
       "parent_card": "one",
@@ -1845,16 +1771,6 @@
     {
       "table": "maintenance_work_orders",
       "column": "technician_id",
-      "target": "users"
-    },
-    {
-      "table": "critical_lift_plans",
-      "column": "dispatch_job_id",
-      "target": "dispatch_jobs"
-    },
-    {
-      "table": "critical_lift_plans",
-      "column": "crane_operator_id",
       "target": "users"
     },
     {

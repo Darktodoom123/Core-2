@@ -1,6 +1,6 @@
 # Core Transaction 2 — Product Design
 
-**Last updated:** 2026-10-09  
+**Last updated:** 2026-11-12  
 **Authority:** Canonical product and interface design specification; informed by the current workspace and interactive prototype. The native Android field client follows [mobile.md](mobile.md), which extends this file and takes precedence for native-specific decisions.
 
 ## Experience direction
@@ -29,7 +29,7 @@ The operational backbone is built upon the **5 Main Operational Business Modules
 1. **Dispatch Job and Scheduling (Real-Time Activation)** (including Project Planning)
 2. **Assign Driver/Operator and Equipment** (incorporating Hours of Service [HoS] compliance)
 3. **Fleet Management** (incorporating Driver Vehicle Inspection Reports [DVIR])
-4. **Crane and Equipment Management** (including load charts and crane safety)
+4. **Crane and Equipment Management** (crane readiness, permits including load test certificates, inspections and maintenance; lift load data and load-chart checks are out of scope, see [FR-CEQ-010](../srs/m4-crane-equipment.md))
 5. **Fuel Management** (bowsers, logs, and anomaly detection)
 
 Tracking, reports, administration, audit, notifications, attachments, and GPT assistance are shared platform services rather than separate business modules. Upstream Core 1 transactions flow in via 2 inbound flows (Service and Rental); Core 2 does not receive or fulfill sale handoffs. Navigation is permission-filtered, but Laravel remains authoritative. See [Top-level modules](../architecture/modules.md) and [Core 1 involvement in Core 2](../README.md).
@@ -79,7 +79,7 @@ duplicate dispatch.
   summary and field copy to identify the crane. Driving access alone never
   unlocks crane-operation controls; those controls are permission- and
   assignment-gated.
-- Technicians prioritize inspections, maintenance tasks, blocking defects, release evidence, and handover.
+- There is no Technician role. Operations Managers handle inspections, maintenance tasks, blocking defects and release evidence on the web, so those screens are built for the office layout above ([roles](../srs/overview.md)).
 
 The current routed workspace and richer prototype are separate implementations.
 The richer role-adaptive experience is the canonical target and will be
@@ -121,7 +121,7 @@ their color with explicit text and an icon; cobalt remains informational.
 
 ## Layout patterns
 
-- Web uses a collapsible 248px sidebar and flexible workspace.
+- Web uses a 232px sidebar and flexible workspace (see [Web redesign v2](#web-redesign-v2)).
 - Guided dispatch uses request context, decision workspace, and review rail.
 - Schedules and maps use dense tables/rails instead of card grids.
 - Manager surfaces collapse from two columns at tablet widths.
@@ -161,6 +161,9 @@ their color with explicit text and an icon; cobalt remains informational.
 
 ### Assignment workspace flow
 
+This describes the current app. v2 replaces it with "Assign on one page" in
+[Web redesign v2](#web-redesign-v2).
+
 - Dispatch detail hands off to a focused setup workspace that keeps the job
   reference, schedule, site, and version visible while resources are selected.
 - The setup sequence is explicit: review dispatch, assign eligible resources,
@@ -174,14 +177,17 @@ their color with explicit text and an icon; cobalt remains informational.
   collapsed until the user opens the readiness review or the assignment is
   ready for activation.
 
-### Field tracking preview
+### Live tracking
 
-The dashboard preview uses one compact equipment workspace, with a narrow unit
-list beside a larger map on desktop and a Map/List switch on phones. Search,
-asset type, assigned jobsite, and attention filters apply to the list and map
-together. Assigned jobsite is job context, not proof of a unit's GPS position.
+In v2, tracking moves off Today onto its own **Live tracking** screen, opened
+from Fleet and from the tracking status on Today. It uses one compact
+equipment workspace, with a narrow unit list beside a larger map on desktop and
+a Map/List switch on phones. Search, asset type, assigned jobsite, and
+attention filters apply to the list and map together. Assigned jobsite is job
+context, not proof of a unit's GPS position. When the tracking service is
+offline, a single notice says so and the list stays usable.
 
-The heading is **Field tracking**. A summary reports unit and freshness counts;
+The heading is **Live tracking** (the current app calls it **Field tracking**). A summary reports unit and freshness counts;
 feed connection state is separate from whether equipment reports are fresh.
 **Needs attention** includes delayed, stale, or offline reports and active SOS.
 It must not imply a machine-health or maintenance diagnosis.
@@ -205,6 +211,145 @@ The interaction references are Trackunit Manager's equipment map and Cat
 VisionLink's assigned-jobsite organization, adapted to the existing Core 2
 visual system and supported telemetry. Do not add synthetic weather, health,
 utilization, or movement claims to fill the interface.
+
+## Web redesign v2
+
+**Status:** target design, approved 2026-11-12, being built one screen group
+at a time. Built so far: the shell and navigation (2026-11-13), meaning the
+sidebar, the page header with the SOS badge, bell and primary action, and the
+Fleet / Cranes & equipment split; Today for both roles, built from the
+data the workspace already loads; and on Dispatch the docked 400px panel,
+status chips separate from readiness chips, the seven-step tracker on the
+panel and detail, one List / Day / Week / Month control, the read-only
+and duplicate notes on incoming work, `"New dispatch"` in the page header, and
+the dispatch detail page inside the v2 shell; Assign as its own page with
+People & assets and Coverage plans tabs; on Fleet and Cranes & equipment
+each issue with its fix, red when it blocks and amber when it only warns,
+and the break-glass safety lockdown dialog; Fuel, Completion records and
+Reports with the title in the header and the view chosen from the sidebar;
+Account inside the v2 shell; and SOS incidents, Archived dispatches,
+Notifications, AI advice, Audit trail, and Users & access moved onto v2
+context bands, filter bars, underline tabs, and section cards
+(2026-11-14). The administrator's Records → Reports item is not built
+([open issue D3](../srs/open-issues.md)). Screens are in Penpot, project "Core-2 Product
+Design":
+
+- **Core-2 · Web — Operations Manager**, pages "1 · Start here" (index and
+  how to play the flows), "2 · Design system" (tokens and components),
+  "3 · Screens & dialogs" and "4 · Loading, empty & error states" (S08–S14,
+  which no button leads to). Page 3 holds everything that can be clicked, so
+  the flow "Redesign v2 — Operations Manager" plays end to end: screens
+  M00–M26 (M19 coverage record, M20 fill coverage, M21–M26 AI suggestion
+  states), the new-dispatch form F01–F02, dialogs F03–F19 as pop-up
+  overlays, error and saving variants F10e, F18e and F09s, tabs T01–T12 and
+  sign-in states S01–S07.
+- **Core-2 · Web — System Administrator**, pages "1 · Start here" and
+  "2 · Screens & dialogs": screens A00–A21 (A21 is Users & access → SOS
+  contacts, [FR-SOS-003](../srs/shared-services.md)), dialogs AF01–AF15 as
+  pop-up overlays, and the detail screens AF04, AF08 and AF09. The shared
+  tabs, states and AI suggestion states in the Manager file apply to both
+  roles, with the role's own sidebar.
+- **Core-2 · Shared components** is the component library the files use.
+
+In both web files, "Old app (before v2) — reference only" shows the current
+app for comparison, and the Manager file's "Archive — pilot" page is a
+superseded draft. Neither is a source.
+
+The brand is unchanged: Instrument Sans, gold `#FFBF00`, graphite ink, and the
+color roles above. v2 changes structure, density and flow so that each screen
+shows less text, less empty space and one clear next action.
+
+### Navigation
+
+The sidebar follows the five business modules, with a home screen first.
+
+| Group | Operations Manager | System Administrator |
+| :--- | :--- | :--- |
+| (top) | Today, Dispatch, Assign, Fleet, Cranes & equipment, Fuel | Today, Dispatch, Fleet, Cranes & equipment, Fuel |
+| Records | Completion records, Reports | Archived dispatches, Reports |
+| Administration | — | Users & access, AI advice, Audit trail |
+
+- **Fleet** lists trucks and vehicles only; **Cranes & equipment** lists
+  cranes, tower cranes and equipment ([BR-AST-001](../srs/m3-fleet.md)).
+  The current app combines them on one "Fleet & Equipment" page.
+- **Assign** opens People & assets for a chosen day
+  ([FR-DSP-051](../srs/m1-dispatch.md)) and the coverage plans
+  ([FR-PLN-001](../srs/m1-dispatch.md)). Assigning crew to one job still starts
+  from that dispatch.
+- System Administrators have no Assign item even though they hold the
+  assignment permissions. Day-to-day assigning is the manager's work; an
+  administrator can still assign from a dispatch's detail page.
+- The sidebar is 232px, holds a search field at the top and the signed-in
+  account at the bottom. Navigation counts are small neutral badges; Fuel and
+  Users & access use the warning tint when something waits.
+- The page header carries the title, a short subtitle, a compact red SOS badge
+  while an incident is open, the notifications bell and at most one primary
+  action. There is no separate top bar and no stacked warning strips.
+
+### Today
+
+Today replaces the dashboard. It is a single screen with no page scroll at
+1440 × 1000.
+
+- **Do now** lists what needs a person, most urgent first: SOS, readiness
+  blockers, schedule conflicts, decisions waiting (fuel, AI), hours past the
+  9 h warning, then anomalies. Each row has an icon, a one-line title, one
+  line of facts, an age or deadline, and one action. Actions that need a
+  reason (reject, cancel) end with "…" and ask for it.
+- The right column holds today's dispatches as a short agenda with a "now"
+  marker, and readiness figures as labelled bars.
+- System Administrators see the same pattern with platform health, accounts
+  missing credentials, AI proposals and recent audit activity. They can view
+  an SOS but not acknowledge or resolve it ([BR-SOS-006](../srs/shared-services.md)).
+
+### Layout patterns
+
+- **List with docked panel.** Lists and the selected item sit side by side
+  (list 744px, panel 400px on desktop). A panel never covers the list. The
+  selected row has the gold edge and tint.
+- **Status and readiness are separate.** The status chip shows only a real
+  lifecycle status ([BR-DSP-021](../srs/m1-dispatch.md)). Missing crew,
+  overlaps and other problems are readiness chips with a warning or blocker
+  icon beside it, never a status of their own.
+- **Status tracker.** The dispatch panel and detail show the seven-step
+  lifecycle: Draft, Scheduled, Dispatched, En route, Arrived, Working,
+  Completed.
+- **Readiness in three lines:** crew, equipment, and what is checked at
+  activation ([FR-DSP-021](../srs/m1-dispatch.md)).
+- **Blockers and fixes.** An asset screen lists each blocker with the action
+  that fixes it ([FR-FLT-001](../srs/m3-fleet.md)), coloured by whether it
+  blocks or only warns.
+- **Assign on one page.** Crane and operator are chosen on the same screen.
+  Every candidate row says why it can or cannot be picked, using the server's
+  eligibility reasons ([FR-ASG-002](../srs/m2-assignment.md)). Saving the
+  assignment and activating the dispatch stay separate actions.
+- **Read-only sources.** Core 1 requests and completion records are marked
+  read-only. Incoming work states that Core 2 does not detect duplicates
+  ([FR-DSP-001](../srs/m1-dispatch.md)).
+- **Break-glass.** Force-abort and safety lockdown use a dedicated dialog that
+  lists the consequences and requires a reason, with a solid red confirm
+  button.
+- **AI is a suggestion.** The card is called "AI suggestion" everywhere (the
+  administrator's governance page stays "AI advice"). It says whether it was
+  requested or automatic, never saves anything itself, and "Review & apply"
+  opens the normal picker ([BR-AI-001](../srs/shared-services.md)). Stale or
+  failed suggestions say so and offer a refresh, never an old answer.
+- **Unrecorded is not empty.** Missing locations, delays or commitments are
+  shown as "not recorded", never as proof of a position or of availability.
+
+### Density and type
+
+- Two-line list rows (identifier above title, or title above facts) are
+  56–72px; single-line table rows keep `h-row` (40px).
+- Card titles are 15–16px semibold; page titles 26px semibold.
+- Small section labels inside cards are drawn in Penpot as uppercase tracked
+  text. Build them in sentence case, per the surface rules below.
+
+### Planned patterns with their SRS entries
+
+- Search or jump (Ctrl K): [IF-UI-004](../srs/interfaces.md).
+- "Handled today" list on Today: [IF-UI-005](../srs/interfaces.md).
+- "View hours" from Today to an operator's shift: [FR-HOS-006](../srs/m2-assignment.md).
 
 ## Component rules
 
@@ -321,9 +466,7 @@ Before editing:
    React components, CSS tokens, and focused tests.
 3. Treat product documents as intended behavior and migrations/application
    code/tests as current implementation evidence.
-4. Treat Docs/archive/ (including archive/phase-0-baseline.md and
-   archive/consolidated/) as historical context, not current specification.
-   Do not copy an archived or supplemental stack, state, target, palette, or
+4. Do not copy an older or supplemental stack, state, target, palette, or
    typeface unless the canonical documents explicitly accept it.
 
 Canonical design direction:
@@ -337,7 +480,7 @@ Canonical design direction:
   destructive states.
 - The interface is light-first, calm, dense where operations require it, and
   organized around the next safe decision.
-- Use a 248px collapsible web sidebar and full-screen field layouts below
+- Use the 232px web sidebar from "Web redesign v2" and full-screen field layouts below
   768px where the workflow requires them.
 - Use current tokens in resources/css/app.css; do not introduce a parallel
   blue/Inter visual system.
@@ -376,6 +519,5 @@ Before finishing, verify the relevant focused checks and report any check that
 could not run.
 ```
 
-The alternate blue/Inter component proposal is retained only as a
-non-canonical source in the
-[supplemental design-system reference](../archive/consolidated/supplements/2026-07-27-proposal/05_Design_System_Specification.md).
+An earlier blue/Inter component proposal was not adopted and is not part of
+the design system.

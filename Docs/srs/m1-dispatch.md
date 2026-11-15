@@ -1,4 +1,4 @@
-# Module 1 — Dispatch Job and Scheduling
+# Module 1 — Dispatch Job and Scheduling (Real-Time Activation)
 
 Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Dispatch/`.
 Assignment and eligibility rules are in [Module 2](m2-assignment.md); asset
@@ -136,10 +136,10 @@ draft → scheduled → dispatched → en_route → arrived → working → comp
 - **BR-DSP-051** · Implemented — Reopen requires `dispatch.approve_cancel` or
   `archive.manage`, changes only a `cancelled` job to `draft`, clears the
   cancellation fields and increments the version.
-- **BR-DSP-052** · Partial — Archive (`archive.manage`) soft-deletes a job not
-  in active field work, closes remaining assignments and increments the
-  version. Restore (`archive.manage`) brings back the pre-archive status.
-  *Gap:* restore has no web screen yet.
+- **BR-DSP-052** · Implemented — Archive (`archive.manage`) soft-deletes a job
+  not in active field work, closes remaining assignments and increments the
+  version. Restore (`archive.manage`) brings back the pre-archive status,
+  from the Restore action on an archived dispatch.
 - **FR-DSP-040** · Implemented — A System Administrator may abort an active
   dispatch in an emergency (break-glass) with a reason; the action is
   audited. `AdminOverrideController`

@@ -18,6 +18,16 @@ requirements on each boundary.
   navigation to the device maps app (site pin, or address if no pin). Core-2
   has no in-app routing and does not apply truck bans or clearances; dispatch
   writes heavy-transit routes into the site notes.
+- **IF-UI-004** · Planned — **Search or jump** on the web: a search field at
+  the top of the sidebar, also opened with Ctrl K, finds dispatches, assets
+  and people by reference or name and opens the chosen record. Results are
+  filtered server-side by the signed-in user's permissions; it only
+  navigates and never changes a record.
+- **IF-UI-005** · Planned — **Handled today** on the web home screen (Today):
+  a short list of the items the signed-in user closed today (approved,
+  rejected, assigned, acknowledged), newest first, each linking to its
+  record. It is read-only and built from the audit trail, so it shows only
+  actions that were actually recorded.
 
 ## I.2 Field mobile API
 

@@ -4,6 +4,8 @@ Last reviewed: 2026-10-09.
 
 This maps the **current routed Operations workspace** for an account with the standard Operations Manager role. It covers the whole manager web journey, from sign-in and daily triage through dispatch closeout. Sections appear according to server permissions; account administration and audit history belong to other permissions. Core 1 owns commercial service, rental, and project transactions. Core 2 owns operational intake, resource coverage, assignment, safety, execution, and reporting.
 
+A redesigned navigation (v2) is approved but not built. It is summarised in [Planned v2 navigation](web-sidebar-user-flows.md#planned-v2-navigation-designed-not-built) and specified in [Design.md](../design/Design.md#web-redesign-v2). This page still describes the current app.
+
 ## Whole-web journey
 
 ```mermaid

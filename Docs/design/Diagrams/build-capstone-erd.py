@@ -142,7 +142,6 @@ ENTITIES = [
     Entity("dvir_inspection_photos", 322, 951, 225, ["id", "dvir_inspection_id", "angle", "file_path"], "3"),
     Entity("inspections", 610, 768, 240, ["id", "operational_asset_id", "technician_id", "type", "result"], "4"),
     Entity("maintenance_work_orders", 610, 949, 240, ["id", "operational_asset_id", "technician_id", "status", "dispatch_blocking"], "4"),
-    Entity("critical_lift_plans", 895, 768, 240, ["id", "dispatch_job_id", "operational_asset_id", "crane_operator_id", "lift_reference", "status"], "4"),
     Entity("tower_crane_shift_logs", 895, 968, 240, ["id", "operational_asset_id", "operator_id", "dispatch_job_id", "shift_date", "operating_hours"], "4"),
     Entity("fuel_requests", 1200, 768, 215, ["id", "requester_id", "dispatch_job_id", "operational_asset_id", "operator_shift_id", "quantity_litres", "status"], "5"),
     Entity("fuel_logs", 1449, 968, 182, ["id", "fuel_request_id", "recorded_by", "quantity_litres", "recorded_at"], "5"),
@@ -202,7 +201,6 @@ relation("dvir_inspections", "dvir_inspection_checks", "dvir_inspection_id", ("B
 relation("dvir_inspections", "dvir_inspection_photos", "dvir_inspection_id", ("B", 267), ("T", 433), [(267, 924), (433, 924)])
 relation("operational_assets", "inspections", "operational_asset_id", ("B", 710), ("L", 810), [(710, 701), (578, 701), (578, 810)])
 relation("operational_assets", "maintenance_work_orders", "operational_asset_id", ("B", 750), ("T", 730), [(750, 699), (1162, 699), (1162, 924), (730, 924)])
-relation("operational_assets", "critical_lift_plans", "operational_asset_id", ("B", 799), ("T", 1015), [(799, 706), (1015, 706)])
 relation("operational_assets", "tower_crane_shift_logs", "operational_asset_id", ("R", 514), ("T", 1015), [(919, 514), (919, 723), (1143, 723), (1143, 941), (1015, 941)])
 relation("operational_assets", "fuel_requests", "operational_asset_id", ("B", 850), ("T", 1398), [(850, 715), (1398, 715)])
 relation("dispatch_jobs", "fuel_requests", "dispatch_job_id", ("B", 531), ("L", 834), [(531, 720), (1170, 720), (1170, 834)])
@@ -538,7 +536,7 @@ def write_notes():
         "| 1. Dispatch Job and Scheduling | `clients`, `service_requests`, `dispatch_jobs`, `job_reports` |",
         "| 2. Assign Driver/Operator and Equipment | `personnel_profiles`, `personnel_credentials`, `dispatch_personnel_assignments`, `dispatch_asset_assignments`, `operator_shifts`, `operator_duty_logs` |",
         "| 3. Fleet Management | `dvir_inspections`, `dvir_inspection_checks`, `dvir_inspection_photos` |",
-        "| 4. Crane and Equipment Management | `inspections`, `maintenance_work_orders`, `critical_lift_plans`, `tower_crane_shift_logs` |",
+        "| 4. Crane and Equipment Management | `inspections`, `maintenance_work_orders`, `tower_crane_shift_logs` |",
         "| 5. Fuel Management | `fuel_requests`, `fuel_logs` |",
         "| Shared records | `users`, `operational_assets` |",
         "",
@@ -575,7 +573,7 @@ def write_notes():
         "dispatch_jobs", "dispatch_handoffs", "dispatch_execution_attempts", "dispatch_plan_versions", "dispatch_plan_requirement_slots", "dispatch_assignment_offers", "dispatch_plan_approvals", "dispatch_emergency_overrides",
     ]))
     parts.extend([
-        "", "Related persistence includes `dispatch_idempotency_keys`, `dispatch_outbox_messages`, `dispatch_audit_lineage`, `dispatch_reconciliation_runs`, and `dispatch_reconciliation_findings`.",
+        "", "Related persistence includes `dispatch_idempotency_keys`, `dispatch_outbox_messages`, and `dispatch_audit_lineage`. The former reconciliation tables were dropped by `2026_10_16_100000_drop_dispatch_reconciliation_tables`.",
         "", "## Rental operational records", "",
         "The diagrams below show the implemented Core-2 records. They do not establish completion of upstream Core 1 integration or move commercial ownership into Core-2.", "",
     ])
@@ -585,6 +583,7 @@ def write_notes():
     parts.extend([
         "", "`rental_handover_evidences` is defined by the 17 September migration. Each evidence row has a required parent reservation, a required submitting user, and an optional dispatch job.",
         "", "Core 2 no longer performs sales fulfillment. The former sales tables (`sales_catalog_items`, `sales_quotes`, `sales_quote_items`, `sales_orders`, `sales_order_items`, `sales_inventory_ledger`, `ownership_transfers`, and `sales_delivery_evidences`) were dropped by `2026_09_25_130000_remove_sales_module.php` and are not part of this ERD.",
+        "", "Lift load data is out of scope (FR-CEQ-010, retired), so the unused `critical_lift_plans` table was dropped by `2026_11_02_100000_drop_critical_lift_plans_table.php`.",
         "", "## Shared platform and Tracking database", "",
         "| Area | Principal records |",
         "| --- | --- |",

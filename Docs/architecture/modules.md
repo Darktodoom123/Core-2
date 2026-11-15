@@ -185,7 +185,7 @@ Core Transaction 2 is structured as a two-service monorepo:
 ### A. Navigation & Shell (`src/navigation/`, `src/components/layout/`)
 - `AppNavigator.tsx`: Root navigation stack (Auth, Today, Route, Profile, Inspection, DVIR).
 - `field-bottom-nav.tsx`: Floating pill bottom navigation with >=56px touch targets and centered scooped cradle notch for the SOS jewel.
-- `field-header.tsx`: Glanceable shift timer, connection state, outbox sync status, and interactive drawer sheet.
+- `home/home-top-bar.tsx`: Home's "Today" app bar with the notification bell, and the context strip naming the unit and job with an always-visible sync chip (`layout/sync-chip.tsx`) that opens Saved actions.
 - `themeContext.tsx` & `useThemeTokens.ts`: Dynamic Daylight vs Tactical Cockpit HUD Dark Mode styling.
 
 ### B. Core Screens & Workspaces (`packages/field-mobile/src/screens/`)

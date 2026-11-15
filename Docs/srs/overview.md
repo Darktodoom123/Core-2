@@ -57,7 +57,7 @@ untracked assets → BRQ-06; excessive fuel use → BRQ-08; idle time → BRQ-07
 
 | # | Module | Features inside it |
 | :- | :--- | :--- |
-| 1 | Dispatch Job and Scheduling | Incoming work, direct dispatch, dispatch lifecycle, activation, field progression, resource coverage (project planning) |
+| 1 | Dispatch Job and Scheduling (Real-Time Activation) | Incoming work, direct dispatch, dispatch lifecycle, activation, field progression, resource coverage (project planning) |
 | 2 | Assign Driver/Operator and Equipment | Eligibility, conflict checks, assignment offers, reassignment, unit link and handover, Hours of Service (HoS) |
 | 3 | Fleet Management | Trucks and vehicles, readiness, inspections, maintenance, permits, DVIR |
 | 4 | Crane and Equipment Management | Cranes and equipment, lifting permits, readiness, inspections, maintenance |
@@ -95,9 +95,9 @@ Core-2 is one of several Alibaton systems. It owns operational execution only.
 
 | System | Owns | Relationship to Core-2 | Integration today |
 | :--- | :--- | :--- | :--- |
-| Core 1 | Customers, sales, job orders, rental contracts, projects, billing | Sends service and rental handoffs | **Not connected.** Simulated by seeders and a local service-request path |
-| Core 3 | Asset registration and equipment inspections | Source of the asset register | **Not connected.** Core-2 refuses local asset registration |
-| Core 4 | Asset documents/permits and personnel credentials | Source of permit and credential records | **Not connected.** Core-2 still has local create/edit for both |
+| Core 1 | Customers (CRM and client management), sales, job order registration, rental management, project management | Sends service and rental handoffs | **Not connected.** Simulated by seeders and a local service-request path |
+| Core 3 | Procurement, vendors and suppliers, warehousing and inventory, asset management (asset registration and equipment inspections), scheduled preventive maintenance | Source of the asset register and equipment inspections | **Not connected.** Core-2 refuses local asset registration |
+| Core 4 | Billing and invoicing, payment records, contracts and permits, document management and regulatory compliance, reporting and analytics | Source of permit, document and credential records; Core-2 records billable facts (e.g. billable standby, rental totals) for it | **Not connected.** Core-2 still has local create/edit for both |
 | Core HR | Employee identity and employment status | Feeds accounts and personnel profiles | **Not connected** |
 | Workforce Management | Rosters, shifts, leave, timesheets | Feeds leave/availability; receives field hours | **Not connected** |
 | Tracking service (`apps/tracking`) | Location samples (Core-2's own microservice) | Stores and serves positions | Connected over HMAC-signed HTTP |
@@ -123,7 +123,7 @@ The role-to-permission map is in
   `sos.trigger`, `sos.respond`, `fuel.request` and `fuel.record`.
 - The Operator holds only own-scope and field permissions (`*.view_own`,
   `*.view_assigned`, `dispatch.respond_own`, `dispatch.update_own_status`,
-  `equipment.update_status`, `fuel.request`, `fuel.record`,
+  `fuel.request`, `fuel.record`,
   `tracking.share_own`, `rental.operate`, `sos.trigger`).
 
 ## 1.7 Constraints

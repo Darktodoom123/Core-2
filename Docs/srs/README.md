@@ -28,7 +28,7 @@ loads only what they need.
 | File | Covers |
 | :--- | :--- |
 | [overview.md](overview.md) | Purpose, business requirements (BRQ) with success criteria, scope, business context, external system boundaries, users and roles, constraints, glossary |
-| [m1-dispatch.md](m1-dispatch.md) | Module 1 — Dispatch Job and Scheduling: intake, dispatch lifecycle, activation, field progression, resource coverage (project planning) |
+| [m1-dispatch.md](m1-dispatch.md) | Module 1 — Dispatch Job and Scheduling (Real-Time Activation): intake, dispatch lifecycle, activation, field progression, resource coverage (project planning) |
 | [m2-assignment.md](m2-assignment.md) | Module 2 — Assign Driver/Operator and Equipment: eligibility, conflicts, assignment offers, reassignment, unit link and handover, Hours of Service |
 | [m3-fleet.md](m3-fleet.md) | Module 3 — Fleet Management: asset readiness, inspections, maintenance and release, permits, DVIR |
 | [m4-crane-equipment.md](m4-crane-equipment.md) | Module 4 — Crane and Equipment Management: crane and equipment rules on top of the shared asset rules |
@@ -67,5 +67,5 @@ loads only what they need.
 ## Old documents
 
 The archived documents used IDs such as `FR-018` and `BR-020A`. The new IDs
-replace them; no code or test refers to the old IDs. The archived copies sit
-in `Docs/archive/requirements-2026-10/` for history only.
+replace them; no code or test refers to the old IDs. The old copies were
+removed from the repository on 2026-10-16.

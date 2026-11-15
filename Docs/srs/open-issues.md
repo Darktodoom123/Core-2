@@ -35,13 +35,13 @@ Close an item by changing the code or the SRS, then delete the row.
 | B4 | Tamper-evident duty-log edits with e-signature | No duty-log edit flow found | Drop or build |
 | B5 | Project plans: predecessor dependencies, cloning, version history, estimated vs actual hours/fuel/labour cost | None of these exist in `Dispatch/Planning` | Drop or build |
 | B6 | Post-trip DVIR required at completion; next operator countersigns earlier defects | Not enforced by the server | Drop or build (FR-DVR-004) |
-| B7 | 4-angle DVIR photos required | Server accepts a DVIR with no photos | Enforce on the server, or keep as app guidance (FR-DVR-002) |
 | B8 | SOS escalation reaches company contacts | Only `NullSosEscalationDelivery` is bound | Choose and wire a delivery channel (BR-SOS-005) |
 | B9 | MMDA truck-ban windows validated for heavy transit | No check in code; the app hands off to the phone's maps | Drop or build |
-| B10 | Crane load-chart / SWL verification, pre-lift checklists | Load fields stored, never checked (FR-CEQ-010/012) | Drop or build |
+| B10 | Pre-lift checklists | Guidance only, not server-recorded (FR-CEQ-012). Load-chart / SWL checks were dropped on 2026-11-02 (FR-CEQ-010 retired) | Drop or build |
 | B11 | Tower crane shift log | `RecordTowerCraneShiftLog` has no route | Route it or remove it (FR-CEQ-011) |
 | B12 | "Mechanic" reviews DVIR defects | No mechanic role; Operations Managers do this | Remove the word from remaining docs |
 | B13 | Shift-boundary check against WFM rosters | No roster data exists | Wait for IF-WFM-001 |
+| B14 | Safety governance records (site hazard tickets, toolbox meetings, work stoppage notices) | The three tables exist from `2026_08_29_170000_create_safety_governance_tables`, but no model, action, route or screen uses them. The fourth, `critical_lift_plans`, was dropped on 2026-11-02 with FR-CEQ-010 | Build on them, or drop the tables |
 
 ## C. Undecided policy
 
@@ -52,3 +52,14 @@ Close an item by changing the code or the SRS, then delete the row.
 | C3 | Whether Core-2 keeps local create/edit for permits and credentials once Core 4 is connected, or becomes a read-only mirror. |
 | C4 | `RentalReservationStatus::Closed` is defined but never set. Define when a rental closes, or remove it. |
 | C5 | Availability, RPO and RTO targets (NFR-REL-008) need monitoring and a restore rehearsal before they can be claimed. |
+
+## D. SRS disagrees with the code (found 2026-11-12)
+
+Found while checking the web redesign against the SRS. Here the SRS does not
+yet follow the code; decide which one is right, then fix the other.
+
+| # | Topic | SRS says | Code does | Decide |
+| :- | :--- | :--- | :--- | :--- |
+| D1 | Who can lock down an asset | Only a System Administrator (FR-AST-005) | `AdminOverrideController::safetyLockdownAsset` also allows the Operations Manager role or `system.configure`, and the workspace exposes `safety_lockdown_asset` to managers. The demo audit trail shows a manager using it | **Resolved 2026-11-12:** the code is right; FR-AST-005 now covers Operations Managers |
+| D2 | Restoring archived dispatches | *Gap:* restore has no web screen yet (BR-DSP-052) | `POST /operations/dispatch-jobs/{dispatchJob}/restore` exists and `archive-workspace-section.tsx` shows a Restore button | **Resolved 2026-11-12:** BR-DSP-052 marked Implemented; `DispatchCancellationAndArchiveTest` covers restore |
+| D3 | Administrator "Reports" item | The v2 navigation in [Design.md](../design/Design.md#navigation) gives the System Administrator a Records → Reports item | The administrator has no reports page: completion records are hidden from that role, and its exports are collected on the Audit trail. The v2 sidebar (built 2026-11-13) shows Records → Archived dispatches only | Decide whether the administrator gets the asset weekly report as its own page, or drop the item from the design |

@@ -129,14 +129,30 @@ Rules for new and touched code:
 - A migrated screen is added to `src/__tests__/designTokenAdoption.test.ts`,
   which fails on any hex or `rgba()` literal or `nativeStyles` import in it.
   Migrated so far: `DvirScreen.tsx` and `src/screens/dvir/`, `HosScreen.tsx`
-  and `src/screens/hos/`, the home header (`field-header.tsx`,
-  `profile-summary.tsx`, `sync-status-pill.tsx`), the shared
+  and `src/screens/hos/`, the Home top bar (`components/home/`, including
+  `home-top-bar.tsx`, and `components/layout/sync-chip.tsx`), the shared
   `tile-screen-header.tsx`, Dispatch (`DispatchOrdersScreen.tsx`,
   `AssignmentResponseCard.tsx`, `JobListItemCard.tsx` with
   `components/cards/job-card/`, and `ReportDelayModal.tsx` with
   `components/sheets/report-delay/`), and Documents
   (`DocumentsWalletScreen.tsx` with `src/screens/documents/`), and Fuel
-  (`FuelScreen.tsx` with `src/components/fuel/`).
+  (`FuelScreen.tsx` with `src/components/fuel/`), the shared grouped list
+  (`components/common/list-row.tsx`), the update conflict
+  (`CommandConflictBanner.tsx`), the assignment invite, decline and
+  start-unit sheets (`assignment-invite-card.tsx`, `DeclineReasonSheet.tsx`,
+  `OnSiteConfirmationModal.tsx`).
+- Loading lists show `SkeletonList` (`components/common/skeleton-list.tsx`):
+  grey rows in the list's shape that pulse, and hold still under reduced
+  motion. Used by Dispatch, its History tab, Fuel, Documents, Profile and the
+  Home assignments card in place of spinners.
+- A notification tap that cannot open its job shows `TapNoticeBanner` on Home:
+  "Job cancelled" (View record opens the job record), "Can't open this job
+  right now" when offline (Open Dispatch, Try again), or "You're no longer on
+  this job" (OK, Open Dispatch). Wording lives in
+  `services/notification-tap-notice.ts`.
+- Grouped lists (History, Job record, update conflict) use `ListSurface` and
+  `ListRow`: one bordered surface, hairlines between rows, a 40dp icon circle,
+  a 16sp title and a 14sp secondary line.
 - Fuel request status: waiting on the office is neutral, approved is cobalt,
   ready to refuel and recorded are green, rejected is red. Urgent is orange
   and critical is red. A queued request that failed reads "Not accepted"
@@ -146,8 +162,8 @@ Rules for new and touched code:
   `NoUnitCard` (`components/home/`) replaces the vehicle card. It carries no
   inspection badge and no duty wording ("Standby" is a duty status and the
   duty bar already shows it). The relief claim (`ReliefClaimButton`) is an
-  outlined secondary action inside that card, or under the gold "I'm On Site"
-  action when a job exists. A unit that is not yet linked shows "Pre-Trip
+  outlined secondary action inside that card, or under the gold "I'm at
+  [unit] — start unit" action when a job exists. A unit that is not yet linked shows "Pre-Trip
   Due", never "DVIR Cleared".
 - Home says "no work" once. The `AssignmentSummaryCard` shows only while
   loading or when there is work (active job, responses needed); with no work
@@ -207,7 +223,8 @@ Rules for new and touched code:
 
 | Role | Use for | Never use for |
 | :--- | :--- | :--- |
-| Brand gold `#FFBF00` | Primary action fill, selection, focus, active navigation | Warnings, delayed or stale status, tile decoration |
+| Brand gold `#FFBF00` | Primary action fill, focus, active navigation | Selection, warnings, delayed or stale status, tile decoration |
+| Selection ink (`selectionFill`, `selectionText` tokens) | Selected segment, chip, or filter: ink fill, white text, and a check. Tabs use a 3dp ink underline; radio lists highlight the row with an ink ring | Actions or status |
 | Gold text `#806000` | Gold-family text or icons on light surfaces (plain `#FFBF00` fails contrast as text on white) | Body text |
 | Warning orange (`warningOrange*` tokens) | Warnings, conflicts, delayed telemetry, approaching limits (9.0h HoS alert) | Brand or primary actions |
 | Red | Blocked, critical, destructive, SOS, hard limits exceeded, stale telemetry | Navigation or decoration |
@@ -274,14 +291,16 @@ The launcher grid is the approved home-screen pattern. The home screen is
   unavoidable, show a visible affordance and make sure the most-used tiles
   appear first.
 - Out of scope: Sales Delivery and any sales, CRM, billing, or rental-contract
-  tile. The older concept image
+  tile. Rental Handover is in scope: it records the condition evidence when a
+  rental unit goes out or comes back. The office checks the rental out and
+  back in (`rental.checkout`, `rental.return`); the operator does not. The older concept image
   `mobile-operator-home-tile-refinement.png` predates this decision.
 
 ## Dark HUD mode
 
 - Light is the default and the recommended mode for outdoor and sunlight use.
-- Dark HUD is an opt-in mode for night shifts and low-light cabs, toggled from
-  the field header.
+- Dark HUD is an opt-in mode for night shifts and low-light cabs, set in the
+  Profile screen's Settings tab (Display & Lighting). The header has no toggle.
 - Every color role must exist in both modes and meet WCAG 2.2 AA contrast in
   both.
 - Semantics do not change between modes.
@@ -365,8 +384,9 @@ live browser mode do not apply.
 The current code predates this file. Do not add to this debt, and fix it
 opportunistically in code you touch:
 
-- Two palettes (`theme/tokens.ts` and `components/nativeStyles.ts`). 26
-  files still import the light-only `nativeStyles` colors (2026-09-28).
+- Two palettes (`theme/tokens.ts` and `components/nativeStyles.ts`). 14
+  files still import the light-only `nativeStyles` colors (2026-11-04). The
+  sign-off dialog and the bottom-bar SOS button now use theme tokens.
 - 23 component and screen files contain hex literals, and `#FFBF00` appears
   61 times outside `src/theme` (2026-09-28). The Profile screen and
   its tabs are migrated and guarded by `designTokenAdoption.test.ts`.

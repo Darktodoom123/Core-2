@@ -171,8 +171,8 @@ verification, and only then non-null/unique constraints. It does not rewrite
 email, password, session, or token data.
 
 - Laravel migrations are authoritative.
-- PostgreSQL/Supabase is server-only; browser and mobile clients have no
-  operational Data API table privileges.
+- PostgreSQL is server-only: only Laravel connects to it, and browser and
+  mobile clients never receive a database account.
 - Foreign keys, indexes, checks, soft deletes, transactions, locks, and optimistic versions protect integrity. Export retries and GPT retries use locked state transitions; GPT operational metrics cascade with 90-day recommendation pruning.
 - SQLite is used for local tests where PostgreSQL-specific statements are guarded.
 
@@ -243,11 +243,10 @@ critical locks; read-model eligibility uses the same conflict semantics.
 Rental dates are inclusive business dates converted to application-timezone
 half-open windows. Dispatch intervals remain half-open timestamps.
 
-The Rental and later server-owned tables use PostgreSQL RLS with
-no Data API policies and no `anon`/`authenticated` table or sequence grants.
-The local PostgreSQL catalog/security gate and an authorized target Supabase
-catalog/Security Advisor check are separate release evidence; the remote target
-check remains open until the authorized post-DDL verification is run.
+Only Laravel connects to the database. The row-level security and
+`anon`/`authenticated` revokes in older migrations date from the former Supabase
+target and have no effect on HostForge PostgreSQL (see
+[database.md](./database.md#former-supabase-hardening-migrations)).
 
 ### Keep GPT advisory
 
@@ -285,7 +284,7 @@ policies, validation, and domain actions.
 
 Production is deployed on **HostForge Platform** ([https://hostforgeplatform.cloud/platform](https://hostforgeplatform.cloud/platform)) under the primary organization domain **`alibaton-ph.com`**, with this project (Core-2) operating on the dedicated subdomain **`core-2.alibaton-ph.com`** (`https://core-2.alibaton-ph.com`).
 
-The containerized service runs persistent Laravel web, queue, scheduler, and Reverb WebSocket services co-located with managed PostgreSQL (or Supabase) and Redis. Reverse proxy and edge TLS routing on HostForge terminate SSL certificates for `core-2.alibaton-ph.com`, forwarding HTTP traffic to Nginx/PHP-FPM and WebSocket upgrades (`wss://core-2.alibaton-ph.com/app`) to Reverb. Direct database connections or Supavisor session pooling are used for transactional workflows, with the database/Redis queue as asynchronous transport. See the [Deployment & Hosting Architecture Guide](./deployment.md).
+The containerized service runs persistent Laravel web, queue, scheduler, and Reverb WebSocket services co-located with HostForge managed PostgreSQL and Redis. Reverse proxy and edge TLS routing on HostForge terminate SSL certificates for `core-2.alibaton-ph.com`, forwarding HTTP traffic to Nginx/PHP-FPM and WebSocket upgrades (`wss://core-2.alibaton-ph.com/app`) to Reverb. Direct database connections are used for transactional workflows, with the database/Redis queue as asynchronous transport. See the [Deployment & Hosting Architecture Guide](./deployment.md).
 
 ### Develop responsive web and React Native in parallel
 
@@ -333,13 +332,13 @@ does not reproduce unrestricted office or administration features.
 - This migration does not implement routing, geocoding, ETA, traffic, or
   heavy-vehicle restrictions; those remain separate provider decisions.
 - The topology shape, 99.5% availability, 15-minute RPO, 4-hour RTO,
-  location/offline limits, attachment limits, and GPT limits are accepted in
-  [phase-0-baseline.md](../archive/phase-0-baseline.md), but are not implemented or
-  operationally proven.
-- Session 0 records AWS ECS/Fly.io compute, Supabase/S3 infrastructure,
+  location/offline limits, attachment limits, and GPT limits are accepted
+  (see [srs/non-functional.md](../srs/non-functional.md)), but are not
+  implemented or operationally proven.
+- Session 0 records AWS ECS/Fly.io compute, Supabase/S3 infrastructure
+  (Supabase has since been replaced by HostForge PostgreSQL),
   Sentry/Datadog monitoring, separate routing/mobile-navigation decisions, and
-  FCM/APNs push notifications, with assigned owners in
-  [phase-0-baseline.md](../archive/phase-0-baseline.md).
+  FCM/APNs push notifications.
 - Web and mobile now share the `#FFBF00` gold brand palette, with accessible
   foreground tones and distinct semantic orange/amber warning accents. Visual
   QA remains part of release review.

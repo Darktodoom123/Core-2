@@ -51,11 +51,14 @@ Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignme
 - **BR-ASG-031** · Implemented — Reassignment requires the dispatch version
   and a scheduled window. Replacements pass the same checks as initial
   assignment (BR-ASG-001, BR-ASG-003).
-- **BR-ASG-032** · Implemented — Before activation, reassignment applies
-  directly. After activation it creates a `reassignment_override` approval
-  request, unless the actor holds `assignments.override`. Approval rechecks
-  and applies the whole change atomically, records requester and approver,
-  and increments the version. `ReassignDispatchResources`
+- **BR-ASG-032** · Implemented — Reassignment applies directly, before and
+  after activation, for a user who holds `assignments.override`. Both roles
+  that can reassign (Operations Manager and System Administrator) hold it, so
+  no approval step happens in practice (decided 2026-11-03). The code still
+  keeps a `reassignment_override` approval for an actor without the
+  permission; no standard role is in that position. Either path rechecks and
+  applies the whole change atomically and increments the version.
+  `ReassignDispatchResources`
 - **BR-ASG-033** · Implemented — Only pending approvals can be decided, every
   decision needs a reason, and a requester cannot decide their own request
   unless they are an Operations Manager or System Administrator.
@@ -110,3 +113,9 @@ Code: `app/Modules/HoursOfService/`.
   Not calculated anywhere; Workforce Management owns payroll differentials.
 - **FR-HOS-005** · Planned — Export of certified field hours to Workforce
   Management timesheets ([IF-WFM-002](interfaces.md)).
+- **FR-HOS-006** · Planned — **View hours** on the web: from an hours
+  warning on Today, an Operations Manager opens that Operator's current
+  shift read-only: duty timeline, operating plus driving time against the
+  9.0h warning and 10.0h cap ([BR-HOS-002](#25-hours-of-service-hos)) and
+  the fatigue status (BR-HOS-003). The web cannot change duty status or
+  hours; only the Operator's field app records them.

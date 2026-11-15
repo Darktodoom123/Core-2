@@ -11,9 +11,9 @@ Part of the [Core-2 SRS](README.md).
 - **NFR-SEC-003** · Implemented — Every endpoint and record is authorised on
   the server with least privilege and own/active-assignment scope (see
   [BR-IAM-002](shared-services.md), [BR-ASG-006](m2-assignment.md)).
-- **NFR-SEC-004** · Implemented — Database tables are server-only. On
-  PostgreSQL, row-level security is on and public API roles have no table or
-  sequence privileges.
+- **NFR-SEC-004** · Implemented — Database tables are server-only. Only the
+  Laravel services connect to PostgreSQL; browsers and the mobile app reach
+  data through Laravel and never receive a database account.
 - **NFR-SEC-005** · Implemented — Passwords, tokens, secrets, precise location,
   private attachments, exports and AI context never appear in logs, public
   storage or audit snapshots.

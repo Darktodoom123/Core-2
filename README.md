@@ -266,4 +266,4 @@ Detailed architecture, business rules, product requirements, database design, AP
 - Read [`Docs/README.md`](Docs/README.md) for the complete navigation index across all product and architecture documentation.
 - Read the [Deployment & Hosting Guide](Docs/architecture/deployment.md) for HostForge Platform production hosting and runtime environment.
 - Read the [Docker Operations Guide](Docs/architecture/docker.md) for container topology, runtime commands, and persistence.
-- Read the [Microservice Implementation Guide](Docs/microservice/README.md) and [Target Architecture](Docs/microservice/architecture.md) for the 2-service boundary specifications.
+- Read the [services architecture](Docs/architecture/services.md) for the 2-service boundary specifications.

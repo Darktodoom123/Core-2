@@ -69,7 +69,13 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
 
 - **FR-SOS-001** · Implemented — An active field user with `sos.trigger`
   raises an SOS from the phone by holding the SOS control for 2 seconds, with
-  an optional category and GPS position.
+  an optional category and GPS position. The alert is sent when the hold
+  completes, with no second confirmation; for the next 5 seconds the phone
+  offers **Cancel alert**, which cancels it as a false alarm (BR-SOS-003), or
+  withdraws it if it has not left the phone yet. After sending, the phone
+  shows the configured call and text actions (BR-SOS-007); when none are
+  configured it offers a manual **Call 911**, dialled only if the operator
+  taps it.
 - **BR-SOS-001** · Implemented — SOS is off unless `SOS_ENABLED=true`.
 - **BR-SOS-002** · Implemented — Categories: `unclassified`,
   `vehicular_accident`, `site_accident`, `critical_asset_malfunction`,
@@ -98,6 +104,13 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
 - **FR-SOS-002** · Implemented — Operations Managers see a live incident list
   with acknowledgement, responder and escalation state. SOS history is
   web-only.
+- **FR-SOS-003** · Partial — A user with `sos.configure` (System
+  Administrator) manages the company emergency contacts used for escalation:
+  name, role, phone in E.164 format and escalation order. Contacts are
+  deactivated rather than deleted, and deactivation is audited. A saved phone
+  number cannot be shown again (BR-SOS-007), so editing requires entering it
+  again. `SosConfigurationController`. *Gap:* only JSON endpoints exist; the
+  web screen is designed (Users & access → SOS contacts) but not built.
 
 ## S.4 AI advice (AI)
 
@@ -133,7 +146,9 @@ Code: `app/Platform/Gpt/`. Model: OpenAI `gpt-6-luna`.
   record (`job_reports`, unique per job), saved by the crew when they
   complete it: work summary, optional remarks, ending meter value and type,
   optional files and an optional site sign-off (signer name, role, time).
-  Sending it again updates the same record.
+  Sending it again updates the same record. The phone asks for the client's
+  signature and offers **No client on site**, which needs a reason that is
+  saved in the remarks.
 - **BR-REC-001** · Implemented — A completion record has no review, approval
   or rejection, and never changes job status.
 - **BR-REC-002** · Implemented — A resent command with the same command ID

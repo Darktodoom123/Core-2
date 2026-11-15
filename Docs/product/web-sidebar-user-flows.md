@@ -51,13 +51,46 @@ The table reflects the two office roles, not custom permissions. Operators have 
 
 **Not permanent sidebar items:** Notifications opens from the header. The SOS responder queue opens from the active banner or dashboard action for a user with `sos.view`/`sos.respond`; the standard Administrator can view but not respond, and the Manager can respond. Tracking uses the Fleet & Equipment map, so there is no separate standard Tracking item. The approval renderer exists, but standard manager approvals are entered from the dashboard or dispatch detail rather than an Approvals sidebar item. Account settings is reached from the account menu, not the sidebar.
 
+## v2 navigation (shell built, pages in progress)
+
+Added 2026-11-12. The web redesign v2 is the approved target in
+[Design.md](../design/Design.md#web-redesign-v2); its screens and click-through
+flows are in the two Penpot "live app" files. The v2 sidebar and page header
+were built on 2026-11-13: the item names, groups, the Fleet / Cranes &
+equipment split, Assign (its own page with People & assets and Coverage
+plans tabs), the sidebar search (it filters the sidebar's pages; record
+search is still IF-UI-004, Planned), the account at the bottom and the header
+SOS badge in place of the banner. The pages themselves, and everything else on
+this page, still describe the current app until each v2 screen is built.
+
+| Current sidebar item | v2 item (Manager) | v2 item (Administrator) | What changes |
+| --- | --- | --- | --- |
+| Operation Dashboard | Today | Today | A single "Do now" list, most urgent first, one action per row. The map moves to Live tracking. |
+| Dispatch workspace | Dispatch | Dispatch | Same four sections (Incoming work, Schedule, In progress, History). The selected job opens in a panel beside the list, and List, Day, Week and Month sit in one toolbar. |
+| — | Assign | — | New page: People & assets for a day, and coverage plans. Assigning crew to one job still starts from the dispatch. |
+| Fleet & Equipment | Fleet, and Cranes & equipment | Fleet, and Cranes & equipment | Split by module: trucks and vehicles in Fleet, cranes and equipment in their own page. Each asset lists its blockers with the action that fixes them. |
+| Fuel Management | Fuel | Fuel | Requests, logs and weekly summary as tabs, with status counts and the decision beside the list. |
+| Completion records | Completion records | — | Unchanged role scope. |
+| Archived dispatches | — | Archived dispatches | Unchanged role scope. |
+| GPT AI Advisory | — | AI advice | Renamed. Shows running state, spend, waiting proposals and decision history. |
+| Users & access | — | Users & access | Accounts and Personnel credentials as tabs; a missing credential shows on the account with an Add button. |
+| Audit trail | — | Audit trail | Category filters with counts, a list, and the selected event's before/after beside it. |
+| (header) Notifications | Notifications page | Notifications page | Grouped by safety, dispatch and fuel; each row opens its own record rather than only the section (addresses W4). |
+| (banner) SOS queue | SOS incident page | SOS incident page, view only | A red SOS badge in the header replaces the banner. Managers acknowledge and resolve; administrators can only view. |
+| Fleet map | Live tracking | Live tracking | Its own screen with the unit list beside the map, opened from Fleet and from the tracking status on Today. |
+
+Other v2 changes: a search field at the top of the sidebar, the account at the
+bottom of the sidebar instead of a top-right menu, and no stacked warning
+strips. The Ctrl K command palette, the "Handled today" list and "View hours"
+need SRS entries before they are built.
+
 ## Screen paths for every destination
 
 | Start → click | Next decision and completion | Return / recovery |
 | --- | --- | --- |
 | **Operation Dashboard** → action card or schedule item | Administrator checks service health, users, audit, AI and operations; Manager triages SOS, blocked assets, approvals and fuel. | Use the relevant section's Back control or sidebar Dashboard. Dashboard cards can open only a broad section; linked-record gaps are documented below and in the manager audit. |
 | **Dispatch workspace** → Incoming work / Schedule / In progress / History | Office role reviews Core 1 handoff or direct intake, plans and assigns resources, activates, monitors field work and reviews history. Schedule → Resource coverage handles phases and shifts. | Desk URL preserves its filters, page, selected job and date; detail uses `return_to`. Failed search has an explicit limited-snapshot warning and Retry. See [office dispatch flow](dispatch-workspace.md). |
-| **Fleet & Equipment** → asset list/map → asset detail | Inspect recorded location freshness, DVIR, inspections, maintenance and dispatch readiness; authorized users can record maintenance or release after clearance. | Back to fleet list on narrow screens; search/category live in URL. Missing location is labelled unavailable. A dashboard blocked-unit action does not preselect the asset. |
+| **Fleet & Equipment** → asset list/map → asset detail | Inspect recorded location freshness, DVIR, inspections, maintenance and dispatch readiness; authorized users can record maintenance or release after clearance. | Back to fleet list on narrow screens; search/category live in URL. Missing location is labelled unavailable. A dashboard blocked-unit action does not preselect the asset. Cranes and heavy equipment use the same screen through **Filter**; see the [crane flow](click-by-click-user-flows.md#a8b-check-a-crane-before-assigning-it-crane--equipment). |
 | **Fuel Management** → Requests / Fuel logs / Consumption | Pick a row to open the request beside the list; approve, reject (with a note) or verify there as permitted. Inspect anomalies and receipt exceptions. Stage counts cover every request. | **Close request details**, or **Back to results** on a phone. The tab, stage, search, page and open request stay in the URL. Validation errors stay on the form. A dashboard fuel action does not preselect its request. |
 | **Completion records** → record list → record detail | Operations Manager reads a job's completion record (ending meter, sign-off, files) or exports permitted records from the toolbar. The asset weekly report is a second tab. | **Close record details**, or **Back to results** on a phone. Search, page and the open record stay in the URL. An `exports` link opens Completion records, or the audit trail for administrators. |
 | **Archived dispatches** → archived row | Administrator reviews reference, client, status, cancellation/archive reason and timestamp; restores when permitted. | Remain in archive after action. Search is local to the loaded archive sample; see W2. |

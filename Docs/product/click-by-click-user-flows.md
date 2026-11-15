@@ -4,7 +4,7 @@ Last reviewed: 2026-10-09.
 
 This guide shows what each role clicks in the current app, one step at a time. Button names in **bold** are the labels in the code. The Operations Manager works in the **web workspace**. The Operator works mainly in the **native field app** (`packages/field-mobile`).
 
-These flows were written from the source code, not from a recorded browser or device session. A button appears only when the user has permission and the record is in the right state. The server checks every action again. For system rules, audit findings and return paths, see the [Operations Manager web flow](operations-manager-web-user-flow.md) and the [sidebar flows](web-sidebar-user-flows.md). Rules are in the [SRS](../srs/README.md).
+These flows were written from the source code, not from a recorded browser or device session. A button appears only when the user has permission and the record is in the right state. The server checks every action again. For system rules, audit findings and return paths, see the [Operations Manager web flow](operations-manager-web-user-flow.md) and the [sidebar flows](web-sidebar-user-flows.md). Rules are in the [SRS](../srs/README.md). The button labels below are the current app's; the approved but unbuilt v2 web navigation is summarised in [Planned v2 navigation](web-sidebar-user-flows.md#planned-v2-navigation-designed-not-built).
 
 ## How the two roles work together
 
@@ -18,10 +18,10 @@ sequenceDiagram
     M->>S: Assign operator + equipment
     M->>S: Activate dispatch
     S-->>O: Job appears under Respond
-    O->>S: Accept Dispatch (or Decline with reason)
+    O->>S: Accept (or Decline with reason)
     O->>S: Start Transit → Arrived On Site → Begin Work → Complete Job
-    O->>S: Job report with signature
-    M->>S: Approve report (or Send back for rework)
+    O->>S: Completion record with signature
+    M->>S: Check the completion record (no approval step)
     O->>S: Post-trip DVIR, end shift
 ```
 
@@ -107,6 +107,19 @@ Dispatches no longer need approval. An approval request now appears only when so
 6. Under inspections, click **Record workshop inspection**. Choose the post-repair inspection type and **Passed**. Click **Save inspection record**.
 7. Back in maintenance, click **Release work order**, then **Confirm release**. The asset becomes dispatchable only when no blocking work remains.
 
+### A8b. Check a crane before assigning it (Crane & Equipment)
+
+Cranes and heavy equipment share the **Fleet & Equipment** screen with trucks; there is no separate crane page. The rules are in [Module 4](../srs/m4-crane-equipment.md).
+
+1. In the sidebar, click **Fleet & Equipment**.
+2. Click **Filter** and choose **Mobile cranes**, **Tower cranes** or **Heavy equipment**. Only categories that have assets are listed. To see only usable units, choose **Ready for dispatch** instead.
+3. Click the crane. The detail shows the current operation, the asset profile and **Specifications & references**, such as maximum load, boom length, maximum radius and maximum load moment. These figures are for reference; the app does not check a lift against them ([FR-CEQ-010](../srs/m4-crane-equipment.md)).
+4. Click **Permits**. A lifting asset needs a valid **Load test cert** as well as its other permits. If it is missing or expiring, click **Upload** or **Renew** on that row, attach the file and dates, and click **Upload Document**. To add any other document, click **Add Document**.
+5. Click **Readiness** and **Inspections**. Fix anything that blocks dispatch the same way as in [A8](#a8-fix-a-blocked-asset-fleet--equipment).
+6. When the crane is ready, assign it to the job as in [A5](#a5-assign-people-and-equipment-then-activate). In the field, the Operator does the pre-trip DVIR on the crane ([B5](#b5-do-the-pre-trip-inspection-dvir)) and can open **Machine Profile** to see its specs.
+
+The tower crane shift log and pre-lift checklists are not on any screen yet ([FR-CEQ-011, FR-CEQ-012](../srs/m4-crane-equipment.md)).
+
 ### A9. Respond to an emergency (SOS)
 
 SOS is behind `SOS_ENABLED`. Follow the [SOS runbook](../runbooks/field-emergency-sos.md) before relying on it.
@@ -153,52 +166,61 @@ The operator completes the job in the field app; there is nothing to approve.
 3. If **Device Verification** appears, type the code. Tap **Verify and Sign In**. Tap **Resend code** if needed.
 4. You land on the **Home** screen with its tiles: **Dispatch**, **Fuel**, **Hours of Service**, **Vehicle Inspection**, **Documents**, **Machine Profile** and **Rental Handover**.
 
-### B2. Start your shift
-
-1. Tap the **Hours of Service** tile.
-2. Under **CHANGE DUTY STATUS**, tap the status you are starting (for example operating, driving or standby).
-3. Add any remarks. Tap **Change to …**.
-4. Go back to **Home**.
-
-### B3. Do the pre-trip inspection (DVIR)
-
-You cannot start work until this passes.
-
-1. On **Home**, tap **Start Pre-Trip DVIR Inspection**, or tap the **Vehicle Inspection** tile.
-2. Confirm the assigned unit. Under **Choose inspection type**, pick pre-trip.
-3. Take the 4 walkaround photos: **front**, **back**, **driver side** and **passenger side**. Tap **Next** after each step.
-4. Enter the meter readings and go through each check item.
-5. If something is wrong, add the defect with a photo and description. A safety-critical defect locks the unit. You will see **SAFETY LOCKOUT**. Tap **Ask for replacement** or **Standby / Await Dispatch** and wait for the manager.
-6. Read **CONFIRM INSPECTION** and confirm. Tap **Next** to submit.
-7. When you see **Saved · Back to …**, tap it to return.
-
-### B4. Respond to a new job
+### B2. Respond to a new job
 
 1. Tap the **Dispatch** tile, or **View dispatch orders** on the assignment card.
 2. Open the **Respond (n)** tab.
 3. Read the job: site, schedule, equipment and contact.
 4. Either:
-   - Tap **Accept Dispatch**. The job moves to **Scheduled**.
-   - Tap **Decline**, choose a reason (or **Other** with details), and tap **Decline**. Tap **Keep dispatch** to go back. A declined job returns to the manager.
+   - Tap **Accept**. The job moves to **Scheduled**. Location sharing stays off.
+   - Tap **Decline**, choose a reason (or **Other** with details), and tap **Decline**. Tap **Keep assignment** to go back. A declined job returns to the manager.
 
-### B5. Do the job
+### B3. Start your shift
+
+There is no separate clock-in button: the shift starts with the first duty status you choose.
+
+1. Tap the **Hours of Service** tile.
+2. Under **CHANGE DUTY STATUS**, tap the status you are starting (for example operating, driving or standby).
+3. Add any remarks, tick the certification, and tap **Change to …**.
+4. Go back to **Home**. Starting a shift does not share your location.
+
+### B4. Start the unit
+
+Do this when you are standing at your assigned machine, which may still be at the depot. It is not the same as arriving at the jobsite (B6).
+
+1. On **Home**, tap **I'm at [unit] — start unit**.
+2. Read **Start [unit]?**, then tap **Start unit**. Tap **Cancel** if you are not at the machine yet.
+3. Your phone is now linked to the unit, and its location is shared for that unit only. The vehicle card shows **Pre-Trip Due**.
+
+### B5. Do the pre-trip inspection (DVIR)
+
+The server refuses **Start Transit** until a passing pre-trip DVIR for this job is on record.
+
+1. On **Home**, tap **Start Pre-Trip DVIR Inspection**, or tap the **Vehicle Inspection** tile.
+2. Confirm the assigned unit. Under **Choose inspection type**, pick pre-trip.
+3. Take the walkaround photos if you can: **driver side**, **front**, **passenger side** and **back**. They are optional ([FR-DVR-002](../srs/m3-fleet.md)).
+4. Enter the meter readings (engine hours is required, the odometer is optional) and go through each check item.
+5. If something is wrong, tap **Add defects**, pick the defect and add a photo and description. A defect locks the unit. You will see **SAFETY LOCKOUT**. Tap **Ask for replacement** or **Standby / Await Dispatch** and wait for the manager.
+6. Read **CONFIRM INSPECTION** and tick it. Tap **Submit inspection**. Until everything required is filled in, the footer lists what is **Still needed**.
+7. When you see **Saved · Back to …**, tap it to return.
+
+### B6. Do the job
 
 1. Open the **Scheduled** tab and find the job.
 2. **Press and hold** **Start Transit** until the bar fills. The job moves to **Active** (en route).
-3. When you reach the site, **press and hold** **Arrived On Site**. If asked, tap **Confirm On-Site**.
+3. When you reach the jobsite, **press and hold** **Arrived On Site**.
 4. Tap **Begin Work**.
-5. If you are held up at any point, tap **Report Delay**. Choose the stage or **Entire Dispatch Job**, add notes, and tap **Report to Dispatch**.
+5. If you are held up at any point, tap **Report Delay**. Answer **Where are you?** (**Driving** or **On site**), pick the reason and how late you'll be, choose a unit or **Whole job**, and tap **Report to Dispatch**.
 6. When the work is finished, tap **Complete Job**.
 7. In the signature screen:
-   1. Type the **Work summary** and **Ending meter reading**.
-   2. Type the signer's full name and choose the role (for example **Client Representative**).
-   3. Have them sign. Use undo or clear if needed.
-   4. Tap confirm to sign and complete the job.
+   1. Type the **Work summary** and, if you have it, the **Ending meter reading**.
+   2. If a client representative is there: type their full name and role, have them sign (use undo or clear if needed), and tap **Sign & Complete Job**.
+   3. If no client is on site: tick **No client on site to sign**, type why, and tap **Complete Job**. The reason is saved with the record ([FR-REC-001](../srs/shared-services.md)).
 8. The job moves to **History** with its completion record. There is no review step; if something in the record is wrong, tell the manager.
 
 > If you see **Refresh and review**, the job changed on the server. Refresh and check it before tapping again. Actions made offline are saved first and sent when you reconnect. The status pill shows **Waiting to sync**, **Syncing** or **Needs attention**.
 
-### B6. Request and record fuel
+### B7. Request and record fuel
 
 1. Tap the **Fuel** tile.
 2. Tap **Request fuel**.
@@ -210,20 +232,22 @@ You cannot start work until this passes.
 8. Tap **Save refueling**.
 9. To cancel a request before a decision, tap **Withdraw request**, then **Confirm withdraw**.
 
-### B7. Emergency SOS
+### B8. Emergency SOS
 
-1. Tap the floating **SOS** button, which is on every screen.
-2. Choose the emergency **TYPE**. Add hazards and notes if you can.
-3. Tap **Confirm & Broadcast** (hold to confirm). Tap **Cancel & Edit** to go back.
-4. Watch the status, for example **Help Dispatch Transmitted**, then **Response Team Dispatched**. If the signal is weak, the alert is saved on the phone and sent when possible.
-5. Tap **Done** when the safety desk clears it.
+1. Tap the floating **SOS** button, which is on every screen. The Emergency SOS sheet opens.
+2. Choose the emergency type and add hazards and notes if you can. All of these are optional.
+3. Press and hold **HOLD 2 SECONDS TO BROADCAST** until it fills. A quick tap does not send. The alert goes out as soon as the hold completes.
+4. If it was a mistake, tap **Cancel alert** within 5 seconds. The alert is cancelled as a false alarm.
+5. You can still add details after it sends. Pick the type, tag hazards or type notes, then tap **Send update**.
+6. Watch the status, for example **Alert sent**, then **A manager is responding**. Use the call button under **Operations desk** to phone the desk, or **Call 911** when no company number is set up; Core-2 never calls anyone for you. If the signal is weak, the alert is saved on the phone and sent when possible.
+7. Tap **Done** when an operations manager resolves it.
 
-### B8. End your shift
+### B9. End your shift
 
 1. Tap **Hours of Service**.
-2. If the button says **Do post-trip inspection**, tap it. Complete the **Post-Trip DVIR** the same way as B3.
+2. If the button says **Do post-trip inspection**, tap it. Complete the **Post-Trip DVIR** the same way as B5.
 3. Back in **Hours of Service**, tap **Release [unit] & end shift** or **End shift & go off duty**.
-4. At 9.0 hours on duty you get a warning. At 10.0 hours new dispatch work is blocked until you rest.
+4. At 9.0 hours of operating plus driving you get a warning. At 10.0 hours you can no longer switch to Operating or Driving this shift; Standby, Break and Off Duty stay available ([BR-HOS-002](../srs/m2-assignment.md)).
 5. To sign out, tap **Profile**, then **Sign Out**.
 
 ### Other operator screens
@@ -232,7 +256,7 @@ You cannot start work until this passes.
 | --- | --- |
 | **Documents** | View your permits and certificates. |
 | **Machine Profile** | Check the assigned unit's specs and readiness. |
-| **Rental Handover** | Check out (**Confirm Rental Checkout & Dispatch**) or check in (**Confirm Return Check-in & Close**) rental equipment. |
+| **Rental Handover** | Record the condition evidence when rental equipment goes out (**Save checkout evidence**) or comes back (**Save return evidence**). The office does the rental checkout and return itself. |
 | **Relief Handover** | Hand the unit to a relief crew during a shift. |
 | **Pause Telemetry** / **Resume Telemetry** | Stop or restart location sharing. |
 
