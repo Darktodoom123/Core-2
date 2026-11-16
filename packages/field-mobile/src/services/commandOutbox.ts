@@ -1777,7 +1777,31 @@ export class CommandOutboxManager {
                 );
             }
 
+            const completedExpectedVersion = command.expectedVersion;
+            const returnedJobVersion =
+                (command.type === 'respond_assignment' ||
+                    command.type === 'transition_status') &&
+                command.jobId !== null &&
+                command.jobId !== undefined &&
+                response !== null &&
+                typeof response === 'object' &&
+                typeof (response as { version?: unknown }).version === 'number'
+                    ? (response as { version: number }).version
+                    : null;
+
             await this.markCompleted(command, result);
+
+            if (
+                returnedJobVersion !== null &&
+                typeof completedExpectedVersion === 'number' &&
+                returnedJobVersion > completedExpectedVersion
+            ) {
+                await this.advanceChainedJobVersions(
+                    command,
+                    completedExpectedVersion,
+                    returnedJobVersion,
+                );
+            }
 
             return response;
         } catch (error: unknown) {
@@ -1902,6 +1926,93 @@ export class CommandOutboxManager {
         this.lastSuccessfulSyncAt = command.completedAt;
         await this.persist(command);
         result.completed += 1;
+    }
+
+    /**
+     * When a queued job mutation (`respond_assignment` or `transition_status`)
+     * succeeds and returns a newer server `version`, advance subsequent
+     * queued commands for the same job that shared the same pre-mutation
+     * `expectedVersion` so offline-chained actions do not self-conflict.
+     * Genuine concurrent edits on the server still return 409.
+     */
+    private async advanceChainedJobVersions(
+        completedCommand: OutboxCommand,
+        priorExpectedVersion: number,
+        nextServerVersion: number,
+    ): Promise<void> {
+        if (
+            completedCommand.jobId === null ||
+            completedCommand.jobId === undefined
+        ) {
+            return;
+        }
+
+        const completedCreatedAtMs = Date.parse(completedCommand.createdAt);
+
+        for (const dependent of this.commands.values()) {
+            if (
+                dependent.id === completedCommand.id ||
+                dependent.actorId !== completedCommand.actorId ||
+                dependent.jobId !== completedCommand.jobId
+            ) {
+                continue;
+            }
+
+            if (
+                dependent.type !== 'respond_assignment' &&
+                dependent.type !== 'transition_status' &&
+                dependent.type !== 'report_delay'
+            ) {
+                continue;
+            }
+
+            if (
+                dependent.state !== 'queued' &&
+                !(
+                    dependent.state === 'failed' &&
+                    dependent.error?.retryable === true
+                )
+            ) {
+                continue;
+            }
+
+            const dependentCreatedAtMs = Date.parse(dependent.createdAt);
+            const isLaterCommand =
+                dependentCreatedAtMs > completedCreatedAtMs ||
+                (dependentCreatedAtMs === completedCreatedAtMs &&
+                    dependent.id.localeCompare(completedCommand.id) > 0);
+
+            if (!isLaterCommand) {
+                continue;
+            }
+
+            if (dependent.expectedVersion !== priorExpectedVersion) {
+                continue;
+            }
+
+            dependent.expectedVersion = nextServerVersion;
+
+            if (
+                dependent.type === 'report_delay' &&
+                typeof dependent.payload?.job_version === 'number' &&
+                dependent.payload.job_version === priorExpectedVersion
+            ) {
+                dependent.payload = {
+                    ...dependent.payload,
+                    job_version: nextServerVersion,
+                };
+            }
+
+            dependent.payloadHash = await this.payloadHash(
+                dependent.type,
+                dependent.jobId,
+                dependent.assignmentId,
+                dependent.payload,
+                nextServerVersion,
+            );
+
+            await this.persist(dependent);
+        }
     }
 
     private async handleExecutionFailure(

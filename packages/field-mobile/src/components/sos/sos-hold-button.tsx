@@ -28,9 +28,10 @@ export const SosHoldButton: React.FC<SosHoldButtonProps> = ({
     onPressOut,
     onAccessibilityAction,
 }) => {
-    const { theme } = useTheme();
+    const { isDarkHud, theme } = useTheme();
     const styles = useThemedStyles(createStyles);
     const percent = Math.round(progress * 100);
+    const badgeAccent = isDarkHud ? theme.hazardRedLight : theme.hazardRed;
 
     return (
         <Pressable
@@ -56,7 +57,11 @@ export const SosHoldButton: React.FC<SosHoldButtonProps> = ({
             onPressIn={onPressIn}
             onPressOut={onPressOut}
             pressRetentionOffset={{ top: 50, bottom: 50, left: 50, right: 50 }}
-            style={[styles.button, isActivating && styles.busy]}
+            style={[
+                styles.button,
+                isDarkHud && styles.darkButton,
+                isActivating && styles.busy,
+            ]}
             testID="activate-emergency-sos"
         >
             <View
@@ -66,10 +71,14 @@ export const SosHoldButton: React.FC<SosHoldButtonProps> = ({
             <View pointerEvents="none" style={styles.inner}>
                 <View style={styles.iconCircle}>
                     {isHolding ? (
-                        <Text style={styles.countdown}>{secondsLeft}</Text>
+                        <Text
+                            style={[styles.countdown, { color: badgeAccent }]}
+                        >
+                            {secondsLeft}
+                        </Text>
                     ) : (
                         <Icon
-                            color={theme.hazardRed}
+                            color={badgeAccent}
                             name={isActivating ? 'sync' : 'alert'}
                             size={22}
                         />
@@ -101,6 +110,11 @@ const createStyles = (theme: ThemeColors) =>
             borderRadius: 12,
             minHeight: 72,
             overflow: 'hidden',
+        },
+        darkButton: {
+            backgroundColor: theme.hazardRedLight,
+            borderColor: theme.hazardRed,
+            borderWidth: 1,
         },
         busy: {
             opacity: 0.8,

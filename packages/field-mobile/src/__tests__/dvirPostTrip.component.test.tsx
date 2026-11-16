@@ -154,4 +154,39 @@ describe('DVIR post-trip parked & secured checks', () => {
             expect(view.queryByTestId(`post-trip-check-${id}`)).toBeNull();
         }
     });
+
+    it('does not trigger pre-trip safety lockout modal or callback when switching from pre_trip to post_trip with a defect', async () => {
+        const onDefectLockout = jest.fn();
+        const onPreTripPending = jest.fn();
+        const onSave = jest.fn();
+
+        const view = await renderPostTrip({
+            initialMode: 'pre_trip',
+            onDefectLockout,
+            onPreTripPending,
+            onSaveInspectionRecord: onSave,
+        });
+
+        await fireEvent.press(view.getByTestId('tab-post-trip'));
+        await answerAll(view, MOBILE_CRANE_CHECKS);
+        await fireEvent.press(
+            view.getByTestId('post-trip-post-trip-outriggers-no'),
+        );
+        await fireEvent.changeText(
+            await remarksInput(view),
+            'Outrigger pin jammed on shutdown.',
+        );
+        await fireEvent.press(view.getByTestId('complete-dvir-button'));
+
+        expect(onSave).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'post_trip',
+                hasDefects: true,
+            }),
+        );
+        expect(onDefectLockout).not.toHaveBeenCalled();
+        expect(onPreTripPending).not.toHaveBeenCalled();
+        expect(view.queryByTestId('pre-trip-defect-fallback-modal')).toBeNull();
+        expect(view.queryByText('Pre-trip safety lockout')).toBeNull();
+    });
 });

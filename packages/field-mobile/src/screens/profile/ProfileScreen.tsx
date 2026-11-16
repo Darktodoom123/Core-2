@@ -532,7 +532,7 @@ const createStyles = (theme: ThemeColors) =>
             borderRadius: 8,
         },
         errorBannerText: {
-            color: theme.hazardRed,
+            color: theme.hazardRedText,
             fontSize: 12,
             fontWeight: '600',
             flex: 1,
@@ -547,7 +547,7 @@ const createStyles = (theme: ThemeColors) =>
             borderRadius: 6,
         },
         retryBtnText: {
-            color: theme.textOnDark,
+            color: theme.textInverse,
             fontSize: 12,
             fontWeight: '700',
         },

@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
+    KeyboardAvoidingView,
     Modal,
     PanResponder,
+    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -9,6 +11,7 @@ import {
     TextInput,
     View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import { Icon } from '../common/Icon';
@@ -153,7 +156,11 @@ export const DigitalSignatureModal: React.FC<DigitalSignatureModalProps> = ({
 
     return (
         <Modal animationType="slide" visible={visible} onRequestClose={onClose}>
-            <View style={styles.modalOverlay} testID={testID}>
+            <SafeAreaView
+                edges={['top', 'bottom']}
+                style={styles.modalOverlay}
+                testID={testID}
+            >
                 <TileScreenHeader
                     backAccessibilityLabel="Close signature modal"
                     backIcon="close"
@@ -166,7 +173,11 @@ export const DigitalSignatureModal: React.FC<DigitalSignatureModalProps> = ({
                     onBack={onClose}
                     title="Complete job"
                 />
-                <View style={styles.modalContent}>
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                    style={styles.modalContent}
+                    testID={`${testID}-keyboard-view`}
+                >
                     <ScrollView
                         contentContainerStyle={styles.scrollContent}
                         keyboardShouldPersistTaps="handled"
@@ -256,6 +267,9 @@ export const DigitalSignatureModal: React.FC<DigitalSignatureModalProps> = ({
                                 <Pressable
                                     accessibilityLabel="Select Odometer (km)"
                                     accessibilityRole="button"
+                                    accessibilityState={{
+                                        selected: meterType === 'odometer_km',
+                                    }}
                                     onPress={() => setMeterType('odometer_km')}
                                     style={[
                                         styles.canvasActionBtn,
@@ -276,6 +290,9 @@ export const DigitalSignatureModal: React.FC<DigitalSignatureModalProps> = ({
                                 <Pressable
                                     accessibilityLabel="Select Engine Hours"
                                     accessibilityRole="button"
+                                    accessibilityState={{
+                                        selected: meterType === 'engine_hours',
+                                    }}
                                     onPress={() => setMeterType('engine_hours')}
                                     style={[
                                         styles.canvasActionBtn,
@@ -360,6 +377,13 @@ export const DigitalSignatureModal: React.FC<DigitalSignatureModalProps> = ({
                                 </View>
 
                                 <View
+                                    accessible
+                                    accessibilityHint="Draw client signature with your finger"
+                                    accessibilityLabel={
+                                        hasSignature
+                                            ? `Client signature pad, ${strokes.length} stroke${strokes.length === 1 ? '' : 's'} captured`
+                                            : 'Client signature pad, empty'
+                                    }
                                     {...panResponder.panHandlers}
                                     style={styles.canvas}
                                     testID={`${testID}-canvas`}
@@ -471,8 +495,8 @@ export const DigitalSignatureModal: React.FC<DigitalSignatureModalProps> = ({
                             </Pressable>
                         </View>
                     </View>
-                </View>
-            </View>
+                </KeyboardAvoidingView>
+            </SafeAreaView>
         </Modal>
     );
 };

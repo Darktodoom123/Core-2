@@ -8,6 +8,7 @@ import {
     View,
 } from 'react-native';
 import type { TextInputProps } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme';
 import { Icon } from '../common/Icon';
 import type { IconName } from '../common/Icon';
@@ -119,6 +120,7 @@ export function FuelSheet({
     testID?: string;
 }) {
     const { theme } = useTheme();
+    const insets = useSafeAreaInsets();
 
     return (
         <Modal
@@ -143,7 +145,11 @@ export function FuelSheet({
                 <View
                     style={[
                         fuelStyles.sheet,
-                        { backgroundColor: theme.surface },
+                        {
+                            backgroundColor: theme.surface,
+                            marginTop: insets.top,
+                            paddingBottom: Math.max(28, insets.bottom + 16),
+                        },
                     ]}
                     testID={testID}
                 >

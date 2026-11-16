@@ -206,7 +206,12 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                     </View>
 
                     {errorMessage ? (
-                        <View style={styles.errorBanner}>
+                        <View
+                            accessibilityLiveRegion="polite"
+                            accessibilityRole="alert"
+                            style={styles.errorBanner}
+                            testID="email-change-error-banner"
+                        >
                             <Text style={styles.errorBannerText}>
                                 {errorMessage}
                             </Text>
@@ -261,10 +266,12 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                                                 ? 'Hide password'
                                                 : 'Show password'
                                         }
+                                        accessibilityRole="button"
                                         onPress={() =>
                                             setShowPassword(!showPassword)
                                         }
                                         style={styles.eyeBtn}
+                                        testID="email-change-eye-btn"
                                     >
                                         <Icon
                                             color={theme.textSecondary}
@@ -310,6 +317,7 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                             <View style={styles.actions}>
                                 <Pressable
                                     accessibilityLabel="Cancel"
+                                    accessibilityRole="button"
                                     disabled={isLoading}
                                     onPress={handleResetAndClose}
                                     style={({ pressed }) => [
@@ -331,6 +339,7 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                                 </Pressable>
                                 <Pressable
                                     accessibilityLabel="Send Verification Code"
+                                    accessibilityRole="button"
                                     disabled={
                                         isLoading ||
                                         !currentPassword.trim() ||
@@ -408,6 +417,7 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                             <View style={styles.resendRow}>
                                 <Pressable
                                     accessibilityLabel="Resend Code"
+                                    accessibilityRole="button"
                                     disabled={cooldown > 0 || isLoading}
                                     onPress={handleResendCode}
                                     style={({ pressed }) => [
@@ -436,6 +446,7 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                             <View style={styles.actions}>
                                 <Pressable
                                     accessibilityLabel="Back"
+                                    accessibilityRole="button"
                                     disabled={isLoading}
                                     onPress={() => setStep('request')}
                                     style={({ pressed }) => [
@@ -456,6 +467,7 @@ export const EmailChangeModal: React.FC<EmailChangeModalProps> = ({
                                 </Pressable>
                                 <Pressable
                                     accessibilityLabel="Verify and update email"
+                                    accessibilityRole="button"
                                     disabled={
                                         isLoading || code.trim().length !== 6
                                     }
@@ -557,7 +569,7 @@ const createStyles = (theme: ThemeColors) =>
             marginBottom: 16,
         },
         errorBannerText: {
-            color: theme.hazardRed,
+            color: theme.hazardRedText,
             fontSize: 13,
             fontWeight: '500',
         },
@@ -643,7 +655,7 @@ const createStyles = (theme: ThemeColors) =>
         },
         boldEmail: {
             fontWeight: '700',
-            color: theme.brandAmber,
+            color: theme.brandAmberText,
         },
         resendRow: {
             alignItems: 'flex-start',
@@ -656,7 +668,7 @@ const createStyles = (theme: ThemeColors) =>
         resendBtnText: {
             fontSize: 13,
             fontWeight: '600',
-            color: theme.brandAmber,
+            color: theme.brandAmberText,
         },
         darkResendBtnText: {
             color: theme.brandAmberText,

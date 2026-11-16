@@ -2025,3 +2025,170 @@ describe('ping batches', () => {
         assert.equal(notifications, 3);
     });
 });
+
+describe('chained offline job version replay', () => {
+    test('advances queued transition_status expectedVersion after an earlier queued respond_assignment succeeds on the same job', async () => {
+        const outbox = await createOutbox(70);
+        const acceptCmd = await outbox.enqueueRespondAssignment(
+            77,
+            9,
+            'accepted',
+            undefined,
+            1,
+        );
+        const enRouteCmd = await outbox.enqueueTransitionStatus(
+            77,
+            'en_route',
+            1,
+        );
+        const arrivedCmd = await outbox.enqueueTransitionStatus(
+            77,
+            'arrived',
+            1,
+        );
+
+        let serverVersion = 1;
+        const sentVersions: Array<{ kind: string; version: number }> = [];
+
+        const apiClient = {
+            respondAssignment: async (
+                jobId: number,
+                _assignmentId: number,
+                _response: 'accepted' | 'rejected',
+                _reason: string | undefined,
+                version: number,
+            ) => {
+                sentVersions.push({ kind: 'respond', version });
+
+                if (version !== serverVersion) {
+                    throw new ApiClientError('Stale version', 409, {
+                        errorCode: 'stale_version',
+                        currentVersion: serverVersion,
+                    });
+                }
+
+                serverVersion += 1;
+
+                return { id: jobId, version: serverVersion } as DispatchJob;
+            },
+            transitionStatus: async (
+                jobId: number,
+                status: string,
+                version: number,
+            ) => {
+                sentVersions.push({ kind: status, version });
+
+                if (version !== serverVersion) {
+                    throw new ApiClientError('Stale version', 409, {
+                        errorCode: 'stale_version',
+                        currentVersion: serverVersion,
+                    });
+                }
+
+                serverVersion += 1;
+
+                return { id: jobId, version: serverVersion } as DispatchJob;
+            },
+        } as unknown as FieldApiClient;
+
+        const result = await outbox.processQueue(apiClient);
+
+        assert.equal(result.completed, 3);
+        assert.equal(result.conflicts, 0);
+        assert.equal(serverVersion, 4);
+        assert.deepEqual(sentVersions, [
+            { kind: 'respond', version: 1 },
+            { kind: 'en_route', version: 2 },
+            { kind: 'arrived', version: 3 },
+        ]);
+        assert.equal(outbox.getCommand(acceptCmd.id)?.state, 'completed');
+        assert.equal(outbox.getCommand(enRouteCmd.id)?.state, 'completed');
+        assert.equal(outbox.getCommand(arrivedCmd.id)?.state, 'completed');
+    });
+
+    test('still surfaces a 409 conflict when a dispatcher concurrently edits the job between chained offline actions', async () => {
+        const outbox = await createOutbox(71);
+        const acceptCmd = await outbox.enqueueRespondAssignment(
+            78,
+            10,
+            'accepted',
+            undefined,
+            1,
+        );
+        const enRouteCmd = await outbox.enqueueTransitionStatus(
+            78,
+            'en_route',
+            1,
+        );
+
+        let serverVersion = 1;
+        let seenTransitionVersion: number | null = null;
+
+        const apiClient = {
+            respondAssignment: async (
+                jobId: number,
+                _assignmentId: number,
+                _response: 'accepted' | 'rejected',
+                _reason: string | undefined,
+                version: number,
+            ) => {
+                if (version !== serverVersion) {
+                    throw new ApiClientError('Stale version', 409, {
+                        errorCode: 'stale_version',
+                        currentVersion: serverVersion,
+                    });
+                }
+
+                serverVersion = 2;
+                const responseJob = {
+                    id: jobId,
+                    version: serverVersion,
+                } as DispatchJob;
+
+                // Simulate a concurrent dispatcher edit right after accept completes
+                serverVersion = 3;
+
+                return responseJob;
+            },
+            transitionStatus: async (
+                jobId: number,
+                _status: string,
+                version: number,
+            ) => {
+                seenTransitionVersion = version;
+
+                if (version !== serverVersion) {
+                    throw new ApiClientError('Stale version', 409, {
+                        errorCode: 'stale_version',
+                        currentVersion: serverVersion,
+                        serverSnapshot: {
+                            id: jobId,
+                            reference: 'DISP-078',
+                            version: serverVersion,
+                            status: {
+                                value: 'dispatched',
+                                label: 'Dispatched',
+                            },
+                        } as DispatchJob,
+                    });
+                }
+
+                serverVersion += 1;
+
+                return { id: jobId, version: serverVersion } as DispatchJob;
+            },
+        } as unknown as FieldApiClient;
+
+        const result = await outbox.processQueue(apiClient);
+
+        assert.equal(result.completed, 1);
+        assert.equal(result.conflicts, 1);
+        assert.equal(seenTransitionVersion, 2);
+        assert.equal(outbox.getCommand(acceptCmd.id)?.state, 'completed');
+        assert.equal(outbox.getCommand(enRouteCmd.id)?.state, 'conflict');
+        assert.equal(
+            outbox.getCommand(enRouteCmd.id)?.error?.currentVersion,
+            3,
+        );
+    });
+});

@@ -94,6 +94,7 @@ export const HosDayNavigator: React.FC<HosDayNavigatorProps> = ({
                             testID={`hos-day-pill-${idx}`}
                             accessibilityRole="button"
                             accessibilityLabel={`Select ${day.dayLabel}`}
+                            accessibilityState={{ selected: isSelected }}
                             onPress={() => setSelectedDayIndex(idx)}
                             style={({ pressed }) => [
                                 styles.dayPill,

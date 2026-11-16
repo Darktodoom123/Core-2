@@ -1,6 +1,7 @@
 import { fireEvent, render, within } from '@testing-library/react-native';
 import React from 'react';
 import { StyleSheet } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { DeclineReasonSheet } from '../components/sheets/DeclineReasonSheet';
 import { NotificationsSheet } from '../components/sheets/notifications-sheet';
 import { ThemeProvider, lightThemeColors as theme } from '../theme';
@@ -103,7 +104,7 @@ describe('Decline reason sheet (frame 18)', () => {
             </ThemeProvider>,
         );
 
-    it('labels the note as optional, with a hint for Other, never Required', async () => {
+    it('updates the note label and placeholder to Required when Other is selected', async () => {
         const view = await renderSheet();
 
         expect(view.getByText('Anything dispatch should know')).toBeTruthy();
@@ -115,11 +116,23 @@ describe('Decline reason sheet (frame 18)', () => {
             view.getByText('Required when the reason is Other.'),
         ).toBeTruthy();
 
-        // The note stays Optional; the hint says when it is needed.
         await fireEvent.press(view.getByTestId('decline-reason-Other'));
+        expect(view.getByTestId('decline-note-requirement')).toHaveTextContent(
+            'Required',
+        );
+        expect(
+            view.getByPlaceholderText(
+                'Explain why you are declining (required)',
+            ),
+        ).toBeTruthy();
+        expect(view.getByTestId('decline-reason-confirm')).toBeDisabled();
+
+        await fireEvent.press(view.getByTestId('decline-reason-Sick leave'));
         expect(view.getByTestId('decline-note-requirement')).toHaveTextContent(
             'Optional',
         );
+        expect(view.getByPlaceholderText('Add a short note')).toBeTruthy();
+        expect(view.getByTestId('decline-reason-confirm')).toBeEnabled();
     });
 
     it('uses 64dp reason rows with a 24dp ring and 56dp actions', async () => {
@@ -137,5 +150,34 @@ describe('Decline reason sheet (frame 18)', () => {
         expect(
             flat(view.getByTestId('decline-reason-ring-Sick leave')).width,
         ).toBe(24);
+    });
+
+    it('wraps the decline sheet in KeyboardAvoidingView and respects bottom safe-area insets', async () => {
+        const view = await render(
+            <SafeAreaProvider
+                initialMetrics={{
+                    frame: { x: 0, y: 0, width: 390, height: 844 },
+                    insets: { top: 24, left: 0, right: 0, bottom: 34 },
+                }}
+            >
+                <ThemeProvider initialMode="light">
+                    <DeclineReasonSheet
+                        jobReference="DSP-2026-0104"
+                        onCancel={jest.fn()}
+                        onConfirm={jest.fn()}
+                        visible
+                    />
+                </ThemeProvider>
+            </SafeAreaProvider>,
+        );
+
+        const overlay = view.getByTestId('decline-reason-sheet');
+        expect(typeof overlay.props.onLayout).toBe('function');
+        const dialog = overlay.children[0] as unknown as {
+            props: { style: unknown };
+        };
+        expect(StyleSheet.flatten(dialog.props.style as never)).toMatchObject({
+            paddingBottom: 34,
+        });
     });
 });

@@ -1,5 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+    Pressable,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
+    useWindowDimensions,
+} from 'react-native';
 import { colors } from '../components/nativeStyles';
 
 const CODE_LENGTH = 6;
@@ -21,13 +28,15 @@ export const CodeBoxes: React.FC<CodeBoxesProps> = ({
 }) => {
     const inputRef = useRef<TextInput>(null);
     const [isFocused, setIsFocused] = useState(false);
+    const { width } = useWindowDimensions();
     const activeIndex = Math.min(value.length, CODE_LENGTH - 1);
+    const boxGap = width < 360 ? 6 : 8;
 
     return (
         <Pressable
             accessible={false}
             onPress={() => inputRef.current?.focus()}
-            style={styles.row}
+            style={[styles.row, { gap: boxGap }]}
         >
             {Array.from({ length: CODE_LENGTH }, (_, index) => (
                 <View
@@ -67,7 +76,7 @@ export const CodeBoxes: React.FC<CodeBoxesProps> = ({
 const styles = StyleSheet.create({
     row: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
+        justifyContent: 'center',
     },
     box: {
         alignItems: 'center',
@@ -75,9 +84,11 @@ const styles = StyleSheet.create({
         borderColor: colors.borderStrong,
         borderRadius: 12,
         borderWidth: 1,
+        flex: 1,
         height: 56,
         justifyContent: 'center',
-        width: 48,
+        maxWidth: 48,
+        minWidth: 0,
     },
     boxActive: {
         borderColor: colors.text,

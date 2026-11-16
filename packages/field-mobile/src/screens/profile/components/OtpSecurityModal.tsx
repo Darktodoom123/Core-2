@@ -211,7 +211,12 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                     </View>
 
                     {errorMessage ? (
-                        <View style={styles.errorBanner}>
+                        <View
+                            accessibilityLiveRegion="polite"
+                            accessibilityRole="alert"
+                            style={styles.errorBanner}
+                            testID="otp-modal-error-banner"
+                        >
                             <Text style={styles.errorBannerText}>
                                 {errorMessage}
                             </Text>
@@ -259,10 +264,12 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                                                 ? 'Hide password'
                                                 : 'Show password'
                                         }
+                                        accessibilityRole="button"
                                         onPress={() =>
                                             setShowPassword(!showPassword)
                                         }
                                         style={styles.eyeBtn}
+                                        testID="otp-modal-eye-btn"
                                     >
                                         <Icon
                                             color={theme.textSecondary}
@@ -278,6 +285,7 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                             <View style={styles.actions}>
                                 <Pressable
                                     accessibilityLabel="Cancel"
+                                    accessibilityRole="button"
                                     disabled={isLoading}
                                     onPress={handleResetAndClose}
                                     style={({ pressed }) => [
@@ -299,6 +307,7 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                                 </Pressable>
                                 <Pressable
                                     accessibilityLabel="Send confirmation code"
+                                    accessibilityRole="button"
                                     disabled={
                                         isLoading || !currentPassword.trim()
                                     }
@@ -371,6 +380,7 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                             <View style={styles.resendRow}>
                                 <Pressable
                                     accessibilityLabel="Resend code"
+                                    accessibilityRole="button"
                                     disabled={cooldown > 0 || isLoading}
                                     onPress={handleResendOtp}
                                     style={({ pressed }) => [
@@ -399,6 +409,7 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                             <View style={styles.actions}>
                                 <Pressable
                                     accessibilityLabel="Back"
+                                    accessibilityRole="button"
                                     disabled={isLoading}
                                     onPress={() => setStep('password')}
                                     style={({ pressed }) => [
@@ -419,6 +430,7 @@ export const OtpSecurityModal: React.FC<OtpSecurityModalProps> = ({
                                 </Pressable>
                                 <Pressable
                                     accessibilityLabel="Confirm"
+                                    accessibilityRole="button"
                                     disabled={
                                         isLoading || code.trim().length !== 6
                                     }
@@ -530,7 +542,7 @@ const createStyles = (theme: ThemeColors) =>
             marginBottom: 16,
         },
         errorBannerText: {
-            color: theme.hazardRed,
+            color: theme.hazardRedText,
             fontSize: 13,
             fontWeight: '500',
         },
@@ -599,7 +611,7 @@ const createStyles = (theme: ThemeColors) =>
         resendBtnText: {
             fontSize: 13,
             fontWeight: '600',
-            color: theme.brandAmber,
+            color: theme.brandAmberText,
         },
         darkResendBtnText: {
             color: theme.brandAmberText,

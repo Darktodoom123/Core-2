@@ -147,4 +147,46 @@ describe('DigitalSignatureModal', () => {
             view.queryByTestId('digital-signature-modal-no-client'),
         ).toBeNull();
     });
+
+    it('exposes accessibility state on meter choice buttons and accessibility summary on signature canvas', async () => {
+        const view = await render(
+            <DigitalSignatureModal
+                jobReference="JOB-2026-8812"
+                onClose={jest.fn()}
+                onConfirmSignature={jest.fn()}
+                visible={true}
+            />,
+        );
+
+        expect(
+            view.getByRole('button', { name: 'Select Odometer (km)' }).props
+                .accessibilityState,
+        ).toMatchObject({ selected: true });
+        expect(
+            view.getByRole('button', { name: 'Select Engine Hours' }).props
+                .accessibilityState,
+        ).toMatchObject({ selected: false });
+
+        await fireEvent.press(
+            view.getByRole('button', { name: 'Select Engine Hours' }),
+        );
+
+        expect(
+            view.getByRole('button', { name: 'Select Odometer (km)' }).props
+                .accessibilityState,
+        ).toMatchObject({ selected: false });
+        expect(
+            view.getByRole('button', { name: 'Select Engine Hours' }).props
+                .accessibilityState,
+        ).toMatchObject({ selected: true });
+
+        const canvas = view.getByTestId('digital-signature-modal-canvas');
+        expect(canvas.props.accessible).toBe(true);
+        expect(canvas.props.accessibilityLabel).toBe(
+            'Client signature pad, empty',
+        );
+        expect(canvas.props.accessibilityHint).toBe(
+            'Draw client signature with your finger',
+        );
+    });
 });

@@ -3,6 +3,7 @@ import React from 'react';
 import { Animated, StyleSheet } from 'react-native';
 import { HosCertifyCard } from '../screens/hos/hos-certify-card';
 import { DUTY_STATUS_OPTIONS } from '../screens/hos/hos-constants';
+import { HosDayNavigator } from '../screens/hos/hos-day-navigator';
 import { HosDutyGraph } from '../screens/hos/hos-duty-graph';
 import { HosDutyStatusSelector } from '../screens/hos/hos-duty-status-selector';
 import { HosShiftLimitBanner } from '../screens/hos/hos-shift-limit-banner';
@@ -184,4 +185,46 @@ describe.each(MODES)('HoS design roles (%s)', (mode, theme: ThemeColors) => {
             expect(stamp.borderColor).toBe(theme[edge]);
         },
     );
+
+    it('provides an accessible TalkBack summary on HosDutyGraph and selected state on HosDayNavigator pills', async () => {
+        const day0 = TIMELINE_HISTORY_DAYS[0];
+        const day1 = {
+            ...day0,
+            id: `${day0.id}-prev`,
+            dayLabel: 'Yesterday',
+            shortDate: 'Prev',
+            isToday: false,
+        };
+
+        const graphView = await inTheme(
+            mode,
+            <HosDutyGraph selectedDay={day0} />,
+        );
+        const graph = graphView.getByTestId('hos-duty-graph');
+
+        expect(graph.props.accessible).toBe(true);
+        expect(graph.props.accessibilityLabel).toContain(day0.dayLabel);
+        expect(graph.props.accessibilityLabel).toContain(
+            `Driving ${day0.driveHoursFormatted}`,
+        );
+
+        const navView = await inTheme(
+            mode,
+            <HosDayNavigator
+                handleNextDay={jest.fn()}
+                handlePrevDay={jest.fn()}
+                historyDays={[day0, day1]}
+                selectedDay={day0}
+                selectedDayIndex={0}
+                setSelectedDayIndex={jest.fn()}
+            />,
+        );
+
+        expect(
+            navView.getByTestId('hos-day-pill-0').props.accessibilityState,
+        ).toEqual({ selected: true });
+        expect(
+            navView.getByTestId('hos-day-pill-1').props.accessibilityState,
+        ).toEqual({ selected: false });
+    });
 });

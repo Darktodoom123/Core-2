@@ -97,7 +97,7 @@ const createStyles = (theme: ThemeColors) =>
             opacity: 0.55,
         },
         label: {
-            color: theme.textOnDark,
+            color: theme.textInverse,
             fontSize: 16,
             fontWeight: '900',
             letterSpacing: 0.5,

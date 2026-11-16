@@ -2,13 +2,17 @@ import { cleanup, fireEvent, render } from '@testing-library/react-native/pure';
 import '@testing-library/react-native/matchers';
 import React from 'react';
 import { StyleSheet } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { FuelSheet } from '../components/fuel/fuel-pickers';
 import {
     OnSiteConfirmationModal,
     PreTripDefectFallbackModal,
     ReplacementRequestSheet,
 } from '../components/index';
+import { DigitalSignatureModal } from '../components/signature/DigitalSignatureModal';
 import { AssignedJobsListScreen } from '../screens/AssignedJobsListScreen';
 import { DispatchOrdersScreen } from '../screens/DispatchOrdersScreen';
+import { DocumentViewerSheet } from '../screens/documents/document-viewer-sheet';
 import { HosScreen } from '../screens/HosScreen';
 import { lightThemeColors } from '../theme/tokens';
 import type { DispatchJob } from '../types/index';
@@ -215,6 +219,120 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             // Tap Standby / Await Dispatch
             await fireEvent.press(view.getByTestId('fallback-standby-btn'));
             expect(onStandby).toHaveBeenCalledTimes(1);
+
+            const container = view.getByTestId(
+                'pre-trip-defect-fallback-modal',
+            );
+            expect(container.props.edges).toMatchObject({
+                top: 'additive',
+                bottom: 'additive',
+            });
+            expect(
+                view.getByTestId('pre-trip-defect-fallback-scroll'),
+            ).toBeTruthy();
+        });
+    });
+
+    describe('Modal safe-area and keyboard wrappers', () => {
+        const metrics = {
+            frame: { x: 0, y: 0, width: 390, height: 844 },
+            insets: { top: 24, left: 0, right: 0, bottom: 34 },
+        };
+
+        it('applies SafeAreaView and KeyboardAvoidingView in DigitalSignatureModal', async () => {
+            const view = await render(
+                <SafeAreaProvider initialMetrics={metrics}>
+                    <DigitalSignatureModal
+                        jobReference="DSP-101"
+                        onClose={jest.fn()}
+                        onConfirmSignature={jest.fn()}
+                        visible
+                    />
+                </SafeAreaProvider>,
+            );
+
+            expect(
+                view.getByTestId('digital-signature-modal').props.edges,
+            ).toMatchObject({
+                top: 'additive',
+                bottom: 'additive',
+            });
+            expect(
+                view.getByTestId('digital-signature-modal-keyboard-view'),
+            ).toBeTruthy();
+        });
+
+        it('applies bottom safe-area insets and ScrollView in OnSiteConfirmationModal', async () => {
+            const view = await render(
+                <SafeAreaProvider initialMetrics={metrics}>
+                    <OnSiteConfirmationModal
+                        assetCode="CRN-101"
+                        onCancel={jest.fn()}
+                        onConfirm={jest.fn()}
+                        visible
+                    />
+                </SafeAreaProvider>,
+            );
+
+            expect(
+                view.getByTestId('on-site-confirmation-scroll'),
+            ).toBeTruthy();
+            const modal = view.getByTestId('on-site-confirmation-modal');
+            const sheet = modal.children[0] as unknown as {
+                props: { style: unknown };
+            };
+            expect(
+                StyleSheet.flatten(sheet.props.style as never),
+            ).toMatchObject({
+                paddingBottom: 34,
+                maxHeight: '90%',
+            });
+        });
+
+        it('applies top and bottom safe-area insets in DocumentViewerSheet and FuelSheet', async () => {
+            const docView = await render(
+                <SafeAreaProvider initialMetrics={metrics}>
+                    <DocumentViewerSheet
+                        doc={{
+                            id: 'doc-1',
+                            title: 'Crane Permit',
+                            category: 'road_permits',
+                            documentNumber: 'DOC-001',
+                            issuingAuthority: 'LTO',
+                            issuedDate: '2026-01-01',
+                            status: 'valid',
+                        }}
+                        isDownloading={false}
+                        onClose={jest.fn()}
+                        onMakeOffline={jest.fn()}
+                        onRemoveOffline={jest.fn()}
+                    />
+                </SafeAreaProvider>,
+            );
+            expect(
+                StyleSheet.flatten(
+                    docView.getByTestId('doc-viewer-sheet').props.style,
+                ),
+            ).toMatchObject({ marginTop: 24, paddingBottom: 34 });
+            await cleanup();
+
+            const fuelView = await render(
+                <SafeAreaProvider initialMetrics={metrics}>
+                    <FuelSheet
+                        onClose={jest.fn()}
+                        testID="fuel-picker-sheet"
+                        title="Select unit"
+                        visible
+                    >
+                        <></>
+                    </FuelSheet>
+                </SafeAreaProvider>,
+            );
+            expect(
+                StyleSheet.flatten(
+                    fuelView.getByTestId('fuel-picker-sheet').props.style,
+                ),
+            ).toMatchObject({ marginTop: 24, paddingBottom: 50 });
         });
     });
 

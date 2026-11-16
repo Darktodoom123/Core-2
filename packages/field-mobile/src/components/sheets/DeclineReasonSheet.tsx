@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
+    KeyboardAvoidingView,
     Modal,
+    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -8,6 +10,7 @@ import {
     TextInput,
     View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import { createSelectionStyles } from '../common/selection';
@@ -32,10 +35,12 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
     onConfirm,
 }) => {
     const { theme } = useTheme();
+    const insets = useSafeAreaInsets();
     const styles = useThemedStyles(createStyles);
     const selection = useThemedStyles(createSelectionStyles);
     const [reason, setReason] = useState<DeclineReason | null>(null);
     const [note, setNote] = useState('');
+    const noteRequired = reason === 'Other';
     const text = declineReasonText(reason, note);
 
     const close = () => {
@@ -51,8 +56,17 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
             transparent
             visible={visible}
         >
-            <View style={styles.overlay} testID="decline-reason-sheet">
-                <View style={styles.dialog}>
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                style={styles.overlay}
+                testID="decline-reason-sheet"
+            >
+                <View
+                    style={[
+                        styles.dialog,
+                        { paddingBottom: Math.max(insets.bottom, 16) },
+                    ]}
+                >
                     <View style={styles.handle} />
                     <ScrollView keyboardShouldPersistTaps="handled">
                         <Text accessibilityRole="header" style={styles.title}>
@@ -119,18 +133,29 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
                                 Anything dispatch should know
                             </Text>
                             <Text
-                                style={styles.requirement}
+                                style={[
+                                    styles.requirement,
+                                    noteRequired && styles.requirementRequired,
+                                ]}
                                 testID="decline-note-requirement"
                             >
-                                Optional
+                                {noteRequired ? 'Required' : 'Optional'}
                             </Text>
                         </View>
                         <TextInput
-                            accessibilityLabel="Decline details"
+                            accessibilityLabel={
+                                noteRequired
+                                    ? 'Decline details (Required)'
+                                    : 'Decline details'
+                            }
                             maxLength={500}
                             multiline
                             onChangeText={setNote}
-                            placeholder="Add a short note"
+                            placeholder={
+                                noteRequired
+                                    ? 'Explain why you are declining (required)'
+                                    : 'Add a short note'
+                            }
                             placeholderTextColor={theme.textSecondary}
                             style={styles.input}
                             testID="decline-reason-note"
@@ -177,7 +202,7 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
                         </View>
                     </ScrollView>
                 </View>
-            </View>
+            </KeyboardAvoidingView>
         </Modal>
     );
 };
@@ -263,6 +288,10 @@ const createStyles = (theme: ThemeColors) =>
             fontSize: 12,
             fontWeight: '500',
         },
+        requirementRequired: {
+            color: theme.hazardRedText,
+            fontWeight: '700',
+        },
         input: {
             backgroundColor: theme.surface,
             borderColor: theme.borderStrong,
@@ -310,7 +339,7 @@ const createStyles = (theme: ThemeColors) =>
             minHeight: 56,
         },
         confirmText: {
-            color: theme.textOnDark,
+            color: theme.textInverse,
             fontSize: 16,
             fontWeight: '700',
         },

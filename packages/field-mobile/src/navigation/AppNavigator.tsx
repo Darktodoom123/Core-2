@@ -2829,7 +2829,11 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
     return (
         <ErrorBoundary>
             <SafeAreaView
-                edges={['top', 'left', 'right']}
+                edges={
+                    activeAppView === 'main' || activeAppView === 'profile'
+                        ? ['top', 'left', 'right']
+                        : ['top', 'left', 'right', 'bottom']
+                }
                 style={[
                     styles.fullScreen,
                     { backgroundColor: statusBar.backgroundColor },
@@ -3187,6 +3191,8 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                                 this emergency.
                                             </Text>
                                             <Pressable
+                                                accessibilityLabel="Dismiss SOS responder notice"
+                                                accessibilityRole="button"
                                                 testID="dismiss-sos-responder-notice"
                                                 onPress={() =>
                                                     setSosResponderNotice(null)

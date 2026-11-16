@@ -118,7 +118,7 @@ export const EmergencyContactActions: React.FC<
                     >
                         <Icon
                             color={
-                                outlined ? theme.textPrimary : theme.textOnDark
+                                outlined ? theme.textPrimary : theme.textInverse
                             }
                             name={isCall ? 'phone' : 'message'}
                             size={20}
@@ -176,7 +176,7 @@ const createStyles = (theme: ThemeColors) =>
             transform: [{ scale: 0.985 }],
         },
         actionText: {
-            color: theme.textOnDark,
+            color: theme.textInverse,
             flexShrink: 1,
             fontSize: 16,
             fontWeight: '700',

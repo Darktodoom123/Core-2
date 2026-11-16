@@ -587,7 +587,7 @@ const createStyles = (theme: ThemeColors) =>
             minHeight: 48,
         },
         dangerButtonText: {
-            color: theme.textOnDark,
+            color: theme.textInverse,
             fontSize: 16,
             fontWeight: '700',
         },

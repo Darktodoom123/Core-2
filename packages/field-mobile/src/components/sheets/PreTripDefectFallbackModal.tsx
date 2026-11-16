@@ -1,5 +1,13 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+    Modal,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import { Icon } from '../common/Icon';
@@ -23,7 +31,7 @@ export interface PreTripDefectFallbackModalProps {
 export const PreTripDefectFallbackModal: React.FC<
     PreTripDefectFallbackModalProps
 > = ({ visible, assetCode, onRequestReplacement, onStandby, onClose }) => {
-    const { theme } = useTheme();
+    const { isDarkHud, theme } = useTheme();
     const styles = useThemedStyles(createStyles);
 
     return (
@@ -32,7 +40,11 @@ export const PreTripDefectFallbackModal: React.FC<
             onRequestClose={onClose || onStandby}
             visible={visible}
         >
-            <View style={styles.screen} testID="pre-trip-defect-fallback-modal">
+            <SafeAreaView
+                edges={['top', 'bottom']}
+                style={styles.screen}
+                testID="pre-trip-defect-fallback-modal"
+            >
                 <TileScreenHeader
                     backAccessibilityHint="Closes the lockout screen"
                     backAccessibilityLabel="Dismiss"
@@ -43,38 +55,51 @@ export const PreTripDefectFallbackModal: React.FC<
                     title="Safety lockout"
                 />
 
-                <View style={styles.band} testID="safety-lockout-band">
-                    <Icon color={theme.textOnDark} name="alert" size={40} />
-                    <Text accessibilityRole="header" style={styles.bandTitle}>
-                        Pre-trip safety lockout
-                    </Text>
-                    <Text style={styles.bandBody}>
-                        {`${assetCode ? `Unit ${assetCode}` : 'Your unit'} failed its pre-trip inspection. It is locked out of dispatch once your inspection reaches the server.`}
-                    </Text>
-                </View>
+                <ScrollView
+                    bounces={false}
+                    contentContainerStyle={styles.scrollContent}
+                    showsVerticalScrollIndicator={false}
+                    testID="pre-trip-defect-fallback-scroll"
+                >
+                    <View
+                        style={[styles.band, isDarkHud && styles.darkBand]}
+                        testID="safety-lockout-band"
+                    >
+                        <Icon color={theme.textOnDark} name="alert" size={40} />
+                        <Text
+                            accessibilityRole="header"
+                            style={styles.bandTitle}
+                        >
+                            Pre-trip safety lockout
+                        </Text>
+                        <Text style={styles.bandBody}>
+                            {`${assetCode ? `Unit ${assetCode}` : 'Your unit'} failed its pre-trip inspection. It is locked out of dispatch once your inspection reaches the server.`}
+                        </Text>
+                    </View>
 
-                <View style={styles.body}>
-                    <Text accessibilityRole="header" style={styles.heading}>
-                        What happens next
-                    </Text>
-                    <ListSurface>
-                        <ListRow
-                            icon="clock"
-                            subtitle="Hours of Service keeps you clocked in."
-                            title="You stay On Duty"
-                        />
-                        <ListRow
-                            icon="lock"
-                            subtitle="Until a mechanic verifies the repair."
-                            title="Unit stays out of dispatch"
-                        />
-                        <ListRow
-                            icon="crane"
-                            subtitle="Your job updates when they do."
-                            title="Dispatch assigns a new unit"
-                        />
-                    </ListSurface>
-                </View>
+                    <View style={styles.body}>
+                        <Text accessibilityRole="header" style={styles.heading}>
+                            What happens next
+                        </Text>
+                        <ListSurface>
+                            <ListRow
+                                icon="clock"
+                                subtitle="Hours of Service keeps you clocked in."
+                                title="You stay On Duty"
+                            />
+                            <ListRow
+                                icon="lock"
+                                subtitle="Until a mechanic verifies the repair."
+                                title="Unit stays out of dispatch"
+                            />
+                            <ListRow
+                                icon="crane"
+                                subtitle="Your job updates when they do."
+                                title="Dispatch assigns a new unit"
+                            />
+                        </ListSurface>
+                    </View>
+                </ScrollView>
 
                 <View style={styles.actionBar}>
                     <Pressable
@@ -106,7 +131,7 @@ export const PreTripDefectFallbackModal: React.FC<
                         </Text>
                     </Pressable>
                 </View>
-            </View>
+            </SafeAreaView>
         </Modal>
     );
 };
@@ -124,6 +149,9 @@ const createStyles = (theme: ThemeColors) =>
             paddingHorizontal: 16,
             paddingTop: 24,
         },
+        darkBand: {
+            backgroundColor: theme.hazardRedLight,
+        },
         bandTitle: {
             color: theme.textOnDark,
             fontSize: 22,
@@ -135,8 +163,11 @@ const createStyles = (theme: ThemeColors) =>
             fontSize: 16,
             lineHeight: 22,
         },
+        scrollContent: {
+            flexGrow: 1,
+            paddingBottom: 24,
+        },
         body: {
-            flex: 1,
             gap: 8,
             paddingHorizontal: 16,
             paddingTop: 24,
@@ -151,7 +182,7 @@ const createStyles = (theme: ThemeColors) =>
             borderTopColor: theme.border,
             borderTopWidth: 1,
             gap: 12,
-            paddingBottom: 32,
+            paddingBottom: 16,
             paddingHorizontal: 16,
             paddingTop: 16,
         },

@@ -311,3 +311,44 @@ test('Warning surfaces never use brand gold', () => {
     assert.ok(contrastRatio('#9A3412', '#FFF7ED') >= 4.5);
     assert.ok(contrastRatio('#FDBA74', '#7C2D12') >= 4.5);
 });
+
+test('Filled hazard/cobalt actions and dark HUD bands meet WCAG AA contrast', () => {
+    for (const theme of [lightThemeColors, darkHudThemeColors]) {
+        assert.ok(
+            contrastRatio(theme.textInverse, theme.hazardRed) >= 4.5,
+            `${theme.mode}: textInverse on hazardRed`,
+        );
+        assert.ok(
+            contrastRatio(theme.textInverse, theme.actionCobalt) >= 4.5,
+            `${theme.mode}: textInverse on actionCobalt`,
+        );
+        assert.ok(
+            contrastRatio(theme.hazardRed, theme.surface) >= 3.0,
+            `${theme.mode}: hazardRed icon/border on surface`,
+        );
+        assert.ok(
+            contrastRatio(theme.actionCobalt, theme.surface) >= 3.0,
+            `${theme.mode}: actionCobalt icon/border on surface`,
+        );
+    }
+
+    assert.ok(
+        contrastRatio(
+            darkHudThemeColors.textOnDark,
+            darkHudThemeColors.hazardRedLight,
+        ) >= 4.5,
+        'dark_hud: textOnDark on hazardRedLight',
+    );
+    assert.ok(
+        contrastRatio(
+            darkHudThemeColors.textOnDark,
+            darkHudThemeColors.actionCobaltLight,
+        ) >= 4.5,
+        'dark_hud: textOnDark on actionCobaltLight',
+    );
+    assert.ok(
+        contrastRatio(lightThemeColors.brandAmber, lightThemeColors.surface) <
+            4.5,
+        'light brandAmber fails text contrast on surface; use brandAmberText',
+    );
+});

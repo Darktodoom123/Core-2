@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render } from '@testing-library/react-native/pure';
 import '@testing-library/react-native/matchers';
 import React, { act } from 'react';
+import { StyleSheet } from 'react-native';
 import { OtpSecurityModal } from '../screens/profile/components/OtpSecurityModal';
 import type { FieldApiClient } from '../services/apiClient';
+import { lightThemeColors } from '../theme/tokens';
 
 const apiClient = {
     requestEnableOtp: jest.fn().mockResolvedValue({
@@ -73,5 +75,76 @@ describe('OtpSecurityModal code step', () => {
             ),
         ).toBeTruthy();
         expect(view.getByText('Resend code in 0:45')).toBeTruthy();
+    });
+
+    it('uses compliant brandAmberText on light resend action', async () => {
+        const instantClient = {
+            requestEnableOtp: jest.fn().mockResolvedValue({
+                challenge_id: 'challenge-instant',
+                cooldown_seconds: 0,
+            }),
+        } as unknown as FieldApiClient;
+
+        const view = await render(
+            <OtpSecurityModal
+                action="enable"
+                apiClient={instantClient}
+                email="name@company.com"
+                onClose={jest.fn()}
+                onSuccess={jest.fn()}
+                visible
+            />,
+        );
+
+        await fireEvent.changeText(
+            view.getByTestId('otp-modal-password-input'),
+            'current-secret',
+        );
+        await act(async () => {
+            fireEvent.press(view.getByTestId('otp-modal-request-btn'));
+        });
+
+        expect(
+            StyleSheet.flatten(view.getByText('Resend code').props.style).color,
+        ).toBe(lightThemeColors.brandAmberText);
+    });
+
+    it('exposes accessible button roles and live alert role on validation errors', async () => {
+        const failingClient = {
+            requestEnableOtp: jest
+                .fn()
+                .mockRejectedValue(new Error('Incorrect current password')),
+        } as unknown as FieldApiClient;
+
+        const view = await render(
+            <OtpSecurityModal
+                action="enable"
+                apiClient={failingClient}
+                email="name@company.com"
+                onClose={jest.fn()}
+                onSuccess={jest.fn()}
+                visible
+            />,
+        );
+
+        expect(
+            view.getByTestId('otp-modal-eye-btn').props.accessibilityRole,
+        ).toBe('button');
+        expect(
+            view.getByTestId('otp-modal-cancel-btn').props.accessibilityRole,
+        ).toBe('button');
+
+        await fireEvent.changeText(
+            view.getByTestId('otp-modal-password-input'),
+            'wrong-secret',
+        );
+        await act(async () => {
+            fireEvent.press(view.getByTestId('otp-modal-request-btn'));
+        });
+
+        const banner = view.getByTestId('otp-modal-error-banner');
+        expect(banner.props.accessibilityRole).toBe('alert');
+        expect(banner.props.accessibilityLiveRegion).toBe('polite');
+        expect(banner).toHaveTextContent('Incorrect current password');
     });
 });

@@ -7,8 +7,9 @@ import {
 } from '@testing-library/react-native/pure';
 import '@testing-library/react-native/matchers';
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import { useAuth } from '../auth/AuthContext';
+import { CodeBoxes } from '../auth/code-boxes';
 import { LoginScreen } from '../auth/LoginScreen';
 
 jest.mock('../auth/AuthContext', () => ({
@@ -283,6 +284,31 @@ describe('LoginScreen', () => {
             // Cancel button
             await fireEvent.press(cancelBtn);
             expect(cancelChallenge).toHaveBeenCalled();
+        });
+
+        it('sizes CodeBoxes flexibly at 320px width without fixed 48dp overflow', async () => {
+            const spy = jest.spyOn(Dimensions, 'get').mockReturnValue({
+                width: 320,
+                height: 640,
+                scale: 1,
+                fontScale: 1,
+            });
+
+            try {
+                const view = await render(
+                    <CodeBoxes editable value="12" onChange={jest.fn()} />,
+                );
+                const firstBox = StyleSheet.flatten(
+                    view.getByTestId('code-box-0').props.style,
+                );
+
+                expect(firstBox.flex).toBe(1);
+                expect(firstBox.maxWidth).toBe(48);
+                expect(firstBox.width).toBeUndefined();
+                expect(firstBox.height).toBeGreaterThanOrEqual(48);
+            } finally {
+                spy.mockRestore();
+            }
         });
     });
 });

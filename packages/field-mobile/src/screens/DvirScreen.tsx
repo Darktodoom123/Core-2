@@ -384,8 +384,7 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
         setIsSent(false);
         onSaveInspectionRecord?.(record);
 
-        const isPreTripLockout =
-            (mode === 'pre_trip' || initialMode === 'pre_trip') && isUnsafe;
+        const isPreTripLockout = mode === 'pre_trip' && isUnsafe;
 
         if (isPreTripLockout) {
             onDefectLockout?.(localAssetCode, record);

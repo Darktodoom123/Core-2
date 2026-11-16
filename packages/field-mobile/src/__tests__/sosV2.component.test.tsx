@@ -8,7 +8,11 @@ import {
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { EmergencySosSheet } from '../components/sos/emergency-sos-sheet';
-import { lightThemeColors as theme } from '../theme/tokens';
+import {
+    ThemeProvider,
+    darkHudThemeColors,
+    lightThemeColors as theme,
+} from '../theme';
 import type { DispatchJob, SosDeliveryState } from '../types/index';
 
 const job: DispatchJob = {
@@ -200,5 +204,28 @@ describe('Emergency SOS, UX v2', () => {
         expect(flat(resolved.getByTestId('sos-done-btn')).backgroundColor).toBe(
             theme.brandAmber,
         );
+    });
+
+    it('uses high-contrast hazardRedLight background with textOnDark on SosHoldButton in dark HUD', async () => {
+        const view = await render(
+            <ThemeProvider initialMode="dark_hud">
+                {sheet('preparing')}
+            </ThemeProvider>,
+        );
+
+        const button = view.getByTestId('activate-emergency-sos');
+        expect(flat(button).backgroundColor).toBe(
+            darkHudThemeColors.hazardRedLight,
+        );
+        expect(flat(button).borderColor).toBe(darkHudThemeColors.hazardRed);
+
+        const hold = within(button);
+        expect(flat(hold.getByText('Hold to send alert')).color).toBe(
+            darkHudThemeColors.textOnDark,
+        );
+        expect(
+            flat(hold.getByText('2 seconds · goes to operations managers'))
+                .color,
+        ).toBe(darkHudThemeColors.textOnDark);
     });
 });

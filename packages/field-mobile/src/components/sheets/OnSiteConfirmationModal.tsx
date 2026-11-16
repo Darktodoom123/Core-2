@@ -1,5 +1,13 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+    Modal,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import { Icon } from '../common/Icon';
@@ -19,6 +27,7 @@ export const OnSiteConfirmationModal: React.FC<
     OnSiteConfirmationModalProps
 > = ({ visible, assetCode = 'your unit', onConfirm, onCancel }) => {
     const { theme } = useTheme();
+    const insets = useSafeAreaInsets();
     const styles = useThemedStyles(createStyles);
 
     return (
@@ -29,45 +38,51 @@ export const OnSiteConfirmationModal: React.FC<
             visible={visible}
         >
             <View style={styles.overlay} testID="on-site-confirmation-modal">
-                <View style={styles.sheet}>
+                <View style={[styles.sheet, { paddingBottom: insets.bottom }]}>
                     <View style={styles.handle} />
-                    <View style={styles.body}>
-                        <View style={styles.titleRow}>
-                            <View style={styles.iconCircle}>
-                                <Icon
-                                    color={theme.successEmeraldText}
-                                    name="pin"
-                                    size={24}
-                                />
+                    <ScrollView
+                        bounces={false}
+                        style={styles.bodyScroll}
+                        testID="on-site-confirmation-scroll"
+                    >
+                        <View style={styles.body}>
+                            <View style={styles.titleRow}>
+                                <View style={styles.iconCircle}>
+                                    <Icon
+                                        color={theme.successEmeraldText}
+                                        name="pin"
+                                        size={24}
+                                    />
+                                </View>
+                                <Text
+                                    accessibilityRole="header"
+                                    style={styles.title}
+                                >
+                                    Start {assetCode}?
+                                </Text>
                             </View>
-                            <Text
-                                accessibilityRole="header"
-                                style={styles.title}
+
+                            <Text style={styles.prompt}>
+                                Confirm you're at {assetCode}. Location sharing
+                                turns on for this unit.
+                            </Text>
+
+                            <View
+                                style={styles.privacy}
+                                testID="on-site-privacy-note"
                             >
-                                Start {assetCode}?
-                            </Text>
+                                <Icon
+                                    color={theme.textSecondary}
+                                    name="alert-circle"
+                                    size={20}
+                                />
+                                <Text style={styles.privacyText}>
+                                    Your location isn't shared on the way here,
+                                    only while you run this unit.
+                                </Text>
+                            </View>
                         </View>
-
-                        <Text style={styles.prompt}>
-                            Confirm you're at {assetCode}. Location sharing
-                            turns on for this unit.
-                        </Text>
-
-                        <View
-                            style={styles.privacy}
-                            testID="on-site-privacy-note"
-                        >
-                            <Icon
-                                color={theme.textSecondary}
-                                name="alert-circle"
-                                size={20}
-                            />
-                            <Text style={styles.privacyText}>
-                                Your location isn't shared on the way here, only
-                                while you run this unit.
-                            </Text>
-                        </View>
-                    </View>
+                    </ScrollView>
 
                     <View style={styles.actions}>
                         <Pressable
@@ -112,7 +127,11 @@ const createStyles = (theme: ThemeColors) =>
             backgroundColor: theme.surfaceElevated,
             borderTopLeftRadius: 16,
             borderTopRightRadius: 16,
+            maxHeight: '90%',
             paddingTop: 8,
+        },
+        bodyScroll: {
+            flexShrink: 1,
         },
         handle: {
             alignSelf: 'center',
