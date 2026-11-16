@@ -43,6 +43,39 @@ test.describe('Multi-Tower Crane Pinning & Jib Slewing Radius Workflow', () => {
                 body: STADIA_STYLE_FIXTURE,
             }),
         );
+        // Stub geocoding endpoints so offline/single-worker Windows PHP server does not block on Nominatim
+        await page.route('**/operations/places/search?**', (route) =>
+            route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    data: {
+                        latitude: 14.5764,
+                        longitude: 121.0851,
+                        place: {
+                            status: 'resolved',
+                            primary: 'Parklinks Pasig Tower 1',
+                            secondary: 'Pasig, Metro Manila',
+                            provider: 'fixture',
+                        },
+                    },
+                }),
+            }),
+        );
+        await page.route('**/operations/places/reverse?**', (route) =>
+            route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    data: {
+                        status: 'resolved',
+                        primary: 'Parklinks Pasig Tower 1',
+                        secondary: 'Pasig, Metro Manila',
+                        provider: 'fixture',
+                    },
+                }),
+            }),
+        );
     });
 
     test('anchors tower crane coordinates, configures jib working radius, and verifies interactive slewing zone', async ({

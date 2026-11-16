@@ -984,12 +984,15 @@ export function FleetDetailPane({
                                 <dt className="text-xs font-semibold text-ink-soft">
                                     Asset type
                                 </dt>
-                                <dd className="mt-1 text-base font-semibold text-ink">
-                                    {assetCategoryLabel}
+                                <dd className="mt-1">
+                                    <span className="block text-base font-semibold text-ink">
+                                        {assetCategoryLabel}
+                                    </span>
+                                    <p className="mt-1 text-xs text-ink-soft">
+                                        {asset.subtype ??
+                                            'Subtype not recorded'}
+                                    </p>
                                 </dd>
-                                <p className="mt-1 text-xs text-ink-soft">
-                                    {asset.subtype ?? 'Subtype not recorded'}
-                                </p>
                             </div>
                             <div className="border-b border-line py-4">
                                 <dt className="text-xs font-semibold text-ink-soft">
@@ -1022,16 +1025,18 @@ export function FleetDetailPane({
                                 <dt className="text-xs font-semibold text-ink-soft">
                                     Official equipment meter
                                 </dt>
-                                <dd className="mt-1 text-base font-semibold text-ink tabular-nums">
-                                    {asset.meter_value !== null &&
-                                    asset.meter_value !== undefined &&
-                                    asset.meter_value !== ''
-                                        ? `${asset.meter_value} (${asset.meter_type ?? 'units'})`
-                                        : 'N/A'}
+                                <dd className="mt-1">
+                                    <span className="block text-base font-semibold text-ink tabular-nums">
+                                        {asset.meter_value !== null &&
+                                        asset.meter_value !== undefined &&
+                                        asset.meter_value !== ''
+                                            ? `${asset.meter_value} (${asset.meter_type ?? 'units'})`
+                                            : 'N/A'}
+                                    </span>
+                                    <p className="mt-1 text-xs text-ink-soft">
+                                        Authorized meter or telemetry workflow
+                                    </p>
                                 </dd>
-                                <p className="mt-1 text-xs text-ink-soft">
-                                    Authorized meter or telemetry workflow
-                                </p>
                             </div>
                             <div className="border-b border-line py-4">
                                 <dt className="text-xs font-semibold text-ink-soft">

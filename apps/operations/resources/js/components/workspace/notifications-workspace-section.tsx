@@ -9,7 +9,7 @@ import {
     Truck,
     X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Button, EmptyState, Stat } from '@/components/ui';
 import { ContextBand, SectionCard } from '@/components/ui/surface';
 import {
@@ -40,6 +40,7 @@ export function NotificationsSurface({
     unreadCount?: number;
     onNavigate?: (section: WorkspaceSection) => void;
 }) {
+    const searchInputId = useId();
     const [categoryFilter, setCategoryFilter] =
         useState<NotificationCategory>('all');
     const [readFilter, setReadFilter] = useState<'all' | 'unread'>('all');
@@ -443,21 +444,32 @@ export function NotificationsSurface({
 
                         {/* Search query */}
                         <div className="relative mt-3 w-full sm:w-80">
-                            <Search className="absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft" />
+                            <label htmlFor={searchInputId} className="sr-only">
+                                Search notifications
+                            </label>
+                            <Search
+                                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft"
+                                aria-hidden="true"
+                            />
                             <input
+                                id={searchInputId}
                                 type="text"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="Search notifications by keyword or reference…"
-                                className="h-11 w-full rounded-lg border border-line bg-surface pr-14 pl-8 text-xs text-ink placeholder:text-ink-soft focus:border-brand-strong focus:outline-none"
+                                className="h-11 w-full rounded-lg border border-line bg-surface pr-12 pl-8 text-xs text-ink placeholder:text-ink-soft focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
                             />
                             {searchQuery !== '' && (
                                 <button
                                     type="button"
                                     onClick={() => setSearchQuery('')}
-                                    className="absolute top-1/2 right-2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-ink-soft hover:bg-surface-subtle hover:text-ink"
+                                    aria-label="Clear search"
+                                    className="absolute top-1/2 right-0 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
                                 >
-                                    <X className="h-3.5 w-3.5" />
+                                    <X
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                    />
                                 </button>
                             )}
                         </div>

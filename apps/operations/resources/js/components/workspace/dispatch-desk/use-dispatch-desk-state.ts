@@ -222,6 +222,13 @@ export function useDispatchDeskState(
             return;
         }
 
+        if (latestLocalUrl.current === resolvedUrl) {
+            return;
+        }
+
+        supersededUrls.current.clear();
+        latestLocalUrl.current = undefined;
+
         const next = readDispatchDeskState(
             searchFromUrl(resolvedUrl || undefined),
             initialServiceRequestId,
@@ -265,18 +272,28 @@ export function useDispatchDeskState(
         };
         stateRef.current = next;
         setState(next);
-        supersededUrls.current.add(urlRef.current);
 
-        if (latestLocalUrl.current) {
+        const nextUrl = writeStateToUrl(next);
+
+        if (nextUrl && urlRef.current && urlRef.current !== nextUrl) {
+            supersededUrls.current.add(urlRef.current);
+        }
+
+        if (
+            nextUrl &&
+            latestLocalUrl.current &&
+            latestLocalUrl.current !== nextUrl
+        ) {
             supersededUrls.current.add(latestLocalUrl.current);
         }
 
-        latestLocalUrl.current = writeStateToUrl(next);
+        latestLocalUrl.current = nextUrl;
     }, []);
 
     return useMemo(
         () => ({
             state,
+            updateState: update,
             setPage: (page: number) => update({ page, selectedJobId: null }),
             setView: (view: DispatchDeskView) => update({ view }),
             setMode: (mode: DispatchDeskMode) => update({ mode }),

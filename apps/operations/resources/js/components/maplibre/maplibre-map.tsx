@@ -286,13 +286,16 @@ export function MapLibreMap({
         ? { ...mapContext, prefersReducedMotion }
         : null;
 
+    useEffect(() => {
+        mapContext?.map.getCanvas()?.setAttribute('aria-label', ariaLabel);
+    }, [mapContext, ariaLabel]);
+
     return (
         <div className={cn('relative h-full w-full', className)}>
             <div
                 ref={containerRef}
                 className="maplibre-map h-full w-full"
                 role="application"
-                tabIndex={0}
                 aria-label={ariaLabel}
             />
 

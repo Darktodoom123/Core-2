@@ -75,6 +75,15 @@ async function expectMapReady(page: Page) {
             name: /Interactive live field location map/i,
         }),
     ).toBeVisible();
+    await expect(
+        page.getByRole('application', {
+            name: /Interactive live field location map/i,
+        }),
+    ).not.toHaveAttribute('tabindex', /.*/);
+    await expect(page.locator('canvas.maplibregl-canvas')).toHaveAttribute(
+        'tabindex',
+        '0',
+    );
     await expect(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
     await expect(
         page.getByRole('button', {

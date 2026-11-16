@@ -85,9 +85,12 @@ function hasDvirDefect(asset: AssetViewModel): boolean {
 /** Anything a manager should act on before this asset can work. */
 function needsAttention(asset: AssetViewModel, isStale: boolean): boolean {
     const permitIssue = getFleetPermitIssue(asset);
+    const status = asset.status?.value;
 
     return Boolean(
         asset.lockout?.is_locked_out ||
+        status === 'under_inspection' ||
+        status === 'under_maintenance' ||
         asset.blocking_work_orders_count > 0 ||
         hasDvirDefect(asset) ||
         isStale ||

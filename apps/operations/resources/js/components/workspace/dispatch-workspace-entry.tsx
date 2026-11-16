@@ -1,6 +1,7 @@
 import { usePage } from '@inertiajs/react';
 import type { ComponentProps } from 'react';
 import { DispatchDesk } from '@/components/workspace/dispatch-desk';
+import type { DispatchDeskView } from '@/components/workspace/dispatch-desk';
 import { LiveDispatchWorkspace } from '@/components/workspace/live-dispatch-workspace';
 import {
     DispatchWorkspace,
@@ -13,6 +14,8 @@ type DispatchWorkspaceEntryProps = ComponentProps<
 > & {
     planning?: ProjectPlanningViewModel | null;
     incomingTotal?: number;
+    pendingViewSwitch?: DispatchDeskView | null;
+    onConsumePendingViewSwitch?: () => void;
 };
 
 export function DispatchWorkspaceEntry({

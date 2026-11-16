@@ -11,6 +11,7 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import { Button, EmptyState, Panel } from '@/components/ui';
+import type { DispatchDeskView } from '@/components/workspace/dispatch-desk/types';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { TrackingStrip } from '@/components/workspace/tracking-strip';
 import { getEcho, reconnectEcho } from '@/echo';
@@ -379,8 +380,12 @@ export default function Workspace(props: WorkspacePageProps) {
         ],
     );
     const refreshWorkspace = useCallback(() => refresh('workspace'), [refresh]);
+    const [notificationsLoading, setNotificationsLoading] = useState(false);
+
     const refreshNotifications = useCallback(() => {
-        void fetch('/operations/notifications?per_page=100', {
+        setNotificationsLoading(true);
+
+        return fetch('/operations/notifications?per_page=100', {
             credentials: 'same-origin',
             headers: {
                 Accept: 'application/json',
@@ -412,7 +417,10 @@ export default function Workspace(props: WorkspacePageProps) {
                     payload.unread_count,
                 );
             })
-            .catch(() => undefined);
+            .catch(() => undefined)
+            .finally(() => {
+                setNotificationsLoading(false);
+            });
     }, []);
     const refreshRef = useRef(refresh);
 
@@ -571,6 +579,12 @@ export default function Workspace(props: WorkspacePageProps) {
     const [selectedServiceRequestId, setSelectedServiceRequestId] = useState<
         number | null
     >(null);
+    const [pendingDispatchView, setPendingDispatchView] =
+        useState<DispatchDeskView | null>(null);
+    const consumePendingDispatchView = useCallback(
+        () => setPendingDispatchView(null),
+        [],
+    );
 
     const changeSection = (
         nextSection: WorkspaceSection,
@@ -614,6 +628,7 @@ export default function Workspace(props: WorkspacePageProps) {
     ) => {
         setSection(nextSection);
         setSelectedServiceRequestId(serviceRequestId);
+        setPendingDispatchView(null);
 
         const navigationId = ++navigationSequence.current;
         navigationPending.current = true;
@@ -704,7 +719,10 @@ export default function Workspace(props: WorkspacePageProps) {
               ? `reports-${pageParams.get('report') ?? 'jobs'}`
               : (availableSection ?? 'none');
     const dispatchClassic = pageParams.get('dispatch_workspace') === 'classic';
-    const dispatchIncoming = pageParams.get('dispatch_view') === 'incoming';
+    const dispatchIncoming =
+        pendingDispatchView === 'incoming' ||
+        (pendingDispatchView === null &&
+            pageParams.get('dispatch_view') === 'incoming');
     const sectionReady =
         availableSection !== null && hasSectionProps(props, availableSection);
     // Header primary action: "New dispatch" on Today and Dispatch.
@@ -745,9 +763,16 @@ export default function Workspace(props: WorkspacePageProps) {
                         ? 'incoming-work-panel'
                         : undefined,
                     onClick: () => {
-                        window.dispatchEvent(
-                            new CustomEvent('core2:toggle-dispatch-intake'),
+                        const event = new CustomEvent(
+                            'core2:toggle-dispatch-intake',
+                            { cancelable: true },
                         );
+
+                        if (window.dispatchEvent(event)) {
+                            setPendingDispatchView(
+                                dispatchIncoming ? 'schedule' : 'incoming',
+                            );
+                        }
                     },
                 }
               : null;
@@ -767,6 +792,8 @@ export default function Workspace(props: WorkspacePageProps) {
                 pendingFuelCount={pendingFuelCount}
                 blockingAssetsByScope={props.badges?.blocking_assets_by_scope}
                 notifications={props.notifications ?? []}
+                unreadNotificationCount={unreadNotificationCount}
+                notificationsLoading={notificationsLoading}
                 sosIncidents={
                     props.capabilities.view_sos ? props.activeSosIncidents : []
                 }
@@ -898,6 +925,10 @@ export default function Workspace(props: WorkspacePageProps) {
                                 refreshing={refreshing}
                                 initialServiceRequestId={
                                     selectedServiceRequestId
+                                }
+                                pendingViewSwitch={pendingDispatchView}
+                                onConsumePendingViewSwitch={
+                                    consumePendingDispatchView
                                 }
                             />
                         ) : availableSection === 'assets' ||

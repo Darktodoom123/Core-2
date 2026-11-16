@@ -205,4 +205,20 @@ describe('navigationUrl', () => {
         expect(url.searchParams.has('dispatch_view')).toBe(false);
         expect(url.searchParams.has('tab')).toBe(false);
     });
+
+    it('clears fuel and other section filter params when switching to another section via sidebar', () => {
+        const url = navigationUrl(
+            manager,
+            manager[7],
+            'https://ops.test/?view=fuel&fuel_request=2&fuel_status=pending&fuel_tab=logs&fuel_search=pump&fuel_page=2',
+        );
+
+        expect(url.searchParams.get('view')).toBe('reports');
+        expect(url.searchParams.get('report')).toBe('asset');
+        expect(url.searchParams.has('fuel_request')).toBe(false);
+        expect(url.searchParams.has('fuel_status')).toBe(false);
+        expect(url.searchParams.has('fuel_tab')).toBe(false);
+        expect(url.searchParams.has('fuel_search')).toBe(false);
+        expect(url.searchParams.has('fuel_page')).toBe(false);
+    });
 });

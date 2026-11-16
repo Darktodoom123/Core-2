@@ -73,6 +73,8 @@ export function LiveWorkspaceShell({
     pendingFuelCount = 0,
     blockingAssetsByScope = {},
     notifications = [],
+    unreadNotificationCount,
+    notificationsLoading = false,
     sosIncidents = [],
     primaryAction = null,
     title: titleOverride,
@@ -94,6 +96,8 @@ export function LiveWorkspaceShell({
     /** Assets with a dispatch-blocking work order, by `asset_scope`. */
     blockingAssetsByScope?: Record<string, number>;
     notifications?: NotificationViewModel[];
+    unreadNotificationCount?: number;
+    notificationsLoading?: boolean;
     /** Unresolved incidents for the header badge; empty when the user may not see SOS. */
     sosIncidents?: SosIncidentViewModel[];
     primaryAction?: WorkspacePrimaryAction | null;
@@ -104,7 +108,7 @@ export function LiveWorkspaceShell({
     onNavigate: (item: WorkspaceNavigationItem) => void;
     onSectionChange: (section: WorkspaceSection) => void;
     onRefresh: () => void;
-    onRefreshNotifications: () => void;
+    onRefreshNotifications: () => void | Promise<void>;
 }>) {
     const page = usePage();
     const [mobileOpen, setMobileOpen] = useState(false);
@@ -289,6 +293,8 @@ export function LiveWorkspaceShell({
                             {showNotifications && (
                                 <NotificationCenterPopover
                                     notifications={notifications}
+                                    unreadCount={unreadNotificationCount}
+                                    loading={notificationsLoading}
                                     onOpen={onRefreshNotifications}
                                     onViewAll={() =>
                                         onSectionChange('notifications')

@@ -262,4 +262,76 @@ test.describe('notification center E2E workflow', () => {
             page.getByRole('button', { name: 'Load older notifications' }),
         ).toHaveCount(0);
     });
+
+    test('displays unread bell count on initial load and shows loading state while fetching popover', async ({
+        page,
+    }) => {
+        const fixtureId = randomUUID();
+        seedNotification(manager, 'dispatch', fixtureId);
+        fixtureIds.push(fixtureId);
+
+        let releaseNotifications: (() => void) | undefined;
+        const fetchStarted = new Promise<void>((resolveStarted) => {
+            void page.route(
+                '**/operations/notifications?per_page=100',
+                async (route) => {
+                    resolveStarted();
+                    await new Promise<void>((resolveRelease) => {
+                        releaseNotifications = resolveRelease;
+                    });
+                    await route.continue();
+                },
+            );
+        });
+
+        await page.goto('/?view=overview');
+
+        const bellButton = page.getByRole('button', {
+            name: 'Notifications, 1 unread',
+        });
+        await expect(bellButton).toBeVisible();
+        await bellButton.click();
+
+        await fetchStarted;
+
+        const dialog = page.getByRole('dialog', { name: 'Notifications' });
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByRole('status')).toContainText(
+            'Loading notifications…',
+        );
+        await expect(dialog.getByText('No notifications yet')).toHaveCount(0);
+
+        releaseNotifications?.();
+
+        await expect(dialog.getByText(new RegExp(fixtureId))).toBeVisible();
+        await expect(dialog.getByRole('status')).toHaveCount(0);
+    });
+
+    test('provides accessible search input and clear button on notifications page', async ({
+        page,
+    }) => {
+        const fixtureId = randomUUID();
+        seedNotification(manager, 'safety', fixtureId);
+        fixtureIds.push(fixtureId);
+
+        await page.goto('/?view=notifications');
+
+        const searchInput = page.getByLabel('Search notifications');
+        await expect(searchInput).toBeVisible();
+        await searchInput.fill(fixtureId);
+
+        const clearButton = page.getByRole('button', {
+            name: 'Clear search',
+        });
+        await expect(clearButton).toBeVisible();
+
+        const box = await clearButton.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+
+        await clearButton.click();
+        await expect(searchInput).toHaveValue('');
+        await expect(clearButton).toHaveCount(0);
+    });
 });

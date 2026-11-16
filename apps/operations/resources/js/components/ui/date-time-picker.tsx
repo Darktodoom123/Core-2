@@ -293,6 +293,31 @@ export function DateTimePicker({
         };
     }, [isOpen]);
 
+    // Close popover on Escape before parent dialogs/views receive it, and restore focus
+    useEffect(() => {
+        if (!isOpen) {
+            return;
+        }
+
+        const handleEscape = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape') {
+                return;
+            }
+
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            setIsOpen(false);
+            triggerRef.current?.focus();
+        };
+
+        document.addEventListener('keydown', handleEscape, true);
+
+        return () => {
+            document.removeEventListener('keydown', handleEscape, true);
+        };
+    }, [isOpen]);
+
     // Month Navigation
     const handlePrevMonth = () => {
         if (viewMonth === 0) {
@@ -688,7 +713,10 @@ export function DateTimePicker({
                         </button>
                         <button
                             type="button"
-                            onClick={() => setIsOpen(false)}
+                            onClick={() => {
+                                setIsOpen(false);
+                                triggerRef.current?.focus();
+                            }}
                             className="rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-brand-contrast hover:bg-brand-strong transition-colors"
                         >
                             Apply
@@ -731,6 +759,7 @@ export function DateTimePicker({
                         if (!isOpen) updatePosition();
                         setIsOpen((prev) => !prev);
                     }}
+                    aria-expanded={isOpen}
                     aria-invalid={error ? 'true' : undefined}
                     aria-describedby={errorId}
                     className={cn(

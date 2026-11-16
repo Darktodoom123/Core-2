@@ -146,4 +146,115 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
             );
         }
     });
+
+    test('assign tabs and scoped fleet/equipment views pass responsive (360x800 & 1280x800) and WCAG 2.2 AA Axe checks', async ({
+        page,
+    }) => {
+        test.setTimeout(120_000);
+        const fixtures = browserFixtures();
+        await signIn(page, fixtures.users.manager, fixtures.password);
+
+        const viewports = [
+            { width: 360, height: 800 },
+            { width: 1280, height: 800 },
+        ] as const;
+
+        for (const viewport of viewports) {
+            await page.setViewportSize(viewport);
+
+            // 1. Assign: People & assets tab
+            await page.goto('/?view=assign');
+            const peopleTab = page.getByRole('tab', {
+                name: 'People & assets',
+            });
+            await expect(peopleTab).toBeVisible({ timeout: 20_000 });
+            await expect(peopleTab).toHaveAttribute('aria-selected', 'true');
+            expect(
+                await page.evaluate(
+                    () =>
+                        document.documentElement.scrollWidth -
+                        window.innerWidth,
+                ),
+                `assign people overflow at ${viewport.width}px`,
+            ).toBeLessThanOrEqual(0);
+            const assignPeopleAxe = await new AxeBuilder({ page })
+                .withTags(['wcag2a', 'wcag21aa', 'wcag22aa'])
+                .analyze();
+            expect(
+                assignPeopleAxe.violations,
+                `assign people axe at ${viewport.width}px`,
+            ).toEqual([]);
+
+            // 2. Assign: Coverage plans tab
+            const coverageTab = page.getByRole('tab', {
+                name: 'Coverage plans',
+            });
+            await coverageTab.click();
+            await expect(coverageTab).toHaveAttribute('aria-selected', 'true');
+            await expect(page).toHaveURL(/assign_tab=coverage/);
+            expect(
+                await page.evaluate(
+                    () =>
+                        document.documentElement.scrollWidth -
+                        window.innerWidth,
+                ),
+                `assign coverage overflow at ${viewport.width}px`,
+            ).toBeLessThanOrEqual(0);
+            const assignCoverageAxe = await new AxeBuilder({ page })
+                .withTags(['wcag2a', 'wcag21aa', 'wcag22aa'])
+                .analyze();
+            expect(
+                assignCoverageAxe.violations,
+                `assign coverage axe at ${viewport.width}px`,
+            ).toEqual([]);
+
+            // 3. Fleet scope (trucks & support vehicles)
+            await page.goto('/?view=assets&asset_scope=fleet');
+            await expect(
+                page.getByRole('region', { name: 'assets section loading' }),
+            ).toBeHidden({ timeout: 20_000 });
+            await expect(
+                page.getByRole('list', { name: 'Fleet assets' }),
+            ).toBeVisible();
+            expect(
+                await page.evaluate(
+                    () =>
+                        document.documentElement.scrollWidth -
+                        window.innerWidth,
+                ),
+                `fleet scope overflow at ${viewport.width}px`,
+            ).toBeLessThanOrEqual(0);
+            const fleetAxe = await new AxeBuilder({ page })
+                .withTags(['wcag2a', 'wcag21aa', 'wcag22aa'])
+                .analyze();
+            expect(
+                fleetAxe.violations,
+                `fleet scope axe at ${viewport.width}px`,
+            ).toEqual([]);
+
+            // 4. Equipment scope (cranes & lifting equipment)
+            await page.goto('/?view=assets&asset_scope=equipment');
+            await expect(
+                page.getByRole('region', { name: 'assets section loading' }),
+            ).toBeHidden({ timeout: 20_000 });
+            await expect(
+                page.getByRole('list', { name: 'Fleet assets' }),
+            ).toBeVisible();
+            expect(
+                await page.evaluate(
+                    () =>
+                        document.documentElement.scrollWidth -
+                        window.innerWidth,
+                ),
+                `equipment scope overflow at ${viewport.width}px`,
+            ).toBeLessThanOrEqual(0);
+            const equipmentAxe = await new AxeBuilder({ page })
+                .withTags(['wcag2a', 'wcag21aa', 'wcag22aa'])
+                .analyze();
+            expect(
+                equipmentAxe.violations,
+                `equipment scope axe at ${viewport.width}px`,
+            ).toEqual([]);
+        }
+    });
 });

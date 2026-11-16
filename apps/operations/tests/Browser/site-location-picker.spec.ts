@@ -111,4 +111,60 @@ test.describe('Pure Site-Based Location Picker & Pinning Workflow', () => {
         await expect(coordOverlay).toBeVisible();
         await expect(coordOverlay).toContainText('14.550300, 121.050500');
     });
+
+    test('wraps Pin Coordinates cleanly and keeps touch targets >= 44px at 360x800', async ({
+        page,
+    }) => {
+        await page.setViewportSize({ width: 360, height: 800 });
+        const fixtures = browserFixtures();
+
+        await signIn(page, fixtures.users.manager, fixtures.password);
+        await page.goto(
+            `/operations/dispatch-jobs/${fixtures.job_id}#dispatch-context`,
+        );
+
+        const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+        );
+        expect(overflow).toBeLessThanOrEqual(0);
+
+        const backLink = page.getByRole('link', { name: 'Dispatch desk' });
+        const backBox = await backLink.boundingBox();
+        expect(backBox).not.toBeNull();
+        expect(backBox!.height).toBeGreaterThanOrEqual(44);
+
+        const readinessLinks = page
+            .locator('[aria-label="Readiness checks"]')
+            .locator('a');
+        const linkCount = await readinessLinks.count();
+        expect(linkCount).toBeGreaterThan(0);
+
+        for (let i = 0; i < linkCount; i++) {
+            const box = await readinessLinks.nth(i).boundingBox();
+            expect(box).not.toBeNull();
+            expect(box!.width).toBeGreaterThanOrEqual(44);
+            expect(box!.height).toBeGreaterThanOrEqual(44);
+        }
+
+        await page.locator('#dispatch-details > summary').click();
+
+        const contextPanel = page.locator('#dispatch-context');
+        await expect(contextPanel).toBeVisible();
+
+        const pinButton = contextPanel.getByRole('button', {
+            name: /(Pin Coordinates|Anchor Coordinates)/i,
+        });
+        await expect(pinButton).toBeVisible();
+
+        const panelBox = await contextPanel.boundingBox();
+        const pinBox = await pinButton.boundingBox();
+        expect(panelBox).not.toBeNull();
+        expect(pinBox).not.toBeNull();
+        expect(pinBox!.height).toBeGreaterThanOrEqual(44);
+        expect(pinBox!.x).toBeGreaterThanOrEqual(panelBox!.x);
+        expect(pinBox!.x + pinBox!.width).toBeLessThanOrEqual(
+            panelBox!.x + panelBox!.width,
+        );
+        expect(pinBox!.x + pinBox!.width).toBeLessThanOrEqual(360);
+    });
 });

@@ -30,7 +30,26 @@ const GROUP_ORDER: Array<WorkspaceNavigationGroup | null> = [
  */
 const SECTION_FILTER_PARAMS: Partial<Record<WorkspaceSection, string[]>> = {
     assets: ['asset_search', 'asset_category', 'asset_page', 'asset_view'],
-    reports: ['asset_id'],
+    assign: ['assign_tab'],
+    dispatch: [
+        'dispatch_workspace',
+        'dispatch_intake',
+        'dispatch_job',
+        'dispatch_q',
+        'dispatch_page',
+        'dispatch_period',
+        'dispatch_source',
+        'dispatch_tab',
+    ],
+    fuel: [
+        'fuel_tab',
+        'fuel_status',
+        'fuel_search',
+        'fuel_page',
+        'fuel_request',
+    ],
+    'gpt-recommendations': ['selected'],
+    reports: ['asset_id', 'report_search', 'report_page', 'job_report'],
 };
 
 export interface NavigationGroup {
@@ -147,15 +166,26 @@ export function clearOtherSectionParams(
     section: WorkspaceSection,
     url: URL,
 ): void {
-    const ownParams = new Set(
-        navigation
+    const ownParams = new Set([
+        ...navigation
             .filter((item) => item.id === section)
             .flatMap((item) => Object.keys(item.params ?? {})),
-    );
+        ...(SECTION_FILTER_PARAMS[section] ?? []),
+    ]);
 
-    navigation
+    const otherViewParams = navigation
         .filter((item) => item.id !== section)
-        .flatMap((item) => Object.keys(item.params ?? {}))
+        .flatMap((item) => Object.keys(item.params ?? {}));
+
+    const otherFilterParams = (
+        Object.entries(SECTION_FILTER_PARAMS) as Array<
+            [WorkspaceSection, string[]]
+        >
+    )
+        .filter(([otherSection]) => otherSection !== section)
+        .flatMap(([, keys]) => keys);
+
+    [...otherViewParams, ...otherFilterParams]
         .filter((name) => !ownParams.has(name))
         .forEach((name) => url.searchParams.delete(name));
 }

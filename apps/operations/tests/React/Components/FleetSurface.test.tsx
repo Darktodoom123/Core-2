@@ -2912,4 +2912,47 @@ describe('Fleet blockers and warnings', () => {
             screen.getByRole('region', { name: 'Warnings for CRN-6' }),
         ).toHaveTextContent('A permit expires soon');
     });
+
+    it('includes under_inspection assets in Needs attention triage count and filter without requiring lockout', () => {
+        const failedInspectionAsset = createAsset(
+            7,
+            'TRK-007',
+            'truck',
+            'available',
+            {
+                is_dispatchable: false,
+                status: {
+                    value: 'under_inspection',
+                    label: 'Under inspection',
+                },
+                lockout: {
+                    is_locked_out: false,
+                    lockout_reason: null,
+                    critical_defects_count: 0,
+                    can_override: true,
+                    blocking_work_order_id: null,
+                },
+            },
+        );
+        const healthyAsset = createAsset(8, 'CRN-008', 'crane', 'available');
+
+        render(
+            <FleetSurface
+                assets={[failedInspectionAsset, healthyAsset]}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        const chips = screen.getByRole('group', { name: 'Fleet filters' });
+        const attentionChip = within(chips).getByRole('button', {
+            name: 'Needs attention (1)',
+        });
+        expect(attentionChip).toBeInTheDocument();
+
+        fireEvent.click(attentionChip);
+
+        const list = screen.getByRole('list', { name: 'Fleet assets' });
+        expect(within(list).getByText('TRK-007')).toBeInTheDocument();
+        expect(within(list).queryByText('CRN-008')).toBeNull();
+    });
 });

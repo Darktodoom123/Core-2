@@ -119,7 +119,7 @@ export function DispatchContext({
 
     return (
         <Panel id="dispatch-context" className="p-4">
-            <div className="flex items-center justify-between border-b border-line pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
                 <h2 className="font-semibold text-ink">Dispatch context</h2>
                 <span className="text-xs text-ink-soft">
                     Last updated: {formatDateTime(job.updated_at)}
@@ -158,14 +158,14 @@ export function DispatchContext({
                 <DataPair
                     label="Site"
                     value={
-                        <div className="space-y-1">
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-start gap-2">
+                        <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex min-w-0 items-start gap-2">
                                     <MapPin
                                         className="mt-0.5 h-4 w-4 shrink-0 text-brand-strong"
                                         aria-hidden="true"
                                     />
-                                    <span className="font-medium text-ink">
+                                    <span className="min-w-0 font-medium break-words text-ink">
                                         {job.site}
                                     </span>
                                 </span>
@@ -173,14 +173,18 @@ export function DispatchContext({
                                     type="button"
                                     variant="secondary"
                                     size="sm"
+                                    aria-expanded={isPickerOpen}
                                     onClick={() =>
                                         setIsPickerOpen((open) => !open)
                                     }
-                                    className="h-7 text-xs"
+                                    className="max-w-full"
                                 >
                                     {isPinned ? (
                                         <>
-                                            <span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />
+                                            <span
+                                                className="mr-1 inline-block h-2 w-2 shrink-0 rounded-full bg-emerald-500"
+                                                aria-hidden="true"
+                                            />
                                             {isPickerOpen
                                                 ? 'Hide Map'
                                                 : 'Anchor Coordinates'}
@@ -193,9 +197,15 @@ export function DispatchContext({
                                         </>
                                     )}
                                     {isPickerOpen ? (
-                                        <ChevronUp className="ml-1 h-3 w-3" />
+                                        <ChevronUp
+                                            className="ml-1 h-3 w-3 shrink-0"
+                                            aria-hidden="true"
+                                        />
                                     ) : (
-                                        <ChevronDown className="ml-1 h-3 w-3" />
+                                        <ChevronDown
+                                            className="ml-1 h-3 w-3 shrink-0"
+                                            aria-hidden="true"
+                                        />
                                     )}
                                 </Button>
                             </div>

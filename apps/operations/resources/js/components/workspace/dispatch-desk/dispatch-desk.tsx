@@ -169,6 +169,8 @@ export function DispatchDesk({
     headerCreateHandled = false,
     refreshing,
     initialServiceRequestId,
+    pendingViewSwitch,
+    onConsumePendingViewSwitch,
     resourceCoverage,
 }: DispatchDeskProps) {
     const { url: currentWorkspaceUrl } = usePage();
@@ -195,7 +197,7 @@ export function DispatchDesk({
 
     const {
         state,
-        setView,
+        updateState,
         setMode,
         setPeriod,
         setDate,
@@ -204,7 +206,6 @@ export function DispatchDesk({
         setAttentionOnly,
         setNeedsAssignmentOnly,
         setSelectedJobId,
-        setShowIntake,
         setIntakeMode,
         setPage,
     } = useDispatchDeskState(initialServiceRequestId, currentWorkspaceUrl);
@@ -406,21 +407,35 @@ export function DispatchDesk({
     const switchView = (value: DispatchDeskView) =>
         changeDesk(() => {
             setMobileReview(false);
-            setView(value);
-            setShowIntake(value === 'incoming');
-            setIntakeMode(null);
+            updateState({
+                view: value,
+                showIntake: value === 'incoming',
+                intakeMode: null,
+            });
         });
 
     const toggleIntake = () =>
         switchView(state.view === 'incoming' ? 'schedule' : 'incoming');
+    const switchViewRef = useRef(switchView);
     const toggleIntakeRef = useRef(toggleIntake);
 
     useEffect(() => {
+        switchViewRef.current = switchView;
         toggleIntakeRef.current = toggleIntake;
     });
 
     useEffect(() => {
-        const handleToggleIntake = () => {
+        if (!pendingViewSwitch) {
+            return;
+        }
+
+        onConsumePendingViewSwitch?.();
+        switchViewRef.current(pendingViewSwitch);
+    }, [onConsumePendingViewSwitch, pendingViewSwitch]);
+
+    useEffect(() => {
+        const handleToggleIntake = (event: Event) => {
+            event.preventDefault();
             toggleIntakeRef.current();
         };
 
@@ -438,10 +453,12 @@ export function DispatchDesk({
 
     const resetFilters = () =>
         changeDesk(() => {
-            setQuery('');
-            setSource('all');
-            setAttentionOnly(false);
-            setNeedsAssignmentOnly(false);
+            updateState({
+                query: '',
+                source: 'all',
+                attentionOnly: false,
+                needsAssignmentOnly: false,
+            });
         });
 
     const today = localDateKey(new Date());
@@ -707,9 +724,11 @@ export function DispatchDesk({
                                 onBackToQueue={() => setIntakeMode(null)}
                                 onClose={() => {
                                     setDirectIntakeDirty(false);
-                                    setShowIntake(false);
-                                    setIntakeMode(null);
-                                    setView('schedule');
+                                    updateState({
+                                        showIntake: false,
+                                        intakeMode: null,
+                                        view: 'schedule',
+                                    });
                                 }}
                             />
                         </section>

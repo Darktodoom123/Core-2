@@ -115,9 +115,14 @@ test.describe('Core 2 login responsive and keyboard behavior', () => {
                 ),
             );
 
-        expect(assets.length).toBeGreaterThan(0);
+        const viteAssets = assets.filter(
+            (asset) => asset !== '/js/theme-init.js',
+        );
+
+        expect(assets).toContain('/js/theme-init.js');
+        expect(viteAssets.length).toBeGreaterThan(0);
         expect(
-            assets.every((asset) => asset.startsWith('/build/assets/')),
+            viteAssets.every((asset) => asset.startsWith('/build/assets/')),
         ).toBe(true);
     });
 });

@@ -48,6 +48,33 @@ describe('complete dispatch search', () => {
         });
         expect(result.current.state.view).toBe('schedule');
     });
+
+    it('applies atomic view+intake updates without superseding identical local URLs', () => {
+        const original = '/?view=dispatch';
+        window.history.replaceState({}, '', original);
+        const { result, rerender } = renderHook(
+            ({ url }) => useDispatchDeskState(undefined, url),
+            { initialProps: { url: original } },
+        );
+
+        act(() =>
+            result.current.updateState({
+                view: 'incoming',
+                showIntake: true,
+                intakeMode: null,
+            }),
+        );
+
+        const newer = window.location.pathname + window.location.search;
+        expect(newer).toContain('dispatch_view=incoming');
+        expect(newer).toContain('dispatch_intake=1');
+
+        // Re-applying an identical state (e.g. intakeMode: null) must not mark `newer` superseded.
+        act(() => result.current.setIntakeMode(null));
+        rerender({ url: newer });
+        expect(result.current.state.view).toBe('incoming');
+        expect(result.current.state.showIntake).toBe(true);
+    });
     it('uses a local calendar interval and carries search and page to the server', () => {
         const params = new URLSearchParams(
             dispatchSearchParams(

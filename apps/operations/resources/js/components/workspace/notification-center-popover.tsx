@@ -6,6 +6,7 @@ import {
     ClipboardList,
     Fuel,
     Inbox,
+    Loader2,
     ShieldAlert,
     UserCheck,
     Wrench,
@@ -41,18 +42,26 @@ export const toneClasses: Record<NotificationTone, string> = {
 
 export function NotificationCenterPopover({
     notifications = [],
+    unreadCount: unreadCountProp,
+    loading = false,
     onViewAll,
     onNavigate,
     onOpen,
 }: {
     notifications?: NotificationViewModel[];
+    unreadCount?: number;
+    loading?: boolean;
     onViewAll: () => void;
     onNavigate?: (section: WorkspaceSection) => void;
-    onOpen?: () => void;
+    onOpen?: () => void | Promise<void>;
 }) {
     const [open, setOpen] = useState(false);
+    const [internalLoading, setInternalLoading] = useState(false);
     const [filter, setFilter] = useState<NotificationFilter>('all');
     const [readOverrides, setReadOverrides] = useState<Set<string>>(
+        () => new Set(),
+    );
+    const [inFlightReadIds, setInFlightReadIds] = useState<Set<string>>(
         () => new Set(),
     );
     const [processingId, setProcessingId] = useState<string | null>(null);
@@ -61,13 +70,26 @@ export function NotificationCenterPopover({
     const closeRef = useRef<HTMLButtonElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     const wasOpenRef = useRef(false);
+    const isMountedRef = useRef(true);
+
+    useEffect(() => {
+        isMountedRef.current = true;
+
+        return () => {
+            isMountedRef.current = false;
+        };
+    }, []);
 
     const isUnread = (notification: NotificationViewModel) =>
         notification.status !== 'read' &&
         !notification.read_at &&
         !readOverrides.has(notification.id);
 
-    const unreadCount = notifications.filter(isUnread).length;
+    const isLoading = loading || internalLoading;
+    const unreadCount =
+        unreadCountProp !== undefined
+            ? Math.max(0, unreadCountProp - inFlightReadIds.size)
+            : notifications.filter(isUnread).length;
     const visibleNotifications = notifications
         .filter((notification) =>
             filter === 'unread' ? isUnread(notification) : true,
@@ -154,7 +176,21 @@ export function NotificationCenterPopover({
 
     const toggleOpen = () => {
         if (!open) {
-            onOpen?.();
+            const result = onOpen?.();
+
+            if (
+                result !== null &&
+                typeof result === 'object' &&
+                'then' in result &&
+                typeof result.then === 'function'
+            ) {
+                setInternalLoading(true);
+                void Promise.resolve(result).finally(() => {
+                    if (isMountedRef.current) {
+                        setInternalLoading(false);
+                    }
+                });
+            }
         }
 
         setOpen((current) => !current);
@@ -174,6 +210,12 @@ export function NotificationCenterPopover({
 
             return next;
         });
+        setInFlightReadIds((current) => {
+            const next = new Set(current);
+            next.add(notification.id);
+
+            return next;
+        });
 
         setProcessingId(notification.id);
         setAnnouncement('Marking notification as read.');
@@ -187,10 +229,22 @@ export function NotificationCenterPopover({
                 preserveState: true,
                 onSuccess: () => {
                     requestSucceeded = true;
+                    setInFlightReadIds((current) => {
+                        const next = new Set(current);
+                        next.delete(notification.id);
+
+                        return next;
+                    });
                     setAnnouncement('Notification marked as read.');
                 },
                 onError: () => {
                     setReadOverrides((current) => {
+                        const next = new Set(current);
+                        next.delete(notification.id);
+
+                        return next;
+                    });
+                    setInFlightReadIds((current) => {
                         const next = new Set(current);
                         next.delete(notification.id);
 
@@ -203,6 +257,12 @@ export function NotificationCenterPopover({
                 },
                 onCancel: () => {
                     setReadOverrides((current) => {
+                        const next = new Set(current);
+                        next.delete(notification.id);
+
+                        return next;
+                    });
+                    setInFlightReadIds((current) => {
                         const next = new Set(current);
                         next.delete(notification.id);
 
@@ -270,9 +330,13 @@ export function NotificationCenterPopover({
                         Notifications
                     </h2>
                     <p className="mt-0.5 text-xs text-ink-soft">
-                        {unreadCount === 0
-                            ? 'You are all caught up.'
-                            : `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`}
+                        {isLoading && notifications.length === 0
+                            ? unreadCount > 0
+                                ? `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'} · Loading…`
+                                : 'Loading notifications…'
+                            : unreadCount === 0
+                              ? 'You are all caught up.'
+                              : `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`}
                     </p>
                 </div>
                 <button
@@ -309,7 +373,25 @@ export function NotificationCenterPopover({
                 })}
             </div>
 
-            {visibleNotifications.length === 0 ? (
+            {isLoading && notifications.length === 0 ? (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    aria-busy="true"
+                    className="px-6 py-9 text-center"
+                >
+                    <Loader2
+                        className="mx-auto h-7 w-7 animate-spin text-brand-strong"
+                        aria-hidden="true"
+                    />
+                    <p className="mt-3 text-sm font-semibold text-ink">
+                        Loading notifications…
+                    </p>
+                    <p className="mt-1 text-sm leading-5 text-ink-soft">
+                        Fetching recent dispatch, safety, and fuel updates.
+                    </p>
+                </div>
+            ) : visibleNotifications.length === 0 ? (
                 <div className="px-6 py-9 text-center">
                     <Inbox
                         className="mx-auto h-8 w-8 text-ink-soft"

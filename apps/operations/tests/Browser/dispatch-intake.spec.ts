@@ -626,4 +626,28 @@ test.describe('New dispatch direct-intake contract', () => {
             .analyze();
         expect(results.violations).toEqual([]);
     });
+
+    test('Escape closes only DateTimePicker popover inside Direct dispatch and restores trigger focus', async ({
+        page,
+    }) => {
+        const direct = await openDirectDispatch(page);
+        const startTrigger = direct.getByRole('button', {
+            name: /Scheduled start/i,
+        });
+
+        await startTrigger.click();
+        const pickerDialog = page.getByRole('dialog', {
+            name: 'Date and time picker',
+        });
+        await expect(pickerDialog).toBeVisible();
+
+        await page.keyboard.press('Escape');
+
+        await expect(pickerDialog).toBeHidden();
+        await expect(direct).toBeVisible();
+        await expect(startTrigger).toBeFocused();
+
+        await page.keyboard.press('Escape');
+        await expect(direct).toBeHidden();
+    });
 });

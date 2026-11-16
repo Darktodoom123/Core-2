@@ -36,6 +36,8 @@ export interface DispatchDeskProps {
     headerCreateHandled?: boolean;
     refreshing: boolean;
     initialServiceRequestId?: number | null;
+    pendingViewSwitch?: DispatchDeskView | null;
+    onConsumePendingViewSwitch?: () => void;
     resourceCoverage?: ReactNode;
 }
 
