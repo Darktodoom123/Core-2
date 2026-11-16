@@ -1,5 +1,7 @@
 <?php
 
+use App\Modules\Assignment\Enums\AssignmentResponse;
+use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
@@ -13,6 +15,8 @@ use App\Platform\Tracking\Data\LocationSampleDto;
 use App\Platform\Tracking\Exceptions\TrackingServiceUnavailableException;
 use App\Platform\Tracking\Models\LocationUpdate;
 use App\Platform\Tracking\Testing\FakeTrackingClient;
+use App\Shared\Assets\Enums\AssetStatus;
+use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Broadcasting\Broadcasters\NullBroadcaster;
 use Illuminate\Broadcasting\BroadcastException;
@@ -208,4 +212,205 @@ it('keeps an accepted ping when the live dashboard update cannot be sent', funct
         ->assertStatus(201);
 
     expect(LocationUpdate::query()->where('user_id', $worker->id)->count())->toBe(1);
+});
+
+it('allows early-start location sharing 45m before active_from including asset assignment and job inference', function (): void {
+    config(['hours_of_service.shift_early_start_minutes' => 180]);
+    $this->freezeTime();
+
+    /** @var User $worker */
+    $worker = User::factory()->create(['is_active' => true]);
+    $worker->syncRoles([RoleName::CraneOperator->value]);
+    $token = $worker->createToken('Mobile Token')->plainTextToken;
+
+    $crane = OperationalAsset::query()->create([
+        'code' => 'CRN-EARLY-LOC',
+        'name' => 'Early Drive Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    /** @var DispatchJob $job */
+    $job = DispatchJob::query()->create([
+        'reference' => 'DISP-LOC-EARLY-45',
+        'client' => 'Track Corp',
+        'title' => 'Early Drive Job',
+        'site' => 'Site E',
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::Accepted,
+        'scheduled_start' => now()->addMinutes(45),
+        'version' => 1,
+        'created_by' => $worker->id,
+    ]);
+
+    $activeFrom = now()->addMinutes(45);
+
+    DispatchPersonnelAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'user_id' => $worker->id,
+        'assignment_type' => 'crane_operator',
+        'assigned_by' => $worker->id,
+        'response_status' => AssignmentResponse::Accepted,
+        'active_from' => $activeFrom,
+    ]);
+
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'operational_asset_id' => $crane->id,
+        'assignment_type' => 'crane',
+        'assigned_by' => $worker->id,
+        'active_from' => $activeFrom,
+    ]);
+
+    $this->withToken($token)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson('/api/v1/locations', [
+            'operational_asset_id' => $crane->id,
+            'latitude' => 14.5995,
+            'longitude' => 120.9842,
+            'sharing_enabled' => true,
+            'captured_at' => now()->toIso8601String(),
+        ])
+        ->assertStatus(201)
+        ->assertJsonPath('data.dispatch_job_id', $job->id)
+        ->assertJsonPath('data.operational_asset_id', $crane->id);
+
+    expect(LocationUpdate::query()->where('user_id', $worker->id)->count())->toBe(1);
+});
+
+it('enforces the 180m early-start boundary and rejects samples at 181m before active_from', function (): void {
+    config(['hours_of_service.shift_early_start_minutes' => 180]);
+    $this->freezeTime();
+
+    /** @var User $worker */
+    $worker = User::factory()->create(['is_active' => true]);
+    $worker->syncRoles([RoleName::CraneOperator->value]);
+    $token = $worker->createToken('Mobile Token')->plainTextToken;
+
+    $crane = OperationalAsset::query()->create([
+        'code' => 'CRN-EARLY-BOUND',
+        'name' => 'Boundary Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    /** @var DispatchJob $allowedJob */
+    $allowedJob = DispatchJob::query()->create([
+        'reference' => 'DISP-LOC-BOUND-180',
+        'client' => 'Track Corp',
+        'title' => 'Boundary 180m Job',
+        'site' => 'Site B1',
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::Accepted,
+        'version' => 1,
+        'created_by' => $worker->id,
+    ]);
+
+    DispatchPersonnelAssignment::query()->create([
+        'dispatch_job_id' => $allowedJob->id,
+        'user_id' => $worker->id,
+        'assignment_type' => 'crane_operator',
+        'assigned_by' => $worker->id,
+        'response_status' => AssignmentResponse::Accepted,
+        'active_from' => now()->addMinutes(180),
+    ]);
+
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $allowedJob->id,
+        'operational_asset_id' => $crane->id,
+        'assignment_type' => 'crane',
+        'assigned_by' => $worker->id,
+        'active_from' => now()->addMinutes(180),
+    ]);
+
+    $this->withToken($token)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson('/api/v1/locations', [
+            'dispatch_job_id' => $allowedJob->id,
+            'operational_asset_id' => $crane->id,
+            'latitude' => 14.5995,
+            'longitude' => 120.9842,
+            'sharing_enabled' => true,
+            'captured_at' => now()->toIso8601String(),
+        ])
+        ->assertStatus(201);
+
+    /** @var DispatchJob $tooEarlyJob */
+    $tooEarlyJob = DispatchJob::query()->create([
+        'reference' => 'DISP-LOC-BOUND-181',
+        'client' => 'Track Corp',
+        'title' => 'Boundary 181m Job',
+        'site' => 'Site B2',
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::Accepted,
+        'version' => 1,
+        'created_by' => $worker->id,
+    ]);
+
+    DispatchPersonnelAssignment::query()->create([
+        'dispatch_job_id' => $tooEarlyJob->id,
+        'user_id' => $worker->id,
+        'assignment_type' => 'crane_operator',
+        'assigned_by' => $worker->id,
+        'response_status' => AssignmentResponse::Accepted,
+        'active_from' => now()->addMinutes(181),
+    ]);
+
+    $this->withToken($token)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson('/api/v1/locations', [
+            'dispatch_job_id' => $tooEarlyJob->id,
+            'latitude' => 14.5995,
+            'longitude' => 120.9842,
+            'sharing_enabled' => true,
+            'captured_at' => now()->toIso8601String(),
+        ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['dispatch_job_id']);
+});
+
+it('rejects location sharing against rejected personnel assignments', function (): void {
+    config(['hours_of_service.shift_early_start_minutes' => 180]);
+    $this->freezeTime();
+
+    /** @var User $worker */
+    $worker = User::factory()->create(['is_active' => true]);
+    $worker->syncRoles([RoleName::CraneOperator->value]);
+    $token = $worker->createToken('Mobile Token')->plainTextToken;
+
+    /** @var DispatchJob $job */
+    $job = DispatchJob::query()->create([
+        'reference' => 'DISP-LOC-REJECTED',
+        'client' => 'Track Corp',
+        'title' => 'Rejected Assignment Job',
+        'site' => 'Site R',
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::Dispatched,
+        'version' => 1,
+        'created_by' => $worker->id,
+    ]);
+
+    DispatchPersonnelAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'user_id' => $worker->id,
+        'assignment_type' => 'crane_operator',
+        'assigned_by' => $worker->id,
+        'response_status' => AssignmentResponse::Rejected,
+        'responded_at' => now(),
+        'response_reason' => 'schedule_conflict',
+        'active_from' => now()->subMinutes(10),
+        'active_until' => null,
+    ]);
+
+    $this->withToken($token)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson('/api/v1/locations', [
+            'dispatch_job_id' => $job->id,
+            'latitude' => 14.5995,
+            'longitude' => 120.9842,
+            'sharing_enabled' => true,
+            'captured_at' => now()->subMinute()->toIso8601String(),
+        ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['dispatch_job_id']);
 });

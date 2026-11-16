@@ -98,7 +98,8 @@ it('handles sharing-off and consent state updates', function () {
         ->exists())->toBeTrue();
 });
 
-it('requires a currently active assignment window for precise location sharing', function () {
+it('requires an assignment within the active or early-start window for precise location sharing', function () {
+    config(['hours_of_service.shift_early_start_minutes' => 180]);
     $driver = createFieldUser(RoleName::CraneOperator);
     $job = DispatchJob::query()->create([
         'reference' => 'LOC-FUTURE-001',
@@ -114,7 +115,7 @@ it('requires a currently active assignment window for precise location sharing',
         'user_id' => $driver->id,
         'assignment_type' => 'driver',
         'assigned_by' => $driver->id,
-        'active_from' => now()->addMinute(),
+        'active_from' => now()->addMinutes(181),
     ]);
 
     actingAsFieldApp($driver)
