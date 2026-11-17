@@ -107,6 +107,7 @@ Procedures for emergency response and operational governance:
 | :--- | :--- |
 | [field-emergency-sos.md](runbooks/field-emergency-sos.md) | Field Emergency SOS responder workflows, 180s escalation timer, and enablement checklist. |
 | [ci.md](runbooks/ci.md) | GitHub Actions lanes, the `ci-gate` required check, and matching local commands. |
+| [local-state-backup.md](runbooks/local-state-backup.md) | Snapshots of gitignored local files (`.env`, uploads, agent docs), restore steps, and worktree link checks. |
 
 ### 6. External References (`Docs/references/`)
 
