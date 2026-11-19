@@ -146,7 +146,7 @@ Resource coverage (project planning) is a feature of Module 1. Its tables carry 
 
 ### Modules 3–4: Fleet and crane/equipment management
 
-- `operational_assets`: unique code/registration, kind/subtype, manufacturer/model, specifications, capacity, meter, location, lifecycle status, `baseline_burn_rate`, `burn_rate_unit`, soft delete.
+- `operational_assets`: unique code/registration/serial number, purchase date, kind/subtype, manufacturer/model, specifications, capacity, meter, location, lifecycle status, `baseline_burn_rate`, `burn_rate_unit`, soft delete.
 - `inspections`: asset, technician/operator, type, result, checklist, findings, completion time.
 - `maintenance_work_orders`: asset, technician/operator, status, defect, blocking flag, schedule/due dates, work, parts, release evidence and verifier.
 - `asset_documents`: permits and compliance documents for an asset: category (default `road_permits`), document type, title, number, issuing authority, issue and expiry dates, status, notes, creator and updater, soft delete. Expiry drives the permit checks in [Module 3 §3.2](../srs/m3-fleet.md).

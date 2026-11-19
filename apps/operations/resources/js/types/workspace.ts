@@ -485,6 +485,8 @@ export interface AssetViewModel {
         | null;
     category_label?: string | null;
     registration_number: string | null;
+    serial_number?: string | null;
+    purchase_date?: string | null;
     manufacturer: string | null;
     model: string | null;
     rated_capacity: string | number | null;
@@ -1002,6 +1004,8 @@ export interface WorkspaceCapabilities {
     verify_fuel: boolean;
     decide_approval: boolean;
     update_asset_status: boolean;
+    register_fleet_asset?: boolean;
+    register_equipment_asset?: boolean;
     safety_lockdown_asset: boolean;
     inspect_asset: boolean;
     maintain_asset: boolean;

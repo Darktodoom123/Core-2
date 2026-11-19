@@ -9,6 +9,7 @@ export interface FleetInputProps {
     type?: string;
     placeholder?: string;
     required?: boolean;
+    max?: string;
     className?: string;
 }
 
@@ -20,6 +21,7 @@ export function FleetInput({
     type = 'text',
     placeholder,
     required = false,
+    max,
     className,
 }: FleetInputProps) {
     return (
@@ -29,6 +31,7 @@ export function FleetInput({
             <input
                 type={type}
                 placeholder={placeholder}
+                max={max}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
                 aria-invalid={error ? 'true' : undefined}

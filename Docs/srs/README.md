@@ -57,6 +57,7 @@ loads only what they need.
   - **Implemented** — server-enforced and covered by tests.
   - **Partial** — part of the behaviour exists; the gap is stated.
   - **Planned** — intended, not built. Do not assume it exists.
+  - **Deferred** — outside capstone scope: intended for the product but not part of the capstone delivery. Not built; the line states the reason. The ID is kept and may move back to Planned.
   - **Retired** — removed on purpose; the ID is not reused.
 - **Evidence** is the main code path. Tests sit under
   `apps/operations/tests/`, `apps/tracking/tests/` and

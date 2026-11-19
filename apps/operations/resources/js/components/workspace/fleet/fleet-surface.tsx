@@ -1,5 +1,5 @@
 import { usePage } from '@inertiajs/react';
-import { List, Map as MapIcon, Truck } from 'lucide-react';
+import { List, Map as MapIcon, Plus, Truck } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { Button, EmptyState, InlineNotice, Panel } from '@/components/ui';
 import { FilterBar } from '@/components/ui/surface';
@@ -7,6 +7,8 @@ import {
     classifyFleetAsset,
     isFleetAssetCategory,
 } from '@/components/workspace/fleet/fleet-asset-classification';
+import type { FleetAssetRegisterScope } from '@/components/workspace/fleet/fleet-asset-register-dialog';
+import { FleetAssetRegisterDialog } from '@/components/workspace/fleet/fleet-asset-register-dialog';
 import { FleetDetailPane } from '@/components/workspace/fleet/fleet-detail-pane';
 import { FleetMapView } from '@/components/workspace/fleet/fleet-map-view';
 import type { FleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
@@ -142,16 +144,27 @@ export function FleetSurface({
     const initialFleetFilter = readFleetFilterFromUrl(
         typeof window === 'undefined' ? page.url : window.location.href,
     );
+    const scopeParam =
+        new URLSearchParams(
+            (typeof window === 'undefined'
+                ? page.url
+                : window.location.href
+            ).split('?')[1] ?? '',
+        ).get('asset_scope') ?? '';
+    const assetScope: FleetAssetRegisterScope =
+        scopeParam === 'fleet' || scopeParam === 'equipment'
+            ? scopeParam
+            : null;
     // The page title is in the shell header; this names the list on it.
-    const listTitle =
-        LIST_TITLES[
-            new URLSearchParams(
-                (typeof window === 'undefined'
-                    ? page.url
-                    : window.location.href
-                ).split('?')[1] ?? '',
-            ).get('asset_scope') ?? ''
-        ] ?? 'All assets';
+    const listTitle = LIST_TITLES[scopeParam] ?? 'All assets';
+    const canRegister =
+        assetScope === 'fleet'
+            ? capabilities.register_fleet_asset === true
+            : assetScope === 'equipment'
+              ? capabilities.register_equipment_asset === true
+              : capabilities.register_fleet_asset === true ||
+                capabilities.register_equipment_asset === true;
+    const [isRegisterOpen, setIsRegisterOpen] = useState(false);
     const [viewMode, setViewMode] = useState<FleetViewMode>(
         initialFleetFilter.view ?? initialViewMode,
     );
@@ -513,21 +526,41 @@ export function FleetSurface({
                 <h2 className="text-base font-semibold tracking-[-0.01em] text-ink">
                     {listTitle}
                 </h2>
-                <Button
-                    variant="secondary"
-                    className="min-h-11 lg:min-h-9"
-                    onClick={() =>
-                        changeView(viewMode === 'list' ? 'map' : 'list')
-                    }
-                >
-                    {viewMode === 'list' ? (
-                        <MapIcon className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                        <List className="h-4 w-4" aria-hidden="true" />
+                <div className="flex flex-wrap gap-2">
+                    {canRegister && (
+                        <Button
+                            variant="primary"
+                            className="min-h-11 lg:min-h-9"
+                            onClick={() => setIsRegisterOpen(true)}
+                        >
+                            <Plus className="h-4 w-4" aria-hidden="true" />
+                            Add asset
+                        </Button>
                     )}
-                    {viewMode === 'list' ? 'Show map' : 'Show list'}
-                </Button>
+                    <Button
+                        variant="secondary"
+                        className="min-h-11 lg:min-h-9"
+                        onClick={() =>
+                            changeView(viewMode === 'list' ? 'map' : 'list')
+                        }
+                    >
+                        {viewMode === 'list' ? (
+                            <MapIcon className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                            <List className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        {viewMode === 'list' ? 'Show map' : 'Show list'}
+                    </Button>
+                </div>
             </div>
+            {canRegister && (
+                <FleetAssetRegisterDialog
+                    key={assetScope ?? 'all'}
+                    open={isRegisterOpen}
+                    onClose={() => setIsRegisterOpen(false)}
+                    scope={assetScope}
+                />
+            )}
             {viewMode === 'list' && assets.length > 0 && (
                 <FilterBar
                     label="Fleet filters"
@@ -614,7 +647,7 @@ export function FleetSurface({
                         <EmptyState
                             icon={Truck}
                             title="No assets available"
-                            message="Assets received from Core 3 or assigned to your role will appear here."
+                            message="Registered assets, or assets assigned to your role, will appear here."
                         />
                     </Panel>
                 ) : (

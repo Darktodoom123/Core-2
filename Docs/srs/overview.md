@@ -15,7 +15,8 @@ for Field Service Monitoring.*
 
 ## 1.2 Problem
 
-Field research with Alibaton staff found scheduling kept in OneDrive/Excel
+Field research with Alibaton staff ([capstone requirements
+questionnaire](../references/capstone-requirements-questionnaire.md)) found scheduling kept in OneDrive/Excel
 calendars, which caused double bookings. Qualifications were checked in paper
 HR files, equipment breakdowns went unmonitored, heavy assets were untracked,
 fuel use was excessive, and crews spent much of their time waiting. Core-2
@@ -36,7 +37,7 @@ among its linked requirements.
 | **BRQ-03** | Never send unsafe equipment to a job. | Activation is refused without a passing workshop inspection, valid permits, released maintenance and no overdue preventive maintenance; any DVIR defect takes the asset out of service at once. | [BR-DSP-030](m1-dispatch.md), [BR-AST-005](m3-fleet.md)–[BR-AST-008](m3-fleet.md), [BR-AST-021](m3-fleet.md), [BR-DVR-001](m3-fleet.md), [BR-DVR-002](m3-fleet.md) | Implemented |
 | **BRQ-04** | Dispatch quickly without an approval bottleneck. | One Operations Manager can create, staff and activate a routine, priority or emergency job with no second approver, while the server rechecks every safety and eligibility rule at activation. | [FR-DSP-003](m1-dispatch.md), [FR-DSP-020](m1-dispatch.md), [BR-DSP-030](m1-dispatch.md), [BR-DSP-032](m1-dispatch.md) | Implemented |
 | **BRQ-05** | Comply with the DOLE-OSHC operating limit for Operators. | Operators are warned at 9.0 h of operating + driving time and cannot start operating or driving after 10.0 h in a shift. | [BR-HOS-002](m2-assignment.md), [BR-HOS-003](m2-assignment.md) | Implemented |
-| **BRQ-06** | Know where heavy assets are, without over-trusting old data or tracking people off duty. | Every position shows its freshness; precise location is collected only while sharing on assigned work with a linked unit, and deleted after 30 days. | [FR-TRK-001](shared-services.md), [BR-TRK-002](shared-services.md), [BR-TRK-004](shared-services.md), [BR-TRK-005](shared-services.md), [FR-TRK-003](shared-services.md) | Partial — background-location proof on a locked phone is open |
+| **BRQ-06** | Know where heavy assets are, without over-trusting old data or tracking people off duty. | Every position shows its freshness; precise location is collected only while sharing on assigned work with a linked unit, and deleted after 30 days. | [FR-TRK-001](shared-services.md), [BR-TRK-002](shared-services.md), [BR-TRK-004](shared-services.md), [BR-TRK-005](shared-services.md), [FR-TRK-003](shared-services.md), [FR-TRK-004](shared-services.md) | Partial — background-location proof on a locked phone is open |
 | **BRQ-07** | Cut idle ("waiting") time by making field progress visible. | Every status step and delay is recorded with its time and reason and shown to the office within the field-execution view. | [BR-DSP-040](m1-dispatch.md), [FR-DSP-030](m1-dispatch.md), [FR-DSP-032](m1-dispatch.md), [FR-RT-001](shared-services.md) | Implemented |
 | **BRQ-08** | Control fuel spending and detect misuse. | No fuel is logged without forward, approval and verification; nobody approves their own request; every log has a receipt or a reason; variance or burn rate 15% over baseline is flagged; a weekly summary exists. | [BR-FUL-010](m5-fuel.md)–[BR-FUL-015](m5-fuel.md), [BR-FUL-021](m5-fuel.md), [BR-FUL-032](m5-fuel.md), [FR-FUL-020](m5-fuel.md) | Implemented |
 | **BRQ-09** | Get help to a worker in an emergency. | An SOS reaches Operations Managers in real time; if nobody acknowledges within 180 s it is escalated to company emergency contacts. | [FR-SOS-001](shared-services.md), [BR-SOS-004](shared-services.md), [BR-SOS-005](shared-services.md) | Partial — escalation messages are not delivered yet |
@@ -96,7 +97,7 @@ Core-2 is one of several Alibaton systems. It owns operational execution only.
 | System | Owns | Relationship to Core-2 | Integration today |
 | :--- | :--- | :--- | :--- |
 | Core 1 | Customers (CRM and client management), sales, job order registration, rental management, project management | Sends service and rental handoffs | **Not connected.** Simulated by seeders and a local service-request path |
-| Core 3 | Procurement, vendors and suppliers, warehousing and inventory, asset management (asset registration and equipment inspections), scheduled preventive maintenance | Source of the asset register and equipment inspections | **Not connected.** Core-2 refuses local asset registration |
+| Core 3 | Procurement, vendors and suppliers, warehousing and inventory, asset management (asset registration and equipment inspections), scheduled preventive maintenance | Future source of the asset register and equipment inspections | **Not connected.** Authorised users register assets locally in Core-2 ([FR-AST-001](m3-fleet.md)) |
 | Core 4 | Billing and invoicing, payment records, contracts and permits, document management and regulatory compliance, reporting and analytics | Source of permit, document and credential records; Core-2 records billable facts (e.g. billable standby, rental totals) for it | **Not connected.** Core-2 still has local create/edit for both |
 | Core HR | Employee identity and employment status | Feeds accounts and personnel profiles | **Not connected** |
 | Workforce Management | Rosters, shifts, leave, timesheets | Feeds leave/availability; receives field hours | **Not connected** |

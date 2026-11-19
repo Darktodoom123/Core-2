@@ -37,6 +37,9 @@ final class AssetWeeklyReportCsvWriter
             ['Shifts on Asset', $summary['shifts']],
             ['On-Duty Hours on Asset', $this->hours($summary['on_duty_minutes'])],
             ['Recorded Operating Hours', $this->hours($summary['operating_minutes'])],
+            ['Scheduled Hours on Asset', $this->hours($summary['scheduled_minutes'] ?? null)],
+            ['In-Use Hours (Operating + Driving)', $this->hours($summary['utilized_minutes'] ?? null)],
+            ['Utilization (%)', $this->utilization($summary)],
             ['Job Reports', $summary['job_reports']],
             ['Reported Work Hours', $this->hours($summary['reported_work_minutes'])],
             ['Fuel Logs', $summary['fuel_logs']],
@@ -161,5 +164,28 @@ final class AssetWeeklyReportCsvWriter
     private function hours(int|float|null $minutes): ?float
     {
         return $minutes === null ? null : round($minutes / 60, 2);
+    }
+
+    /**
+     * FR-AST-006 utilization cell. Summaries written before the utilization keys existed
+     * leave the cell blank; a null percent means no scheduled time, not zero use.
+     *
+     * @param  array<string, mixed>  $summary
+     */
+    private function utilization(array $summary): string|float
+    {
+        if (! array_key_exists('scheduled_minutes', $summary)) {
+            return '';
+        }
+
+        if (($summary['utilization_percent'] ?? null) === null) {
+            return 'No scheduled time';
+        }
+
+        $percent = (float) $summary['utilization_percent'];
+
+        return ($summary['utilization_capped'] ?? false) === true
+            ? $percent.' (capped)'
+            : $percent;
     }
 }

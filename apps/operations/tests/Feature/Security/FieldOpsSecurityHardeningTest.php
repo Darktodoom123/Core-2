@@ -411,6 +411,7 @@ it('sanitizes CSV formula payloads with leading whitespace and control character
         ->and(CsvFormulaGuard::sanitize('Normal = text'))->toBe('Normal = text');
 
     Storage::fake('private');
+    config(['filesystems.protected_disk' => 'private']);
     $manager = secUser(RoleName::OperationsManager, 'Export Manager');
     $asset = secAsset('CSV-1');
     $job = secJob($manager, 'DSP-CSV-1');

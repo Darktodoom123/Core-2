@@ -226,3 +226,153 @@ it('downloads job report PDFs only for reports the viewer may see', function ():
     $this->actingAs($stranger)->get('/operations/job-reports/'.$report->id.'/pdf')->assertForbidden();
     $this->actingAs($stranger)->get('/operations/job-reports/packet.pdf?ids[]='.$report->id)->assertNotFound();
 });
+
+/** Parses the CSV Summary-style "label,value" rows into a map, ignoring the BOM. */
+function assetWeeklyCsvValues(string $csv): array
+{
+    $text = preg_replace('/^\xEF\xBB\xBF/', '', $csv) ?? $csv;
+    $values = [];
+
+    foreach (preg_split('/\r\n|\n/', $text) ?: [] as $line) {
+        $cells = str_getcsv($line, ',', '"', '');
+
+        if (count($cells) >= 2) {
+            $values[$cells[0]] = $cells[1];
+        }
+    }
+
+    return $values;
+}
+
+it('adds weekly utilization to the report summary', function (): void {
+    ['manager' => $manager, 'asset' => $asset] = seedAssetWeek();
+
+    $summary = $this->actingAs($manager)
+        ->getJson('/operations/reports/asset-weekly?asset_id='.$asset->id.'&week=2026-09-21')
+        ->assertOk()
+        ->json('report.summary');
+
+    expect($summary['scheduled_minutes'])->toBe(480)
+        ->and($summary['utilized_minutes'])->toBe(300)
+        ->and($summary['utilization_percent'])->toEqual(62.5)
+        ->and($summary['utilization_capped'])->toBeFalse();
+});
+
+it('writes utilization rows into the CSV summary', function (): void {
+    ['manager' => $manager, 'asset' => $asset] = seedAssetWeek();
+
+    $csv = $this->actingAs($manager)
+        ->get('/operations/reports/asset-weekly/'.$asset->id.'/download?format=csv&week=2026-09-21')
+        ->assertOk()
+        ->getContent();
+
+    $values = assetWeeklyCsvValues($csv);
+
+    expect($values['Scheduled Hours on Asset'])->toBe('8')
+        ->and($values['In-Use Hours (Operating + Driving)'])->toBe('5')
+        ->and($values['Utilization (%)'])->toBe('62.5');
+});
+
+it('shows No scheduled time when the asset had no assigned time', function (): void {
+    $manager = assetWeeklyUser(RoleName::OperationsManager, 'Maria Manager');
+    $asset = OperationalAsset::query()->create(['code' => 'IDLE-2', 'name' => 'Idle crane', 'kind' => 'crane', 'status' => AssetStatus::Working]);
+
+    $summary = $this->actingAs($manager)
+        ->getJson('/operations/reports/asset-weekly?asset_id='.$asset->id.'&week=2026-09-21')
+        ->assertOk()
+        ->json('report.summary');
+
+    expect($summary['scheduled_minutes'])->toBe(0)
+        ->and($summary['utilization_percent'])->toBeNull();
+
+    $values = assetWeeklyCsvValues($this->actingAs($manager)
+        ->get('/operations/reports/asset-weekly/'.$asset->id.'/download?format=csv&week=2026-09-21')
+        ->assertOk()
+        ->getContent());
+
+    expect($values['Utilization (%)'])->toBe('No scheduled time');
+});
+
+it('caps utilization at 100 when recorded use exceeds assigned time', function (): void {
+    ['manager' => $manager, 'asset' => $asset] = seedAssetWeek();
+    // 500 operating + 100 driving = 600 minutes used against 480 minutes assigned.
+    OperatorShift::query()->where('operational_asset_id', $asset->id)->update([
+        'operating_minutes' => 500,
+        'driving_minutes' => 100,
+    ]);
+
+    $summary = $this->actingAs($manager)
+        ->getJson('/operations/reports/asset-weekly?asset_id='.$asset->id.'&week=2026-09-21')
+        ->assertOk()
+        ->json('report.summary');
+
+    expect($summary['utilization_percent'])->toEqual(100.0)
+        ->and($summary['utilization_capped'])->toBeTrue();
+
+    $values = assetWeeklyCsvValues($this->actingAs($manager)
+        ->get('/operations/reports/asset-weekly/'.$asset->id.'/download?format=csv&week=2026-09-21')
+        ->assertOk()
+        ->getContent());
+
+    expect($values['Utilization (%)'])->toBe('100 (capped)');
+});
+
+it('returns this week utilization for the asset detail pane', function (): void {
+    ['manager' => $manager, 'asset' => $asset] = seedAssetWeek();
+
+    $response = $this->actingAs($manager)
+        ->getJson('/operations/assets/'.$asset->id.'/utilization')
+        ->assertOk();
+
+    expect($response->json('data.week_start'))->toBe('2026-09-21')
+        ->and($response->json('data.scheduled_minutes'))->toBe(480)
+        ->and($response->json('data.utilized_minutes'))->toBe(300)
+        ->and($response->json('data.utilization_percent'))->toEqual(62.5)
+        ->and($response->headers->get('Cache-Control'))->toContain('no-store');
+});
+
+it('protects the utilization endpoint', function (): void {
+    ['manager' => $manager, 'operator' => $operator, 'asset' => $asset] = seedAssetWeek();
+
+    $this->actingAs($operator)
+        ->getJson('/operations/assets/'.$asset->id.'/utilization')
+        ->assertForbidden();
+
+    $this->actingAs($manager)
+        ->getJson('/operations/assets/'.$asset->id.'/utilization?week=21-09-2026')
+        ->assertUnprocessable();
+
+    $this->actingAs($manager)
+        ->getJson('/operations/assets/999999/utilization')
+        ->assertNotFound();
+});
+
+it('counts open-ended assignments only up to now', function (): void {
+    ['manager' => $manager] = seedAssetWeek();
+    $asset = OperationalAsset::query()->create(['code' => 'CRN-OPEN', 'name' => 'Open crane', 'kind' => 'crane', 'status' => AssetStatus::Working]);
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-OPEN-1',
+        'client' => 'Metro Rail',
+        'title' => 'Open-ended lift',
+        'site' => 'Pier 5',
+        'status' => DispatchStatus::Dispatched,
+        'priority' => DispatchPriority::Routine,
+        'scheduled_start' => Carbon::parse('2026-09-22 18:00:00', 'UTC'),
+        'scheduled_end' => null,
+        'created_by' => $manager->id,
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $job->id, 'operational_asset_id' => $asset->id,
+        'assignment_type' => 'primary_crane', 'assigned_by' => $manager->id,
+        'active_from' => Carbon::parse('2026-09-22 18:00:00', 'UTC'),
+        'active_until' => null,
+    ]);
+
+    // Frozen now is 2026-09-23 02:00 UTC, so only 18:00 to 02:00 (480 minutes) counts.
+    $response = $this->actingAs($manager)
+        ->getJson('/operations/assets/'.$asset->id.'/utilization?week=2026-09-21')
+        ->assertOk();
+
+    expect($response->json('data.scheduled_minutes'))->toBe(480)
+        ->and($response->json('data.utilization_percent'))->toEqual(0.0);
+});

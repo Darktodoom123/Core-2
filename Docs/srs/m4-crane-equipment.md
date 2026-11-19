@@ -40,7 +40,9 @@ specific to cranes and equipment.
 - **FR-CEQ-011** · Partial — A tower crane shift log model exists (pre-climb,
   harness, ladder, anemometer checks, operating hours, free slew).
   *Gap:* `RecordTowerCraneShiftLog` is not reachable from any route.
-- **FR-CEQ-012** · Planned — Pre-lift checklists (outrigger pads, ground
-  bearing, power-line clearance, wind speed) as server-recorded,
-  activation-gating data. Today these exist only as guidance in the field
-  app and dispatch notes.
+- **FR-CEQ-012** · Deferred — outside capstone scope. Pre-lift checklists
+  (outrigger pads, ground bearing, power-line clearance, wind speed) as
+  server-recorded, activation-gating data. Today these exist only as guidance
+  in the field app and dispatch notes. _Reason:_ lift engineering belongs to
+  the site's lift plan (see FR-CEQ-010); the capstone gates activation on
+  inspections, permits and maintenance instead.

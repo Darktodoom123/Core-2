@@ -436,7 +436,14 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 />,
             );
 
-            expect(screen.getByText('Not recorded')).toBeInTheDocument();
+            const capacityRow = screen
+                .getByText('Rated capacity / bucket')
+                .closest('div');
+
+            expect(capacityRow).not.toBeNull();
+            expect(
+                within(capacityRow as HTMLElement).getByText('Not recorded'),
+            ).toBeInTheDocument();
         });
     });
 

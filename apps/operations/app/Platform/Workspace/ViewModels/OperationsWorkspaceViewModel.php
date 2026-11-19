@@ -642,6 +642,8 @@ final class OperationsWorkspaceViewModel
                 'category' => $assetCategory->value,
                 'category_label' => $assetCategory->label(),
                 'registration_number' => $asset->registration_number,
+                'serial_number' => $asset->serial_number,
+                'purchase_date' => $asset->purchase_date?->toDateString(),
                 'manufacturer' => $asset->manufacturer,
                 'model' => $asset->model,
                 'rated_capacity' => $asset->rated_capacity,
@@ -1169,6 +1171,8 @@ final class OperationsWorkspaceViewModel
             'decide_approval' => $user->can(PermissionName::AssignmentsApprove->value)
                 || $user->can(PermissionName::DispatchApprovePriority->value),
             'update_asset_status' => $user->can(PermissionName::FleetUpdateStatus->value) || $user->can(PermissionName::EquipmentUpdateStatus->value),
+            'register_fleet_asset' => $user->can(PermissionName::FleetUpdateStatus->value),
+            'register_equipment_asset' => $user->can(PermissionName::EquipmentUpdateStatus->value),
             'safety_lockdown_asset' => $user->hasRole(RoleName::SystemAdministrator->value)
                 || $user->hasRole(RoleName::OperationsManager->value)
                 || $user->can(PermissionName::SystemConfigure->value),

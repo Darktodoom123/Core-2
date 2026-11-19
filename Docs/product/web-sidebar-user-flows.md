@@ -68,7 +68,7 @@ this page, still describe the current app until each v2 screen is built.
 | Operation Dashboard | Today | Today | A single "Do now" list, most urgent first, one action per row. The map moves to Live tracking. |
 | Dispatch workspace | Dispatch | Dispatch | Same four sections (Incoming work, Schedule, In progress, History). The selected job opens in a panel beside the list, and List, Day, Week and Month sit in one toolbar. |
 | — | Assign | — | New page: People & assets for a day, and coverage plans. Assigning crew to one job still starts from the dispatch. |
-| Fleet & Equipment | Fleet, and Cranes & equipment | Fleet, and Cranes & equipment | Split by module: trucks and vehicles in Fleet, cranes and equipment in their own page. Each asset lists its blockers with the action that fixes them. |
+| Fleet & Equipment | Fleet, and Cranes & equipment | Fleet, and Cranes & equipment | Split by module: trucks and vehicles in Fleet, cranes and equipment in their own page. Each asset lists its blockers with the action that fixes them. With tracking access, the asset detail also shows a day's trip history. With report access, the asset overview also shows this week's utilization ([FR-AST-006](../srs/m3-fleet.md)). |
 | Fuel Management | Fuel | Fuel | Requests, logs and weekly summary as tabs, with status counts and the decision beside the list. |
 | Completion records | Completion records | — | Unchanged role scope. |
 | Archived dispatches | — | Archived dispatches | Unchanged role scope. |

@@ -67,9 +67,11 @@ request gets HTTP 429 with `Retry-After`.
   only when the server confirms them.
 - **NFR-REL-007** · Implemented — Dedicated queues isolate work: `default`,
   `high`, `ai`, `reports`, `emergency`.
-- **NFR-REL-008** · Planned — 99.5% monthly availability for critical
-  authenticated operations (excluding announced maintenance), 15-minute RPO
-  and 4-hour RTO, with monitoring and a rehearsed restore.
+- **NFR-REL-008** · Deferred — outside capstone scope. 99.5% monthly
+  availability for critical authenticated operations (excluding announced
+  maintenance), 15-minute RPO and 4-hour RTO, with monitoring and a rehearsed
+  restore. _Reason:_ these need production hosting, monitoring and a restore
+  rehearsal, which the capstone does not operate.
 
 ## N.4 Performance
 

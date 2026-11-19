@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('operations')->group(function (): void {
     Route::get('/assets', [OperationalAssetController::class, 'index']);
-    Route::post('/assets', [OperationalAssetController::class, 'store']);
+    Route::post('/assets', [OperationalAssetController::class, 'store'])->name('operations.assets.store');
     Route::post('/assets/{operationalAsset}/status', [OperationalAssetController::class, 'status']);
     Route::post('/assets/{operationalAsset}/inspections', [InspectionController::class, 'store']);
     Route::get('/assets/{operationalAsset}/dvir-history', [AssetDvirHistoryController::class, 'index'])->name('operations.fleet.dvir-history.index');

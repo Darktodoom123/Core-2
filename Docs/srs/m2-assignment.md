@@ -116,10 +116,13 @@ Code: `app/Modules/HoursOfService/`.
   billable, and the clock shows when demurrage is accruing.
 - **FR-HOS-003** · Implemented — A shift can be certified by the Operator, and
   the duty log keeps its history.
-- **FR-HOS-004** · Planned — Night Shift Differential (+10% for 22:00–06:00).
-  Not calculated anywhere; Workforce Management owns payroll differentials.
-- **FR-HOS-005** · Planned — Export of certified field hours to Workforce
-  Management timesheets ([IF-WFM-002](interfaces.md)).
+- **FR-HOS-004** · Deferred — outside capstone scope. Night Shift Differential
+  (+10% for 22:00–06:00). _Reason:_ pay differentials are payroll, which
+  Workforce Management owns; Core-2 records duty hours only and calculates no pay.
+- **FR-HOS-005** · Deferred — outside capstone scope. Export of certified
+  field hours to Workforce Management timesheets ([IF-WFM-002](interfaces.md)).
+  _Reason:_ Workforce Management is not connected and its timesheet contract is
+  undecided (open issue C2).
 - **FR-HOS-006** · Planned — **View hours** on the web: from an hours
   warning on Today, an Operations Manager opens that Operator's current
   shift read-only: duty timeline, operating plus driving time against the

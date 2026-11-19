@@ -46,7 +46,8 @@ requirements on each boundary.
 ## I.3 Tracking service
 
 - **IF-TRK-001** · Implemented — Operations calls the Tracking service
-  (`apps/tracking`) at `/internal/v1/locations` (ingest, latest, history)
+  (`apps/tracking`) at `/internal/v1/locations` (ingest, latest, history; the
+  asset trip-history screen also reads history, see FR-TRK-004)
   through `TrackingClientInterface`. Tracking has its own database
   `core2_ms_tracking`.
 - **IF-TRK-002** · Implemented — Every request is signed with HMAC-SHA256 and
@@ -64,7 +65,7 @@ is local or seeded. The contracts (push or pull, authentication, IDs) are
 | ID | System | Status | Requirement |
 | :--- | :--- | :--- | :--- |
 | **IF-C1-001** | Core 1 | Planned | Accept only `service` and `rental` handoffs. Keep the Core 1 source reference and source timestamp, and use an idempotency key so retries cannot duplicate records. A handoff passes every Core-2 check (authentication, validation, authorization, availability, readiness, qualification, conflict, concurrency, audit) before it changes anything. |
-| **IF-C3-001** | Core 3 | Planned | Provide the asset register and equipment inspections. Core-2 already refuses local asset creation. |
+| **IF-C3-001** | Core 3 | Planned | Provide the asset register and equipment inspections as a future feed. Until it is connected, authorised users register assets locally (FR-AST-001). The contract and how feed records match local assets are not yet agreed. |
 | **IF-C4-001** | Core 4 | Planned | Provide asset permits/documents and personnel credentials. Core-2 keeps soft-deleted history so it can act as a mirror. Until then, local create/edit stays. |
 | **IF-HR-001** | Core HR | Planned | Provide employee identity and status keyed by `employee_number`. On `Resigned` or `Terminated`, Core-2 deactivates the user, sets availability `unavailable`, revokes all sessions and tokens, and flags active assignments for reassignment. |
 | **IF-WFM-001** | Workforce Management | Planned | Provide approved leave and rosters. Leave sets availability `on_leave`, which blocks assignment. |

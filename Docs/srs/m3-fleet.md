@@ -11,7 +11,8 @@ the **shared asset rules** that also apply to cranes and equipment
 
 - **BR-AST-001** · Implemented — Asset kind is one of `truck`, `vehicle`
   (Fleet) or `crane`, `mobile_crane`, `tower_crane`, `equipment` (Crane &
-  Equipment). Asset codes and registration numbers, when present, are unique.
+  Equipment). Asset codes, registration numbers and serial numbers, when
+  present, are unique.
 - **BR-AST-002** · Implemented — Asset status is one of `available`,
   `assigned`, `working`, `under_inspection`, `under_maintenance`,
   `awaiting_parts`, `ready_for_service`, `unavailable`. Every change goes
@@ -19,9 +20,16 @@ the **shared asset rules** that also apply to cranes and equipment
   `AssetStatus`
 - **BR-AST-003** · Implemented — Rated capacity and meter values cannot be
   negative.
-- **FR-AST-001** · Partial — Core 3 owns asset registration; Core-2 refuses to
-  create assets (`OperationalAssetController::store` returns 403). *Gap:* no
-  Core 3 feed exists yet; assets come from seeders ([IF-C3-001](interfaces.md)).
+- **FR-AST-001** · Implemented — A user holding `fleet.update_status` (kinds
+  `truck`, `vehicle`) or `equipment.update_status` (kinds `crane`,
+  `mobile_crane`, `tower_crane`, `equipment`) registers an asset in Core-2 with
+  code, name, kind, equipment type (subtype), plate/registration number, serial
+  number, manufacturer, model, rated capacity and unit, purchase date and
+  location. New assets start `available`; activation still needs BR-AST-007.
+  Registration is audited as `asset.registered`. Implemented by
+  `OperationalAssetController::store`, `StoreOperationalAssetRequest` and
+  `OperationalAssetPolicy::create`. Core 3 may later feed the register
+  ([IF-C3-001](interfaces.md)).
 - **FR-AST-002** · Implemented — Asset visibility is all assets
   (`fleet.view_all` / `equipment.view_all`) or only assets on the user's
   active assignments (`*.view_assigned`).
@@ -54,6 +62,23 @@ the **shared asset rules** that also apply to cranes and equipment
   Manager (or anyone holding `system.configure`) may lock down a compromised
   asset immediately (break-glass) with a reason; the action is audited.
   `AdminOverrideController`
+- **FR-AST-006** · Implemented — Weekly utilization per asset (truck, vehicle,
+  crane, equipment). For the Monday–Sunday week in `Asia/Manila`, measured up
+  to the earlier of the week end and now:
+  - utilization % = min(100, U ÷ S × 100), rounded to one decimal place.
+  - U (in-use minutes) = `operating_minutes` + `driving_minutes` of every
+    shift recorded on the asset that overlaps the week.
+  - S (scheduled minutes) = the length of the union of the asset's assignment
+    windows inside the measured part of the week. A window runs from
+    `active_from` (else the job's `scheduled_start`, else the assignment's
+    creation) to `active_until` (else the job's `scheduled_end`, else open).
+    Overlapping assignments count once.
+  - When S is 0 the value is empty and shown as "No scheduled time"; when U
+    exceeds S it is capped at 100 and marked capped.
+  - Shown in the asset detail Overview to users who may view asset reports,
+    and in the Summary of the asset weekly CSV ([FR-EXP-002](shared-services.md)).
+  - `AssetUtilizationCalculator`, `AssetUtilizationQuery`,
+    `GET /operations/assets/{operationalAsset}/utilization`.
 
 ## 3.2 Permits
 

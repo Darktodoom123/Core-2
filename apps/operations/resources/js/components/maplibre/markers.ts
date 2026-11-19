@@ -413,3 +413,20 @@ export function createPopupCard({
 
     return root;
 }
+
+export function createTripEndpointMarker({
+    kind,
+    label,
+}: {
+    kind: 'start' | 'end';
+    label: string;
+}): HTMLElement {
+    const marker = document.createElement('div');
+    marker.className = 'maplibre-trip-endpoint';
+    marker.dataset.kind = kind;
+    marker.setAttribute('role', 'img');
+    marker.setAttribute('aria-label', label);
+    marker.textContent = kind === 'start' ? 'A' : 'B';
+
+    return marker;
+}

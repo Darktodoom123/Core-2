@@ -62,6 +62,17 @@ Code: `app/Platform/Tracking/` (relay) and `apps/tracking/` (storage).
 - **FR-TRK-003** · Partial — The phone shares location in the background
   while a unit is linked and resumes after restart. *Gap:* final physical
   lock-screen/background proof is open.
+- **FR-TRK-004** · Implemented — Office users with `tracking.view_all` who can
+  view the asset see one Philippine-time day of an asset's route (line, start
+  and end markers, stops of at least 5 minutes within 150 m, total distance) in
+  the asset detail **Trip history** tab, for Fleet and Cranes & equipment. Any
+  day from today back to the 30-day retention (BR-TRK-005) can be chosen.
+  Positions with sharing off are never shown, and a position that would need
+  more than 200 km/h from the last accepted one is dropped as a GPS glitch so
+  it cannot inflate the distance. At most 1,000 positions per day;
+  more are flagged as truncated. When the Tracking service is down the screen
+  says so and no stale data is shown. Code: `AssetLocationHistoryController`,
+  `AssetTripHistoryBuilder`, `GET /operations/assets/{operationalAsset}/location-history`.
 
 ## S.3 Emergency SOS (SOS)
 
@@ -115,6 +126,8 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
 ## S.4 AI advice (AI)
 
 Code: `app/Platform/Gpt/`. Model: OpenAI `gpt-6-luna`.
+
+The capstone title says "GPT Mini", but the model is whatever `OPENAI_MODEL` sets (`config/services.php` `services.openai.model`, currently `gpt-6-luna`); whether to keep it or switch to a GPT mini model is an open decision for the team ([open issue C7](open-issues.md)).
 
 - **FR-AI-001** · Implemented — An Operations Manager may request an AI
   resource recommendation for a non-terminal dispatch. It is generated
@@ -178,7 +191,9 @@ Code: `app/Platform/Gpt/`. Model: OpenAI `gpt-6-luna`.
   `daily_accomplishment`. Retries are deduplicated;
   downloads are private and signed; files are purged after 7 days.
 - **FR-EXP-002** · Implemented — Daily operations summary and weekly per-asset
-  report are available to permitted users.
+  report are available to permitted users. The weekly per-asset report Summary
+  includes scheduled hours, in-use hours and utilization
+  ([FR-AST-006](m3-fleet.md)).
 
 ## S.7 Audit (AUD)
 

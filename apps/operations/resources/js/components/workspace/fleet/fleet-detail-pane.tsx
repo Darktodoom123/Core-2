@@ -11,6 +11,7 @@ import {
     Gauge,
     MapPin,
     Radio,
+    Route,
     ShieldAlert,
     ShieldCheck,
     Wrench,
@@ -20,6 +21,8 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Panel } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
+import { AssetTripHistorySection } from '@/components/workspace/fleet/asset-trip-history-section';
+import { AssetUtilizationSection } from '@/components/workspace/fleet/asset-utilization-section';
 import { DvirWalkaroundModal } from '@/components/workspace/fleet/dvir-walkaround-modal';
 import { getFleetAssetCategoryLabel } from '@/components/workspace/fleet/fleet-asset-classification';
 import { FleetBlockerStrip } from '@/components/workspace/fleet/fleet-blocker-strip';
@@ -42,7 +45,7 @@ import { HosDutyBadge } from '@/components/workspace/fleet/hos-duty-badge';
 import { SafetyLockdownDialog } from '@/components/workspace/fleet/safety-lockdown-dialog';
 import { SafetyLockoutBanner } from '@/components/workspace/fleet/safety-lockout-banner';
 import { resolveAssetDisplayStatus } from '@/components/workspace/resource-schedule-status';
-import { formatDateTime, humanize } from '@/lib/formatters';
+import { formatDate, formatDateTime, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { usePreciseLocation } from '@/services/reverse-geocoder';
 import type {
@@ -68,6 +71,7 @@ const DETAIL_TABS = [
     'inspections',
     'maintenance',
     'documents',
+    'trips',
 ] as const;
 
 type DetailTab = (typeof DETAIL_TABS)[number];
@@ -215,6 +219,18 @@ export function FleetDetailPane({
                 ? 'danger'
                 : undefined,
         },
+        // Trip history reads tracking data, so it is shown only to users who may view tracking.
+        ...(capabilities.view_tracking
+            ? [
+                  {
+                      id: 'trips' as const,
+                      icon: Route,
+                      label: 'Trips',
+                      fullLabel: 'Trip history',
+                      count: null,
+                  },
+              ]
+            : []),
     ];
 
     // Keep the selected tab visible when the bar scrolls on narrow panes.
@@ -248,18 +264,23 @@ export function FleetDetailPane({
         event: ReactKeyboardEvent<HTMLButtonElement>,
         currentTab: DetailTab,
     ) => {
-        const currentIndex = DETAIL_TABS.indexOf(currentTab);
+        // Only the tabs rendered for this user, so arrow keys never land on a hidden tab.
+        const visibleTabIds = DETAIL_TABS.filter((id) =>
+            detailTabs.some((tab) => tab.id === id),
+        );
+        const currentIndex = visibleTabIds.indexOf(currentTab);
         let nextIndex: number | null = null;
 
         if (event.key === 'ArrowRight') {
-            nextIndex = (currentIndex + 1) % DETAIL_TABS.length;
+            nextIndex = (currentIndex + 1) % visibleTabIds.length;
         } else if (event.key === 'ArrowLeft') {
             nextIndex =
-                (currentIndex - 1 + DETAIL_TABS.length) % DETAIL_TABS.length;
+                (currentIndex - 1 + visibleTabIds.length) %
+                visibleTabIds.length;
         } else if (event.key === 'Home') {
             nextIndex = 0;
         } else if (event.key === 'End') {
-            nextIndex = DETAIL_TABS.length - 1;
+            nextIndex = visibleTabIds.length - 1;
         }
 
         if (nextIndex === null) {
@@ -267,7 +288,7 @@ export function FleetDetailPane({
         }
 
         event.preventDefault();
-        const nextTab = DETAIL_TABS[nextIndex];
+        const nextTab = visibleTabIds[nextIndex];
         setActiveTab(nextTab);
         tabRefs.current[nextTab]?.focus();
     };
@@ -973,10 +994,14 @@ export function FleetDetailPane({
                         </div>
                     </section>
 
+                    {capabilities.view_asset_reports && (
+                        <AssetUtilizationSection key={asset.id} asset={asset} />
+                    )}
+
                     <section className="space-y-3 border-t border-line pt-6">
                         <FleetSectionHeader
                             title="Asset profile"
-                            description="Registered identity, asset type, capacity, and current readings."
+                            description="Registered identity, serial number, purchase date, asset type, capacity, and current readings."
                         />
 
                         <dl className="grid gap-x-6 sm:grid-cols-2 md:grid-cols-3">
@@ -1000,6 +1025,27 @@ export function FleetDetailPane({
                                 </dt>
                                 <dd className="mt-1 text-base font-semibold text-ink tabular-nums">
                                     {asset.registration_number ?? 'N/A'}
+                                </dd>
+                            </div>
+                            <div className="border-b border-line py-4">
+                                <dt className="text-xs font-semibold text-ink-soft">
+                                    Serial number
+                                </dt>
+                                <dd className="mt-1 text-base font-semibold text-ink tabular-nums">
+                                    {asset.serial_number ?? 'Not recorded'}
+                                </dd>
+                            </div>
+                            <div className="border-b border-line py-4">
+                                <dt className="text-xs font-semibold text-ink-soft">
+                                    Purchase date
+                                </dt>
+                                <dd className="mt-1 text-base font-semibold text-ink tabular-nums">
+                                    {formatDate(
+                                        asset.purchase_date
+                                            ? `${asset.purchase_date}T00:00:00`
+                                            : null,
+                                        'Not recorded',
+                                    )}
                                 </dd>
                             </div>
                             <div className="border-b border-line py-4">
@@ -1431,6 +1477,22 @@ export function FleetDetailPane({
                         canManage={capabilities.update_asset_status}
                     />
                 </div>
+
+                {capabilities.view_tracking && (
+                    <div
+                        hidden={activeTab !== 'trips'}
+                        role="tabpanel"
+                        id={`asset-tabpanel-trips-${asset.id}`}
+                        aria-labelledby={`asset-tab-trips-${asset.id}`}
+                    >
+                        {activeTab === 'trips' && (
+                            <AssetTripHistorySection
+                                key={asset.id}
+                                asset={asset}
+                            />
+                        )}
+                    </div>
+                )}
             </div>
 
             {(selectedDvir || asset.latest_dvir) && (

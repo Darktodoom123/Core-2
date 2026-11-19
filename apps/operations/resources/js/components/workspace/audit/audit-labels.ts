@@ -30,6 +30,7 @@ const ACTION_LABELS: Record<string, string> = {
     'dispatch.emergency_abort': 'Dispatch emergency abort',
     'asset.safety_lockdown': 'Unit safety lockdown',
     'asset.status_updated': 'Unit status changed',
+    'asset.registered': 'Unit registered',
     'asset.inspected': 'Unit inspected',
     'approval.decided': 'Approval decided',
     'gpt.recommendation_accepted': 'AI advice accepted',

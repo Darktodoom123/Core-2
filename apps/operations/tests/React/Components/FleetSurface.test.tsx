@@ -1085,8 +1085,33 @@ describe('FleetSurface & Modular Fleet Components', () => {
             fireEvent.keyDown(statusTab, { key: 'End' });
 
             expect(
+                screen.getByRole('tab', { name: /trip history/i }),
+            ).toHaveAttribute('aria-selected', 'true');
+        });
+
+        it('ends arrow-key selection on Permits when tracking trips is not permitted', () => {
+            const asset = createAsset(1, 'CRN-001', 'crane');
+
+            render(
+                <FleetDetailPane
+                    asset={asset}
+                    capabilities={createCapabilities({ view_tracking: false })}
+                />,
+            );
+
+            const statusTab = screen.getByRole('tab', {
+                name: /readiness & status/i,
+            });
+
+            statusTab.focus();
+            fireEvent.keyDown(statusTab, { key: 'End' });
+
+            expect(
                 screen.getByRole('tab', { name: /permits & compliance/i }),
             ).toHaveAttribute('aria-selected', 'true');
+            expect(
+                screen.queryByRole('tab', { name: /trip history/i }),
+            ).not.toBeInTheDocument();
         });
 
         it('keeps unfinished inspection form data while reviewing another tab', () => {
@@ -2954,5 +2979,64 @@ describe('Fleet blockers and warnings', () => {
         const list = screen.getByRole('list', { name: 'Fleet assets' });
         expect(within(list).getByText('TRK-007')).toBeInTheDocument();
         expect(within(list).queryByText('CRN-008')).toBeNull();
+    });
+});
+
+describe('Operational asset registration', () => {
+    beforeEach(() => {
+        mockPageUrl = '/operations';
+        window.history.replaceState({}, '', '/operations');
+    });
+
+    it('shows Add asset when the user may register fleet assets', () => {
+        render(
+            <FleetSurface
+                assets={[createAsset(1, 'TRK-REG', 'truck')]}
+                capabilities={createCapabilities({
+                    register_fleet_asset: true,
+                    register_equipment_asset: true,
+                })}
+            />,
+        );
+
+        expect(
+            screen.getByRole('button', { name: 'Add asset' }),
+        ).toBeInTheDocument();
+    });
+
+    it('hides Add asset without register capabilities', () => {
+        render(
+            <FleetSurface
+                assets={[createAsset(1, 'TRK-REG', 'truck')]}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        expect(screen.queryByRole('button', { name: 'Add asset' })).toBeNull();
+    });
+
+    it('shows serial number and purchase date in the Asset profile', () => {
+        const asset = createAsset(1, 'TRK-SER', 'truck', 'available', {
+            serial_number: 'SN-123',
+            purchase_date: '2024-03-15',
+        });
+
+        render(
+            <FleetDetailPane
+                asset={asset}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        expect(screen.getByText('Serial number')).toBeInTheDocument();
+        expect(screen.getByText('SN-123')).toBeInTheDocument();
+        expect(screen.getByText('Purchase date')).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                new Intl.DateTimeFormat(undefined, {
+                    dateStyle: 'medium',
+                }).format(new Date('2024-03-15T00:00:00')),
+            ),
+        ).toBeInTheDocument();
     });
 });

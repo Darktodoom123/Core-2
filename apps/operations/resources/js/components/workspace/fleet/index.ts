@@ -55,3 +55,7 @@ export {
     type FleetDocumentsSectionProps,
 } from './fleet-documents-section';
 export { FleetInput, type FleetInputProps } from './fleet-input';
+export {
+    FleetAssetRegisterDialog,
+    type FleetAssetRegisterDialogProps,
+} from './fleet-asset-register-dialog';

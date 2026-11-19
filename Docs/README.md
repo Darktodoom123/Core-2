@@ -116,6 +116,7 @@ Procedures for emergency response and operational governance:
 | Document | Purpose & Scope |
 | :--- | :--- |
 | [alibaton-website.md](references/alibaton-website.md) | Alibaton Construction Inc. corporate website reference, crane categories, model specs, and brand identity. |
+| [capstone-requirements-questionnaire.md](references/capstone-requirements-questionnaire.md) | BSIT capstone field survey of Alibaton operations staff, one section per module, with the original [PDF](references/capstone-requirements-questionnaire.pdf). Evidence for the SRS problem statement. |
 
 ### 7. Plans & Roadmaps (`Docs/plans/`)
 

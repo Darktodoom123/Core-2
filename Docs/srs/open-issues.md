@@ -20,7 +20,6 @@ Close an item by changing the code or the SRS, then delete the row.
 | A7 | Emergency contact hashing | Salted SHA-256 | HMAC-SHA256 keyed with the app key | BR-SOS-007 |
 | A8 | Rate limits | `sos` 15/min, default API 60/min, a `safety` limiter at 30/min | `sos` 12/min, API 180/min signed in, no `safety` limiter; extra limiters for downloads, handover, weather, geocoding | N.2 |
 | A9 | Operator credentials | Operators need **both** an operator certification and a driving licence | One credential by assignment type: driver → licence, crane operator → operator certification | BR-ASG-002 |
-| A10 | Asset registration | Authorised users register assets in Core-2 | Refused (403): "managed by Core 3" | FR-AST-001 |
 | A11 | Role code | `operator` / `crane_operator` | Only `crane_operator` exists (labelled Operator) | overview §1.6 |
 | A12 | Job reports | Submitted, reviewed and approved/rejected | One completion record per job, no review (since 2026-10-10) | FR-REC-001 |
 | A13 | Asset kind | truck, vehicle, crane, equipment | Also `mobile_crane`, `tower_crane` | BR-AST-001 |
@@ -29,7 +28,7 @@ Close an item by changing the code or the SRS, then delete the row.
 
 | # | Claim | Finding | Decide |
 | :- | :--- | :--- | :--- |
-| B1 | +10% Night Shift Differential (22:00–06:00) | Not calculated anywhere | Drop it (WFM owns payroll), or build it |
+| B1 | +10% Night Shift Differential (22:00–06:00) | Not calculated anywhere | **Decided 2026-11-18:** deferred, outside capstone scope (FR-HOS-004) |
 | B2 | Automatic shift lockout and mandatory rest after 10 h | Only operating/driving switches are refused; `ShiftStatus::LOCKED_OUT` is never set; no rest-period rule | Keep current behaviour, or build lockout and rest period |
 | B3 | Fatigue risk score from sleep debt | Fatigue status is just the 9 h / 10 h counter | Drop the sleep-debt claim, or build it |
 | B4 | Tamper-evident duty-log edits with e-signature | No duty-log edit flow found | Drop or build |
@@ -37,7 +36,7 @@ Close an item by changing the code or the SRS, then delete the row.
 | B6 | Post-trip DVIR required at completion; next operator countersigns earlier defects | Not enforced by the server | Drop or build (FR-DVR-004) |
 | B8 | SOS escalation reaches company contacts | Only `NullSosEscalationDelivery` is bound | Choose and wire a delivery channel (BR-SOS-005) |
 | B9 | MMDA truck-ban windows validated for heavy transit | No check in code; the app hands off to the phone's maps | Drop or build |
-| B10 | Pre-lift checklists | Guidance only, not server-recorded (FR-CEQ-012). Load-chart / SWL checks were dropped on 2026-11-02 (FR-CEQ-010 retired) | Drop or build |
+| B10 | Pre-lift checklists | Guidance only, not server-recorded (FR-CEQ-012). Load-chart / SWL checks were dropped on 2026-11-02 (FR-CEQ-010 retired) | **Decided 2026-11-18:** deferred, outside capstone scope (FR-CEQ-012) |
 | B11 | Tower crane shift log | `RecordTowerCraneShiftLog` has no route | Route it or remove it (FR-CEQ-011) |
 | B12 | "Mechanic" reviews DVIR defects | No mechanic role; Operations Managers do this | Remove the word from remaining docs |
 | B13 | Shift-boundary check against WFM rosters | No roster data exists | Wait for IF-WFM-001 |
@@ -51,7 +50,9 @@ Close an item by changing the code or the SRS, then delete the row.
 | C2 | Contracts for Core 1, Core 3, Core 4, Core HR and WFM (push or pull, authentication, IDs). |
 | C3 | Whether Core-2 keeps local create/edit for permits and credentials once Core 4 is connected, or becomes a read-only mirror. |
 | C4 | `RentalReservationStatus::Closed` is defined but never set. Define when a rental closes, or remove it. |
-| C5 | Availability, RPO and RTO targets (NFR-REL-008) need monitoring and a restore rehearsal before they can be claimed. |
+| C5 | Availability, RPO and RTO targets (NFR-REL-008) need monitoring and a restore rehearsal before they can be claimed. **Decided 2026-11-18:** deferred, outside capstone scope (NFR-REL-008). |
+| C6 | Utilization (FR-AST-006) counts a shift's whole operating and driving minutes in every week the shift overlaps, and on the shift's own asset even if the operator switched units mid-shift. Decide whether to prorate by duty-log time and asset. |
+| C7 | The capstone title says "GPT Mini", but the AI model is set by `OPENAI_MODEL` (default and `.env.example` value `gpt-6-luna`, `config/services.php`). Decide whether to keep `gpt-6-luna` and explain the title, or configure a GPT mini model (S.4, IF-EXT-001). |
 
 ## D. SRS disagrees with the code (found 2026-11-12)
 
