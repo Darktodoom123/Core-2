@@ -51,6 +51,7 @@
         "local-state:check": "node scripts/local-state/cli.cjs check",
         "local-state:install-hook": "node scripts/local-state/cli.cjs install-hook",
         "test:local-state": "node --test scripts/local-state/local-state.test.cjs",
+        "test:t3-setup": "node --test scripts/t3-setup-worktree.test.cjs",
         "security:image-size": "node scripts/test-image-size-hardening.cjs",
         "audit:gauntlet": "node scripts/gauntlet-audit.cjs",
         "audit:lighthouse": "node scripts/run-lighthouse.cjs",

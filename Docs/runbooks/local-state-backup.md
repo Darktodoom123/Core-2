@@ -37,6 +37,15 @@ Restores refuse paths that leave the checkout or touch `.git`, and refuse to wri
 3. Before killing workers or deleting worktrees, run `npm run local-state:check`, and `-- --fix` if it lists links.
 4. Remove worktrees with `git worktree remove <path>`; remove leftover folders with `cmd /c rmdir /s /q <path>`.
 
+## T3 Code worktrees
+
+[`t3.json`](../../t3.json) gives T3 Code a "Setup worktree" script ([`scripts/t3-setup-worktree.cjs`](../../scripts/t3-setup-worktree.cjs)) that runs whenever T3 creates a worktree for a new thread. The thread's agent waits until it finishes (about 2–3 minutes).
+
+- It copies `.env`, `.env.docker.local`, `apps/operations/.env`, `apps/tracking/.env`, and `packages/field-mobile/.env.local` from the main checkout as real files. A link in their place is replaced by a copy; an existing real file is kept.
+- It runs `composer install` in both PHP apps and `npm ci` at the root, then fails if the worktree has any link into the main checkout.
+- It does not run migrations: every worktree uses the same local database, so run migration or database-heavy threads one at a time.
+- `node scripts/t3-setup-worktree.cjs --env-only` copies env files without installing. Tests: `npm run test:t3-setup`.
+
 ## After files go missing
 
 1. Do not rebuild `.env` files from `.env.example`; that loses real values.
