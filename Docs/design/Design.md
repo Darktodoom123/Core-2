@@ -390,6 +390,15 @@ Instead of stamping every screen with a permanent `400px` right panel, v3 matche
 | **6** | **Investigative Table + Slide-Over Drawer** | `100%`-width multi-column table + on-demand dismissible right overlay drawer (`Esc` closes; stays below SOS strip) | Archived Dispatches (`A06`), Users & Access → Accounts (`A02`), AI Advice (`A04`), Audit Trail (`A05`) |
 | **7** | **Dedicated Task Workspace** | Record command (`2/3 + 1/3`), staged allocation picker, centered form (`640px`), builder + queue, summary tables, feed, or settings link-list | Dispatch Detail (`M14`), Assign (`M04`) & Fill Coverage (`M20`), New Dispatch (`F01`), Exports (`M09`), Weekly Summaries (`T10`/`M09b`), Notifications (`M13`), Account (`M10`/`T11`/`T13`), Auth & Error pages |
 
+### Declutter and hierarchy rules (2026-11-23)
+
+- **One gold button per screen.** On Today it goes to the first Do now action, so the header's "New dispatch" is secondary there. Export, empty-state shortcuts and duplicate entry points stay secondary.
+- **Say each action once.** When the Fleet detail header's gold action fixes the first blocker, the blocker strip drops that row's button, and the toolbar drops "Change status…" when the gold action is the status change.
+- **No repeated or developer text.** Do not repeat the page title in a sub-header (keep it as a screen-reader-only `h2`), do not repeat the same empty value on every row (show "—"), and move caveats into a `details` disclosure.
+- **Lead rows with meaning, not IDs.** Fuel requests lead with the purpose and completion records with the job title; generated references sit underneath in small mono text.
+- **Triage queue tables sit in a raised card.** On Fuel and Completion records the filter bar and table share one `elevation-1` card on the canvas, so a short list ends with an edge instead of trailing into empty grey. The card uses `overflow-clip`, not `overflow-hidden`, so the docked detail panel stays sticky.
+- **Sentence case** for every label, tab, title and toast. Labels that the server also sends (export column headers, permit type names) change on both sides together.
+
 ### Illustration system (proposed, not implemented)
 
 **Status:** proposed on 2026-11-23 by a three-role panel (art director, UX designer, front-end engineer), and not yet approved or built. Today's art is the 11 flat SVGs in `apps/operations/public/images/illustrations/`. They are rendered as decorative `<img>` by `components/ui/v3-illustration.tsx`, use hardcoded hex colours, and don't follow dark mode. The direction below replaces them so the art doesn't look flat.

@@ -94,7 +94,7 @@ export function TrackingUnitRow({
                         <span className="min-w-0 truncate text-sm font-semibold text-ink">
                             {location.asset?.code ??
                                 location.asset?.name ??
-                                'Unknown Asset'}
+                                'Unknown asset'}
                         </span>
                         {hasSos && (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-danger">
@@ -196,7 +196,7 @@ export function TrackingUnitDetails({
                     <h3 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold text-ink">
                         {location.asset?.code ??
                             location.asset?.name ??
-                            'Unknown Asset'}
+                            'Unknown asset'}
                         <FreshnessStatus
                             status={location.freshness_status}
                             location={location}

@@ -127,6 +127,27 @@ it('provides strictly self-scoped handledToday for today without granting audit.
         );
 });
 
+it('leaves sign-in and session events out of handledToday', function (): void {
+    $manager = createUserWithRole(RoleName::OperationsManager, 'Mia Manager');
+    $todayStart = now()->startOfDay();
+
+    recordAuditRow($manager, 'user.login', $todayStart->copy()->addMinutes(5), subjectId: (string) $manager->id);
+    recordAuditRow($manager, 'user.logout', $todayStart->copy()->addMinutes(6), subjectId: (string) $manager->id);
+    recordAuditRow($manager, 'user.session_revoked', $todayStart->copy()->addMinutes(7), subjectId: (string) $manager->id);
+    recordAuditRow($manager, 'user.trusted_device_revoked', $todayStart->copy()->addMinutes(8), subjectId: (string) $manager->id);
+    recordAuditRow($manager, 'dispatch.created', $todayStart->copy()->addMinutes(9), subjectId: '42');
+
+    $this->actingAs($manager)
+        ->get('/?view=overview')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps('workspace-overview', function (Assert $section): void {
+                $section->has('handledToday', 1)
+                    ->where('handledToday.0.action', 'dispatch.created')
+                    ->etc();
+            }));
+});
+
 it('enforces RBAC on GET /operations/operators/{user}/current-shift', function (): void {
     $operatorA = createUserWithRole(RoleName::CraneOperator, 'Op Alpha');
     $operatorB = createUserWithRole(RoleName::CraneOperator, 'Op Beta');

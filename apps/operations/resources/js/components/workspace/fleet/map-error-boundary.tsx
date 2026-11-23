@@ -46,7 +46,7 @@ export class MapErrorBoundary extends Component<
     public render(): ReactNode {
         if (this.state.hasError) {
             const {
-                fallbackTitle = 'Live Map Unavailable',
+                fallbackTitle = 'Live map unavailable',
                 fallbackMessage = 'Live map preview currently unavailable. GPS telemetry coordinates and meter data remain fully accessible.',
                 compact = false,
                 onCollapse,

@@ -838,7 +838,7 @@ export function PersonnelWorkspaceSection({
                                                         <Button
                                                             size="sm"
                                                             variant="secondary"
-                                                            aria-label={`Replace File for ${cred.credential_type} (${user.name})`}
+                                                            aria-label={`Replace file for ${cred.credential_type} (${user.name})`}
                                                             onClick={(e) =>
                                                                 handleOpenReplace(
                                                                     user,
@@ -852,7 +852,7 @@ export function PersonnelWorkspaceSection({
                                                                 className="mr-1 h-3.5 w-3.5"
                                                                 aria-hidden="true"
                                                             />
-                                                            Replace File
+                                                            Replace file
                                                         </Button>
                                                         <Button
                                                             size="sm"
@@ -1196,7 +1196,7 @@ export function PersonnelWorkspaceSection({
                             >
                                 {uploadForm.processing
                                     ? 'Saving...'
-                                    : 'Save Credential'}
+                                    : 'Save credential'}
                             </Button>
                         </div>
                     }
@@ -1529,7 +1529,7 @@ export function PersonnelWorkspaceSection({
                             >
                                 {editForm.processing
                                     ? 'Saving...'
-                                    : 'Update Credential'}
+                                    : 'Update credential'}
                             </Button>
                         </div>
                     }
@@ -1777,7 +1777,7 @@ export function PersonnelWorkspaceSection({
                             setReplacingTarget(null);
                         }
                     }}
-                    title="Replace File Attachment"
+                    title="Replace file Attachment"
                     description={`${replacingTarget.user.name} · ${replacingTarget.cred.credential_type}`}
                     size="md"
                     footer={
@@ -1798,7 +1798,7 @@ export function PersonnelWorkspaceSection({
                             >
                                 {replaceForm.processing
                                     ? 'Uploading...'
-                                    : 'Replace File'}
+                                    : 'Replace file'}
                             </Button>
                         </div>
                     }

@@ -1956,6 +1956,16 @@ final class OperationsWorkspaceViewModel
             })->all());
     }
 
+    /** Sign-in and session audit actions that "Handled today" leaves out. */
+    private const HANDLED_TODAY_SESSION_ACTIONS = [
+        'user.login',
+        'user.logout',
+        'user.session_revoked',
+        'user.other_sessions_revoked',
+        'user.trusted_device_revoked',
+        'user.all_trusted_devices_revoked',
+    ];
+
     /**
      * Build the signed-in user's own "Handled today" list (IF-UI-005).
      * Strictly self-scoped to `actor_id = $user->id` and today's operational
@@ -1976,6 +1986,8 @@ final class OperationsWorkspaceViewModel
         return array_values(AuditEvent::query()
             ->where('actor_id', $user->id)
             ->where('occurred_at', '>=', now()->startOfDay())
+            // Signing in and session housekeeping are not operations work.
+            ->whereNotIn('action', self::HANDLED_TODAY_SESSION_ACTIONS)
             ->orderByDesc('occurred_at')
             ->orderByDesc('id')
             ->limit(12)

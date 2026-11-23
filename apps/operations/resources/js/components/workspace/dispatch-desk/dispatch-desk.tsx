@@ -519,9 +519,8 @@ export function DispatchDesk({
     return (
         <div className="workspace-width-contained">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line bg-surface px-4 sm:px-5 lg:px-7">
-                <h2 className="mr-auto py-2.5 text-sm font-semibold tracking-[-0.01em] text-ink lg:mr-0">
-                    Dispatch desk
-                </h2>
+                {/* The shell header already says "Dispatch". */}
+                <h2 className="sr-only">Dispatch desk</h2>
                 <div className="flex items-center gap-2 py-1.5 lg:order-last lg:ml-auto">
                     <Button
                         ref={resourceTrigger}

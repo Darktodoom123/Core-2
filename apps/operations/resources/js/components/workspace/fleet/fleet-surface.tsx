@@ -639,6 +639,23 @@ export function FleetSurface({
     };
 
     const hasActiveWindow = Boolean(appliedFreeFrom && appliedFreeUntil);
+    const showFilters =
+        viewMode === 'list' && (assets.length > 0 || hasActiveWindow);
+    const viewToggle = (
+        <Button
+            size="sm"
+            variant="secondary"
+            className="h-9 text-xs font-medium"
+            onClick={() => changeView(viewMode === 'list' ? 'map' : 'list')}
+        >
+            {viewMode === 'list' ? (
+                <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+                <List className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            {viewMode === 'list' ? 'Show map' : 'Show list'}
+        </Button>
+    );
     const chips: Array<{
         label: string;
         value: FleetAttentionFilter | null;
@@ -650,37 +667,18 @@ export function FleetSurface({
             value: 'needs_attention',
             count: triageCounts.needs_attention,
         },
-        {
-            label: 'Missing permits',
-            value: 'permit_missing',
-            count: triageCounts.permit_missing,
-        },
     ];
 
     return (
         <div>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3 sm:px-5 lg:px-7">
-                <h2 className="text-base font-semibold tracking-[-0.01em] text-ink">
-                    {listTitle}
-                </h2>
-                <div className="flex flex-wrap gap-2">
-                    <Button
-                        variant="secondary"
-                        className="min-h-11 lg:min-h-9"
-                        onClick={() =>
-                            changeView(viewMode === 'list' ? 'map' : 'list')
-                        }
-                    >
-                        {viewMode === 'list' ? (
-                            <MapIcon className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                            <List className="h-4 w-4" aria-hidden="true" />
-                        )}
-                        {viewMode === 'list' ? 'Show map' : 'Show list'}
-                    </Button>
+            {/* The shell header names the page; the list name is for screen readers. */}
+            <h2 className="sr-only">{listTitle}</h2>
+            {!showFilters && (
+                <div className="flex justify-end border-b border-line bg-surface px-4 py-2 sm:px-5 lg:px-7">
+                    {viewToggle}
                 </div>
-            </div>
-            {viewMode === 'list' && (assets.length > 0 || hasActiveWindow) && (
+            )}
+            {showFilters && (
                 <>
                     <FilterBar
                         label="Fleet filters"
@@ -726,14 +724,14 @@ export function FleetSurface({
                         </Button>
                         <FleetTriageBar
                             activeFilter={
-                                triageFilter === 'needs_attention' ||
-                                triageFilter === 'permit_missing'
+                                triageFilter === 'needs_attention'
                                     ? null
                                     : triageFilter
                             }
                             onFilterChange={setTriageFilter}
                             counts={triageCounts}
                         />
+                        <div className="ml-auto">{viewToggle}</div>
                     </FilterBar>
 
                     {windowOpen && (

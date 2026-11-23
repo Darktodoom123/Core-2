@@ -472,7 +472,7 @@ export function LiveDispatchWorkspace({
                             id: `overlap-user-${userId}-${a.id}-${b.id}`,
                             type: 'overlap',
                             severity: 'danger',
-                            title: 'Personnel Schedule Overlap',
+                            title: 'Personnel schedule overlap',
                             description: `${userJobs[i].userName} is assigned to overlapping schedules: ${a.reference} (${a.title}) and ${b.reference} (${b.title}).`,
                             actionRequired: `Open job ${a.reference} or ${b.reference} to reassign personnel or adjust scheduled times.`,
                             jobId: a.id,
@@ -530,7 +530,7 @@ export function LiveDispatchWorkspace({
                             id: `overlap-asset-${assetId}-${a.id}-${b.id}`,
                             type: 'overlap',
                             severity: 'danger',
-                            title: 'Asset Schedule Overlap',
+                            title: 'Asset schedule overlap',
                             description: `Asset ${assetJobs[i].assetCode} (${assetJobs[i].assetName}) is assigned to overlapping schedules: ${a.reference} and ${b.reference}.`,
                             actionRequired: `Open job ${a.reference} or ${b.reference} to reassign asset.`,
                             jobId: a.id,
@@ -561,7 +561,7 @@ export function LiveDispatchWorkspace({
                         id: `maint-asset-${job.id}-${assetAssign.code}`,
                         type: 'maintenance',
                         severity: 'danger',
-                        title: 'Blocked Asset Assigned',
+                        title: 'Blocked asset assigned',
                         description: `Job ${job.reference} is assigned asset ${assetAssign.code} (${assetAssign.name}), which is blocked by maintenance (${realAsset.blocking_work_orders_count} work order) or unpassed inspection.`,
                         actionRequired: `Release maintenance work order or replace assigned asset on ${job.reference}.`,
                         jobId: job.id,
@@ -604,7 +604,7 @@ export function LiveDispatchWorkspace({
                         id: `response-rejected-${job.id}-${assignment.id}`,
                         type: 'response',
                         severity: 'danger',
-                        title: 'Assignment Response Rejected',
+                        title: 'Assignment response rejected',
                         description: `${assignment.name} rejected assignment on ${job.reference}. Reason: "${assignment.response_reason || 'No reason specified'}"`,
                         actionRequired: `Reassign role in job assignment workspace.`,
                         jobId: job.id,
@@ -3140,7 +3140,7 @@ function DispatchLifecycleStepper({
         },
         {
             id: 'assignments',
-            label: 'Resource Allocation',
+            label: 'Resource allocation',
             sub: assignmentsSub,
             isDone: activeStepIndex > 1 || totalAssigned > 0,
             isCurrent: activeStepIndex === 1,
@@ -3148,7 +3148,7 @@ function DispatchLifecycleStepper({
         },
         {
             id: 'approval',
-            label: 'Approval Gate',
+            label: 'Approval gate',
             sub: approvalSub,
             isDone:
                 activeStepIndex > 2 ||

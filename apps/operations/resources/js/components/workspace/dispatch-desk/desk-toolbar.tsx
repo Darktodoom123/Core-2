@@ -351,7 +351,13 @@ export function DeskToolbar({
                                 className="h-3.5 w-3.5"
                                 aria-hidden="true"
                             />
-                            {`Needs attention${scope} (${attentionCount})`}
+                            <span>
+                                Needs attention
+                                {scope && (
+                                    <span className="sr-only">{scope}</span>
+                                )}
+                                <span className="tabular-nums">{` (${attentionCount})`}</span>
+                            </span>
                         </Button>
                     )}
                     {isSchedule && assignmentCount > 0 && (
@@ -369,7 +375,13 @@ export function DeskToolbar({
                             )}
                         >
                             <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                            {`Needs assignment${scope} (${assignmentCount})`}
+                            <span>
+                                Needs assignment
+                                {scope && (
+                                    <span className="sr-only">{scope}</span>
+                                )}
+                                <span className="tabular-nums">{` (${assignmentCount})`}</span>
+                            </span>
                         </Button>
                     )}
                     {hasActiveFilters(view, filters) && (
@@ -394,7 +406,7 @@ export function DeskToolbar({
                             className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
                             aria-hidden="true"
                         />
-                        Refreshing
+                        <span className="sr-only">Refreshing</span>
                     </span>
                 )}
                 {isSchedule && (

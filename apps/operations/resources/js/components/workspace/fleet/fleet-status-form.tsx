@@ -20,9 +20,9 @@ const ASSET_STATUS_OPTIONS: Array<{
 }> = [
     { value: 'available', label: 'Available' },
     { value: 'ready_for_service', label: 'Ready for Service' },
-    { value: 'under_inspection', label: 'Under Inspection' },
-    { value: 'under_maintenance', label: 'Under Maintenance' },
-    { value: 'awaiting_parts', label: 'Awaiting Parts' },
+    { value: 'under_inspection', label: 'Under inspection' },
+    { value: 'under_maintenance', label: 'Under maintenance' },
+    { value: 'awaiting_parts', label: 'Awaiting parts' },
     { value: 'unavailable', label: 'Unavailable' },
 ];
 

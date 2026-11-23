@@ -24,7 +24,7 @@ const job = {
         {
             id: 1,
             user_id: 9,
-            name: 'Assigned Operator',
+            name: 'Assigned operator',
             type: 'crane_operator',
             response_status: { value: 'accepted', label: 'Accepted' },
             responded_at: null,
@@ -162,7 +162,7 @@ describe('FieldExecutionWorkspace', () => {
                 source_reference: 'REN-2026-0042',
                 handover_type: 'checkout' as const,
                 submitted_at: '2026-09-17T08:30:00Z',
-                submitted_by: { id: 9, name: 'Assigned Operator' },
+                submitted_by: { id: 9, name: 'Assigned operator' },
                 signee_name: 'Jane Customer',
                 signee_role: 'Site Supervisor',
                 hour_meter: 124.5,
@@ -210,7 +210,7 @@ describe('FieldExecutionWorkspace', () => {
         ).toBeInTheDocument();
         expect(
             screen.getByRole('button', {
-                name: 'Process Authoritative Checkout',
+                name: 'Process authoritative checkout',
             }),
         ).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Evidence' })).toHaveAttribute(
@@ -234,7 +234,7 @@ describe('FieldExecutionWorkspace', () => {
                     estimated_minutes: 45,
                     notes: 'EDSA gridlock due to road re-blocking.',
                     reported_at: '2026-09-17T09:15:00Z',
-                    reporter: { id: 9, name: 'Assigned Operator' },
+                    reporter: { id: 9, name: 'Assigned operator' },
                     asset: {
                         id: 12,
                         code: 'CR-001',
@@ -287,7 +287,7 @@ describe('FieldExecutionWorkspace', () => {
                     status: { value: 'completed', label: 'Completed' },
                     completion_record: {
                         id: 31,
-                        author: { id: 9, name: 'Assigned Operator' },
+                        author: { id: 9, name: 'Assigned operator' },
                         submitted_at: '2026-09-08T05:00:00Z',
                         work_summary: 'Set two girders on pier 4.',
                         remarks: null,

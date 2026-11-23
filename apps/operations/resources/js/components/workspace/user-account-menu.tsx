@@ -313,7 +313,7 @@ export function UserAccountMenu({
                         className="h-4 w-4 shrink-0 text-ink-soft transition-colors group-hover:text-ink"
                         aria-hidden="true"
                     />
-                    <span className="truncate">My Account</span>
+                    <span className="truncate">My account</span>
                 </Link>
             </div>
 

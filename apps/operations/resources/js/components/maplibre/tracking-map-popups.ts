@@ -66,7 +66,7 @@ export function formatLocationSource(
 }
 
 export function trackingUnitLabel(location: LocationUpdateViewModel): string {
-    return location.asset?.code ?? location.asset?.name ?? 'Unknown Asset';
+    return location.asset?.code ?? location.asset?.name ?? 'Unknown asset';
 }
 
 export function createTrackingLocationPopup(

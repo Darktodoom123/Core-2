@@ -105,134 +105,138 @@ export function ReportsSurface({
                     <AssetWeeklyReportView initialAssetId={initialAssetId} />
                 </div>
             ) : (
-                <>
-                    <FilterBar
-                        label="Report filters"
-                        className="px-4 sm:px-5 lg:px-7"
-                    >
-                        <label className="relative w-full sm:w-64">
-                            <span className="sr-only">
-                                Search completion records
-                            </span>
-                            <Search
-                                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft"
-                                aria-hidden="true"
-                            />
-                            <input
-                                type="search"
-                                value={query.searchDraft}
-                                onChange={(event) => {
-                                    setMobileDetail(false);
-                                    query.changeSearch(event.target.value);
-                                }}
-                                placeholder="Job, title, crew or record text"
-                                className="h-11 w-full rounded-md border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
-                            />
-                        </label>
-                        {query.pending && (
-                            <span
-                                role="status"
-                                className="text-xs text-ink-soft"
-                            >
-                                Refreshing…
-                            </span>
-                        )}
-                        {capabilities.export_reports && (
-                            <Button
-                                size="sm"
-                                variant={selected ? 'secondary' : 'primary'}
-                                className="text-xs font-medium sm:ml-auto"
-                                onClick={() => setShowExport(true)}
-                            >
-                                <Download
-                                    className="h-3.5 w-3.5"
+                // Filters and table share one raised card on the canvas.
+                <div className="p-4 md:p-6">
+                    <div className="elevation-1 overflow-clip rounded-xl border border-border-raised bg-surface">
+                        <FilterBar
+                            label="Report filters"
+                            className="px-4 sm:px-5"
+                        >
+                            <label className="relative w-full sm:w-64">
+                                <span className="sr-only">
+                                    Search completion records
+                                </span>
+                                <Search
+                                    className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft"
                                     aria-hidden="true"
                                 />
-                                {readyExports > 0
-                                    ? `Export records (${readyExports} ready)`
-                                    : 'Export records'}
-                            </Button>
-                        )}
-                    </FilterBar>
-
-                    <div
-                        className={cn(
-                            'grid min-w-0 items-start',
-                            selected && 'lg:grid-cols-[minmax(0,1fr)_26rem]',
-                        )}
-                    >
-                        <section
-                            aria-label="Completion record list"
-                            aria-busy={query.pending || undefined}
-                            className={cn(
-                                'min-w-0 bg-surface',
-                                showMobileDetail && 'hidden lg:block',
-                            )}
-                        >
-                            {reports.length === 0 ? (
-                                query.pending ? (
-                                    <JobReportListSkeleton />
-                                ) : (
-                                    <JobReportEmptyState
-                                        filtered={filtered}
-                                        onClearFilters={query.clearSearch}
-                                    />
-                                )
-                            ) : (
-                                <>
-                                    <JobReportTable
-                                        reports={reports}
-                                        selectedId={selected?.id ?? null}
-                                        onSelect={select}
-                                    />
-                                    <ListPager
-                                        page={pagination}
-                                        shown={reports.length}
-                                        noun={['record', 'records']}
-                                        label="Completion record pages"
-                                        pending={query.pending}
-                                        onPage={(page) => {
-                                            setMobileDetail(false);
-                                            query.setPage(page);
-                                        }}
-                                    />
-                                </>
-                            )}
-                        </section>
-
-                        {selected && (
-                            <div
-                                ref={detailRef}
-                                tabIndex={-1}
-                                className={cn(
-                                    'min-w-0 border-line outline-none lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:border-l',
-                                    !showMobileDetail && 'hidden lg:block',
-                                )}
-                            >
-                                <Button
-                                    variant="secondary"
-                                    className="m-4 mb-0 lg:hidden"
-                                    onClick={() => {
-                                        focusSelectedRow();
+                                <input
+                                    type="search"
+                                    value={query.searchDraft}
+                                    onChange={(event) => {
                                         setMobileDetail(false);
+                                        query.changeSearch(event.target.value);
                                     }}
+                                    placeholder="Job, title, crew or record text"
+                                    className="h-11 w-full rounded-md border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
+                                />
+                            </label>
+                            {query.pending && (
+                                <span
+                                    role="status"
+                                    className="text-xs text-ink-soft"
                                 >
-                                    <ChevronLeft
-                                        className="h-4 w-4"
+                                    Refreshing…
+                                </span>
+                            )}
+                            {capabilities.export_reports && (
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    className="text-xs font-medium sm:ml-auto"
+                                    onClick={() => setShowExport(true)}
+                                >
+                                    <Download
+                                        className="h-3.5 w-3.5"
                                         aria-hidden="true"
                                     />
-                                    Back to results
+                                    {readyExports > 0
+                                        ? `Export records (${readyExports} ready)`
+                                        : 'Export records'}
                                 </Button>
-                                <JobReportDetail
-                                    key={selected.id}
-                                    report={selected}
-                                    capabilities={capabilities}
-                                    onClose={closeDetail}
-                                />
-                            </div>
-                        )}
+                            )}
+                        </FilterBar>
+
+                        <div
+                            className={cn(
+                                'grid min-w-0 items-start',
+                                selected &&
+                                    'lg:grid-cols-[minmax(0,1fr)_26rem]',
+                            )}
+                        >
+                            <section
+                                aria-label="Completion record list"
+                                aria-busy={query.pending || undefined}
+                                className={cn(
+                                    'min-w-0 bg-surface',
+                                    showMobileDetail && 'hidden lg:block',
+                                )}
+                            >
+                                {reports.length === 0 ? (
+                                    query.pending ? (
+                                        <JobReportListSkeleton />
+                                    ) : (
+                                        <JobReportEmptyState
+                                            filtered={filtered}
+                                            onClearFilters={query.clearSearch}
+                                        />
+                                    )
+                                ) : (
+                                    <>
+                                        <JobReportTable
+                                            reports={reports}
+                                            selectedId={selected?.id ?? null}
+                                            onSelect={select}
+                                        />
+                                        <ListPager
+                                            page={pagination}
+                                            shown={reports.length}
+                                            noun={['record', 'records']}
+                                            label="Completion record pages"
+                                            pending={query.pending}
+                                            onPage={(page) => {
+                                                setMobileDetail(false);
+                                                query.setPage(page);
+                                            }}
+                                        />
+                                    </>
+                                )}
+                            </section>
+
+                            {selected && (
+                                <div
+                                    ref={detailRef}
+                                    tabIndex={-1}
+                                    className={cn(
+                                        'min-w-0 border-line outline-none lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:border-l',
+                                        !showMobileDetail && 'hidden lg:block',
+                                    )}
+                                >
+                                    <Button
+                                        variant="secondary"
+                                        className="m-4 mb-0 lg:hidden"
+                                        onClick={() => {
+                                            focusSelectedRow();
+                                            setMobileDetail(false);
+                                        }}
+                                    >
+                                        <ChevronLeft
+                                            className="h-4 w-4"
+                                            aria-hidden="true"
+                                        />
+                                        Back to results
+                                    </Button>
+                                    <JobReportDetail
+                                        key={selected.id}
+                                        report={selected}
+                                        capabilities={capabilities}
+                                        onClose={closeDetail}
+                                    />
+                                </div>
+                            )}
+                        </div>
                     </div>
-                </>
+                </div>
             )}
 
             {showExport && capabilities.export_reports && (

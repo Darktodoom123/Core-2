@@ -131,28 +131,21 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
         }
     });
 
-    test('Scenario 5: Empty Emergency Response Queue displays calm All Clear zero state', async ({
+    test('Scenario 5: Empty emergency response queue displays a calm zero state', async ({
         page,
     }) => {
         await page.goto('/?section=sos');
 
-        // Check for All Systems Normal empty state
-        const allClear = page.getByText(
-            /All Systems Normal · Zero Active Emergencies/i,
-        );
+        // Calm empty state: a plain statement, no extra navigation.
+        const allClear = page.getByText('No active emergencies');
         const activeQueue = page.getByRole('heading', {
-            name: 'Emergency Response Queue',
+            name: 'Emergency response queue',
         });
 
         await expect(activeQueue).toBeVisible();
 
         if (await allClear.isVisible()) {
             await expect(allClear).toBeVisible();
-            await expect(
-                page.getByRole('button', {
-                    name: 'Return to Operations Overview',
-                }),
-            ).toBeVisible();
         }
     });
 
@@ -181,7 +174,7 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
             page.getByRole('menu', { name: 'User account options' }),
         ).toBeVisible();
         await expect(
-            page.getByRole('menuitem', { name: 'My Account', exact: true }),
+            page.getByRole('menuitem', { name: 'My account', exact: true }),
         ).toBeVisible();
         await expect(
             page.getByRole('group', { name: 'Theme selection' }),

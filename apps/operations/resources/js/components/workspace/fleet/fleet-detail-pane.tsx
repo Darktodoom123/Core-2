@@ -307,6 +307,7 @@ export function FleetDetailPane({
                     ? {
                           label: 'Change status',
                           onClick: () => setShowStatusModal(true),
+                          opensStatusChange: true,
                       }
                     : null;
         }
@@ -375,7 +376,7 @@ export function FleetDetailPane({
         {
             id: 'maintenance',
             icon: Wrench,
-            label: 'Work Orders',
+            label: 'Work orders',
             count: maintenanceWorkOrdersCount,
             countTone:
                 asset.blocking_work_orders_count > 0 ? 'danger' : undefined,
@@ -637,6 +638,7 @@ export function FleetDetailPane({
             <FleetBlockerStrip
                 asset={asset}
                 capabilities={capabilities}
+                firstFixInHeader={primaryBlockerAction !== null}
                 onOpenTab={setActiveTab}
                 onRecordInspection={() => {
                     setActiveTab('inspections');

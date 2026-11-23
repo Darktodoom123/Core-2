@@ -88,7 +88,7 @@ describe('dispatch-detail narrow viewport & touch target sizing', () => {
         render(<DispatchContext job={sampleJob()} />);
 
         const pinButton = screen.getByRole('button', {
-            name: 'Pin Coordinates',
+            name: 'Pin coordinates',
         });
 
         expect(pinButton.className).toContain('min-h-11');

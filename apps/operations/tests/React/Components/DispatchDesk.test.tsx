@@ -169,7 +169,7 @@ describe('dispatch resources', () => {
             />,
         );
         expect(screen.getByText('Casey Operator')).toBeInTheDocument();
-        expect(screen.getByText('Availability: on leave')).toBeInTheDocument();
+        expect(screen.getByText('On leave')).toBeInTheDocument();
         fireEvent.change(
             screen.getByRole('searchbox', { name: 'Search people and assets' }),
             { target: { value: 'missing' } },

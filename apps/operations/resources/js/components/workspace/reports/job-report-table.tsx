@@ -38,9 +38,7 @@ export function JobReportTable({
         >
             <TableHeader>
                 <TableRow hoverable={false}>
-                    <TableHead className="pl-4 sm:pl-5 lg:pl-7">
-                        Dispatch
-                    </TableHead>
+                    <TableHead className="pl-4 sm:pl-5">Dispatch</TableHead>
                     {!panelOpen && <TableHead>Filed by</TableHead>}
                     <TableHead>Elapsed</TableHead>
                     <TableHead>Sign-off</TableHead>
@@ -60,7 +58,7 @@ export function JobReportTable({
                         >
                             <TableCell
                                 label="Dispatch"
-                                className="min-w-0 pl-4 sm:pl-5 lg:pl-7"
+                                className="min-w-0 pl-4 sm:pl-5"
                             >
                                 <button
                                     type="button"
@@ -72,12 +70,14 @@ export function JobReportTable({
                                     }}
                                     className="block min-h-11 w-full min-w-0 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 >
-                                    <span className="block font-mono text-sm font-semibold text-ink">
-                                        {reportReference(report)}
+                                    {/* The job title leads; the reference is metadata. */}
+                                    <span className="block truncate text-sm font-medium text-ink">
+                                        {report.job?.title ??
+                                            reportReference(report)}
                                     </span>
                                     {report.job?.title && (
-                                        <span className="block truncate text-xs text-ink-soft">
-                                            {report.job.title}
+                                        <span className="mt-0.5 block font-mono text-xs text-ink-soft">
+                                            {reportReference(report)}
                                         </span>
                                     )}
                                 </button>
@@ -176,7 +176,7 @@ export function JobReportListSkeleton() {
             {[1, 2, 3, 4].map((item) => (
                 <div
                     key={item}
-                    className="flex items-start gap-4 border-b border-line px-4 py-3 sm:px-5 lg:px-7"
+                    className="flex items-start gap-4 border-b border-line px-4 py-3 sm:px-5"
                 >
                     <div className="space-y-2">
                         <Skeleton className="h-4 w-28" />

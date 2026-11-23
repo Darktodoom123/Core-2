@@ -896,6 +896,8 @@ export default function Workspace(props: WorkspacePageProps) {
             ? {
                   label: 'New dispatch',
                   icon: Plus,
+                  // Today's gold goes to its most urgent Do now action.
+                  variant: 'secondary' as const,
                   onClick: () => {
                       const url = new URL(window.location.href);
                       clearOtherSectionParams(

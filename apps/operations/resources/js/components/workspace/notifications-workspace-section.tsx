@@ -340,7 +340,7 @@ export function NotificationsSurface({
                                     [
                                         {
                                             id: 'all',
-                                            label: 'All Activity',
+                                            label: 'All activity',
                                             count: stats.total,
                                         },
                                         {

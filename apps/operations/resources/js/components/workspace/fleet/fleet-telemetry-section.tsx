@@ -163,7 +163,7 @@ export function FleetTelemetrySection({
                 </div>
                 <div className="rounded-lg bg-surface-subtle p-3">
                     <dt className="text-xs font-medium text-ink-soft">
-                        Assigned Operator / Driver
+                        Assigned operator / driver
                     </dt>
                     <dd className="mt-1 text-sm font-semibold text-ink">
                         {location.user?.name ?? 'Unassigned'}

@@ -1059,7 +1059,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             );
 
             expect(
-                screen.getByText('Live Map Unavailable'),
+                screen.getByText('Live map unavailable'),
             ).toBeInTheDocument();
 
             fireEvent.click(
@@ -2820,8 +2820,12 @@ describe('FleetSurface & Modular Fleet Components', () => {
                     capabilities={createCapabilities()}
                 />,
             );
+            // Missing permits live in the Exceptions menu, not a chip of their own.
+            fireEvent.click(screen.getByRole('button', { name: 'Exceptions' }));
             fireEvent.click(
-                screen.getByRole('button', { name: 'Missing permits (1)' }),
+                screen.getByRole('menuitemcheckbox', {
+                    name: /permit missing \(1\)/i,
+                }),
             );
 
             const list = screen.getByRole('list', { name: 'Fleet assets' });
@@ -3007,14 +3011,16 @@ describe('Fleet workbench (UI Phase 4)', () => {
         const attention = within(chips).getByRole('button', {
             name: 'Needs attention (2)',
         });
-        const permits = within(chips).getByRole('button', {
-            name: 'Missing permits (1)',
-        });
+        expect(
+            within(chips).queryByRole('button', { name: /Missing permits/ }),
+        ).toBeNull();
         expect(all).toHaveAttribute('aria-pressed', 'true');
 
-        fireEvent.click(permits);
+        fireEvent.click(screen.getByRole('button', { name: 'Exceptions' }));
+        fireEvent.click(
+            screen.getByRole('menuitemcheckbox', { name: /permit missing/i }),
+        );
 
-        expect(permits).toHaveAttribute('aria-pressed', 'true');
         const list = screen.getByRole('list', { name: 'Fleet assets' });
         expect(within(list).getByText('TRK-002')).toBeInTheDocument();
         expect(within(list).queryByText('CRN-001')).toBeNull();
@@ -3071,11 +3077,20 @@ describe('Fleet workbench (UI Phase 4)', () => {
             within(blockers).getByRole('button', { name: 'View work orders' }),
         );
         expect(
-            screen.getByRole('tab', { name: /Work Orders/ }),
+            screen.getByRole('tab', { name: /Work orders/ }),
         ).toHaveAttribute('aria-selected', 'true');
 
+        // The header's gold action fixes the first blocker, so the strip
+        // does not repeat it.
+        expect(
+            within(blockers).queryByRole('button', {
+                name: 'Record inspection',
+            }),
+        ).toBeNull();
         fireEvent.click(
-            within(blockers).getByRole('button', { name: 'Record inspection' }),
+            within(
+                screen.getByRole('toolbar', { name: 'Asset quick actions' }),
+            ).getByRole('button', { name: 'Record inspection' }),
         );
         expect(
             screen.getByRole('tab', { name: /Inspections/ }),

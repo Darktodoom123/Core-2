@@ -30,6 +30,9 @@ requirements on each boundary.
   record. It is read-only and built from the audit trail scoped strictly to
   `actor_id = $user->id` (`OperationsWorkspaceViewModel::handledToday`), so
   Operations Managers see only their own recorded actions without `audit.view`.
+  Sign-in and session events (`user.login`, `user.logout`, session and
+  trusted-device revocations) are left out, because they are not operations
+  work.
 
 ## I.2 Field mobile API
 

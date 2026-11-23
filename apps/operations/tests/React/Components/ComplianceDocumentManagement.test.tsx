@@ -202,7 +202,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
                 screen.queryByText('Add Credential'),
             ).not.toBeInTheDocument();
             expect(screen.queryByText('Edit')).not.toBeInTheDocument();
-            expect(screen.queryByText('Replace File')).not.toBeInTheDocument();
+            expect(screen.queryByText('Replace file')).not.toBeInTheDocument();
             expect(screen.queryByText('Delete')).not.toBeInTheDocument();
 
             // View-only preview button MUST be present
@@ -225,7 +225,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
             // Mutating management actions MUST be visible
             expect(screen.getByText('Add Credential')).toBeInTheDocument();
             expect(screen.getByText('Edit')).toBeInTheDocument();
-            expect(screen.getByText('Replace File')).toBeInTheDocument();
+            expect(screen.getByText('Replace file')).toBeInTheDocument();
             expect(screen.getByText('Delete')).toBeInTheDocument();
         });
 

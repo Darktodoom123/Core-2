@@ -383,10 +383,7 @@ export function DeskEmptyState({
                         : 'No orders are waiting in incoming work either.'
                 }
                 primaryAction={
-                    <Button
-                        variant={incomingCount > 0 ? 'primary' : 'secondary'}
-                        onClick={onIncoming}
-                    >
+                    <Button variant="secondary" onClick={onIncoming}>
                         {`Review incoming work (${incomingCount})`}
                     </Button>
                 }

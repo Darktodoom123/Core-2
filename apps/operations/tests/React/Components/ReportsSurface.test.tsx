@@ -563,7 +563,7 @@ describe('Completion records workbench', () => {
         expect(list.textContent).not.toMatch(/\d{1,2}\/\d{1,2}\//);
     });
 
-    it('renders the checklist-done illustration on empty state and demotes Export records when detail is open', () => {
+    it('renders the checklist-done illustration on empty state and keeps Export records secondary', () => {
         const { container: emptyContainer, unmount } = render(
             <ReportsSurface
                 reports={[]}
@@ -584,7 +584,7 @@ describe('Completion records workbench', () => {
         const exportBtn = within(
             screen.getByRole('group', { name: 'Report filters' }),
         ).getByRole('button', { name: 'Export records' });
-        expect(exportBtn.className).toMatch(/\bbg-brand\b/);
+        expect(exportBtn.className).not.toMatch(/\bbg-brand\b/);
 
         openReport('JOB-1001');
         expect(exportBtn.className).not.toMatch(/\bbg-brand\b/);

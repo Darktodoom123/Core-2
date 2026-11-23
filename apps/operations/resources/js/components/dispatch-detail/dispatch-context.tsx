@@ -186,14 +186,14 @@ export function DispatchContext({
                                                 aria-hidden="true"
                                             />
                                             {isPickerOpen
-                                                ? 'Hide Map'
-                                                : 'Anchor Coordinates'}
+                                                ? 'Hide map'
+                                                : 'Anchor coordinates'}
                                         </>
                                     ) : (
                                         <>
                                             {isPickerOpen
-                                                ? 'Hide Map'
-                                                : 'Pin Coordinates'}
+                                                ? 'Hide map'
+                                                : 'Pin coordinates'}
                                         </>
                                     )}
                                     {isPickerOpen ? (

@@ -12,6 +12,10 @@ import type {
 import { DateWordsInput } from './desk-toolbar';
 import { HISTORY_STATUSES, jobOverlapsDate } from './dispatch-desk-helpers';
 
+function capitalize(value: string): string {
+    return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 export function resourceCommitments(
     jobs: DispatchJobViewModel[],
     kind: 'people' | 'assets',
@@ -111,7 +115,7 @@ export function DispatchResources({
                     !user.is_active || user.suspended_at
                         ? 'Account unavailable'
                         : user.availability_status
-                          ? `Availability: ${humanize(user.availability_status)}`
+                          ? capitalize(humanize(user.availability_status))
                           : 'Availability not recorded',
                 warning:
                     !user.is_active ||
@@ -191,9 +195,8 @@ export function DispatchResources({
                         People &amp; assets
                     </h2>
                     <p className="mt-1 max-w-3xl text-sm text-ink-soft">
-                        Recorded availability and commitments for the selected
-                        resource date. Open a dispatch to check eligibility and
-                        assign resources.
+                        Who and what is committed on the selected date. Open a
+                        dispatch to assign.
                     </p>
                 </div>
                 <div className="text-xs text-ink-soft">
@@ -339,11 +342,16 @@ export function DispatchResources({
                     )}
                 </p>
             </div>
-            <p className="mt-3 text-xs text-ink-soft">
-                Only loaded, permitted records are shown. No listed commitment
-                does not confirm availability; reservations and safety are
-                checked during assignment.
-            </p>
+            <details className="mt-3 text-xs text-ink-soft">
+                <summary className="cursor-pointer py-3 font-medium text-ink lg:py-1">
+                    What this list covers
+                </summary>
+                <p className="mt-1 max-w-3xl">
+                    Only loaded, permitted records are shown. No listed
+                    commitment does not confirm availability; reservations and
+                    safety are checked during assignment.
+                </p>
+            </details>
             <div
                 tabIndex={0}
                 role="region"
@@ -399,16 +407,15 @@ export function DispatchResources({
                                     </div>
                                     <p className="mt-1 text-xs text-ink-soft">
                                         {row.detail}
-                                    </p>
-                                    <p
-                                        className={cn(
-                                            'mt-1 text-xs',
-                                            row.warning
-                                                ? 'text-warning-strong'
-                                                : 'text-ink-soft',
-                                        )}
-                                    >
-                                        {row.status}
+                                        <span aria-hidden="true"> · </span>
+                                        <span
+                                            className={cn(
+                                                row.warning &&
+                                                    'font-medium text-warning-strong',
+                                            )}
+                                        >
+                                            {row.status}
+                                        </span>
                                     </p>
                                 </div>
                                 <div className="min-w-0 text-xs text-ink-soft">
@@ -419,7 +426,11 @@ export function DispatchResources({
                                     )}
                                     {row.commitments.length === 0 ? (
                                         <p>
-                                            No commitments in loaded dispatches
+                                            <span aria-hidden="true">—</span>
+                                            <span className="sr-only">
+                                                No commitments in loaded
+                                                dispatches
+                                            </span>
                                         </p>
                                     ) : (
                                         <ul className="space-y-2">

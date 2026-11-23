@@ -884,7 +884,7 @@ function HandoffEvidencePanel({
                             Submitted by{' '}
                             <span className="font-medium text-ink">
                                 {evidence.submitted_by?.name ||
-                                    'Assigned Operator'}
+                                    'Assigned operator'}
                             </span>
                             {evidence.submitted_at
                                 ? ` · Captured: ${formatDateTime(evidence.submitted_at)}`
@@ -1097,7 +1097,7 @@ function HandoffEvidencePanel({
                             >
                                 {actionPending
                                     ? 'Processing…'
-                                    : 'Process Authoritative Checkout'}
+                                    : 'Process authoritative checkout'}
                             </Button>
                         )}
                         {evidence.can_return && (
@@ -1112,7 +1112,7 @@ function HandoffEvidencePanel({
                             >
                                 {actionPending
                                     ? 'Processing…'
-                                    : 'Process Authoritative Return'}
+                                    : 'Process authoritative return'}
                             </Button>
                         )}
                     </div>

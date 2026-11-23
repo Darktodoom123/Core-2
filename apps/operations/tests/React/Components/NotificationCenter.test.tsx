@@ -225,7 +225,7 @@ describe('NotificationsSurface search accessibility', () => {
         expect(trigger.innerHTML).not.toContain('bg-brand');
 
         for (const chipName of [
-            /^All Activity\s*\d+$/,
+            /^All activity\s*\d+$/,
             /^Dispatch\s*\d+$/,
             /^Safety\s*\d+$/,
             /^Fuel\s*\d+$/,

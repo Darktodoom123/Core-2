@@ -325,9 +325,7 @@ describe('SOS response queue tabs & closed incident history', () => {
         expect(activeTab).not.toHaveAttribute('aria-controls');
         expect(historyTab).not.toHaveAttribute('aria-controls');
 
-        expect(
-            screen.getByText('All Systems Normal · Zero Active Emergencies'),
-        ).toBeInTheDocument();
+        expect(screen.getByText('No active emergencies')).toBeInTheDocument();
 
         // Empty state shortcut switches directly to History
         fireEvent.click(

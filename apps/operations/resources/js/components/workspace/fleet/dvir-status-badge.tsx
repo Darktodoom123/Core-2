@@ -41,14 +41,14 @@ export function DvirStatusBadge({
 
     const config = isCritical
         ? {
-              label: `Critical Defect (${dvir.critical_defects_count})`,
+              label: `Critical defect (${dvir.critical_defects_count})`,
               badgeClass:
                   'bg-danger-soft text-danger-strong border-danger/30 hover:bg-danger-soft/80',
               icon: ShieldAlert,
           }
         : isDefect
           ? {
-                label: 'Defects Flagged',
+                label: 'Defects flagged',
                 badgeClass:
                     'bg-warning-soft text-warning-strong border-warning/30 hover:bg-warning-soft/80',
                 icon: AlertTriangle,

@@ -108,7 +108,7 @@ export function ExportsSurface({
                     >
                         {embedded
                             ? 'Background exports'
-                            : 'Asynchronous Data Exports'}
+                            : 'Asynchronous data exports'}
                     </h3>
                     <p
                         className={cn(
@@ -231,13 +231,13 @@ export function ExportsSurface({
                     >
                         <TableHeader>
                             <TableRow>
-                                <TableHead>Dataset Type</TableHead>
+                                <TableHead>Dataset type</TableHead>
                                 <TableHead>Format</TableHead>
                                 <TableHead>Status</TableHead>
                                 <TableHead>Rows</TableHead>
-                                <TableHead>File Size</TableHead>
+                                <TableHead>File size</TableHead>
                                 <TableHead>Expiry (24h Window)</TableHead>
-                                <TableHead>Requested At</TableHead>
+                                <TableHead>Requested at</TableHead>
                                 <TableHead className="text-right">
                                     Action
                                 </TableHead>
@@ -484,7 +484,7 @@ function RequestExportForm({ onDone }: { onDone: () => void }) {
                             <option value="dispatches">
                                 Dispatch Lifecycle
                             </option>
-                            <option value="fuel_logs">Fuel Receipts</option>
+                            <option value="fuel_logs">Fuel receipts</option>
                             <option value="weekly_fuel_consumption">
                                 Weekly Fuel Consumption Summary
                             </option>
@@ -494,7 +494,7 @@ function RequestExportForm({ onDone }: { onDone: () => void }) {
                             <option value="location_audit">
                                 Location Audit
                             </option>
-                            <option value="system_audit">System Audit</option>
+                            <option value="system_audit">System audit</option>
                             <option value="daily_accomplishment">
                                 Daily Accomplishment Report (DAR)
                             </option>
@@ -606,7 +606,7 @@ function RequestExportForm({ onDone }: { onDone: () => void }) {
                     >
                         {form.processing
                             ? 'Queuing Export…'
-                            : 'Generate Export'}
+                            : 'Generate export'}
                     </Button>
                 </div>
             </form>

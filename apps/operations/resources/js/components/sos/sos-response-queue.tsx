@@ -180,13 +180,8 @@ export function SosResponseQueue({
                     <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
                         <div className="min-w-0">
                             <h2 className="text-sm font-semibold text-ink">
-                                Emergency Response Queue
+                                Emergency response queue
                             </h2>
-                            <p className="mt-0.5 text-xs text-ink-soft">
-                                Triage active emergencies and review resolved or
-                                cancelled SOS history. Server state remains
-                                authoritative.
-                            </p>
                         </div>
                         {onRefresh && (
                             <Button
@@ -257,24 +252,13 @@ export function SosResponseQueue({
                                 />
                             </div>
                             <h3 className="text-base font-semibold text-ink">
-                                All Systems Normal · Zero Active Emergencies
+                                No active emergencies
                             </h3>
-                            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-ink-soft">
-                                Real-time monitoring is active across all
-                                Alibaton cranes and field operations. When an
-                                operator triggers an emergency in the field, it
-                                will appear here immediately.
+                            <p className="mt-1.5 max-w-md text-sm leading-relaxed text-ink-soft">
+                                An SOS raised in the field appears here as soon
+                                as it reaches the server.
                             </p>
                             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => {
-                                        window.location.href = '/';
-                                    }}
-                                >
-                                    Return to Operations Overview
-                                </Button>
                                 {history.length > 0 && (
                                     <Button
                                         variant="secondary"

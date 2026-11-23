@@ -26,11 +26,11 @@ interface DvirWalkaroundModalProps {
 }
 
 const ANGLE_LABELS: Record<string, string> = {
-    front: 'Front Angle',
-    passenger_side: 'Passenger Side',
-    rear: 'Rear Angle',
-    back: 'Rear Angle',
-    driver_side: 'Driver Side',
+    front: 'Front angle',
+    passenger_side: 'Passenger side',
+    rear: 'Rear angle',
+    back: 'Rear angle',
+    driver_side: 'Driver side',
     cab: 'Cab / Dashboard',
     defect: 'Defect Close-up',
 };
@@ -374,15 +374,15 @@ export function DvirWalkaroundModal({
                                         )}
                                     >
                                         {isCritical
-                                            ? 'Critical Defect'
+                                            ? 'Critical defect'
                                             : isDefect
-                                              ? 'Defects Flagged'
+                                              ? 'Defects flagged'
                                               : 'Passed'}
                                     </span>
                                 </dd>
                             </div>
                             <div className="flex justify-between">
-                                <dt className="text-ink-soft">Defects Count</dt>
+                                <dt className="text-ink-soft">Defects count</dt>
                                 <dd className="font-semibold text-ink">
                                     {dvir.critical_defects_count > 0 ? (
                                         <>

@@ -11,6 +11,8 @@ import type {
 export interface FleetPrimaryBlockerAction {
     label: string;
     onClick: () => void;
+    /** True when the action is the status change itself, so the toolbar shows it once. */
+    opensStatusChange?: boolean;
 }
 
 export interface FleetQuickActionToolbarProps {
@@ -57,7 +59,9 @@ export function FleetQuickActionToolbar({
         onOpenLockdown,
     );
     const canChangeStatus = Boolean(
-        capabilities.update_asset_status && onOpenStatusChange,
+        capabilities.update_asset_status &&
+        onOpenStatusChange &&
+        !primaryBlockerAction?.opensStatusChange,
     );
     const canTrack = Boolean(
         (capabilities.view_tracking ?? true) &&
@@ -155,7 +159,7 @@ export function FleetQuickActionToolbar({
                     className="shrink-0"
                 >
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                    Track on Map
+                    Track on map
                 </Button>
             )}
 
@@ -171,14 +175,14 @@ export function FleetQuickActionToolbar({
                     <Camera className="h-3.5 w-3.5" aria-hidden="true" />
                     {(asset.latest_dvir?.photos?.length ?? 0) > 0 ? (
                         <>
-                            Walkaround Photos (
+                            Walkaround photos (
                             <span className="tabular-nums">
                                 {asset.latest_dvir?.photos?.length}
                             </span>
                             )
                         </>
                     ) : (
-                        'Walkaround Photos'
+                        'Walkaround photos'
                     )}
                 </Button>
             )}

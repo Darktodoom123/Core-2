@@ -473,7 +473,7 @@ export function FleetDocumentsSection({
                                 <Upload className="h-3.5 w-3.5" />
                                 {form.processing
                                     ? 'Uploading…'
-                                    : 'Upload Document'}
+                                    : 'Upload document'}
                             </Button>
                         </div>
                     </div>
@@ -1087,7 +1087,7 @@ export function FleetDocumentsSection({
                             form={`document-edit-form-${asset.id}`}
                             disabled={editForm.processing}
                         >
-                            {editForm.processing ? 'Saving…' : 'Save Changes'}
+                            {editForm.processing ? 'Saving…' : 'Save changes'}
                         </Button>
                     </>
                 }
@@ -1317,7 +1317,7 @@ export function FleetDocumentsSection({
                             <Upload className="h-3.5 w-3.5" />
                             {replaceForm.processing
                                 ? 'Uploading…'
-                                : 'Upload Replacement'}
+                                : 'Upload replacement'}
                         </Button>
                     </>
                 }

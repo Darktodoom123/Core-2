@@ -88,9 +88,7 @@ export function FuelRequestTable({
         >
             <TableHeader>
                 <TableRow hoverable={false}>
-                    <TableHead className="pl-4 sm:pl-5 lg:pl-7">
-                        Request
-                    </TableHead>
+                    <TableHead className="pl-4 sm:pl-5">Request</TableHead>
                     <TableHead>Unit</TableHead>
                     <TableHead className="text-right">Litres</TableHead>
                     {!panelOpen && <TableHead>Requested by</TableHead>}
@@ -108,10 +106,7 @@ export function FuelRequestTable({
                             className="cursor-pointer align-top"
                             onClick={() => onSelect(request.id)}
                         >
-                            <TableCell
-                                label="Request"
-                                className="pl-4 sm:pl-5 lg:pl-7"
-                            >
+                            <TableCell label="Request" className="pl-4 sm:pl-5">
                                 <button
                                     type="button"
                                     id={`fuel-row-${request.id}`}
@@ -122,24 +117,30 @@ export function FuelRequestTable({
                                     }}
                                     className="block min-h-11 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 >
-                                    <span className="block font-mono text-sm font-semibold text-ink">
-                                        {request.reference}
+                                    {/* Purpose leads; the generated reference is metadata. */}
+                                    <span className="line-clamp-1 block text-sm font-medium text-ink">
+                                        {request.purpose ?? request.reference}
                                     </span>
-                                    <span className="block text-xs text-ink-soft tabular-nums">
+                                    <span className="mt-0.5 block text-xs text-ink-soft tabular-nums">
+                                        {request.purpose && (
+                                            <>
+                                                <span className="font-mono">
+                                                    {request.reference}
+                                                </span>
+                                                <span aria-hidden="true">
+                                                    {' · '}
+                                                </span>
+                                            </>
+                                        )}
                                         {formatWhen(
                                             request.created_at ??
                                                 request.submitted_at,
                                         )}
                                     </span>
-                                    {request.purpose && (
-                                        <span className="mt-0.5 line-clamp-2 block text-xs text-ink-soft">
-                                            {request.purpose}
-                                        </span>
-                                    )}
                                 </button>
                             </TableCell>
                             <TableCell label="Unit" className="min-w-0">
-                                <span className="block truncate text-sm text-ink">
+                                <span className="block truncate text-sm font-semibold text-ink">
                                     {request.asset?.code ?? 'No unit'}
                                 </span>
                                 {request.job && (
@@ -263,7 +264,7 @@ export function FuelListSkeleton() {
             {[1, 2, 3, 4].map((item) => (
                 <div
                     key={item}
-                    className="flex items-start gap-4 border-b border-line px-4 py-3 sm:px-5 lg:px-7"
+                    className="flex items-start gap-4 border-b border-line px-4 py-3 sm:px-5"
                 >
                     <div className="space-y-2">
                         <Skeleton className="h-4 w-24" />

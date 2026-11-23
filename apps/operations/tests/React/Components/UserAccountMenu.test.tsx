@@ -124,7 +124,7 @@ describe('UserAccountMenu Component', () => {
         );
 
         const myAccountLink = screen.getByRole('menuitem', {
-            name: /My Account/i,
+            name: /My account/i,
         });
 
         expect(myAccountLink).toHaveAttribute('href', '/account');
@@ -322,7 +322,7 @@ describe('UserAccountMenu Component', () => {
         );
 
         const myAccountLink = screen.getByRole('menuitem', {
-            name: /My Account/i,
+            name: /My account/i,
         });
 
         const clickSpy = vi.spyOn(myAccountLink, 'click');
@@ -348,7 +348,7 @@ describe('UserAccountMenu Component', () => {
         );
 
         const myAccountLink = screen.getByRole('menuitem', {
-            name: /My Account/i,
+            name: /My account/i,
         });
 
         fireEvent.keyDown(myAccountLink, { key: 'Tab' });
@@ -371,7 +371,7 @@ describe('UserAccountMenu Component', () => {
         );
 
         const myAccountLink = screen.getByRole('menuitem', {
-            name: /My Account/i,
+            name: /My account/i,
         });
         const lightRadio = screen.getByRole('menuitemradio', {
             name: /Light/i,
@@ -445,7 +445,7 @@ describe('UserAccountMenu Component', () => {
             name: /User account options/i,
         });
         const myAccountLink = screen.getByRole('menuitem', {
-            name: /My Account/i,
+            name: /My account/i,
         });
         const signOutBtn = screen.getByRole('menuitem', {
             name: /Sign out/i,

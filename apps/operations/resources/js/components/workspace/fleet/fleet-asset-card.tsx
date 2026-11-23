@@ -12,7 +12,6 @@ import { getFleetPermitBadge } from '@/components/workspace/fleet/fleet-permit-s
 import { HosDutyBadge } from '@/components/workspace/fleet/hos-duty-badge';
 import { OperatorBindingChip } from '@/components/workspace/fleet/operator-binding-chip';
 import { resolveAssetDisplayStatus } from '@/components/workspace/resource-schedule-status';
-import { humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
     AssetViewModel,
@@ -58,88 +57,80 @@ export function FleetAssetCard({
         className,
     );
 
+    const capacity = asset.rated_capacity
+        ? `${asset.rated_capacity}${asset.capacity_unit ? ` ${asset.capacity_unit}` : ''}`
+        : null;
+    const locationLabel =
+        location && hasLocationCoordinates(location)
+            ? null
+            : location
+              ? getFleetLocationFreshnessLabel(location)
+              : (asset.location ?? 'Location not recorded');
+    const metaParts = [
+        categoryLabel,
+        capacity,
+        !compact && asset.registration_number
+            ? `Reg ${asset.registration_number}`
+            : null,
+    ].filter((part): part is string => Boolean(part));
+
     const cardContent = (
         <>
-            <div className="flex items-center justify-between gap-1.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                    <span
+            <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                    <p
                         className={cn(
-                            'font-bold text-ink',
-                            compact ? 'text-sm' : 'text-xs',
+                            'truncate font-semibold text-ink',
+                            compact ? 'text-base' : 'text-sm',
                         )}
                     >
-                        {asset.code}
-                    </span>
-                    <span className="rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-soft">
-                        {categoryLabel}
-                    </span>
-                    {Boolean(asset.rated_capacity) && (
-                        <span className="rounded border border-line bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-soft tabular-nums">
-                            {asset.rated_capacity}
-                            {asset.capacity_unit
-                                ? ` ${asset.capacity_unit}`
-                                : ''}
+                        {asset.name}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-ink-soft">
+                        <span className="font-semibold text-ink">
+                            {asset.code}
                         </span>
-                    )}
-                    {!compact && Boolean(asset.registration_number) && (
-                        <span className="font-mono text-[10px] text-ink-soft tabular-nums">
-                            Reg: {asset.registration_number}
-                        </span>
+                        {metaParts.map((part) => (
+                            <span key={part}>
+                                <span aria-hidden="true"> · </span>
+                                <span className="tabular-nums">{part}</span>
+                            </span>
+                        ))}
+                    </p>
+                    {!modelIsAlreadyInName && modelSummary && (
+                        <p className="mt-0.5 truncate text-xs text-ink-soft">
+                            {modelSummary}
+                        </p>
                     )}
                 </div>
-                <CanonicalStatusBadge
-                    status={resolveAssetDisplayStatus(asset)}
-                    variant="minimal"
-                    size={compact ? 'md' : 'sm'}
-                    presentation="inline"
-                />
-            </div>
-
-            <p
-                className={cn(
-                    'mt-0.5 truncate font-semibold text-ink',
-                    compact ? 'text-sm' : 'text-xs',
-                )}
-            >
-                {asset.name}
-            </p>
-            {!modelIsAlreadyInName && modelSummary && (
-                <p className="mt-0.5 truncate text-[11px] text-ink-soft">
-                    {modelSummary}
-                </p>
-            )}
-
-            <div
-                className={cn(
-                    'mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-ink-soft',
-                    compact ? 'text-xs' : 'text-[11px]',
-                )}
-            >
-                <span className="truncate">
-                    {humanize(asset.subtype || asset.kind)}
-                </span>
-                {location && hasLocationCoordinates(location) ? (
-                    hasFreshLocation ? (
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                    <CanonicalStatusBadge
+                        status={resolveAssetDisplayStatus(asset)}
+                        variant="minimal"
+                        size={compact ? 'md' : 'sm'}
+                        presentation="inline"
+                    />
+                    {hasFreshLocation ? (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-success-strong tabular-nums">
-                            <Radio className="h-2.5 w-2.5 animate-pulse text-success" />
+                            <Radio
+                                className="h-2.5 w-2.5 text-success motion-safe:animate-pulse"
+                                aria-hidden="true"
+                            />
                             Fresh location
                             {location.speed !== null && location.speed > 0
                                 ? ` (${location.speed} km/h)`
                                 : ''}
                         </span>
-                    ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-ink-soft">
-                            <span className="h-1.5 w-1.5 rounded-full bg-ink-soft/40" />
+                    ) : location && hasLocationCoordinates(location) ? (
+                        <span className="text-xs text-ink-soft">
                             {getFleetLocationFreshnessLabel(location)}
                         </span>
-                    )
-                ) : (
-                    <span className="max-w-[110px] truncate text-xs text-ink-soft/70">
-                        {location
-                            ? getFleetLocationFreshnessLabel(location)
-                            : (asset.location ?? 'Location not recorded')}
-                    </span>
-                )}
+                    ) : (
+                        <span className="max-w-[8rem] truncate text-xs text-ink-soft">
+                            {locationLabel}
+                        </span>
+                    )}
+                </div>
             </div>
 
             {/* Dispatchability or Blocker Alert */}
@@ -149,10 +140,6 @@ export function FleetAssetCard({
                     {asset.blocking_work_orders_count} blocking work order
                     {asset.blocking_work_orders_count > 1 ? 's' : ''}
                 </div>
-            ) : dispatchabilityState === 'ready' ? (
-                <div className="mt-1 text-xs font-medium text-success-strong">
-                    Ready for dispatch
-                </div>
             ) : dispatchabilityState === 'inspection_required' ? (
                 <div className="mt-1 text-xs font-medium text-warning-strong">
                     Inspection required before dispatch
@@ -160,15 +147,12 @@ export function FleetAssetCard({
             ) : null}
 
             {permitBadge && (
-                <div
+                <p
                     className={cn(
-                        'mt-1 inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold',
-                        permitBadge.tone === 'danger' &&
-                            'border-danger/20 bg-danger-soft text-danger-strong',
-                        permitBadge.tone === 'warning' &&
-                            'border-warning/30 bg-warning-soft text-warning-strong',
-                        permitBadge.tone === 'neutral' &&
-                            'border-line bg-surface-subtle text-ink-soft',
+                        'mt-1 flex max-w-full items-center gap-1 text-xs font-medium',
+                        permitBadge.tone === 'danger' && 'text-danger-strong',
+                        permitBadge.tone === 'warning' && 'text-warning-strong',
+                        permitBadge.tone === 'neutral' && 'text-ink-soft',
                     )}
                 >
                     <FileWarning
@@ -176,7 +160,7 @@ export function FleetAssetCard({
                         aria-hidden="true"
                     />
                     <span className="truncate">{permitBadge.label}</span>
-                </div>
+                </p>
             )}
 
             {/* Parity Status: Operator, HoS & DVIR */}
@@ -209,7 +193,7 @@ export function FleetAssetCard({
                     <ShieldAlert className="h-3 w-3 shrink-0" />
                     <span className="truncate">
                         {asset.lockout.lockout_reason ||
-                            'Safety Lockout Active'}
+                            'Safety lockout active'}
                     </span>
                 </div>
             )}

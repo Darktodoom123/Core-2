@@ -770,7 +770,7 @@ export default function AccountSettings({
 
     return (
         <>
-            <Head title="My Account - Settings" />
+            <Head title="My account - Settings" />
             <LiveWorkspaceShell
                 navigation={navigation}
                 section={null}
@@ -2793,7 +2793,7 @@ export default function AccountSettings({
                     confirmLabel={
                         reportingLostDeviceId !== null
                             ? 'Revoking access…'
-                            : 'Confirm Report Lost'
+                            : 'Confirm report lost'
                     }
                     safeLabel="Cancel"
                     onConfirm={confirmReportLost}

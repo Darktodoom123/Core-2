@@ -155,7 +155,7 @@ export function ManagerToday({
                         promoteTopAction={doNow.length > 0}
                         onNavigate={onNavigate}
                         onOpenHos={setHosAssetId}
-                        className="min-h-0 flex-1"
+                        className="min-h-0 shrink"
                     />
                     <HandledTodaySection
                         items={handledToday}

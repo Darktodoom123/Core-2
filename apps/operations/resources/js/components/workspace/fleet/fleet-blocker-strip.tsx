@@ -20,6 +20,8 @@ export interface FleetBlockerStripProps {
     capabilities: WorkspaceCapabilities;
     onOpenTab: (tab: FleetBlockerTab) => void;
     onRecordInspection: () => void;
+    /** The header's gold action already fixes the first blocker, so its row drops the duplicate button. */
+    firstFixInHeader?: boolean;
 }
 
 /** The server's blockers, or the permit block when it sent none. */
@@ -138,6 +140,7 @@ export function FleetBlockerStrip({
     capabilities,
     onOpenTab,
     onRecordInspection,
+    firstFixInHeader = false,
 }: FleetBlockerStripProps) {
     const blocking: FleetIssue[] = asset.is_dispatchable
         ? []
@@ -164,8 +167,13 @@ export function FleetBlockerStrip({
             className="overflow-hidden rounded-lg border border-line"
         >
             <ul className="divide-y divide-line">
-                {issues.map((issue) => {
+                {issues.map((issue, index) => {
                     const blocks = issue.tone === 'blocks';
+                    const showFix = !(
+                        firstFixInHeader &&
+                        blocks &&
+                        index === 0
+                    );
                     const Icon = blocks ? Ban : AlertTriangle;
 
                     return (
@@ -200,14 +208,16 @@ export function FleetBlockerStrip({
                                     {issue.detail}
                                 </p>
                             </div>
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                className="min-h-11 lg:min-h-9"
-                                onClick={issue.fix.onClick}
-                            >
-                                {issue.fix.label}
-                            </Button>
+                            {showFix && (
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    className="min-h-11 lg:min-h-9"
+                                    onClick={issue.fix.onClick}
+                                >
+                                    {issue.fix.label}
+                                </Button>
+                            )}
                         </li>
                     );
                 })}

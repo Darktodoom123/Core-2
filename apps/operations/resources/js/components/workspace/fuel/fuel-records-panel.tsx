@@ -85,9 +85,7 @@ export function FuelLogTable({
         >
             <TableHeader>
                 <TableRow hoverable={false}>
-                    <TableHead className="pl-4 sm:pl-5 lg:pl-7">
-                        Logged
-                    </TableHead>
+                    <TableHead className="pl-4 sm:pl-5">Logged</TableHead>
                     <TableHead>Unit</TableHead>
                     <TableHead className="text-right">Received</TableHead>
                     <TableHead>Receipt</TableHead>
@@ -116,10 +114,7 @@ export function FuelLogTable({
                             )}
                             onClick={() => onSelect(record.request.id)}
                         >
-                            <TableCell
-                                label="Logged"
-                                className="pl-4 sm:pl-5 lg:pl-7"
-                            >
+                            <TableCell label="Logged" className="pl-4 sm:pl-5">
                                 <RecordButton
                                     record={record}
                                     selected={selected}
@@ -176,7 +171,7 @@ export function ConsumptionSummary({ records }: { records: FuelRecord[] }) {
 
     if (anomalies > 0) {
         return (
-            <p className="flex items-center gap-2 border-b border-line px-4 py-2 text-sm font-medium text-danger sm:px-5 lg:px-7">
+            <p className="flex items-center gap-2 border-b border-line px-4 py-2 text-sm font-medium text-danger sm:px-5">
                 <AlertTriangle
                     className="h-4 w-4 shrink-0"
                     aria-hidden="true"
@@ -188,7 +183,7 @@ export function ConsumptionSummary({ records }: { records: FuelRecord[] }) {
 
     if (evaluated === 0) {
         return (
-            <p className="flex items-start gap-2 border-b border-line px-4 py-2 text-sm text-ink-soft sm:px-5 lg:px-7">
+            <p className="flex items-start gap-2 border-b border-line px-4 py-2 text-sm text-ink-soft sm:px-5">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>
                     <span className="font-medium text-ink">
@@ -202,7 +197,7 @@ export function ConsumptionSummary({ records }: { records: FuelRecord[] }) {
     }
 
     return (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-4 py-2 text-sm sm:px-5 lg:px-7">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-4 py-2 text-sm sm:px-5">
             <span className="inline-flex items-center gap-2 font-medium text-success-strong">
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>All evaluated logs are within the baseline</span>
@@ -231,9 +226,7 @@ export function FuelConsumptionTable({
         >
             <TableHeader>
                 <TableRow hoverable={false}>
-                    <TableHead className="pl-4 sm:pl-5 lg:pl-7">
-                        Logged
-                    </TableHead>
+                    <TableHead className="pl-4 sm:pl-5">Logged</TableHead>
                     <TableHead>Unit</TableHead>
                     <TableHead className="text-right">Received</TableHead>
                     <TableHead>Meter</TableHead>
@@ -253,10 +246,7 @@ export function FuelConsumptionTable({
                             className="cursor-pointer align-top"
                             onClick={() => onSelect(record.request.id)}
                         >
-                            <TableCell
-                                label="Logged"
-                                className="pl-4 sm:pl-5 lg:pl-7"
-                            >
+                            <TableCell label="Logged" className="pl-4 sm:pl-5">
                                 <RecordButton
                                     record={record}
                                     selected={selected}
@@ -326,7 +316,7 @@ export function WeeklyFuelSummaryPanel({
             <div
                 role="progressbar"
                 aria-label="Loading weekly fuel summary"
-                className="space-y-3 border-b border-line px-4 py-4 sm:px-5 lg:px-7"
+                className="space-y-3 border-b border-line px-4 py-4 sm:px-5"
             >
                 <div className="h-4 w-44 animate-pulse rounded bg-surface-subtle" />
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -374,7 +364,7 @@ export function WeeklyFuelSummaryPanel({
     return (
         <div
             data-testid="weekly-fuel-summary"
-            className="space-y-4 border-b border-line px-4 py-4 sm:px-5 lg:px-7"
+            className="space-y-4 border-b border-line px-4 py-4 sm:px-5"
         >
             <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="text-sm font-semibold text-ink">

@@ -33,7 +33,7 @@ export function getScheduleAwareStatus(
     if (
         openJobs.some((job) => ACTIVE_JOB_STATUSES.includes(job.status.value))
     ) {
-        return { label: 'On Job', tone: 'info' };
+        return { label: 'On job', tone: 'info' };
     }
 
     if (openJobs.some((job) => job.status.value === 'dispatched')) {

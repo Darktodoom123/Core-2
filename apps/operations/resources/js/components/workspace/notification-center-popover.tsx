@@ -660,7 +660,7 @@ export function presentNotification(
 
     if (event === 'dispatch.delayed') {
         return {
-            title: 'Dispatch Delayed',
+            title: 'Dispatch delayed',
             message,
             tone: 'warning',
             category: 'dispatch',
@@ -670,7 +670,7 @@ export function presentNotification(
 
     if (event === 'dispatch.completed') {
         return {
-            title: 'Dispatch Completed',
+            title: 'Dispatch completed',
             message,
             tone: 'success',
             category: 'dispatch',
@@ -694,10 +694,10 @@ export function presentNotification(
         return {
             title:
                 urgency === 'critical'
-                    ? 'Critical Fuel Request'
+                    ? 'Critical fuel request'
                     : urgency === 'urgent'
-                      ? 'Urgent Fuel Request'
-                      : 'New Fuel Request',
+                      ? 'Urgent fuel request'
+                      : 'New fuel request',
             message,
             tone:
                 urgency === 'critical'
@@ -712,7 +712,7 @@ export function presentNotification(
 
     if (category === 'fuel') {
         return {
-            title: 'Fuel Request Update',
+            title: 'Fuel request update',
             message,
             tone: 'info',
             category: 'fuel',
@@ -744,7 +744,7 @@ export function presentNotification(
     }
 
     return {
-        title: 'Operations Update',
+        title: 'Operations update',
         message,
         tone: 'info',
         category,

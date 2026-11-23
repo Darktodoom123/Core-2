@@ -325,159 +325,172 @@ export function FuelSurface({
                 })}
             </div>
 
-            <FilterBar label="Fuel filters" className="px-4 sm:px-5 lg:px-7">
-                <label className="relative w-full sm:w-64">
-                    <span className="sr-only">Search fuel requests</span>
-                    <Search
-                        className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft"
-                        aria-hidden="true"
-                    />
-                    <input
-                        type="search"
-                        value={query.searchDraft}
-                        onChange={(event) => {
-                            setMobileDetail(false);
-                            query.changeSearch(event.target.value);
-                        }}
-                        placeholder="Reference, unit, requester, job"
-                        className="h-11 w-full rounded-md border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
-                    />
-                </label>
-                {TAB_FILTERS[state.tab].map((filter) => (
-                    <Button
-                        key={filter}
-                        size="sm"
-                        variant="secondary"
-                        aria-pressed={state.status === filter}
-                        className={cn(
-                            'text-xs font-medium',
-                            state.status === filter &&
-                                'border-ink bg-surface-subtle font-semibold text-ink',
-                        )}
-                        onClick={() => {
-                            setMobileDetail(false);
-                            query.setStatus(filter);
-                        }}
-                    >
-                        {`${filter === 'logged' && state.tab !== 'requests' ? 'All logs' : FILTER_LABELS[filter]} (${counts[filter]})`}
-                    </Button>
-                ))}
-                {query.pending && (
-                    <span role="status" className="text-xs text-ink-soft">
-                        Refreshing…
-                    </span>
-                )}
-                {capabilities.export_reports && (
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        className="ml-auto text-xs font-medium"
-                        onClick={() => {
-                            setExportNotice(null);
-                            setExportSession((session) => session + 1);
-                            setExportOpen(true);
-                        }}
-                    >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        Export
-                    </Button>
-                )}
-            </FilterBar>
-
-            {exportNotice && (
-                <p
-                    role="status"
-                    className="border-b border-line bg-success-soft/30 px-4 py-2 text-xs font-medium text-success-strong sm:px-5 lg:px-7"
-                >
-                    {exportNotice}
-                </p>
-            )}
-
-            <div
-                className={cn(
-                    'grid min-w-0 items-start',
-                    selected && 'lg:grid-cols-[minmax(0,1fr)_25rem]',
-                )}
-            >
-                <section
-                    aria-label={tab.region}
-                    aria-busy={query.pending || undefined}
-                    className={cn(
-                        'min-w-0 bg-surface',
-                        showMobileDetail && 'hidden lg:block',
-                    )}
-                >
-                    {list}
-                    {rows > 0 && (
-                        <ListPager
-                            noun={['request', 'requests']}
-                            label="Fuel request pages"
-                            page={pagination}
-                            shown={requests.length}
-                            pending={query.pending}
-                            onPage={(page) => {
-                                setMobileDetail(false);
-                                query.setPage(page);
-                            }}
-                        />
-                    )}
-                </section>
-
-                {selected && (
-                    <div
-                        ref={detailRef}
-                        tabIndex={-1}
-                        className={cn(
-                            'min-w-0 border-line outline-none lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:border-l',
-                            !showMobileDetail && 'hidden lg:block',
-                        )}
-                    >
-                        <Button
-                            variant="secondary"
-                            className="m-4 mb-0 lg:hidden"
-                            onClick={backToResults}
-                        >
-                            <ChevronLeft
-                                className="h-4 w-4"
+            {/* Filters and table share one raised card on the canvas. */}
+            <div className="p-4 md:p-6">
+                <div className="elevation-1 overflow-clip rounded-xl border border-border-raised bg-surface">
+                    <FilterBar label="Fuel filters" className="px-4 sm:px-5">
+                        <label className="relative w-full sm:w-64">
+                            <span className="sr-only">
+                                Search fuel requests
+                            </span>
+                            <Search
+                                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft"
                                 aria-hidden="true"
                             />
-                            Back to results
-                        </Button>
-                        <FuelRequestDetail
-                            key={selected.id}
-                            request={selected}
-                            capabilities={capabilities}
-                            currentUserId={currentUserId}
-                            pendingActionId={pendingActionId}
-                            onClose={closeDetail}
-                            onTransition={(id, status, reason) =>
-                                post(
-                                    `/operations/fuel-requests/${id}/status`,
-                                    { status, reason },
-                                    `${id}:${status}`,
-                                )
-                            }
-                            onReview={(
-                                id: number,
-                                decision: FuelReviewDecision,
-                                reason?: string,
-                            ) =>
-                                post(
-                                    `/operations/fuel-requests/${id}/review`,
-                                    { decision, reason },
-                                    `${id}:${decision}`,
-                                )
-                            }
-                            onReviewReceipt={(logId) =>
-                                post(
-                                    `/operations/fuel-logs/${logId}/receipt-review`,
-                                    { note: undefined },
-                                    `log:${logId}:receipt-review`,
-                                )
-                            }
-                        />
+                            <input
+                                type="search"
+                                value={query.searchDraft}
+                                onChange={(event) => {
+                                    setMobileDetail(false);
+                                    query.changeSearch(event.target.value);
+                                }}
+                                placeholder="Reference, unit, requester, job"
+                                className="h-11 w-full rounded-md border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
+                            />
+                        </label>
+                        {TAB_FILTERS[state.tab].map((filter) => (
+                            <Button
+                                key={filter}
+                                size="sm"
+                                variant="secondary"
+                                aria-pressed={state.status === filter}
+                                className={cn(
+                                    'text-xs font-medium',
+                                    state.status === filter &&
+                                        'border-ink bg-surface-subtle font-semibold text-ink',
+                                )}
+                                onClick={() => {
+                                    setMobileDetail(false);
+                                    query.setStatus(filter);
+                                }}
+                            >
+                                {`${filter === 'logged' && state.tab !== 'requests' ? 'All logs' : FILTER_LABELS[filter]} (${counts[filter]})`}
+                            </Button>
+                        ))}
+                        {query.pending && (
+                            <span
+                                role="status"
+                                className="text-xs text-ink-soft"
+                            >
+                                Refreshing…
+                            </span>
+                        )}
+                        {capabilities.export_reports && (
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                className="ml-auto text-xs font-medium"
+                                onClick={() => {
+                                    setExportNotice(null);
+                                    setExportSession((session) => session + 1);
+                                    setExportOpen(true);
+                                }}
+                            >
+                                <Download
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                />
+                                Export
+                            </Button>
+                        )}
+                    </FilterBar>
+
+                    {exportNotice && (
+                        <p
+                            role="status"
+                            className="border-b border-line bg-success-soft/30 px-4 py-2 text-xs font-medium text-success-strong sm:px-5 lg:px-7"
+                        >
+                            {exportNotice}
+                        </p>
+                    )}
+
+                    <div
+                        className={cn(
+                            'grid min-w-0 items-start',
+                            selected && 'lg:grid-cols-[minmax(0,1fr)_25rem]',
+                        )}
+                    >
+                        <section
+                            aria-label={tab.region}
+                            aria-busy={query.pending || undefined}
+                            className={cn(
+                                'min-w-0 bg-surface',
+                                showMobileDetail && 'hidden lg:block',
+                            )}
+                        >
+                            {list}
+                            {rows > 0 && (
+                                <ListPager
+                                    noun={['request', 'requests']}
+                                    label="Fuel request pages"
+                                    page={pagination}
+                                    shown={requests.length}
+                                    pending={query.pending}
+                                    onPage={(page) => {
+                                        setMobileDetail(false);
+                                        query.setPage(page);
+                                    }}
+                                />
+                            )}
+                        </section>
+
+                        {selected && (
+                            <div
+                                ref={detailRef}
+                                tabIndex={-1}
+                                className={cn(
+                                    'min-w-0 border-line outline-none lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:border-l',
+                                    !showMobileDetail && 'hidden lg:block',
+                                )}
+                            >
+                                <Button
+                                    variant="secondary"
+                                    className="m-4 mb-0 lg:hidden"
+                                    onClick={backToResults}
+                                >
+                                    <ChevronLeft
+                                        className="h-4 w-4"
+                                        aria-hidden="true"
+                                    />
+                                    Back to results
+                                </Button>
+                                <FuelRequestDetail
+                                    key={selected.id}
+                                    request={selected}
+                                    capabilities={capabilities}
+                                    currentUserId={currentUserId}
+                                    pendingActionId={pendingActionId}
+                                    onClose={closeDetail}
+                                    onTransition={(id, status, reason) =>
+                                        post(
+                                            `/operations/fuel-requests/${id}/status`,
+                                            { status, reason },
+                                            `${id}:${status}`,
+                                        )
+                                    }
+                                    onReview={(
+                                        id: number,
+                                        decision: FuelReviewDecision,
+                                        reason?: string,
+                                    ) =>
+                                        post(
+                                            `/operations/fuel-requests/${id}/review`,
+                                            { decision, reason },
+                                            `${id}:${decision}`,
+                                        )
+                                    }
+                                    onReviewReceipt={(logId) =>
+                                        post(
+                                            `/operations/fuel-logs/${logId}/receipt-review`,
+                                            { note: undefined },
+                                            `log:${logId}:receipt-review`,
+                                        )
+                                    }
+                                />
+                            </div>
+                        )}
                     </div>
-                )}
+                </div>
             </div>
 
             {capabilities.export_reports && (

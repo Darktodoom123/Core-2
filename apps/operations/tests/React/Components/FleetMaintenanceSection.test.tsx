@@ -59,7 +59,7 @@ function createMockAsset(
         kind: 'crane',
         status: {
             value: 'under_maintenance',
-            label: 'Under Maintenance',
+            label: 'Under maintenance',
             badge_color: 'amber',
             allows_dispatch: false,
         },

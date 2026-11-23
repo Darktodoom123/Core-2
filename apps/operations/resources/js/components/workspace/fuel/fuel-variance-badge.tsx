@@ -32,7 +32,7 @@ export function FuelVarianceBadge({
                     title="Fuel consumption variance exceeds baseline threshold by >= 15%"
                 >
                     <AlertTriangle className="h-3 w-3 shrink-0" />
-                    <span>Consumption Anomaly</span>
+                    <span>Consumption anomaly</span>
                 </span>
             );
         }
@@ -61,7 +61,7 @@ export function FuelVarianceBadge({
                         'inline-flex items-center gap-1 rounded-md border border-danger/30 bg-danger-soft px-2 py-0.5 text-[10px] font-semibold text-danger-strong',
                         className,
                     )}
-                    title={`Consumption Anomaly: +${pct.toFixed(1)}% (${litres > 0 ? `+${litres.toFixed(1)}L` : ''}) exceeds equipment baseline`}
+                    title={`Consumption anomaly: +${pct.toFixed(1)}% (${litres > 0 ? `+${litres.toFixed(1)}L` : ''}) exceeds equipment baseline`}
                 >
                     <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
                     <span className="tabular-nums">
@@ -125,10 +125,10 @@ export function FuelVarianceBadge({
                 <div className="flex items-center gap-1">
                     <span>
                         {hasAnomaly
-                            ? 'Burn Rate Anomaly'
+                            ? 'Burn rate anomaly'
                             : isUnder
-                              ? 'Efficient Consumption'
-                              : 'Nominal Consumption'}
+                              ? 'Efficient consumption'
+                              : 'Nominal consumption'}
                     </span>
                     <span className="font-mono text-[11px] tabular-nums">
                         (
