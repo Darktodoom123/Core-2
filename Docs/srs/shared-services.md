@@ -123,7 +123,9 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   minute per user and token.
 - **FR-SOS-002** · Implemented — Operations Managers see a live incident list
   with acknowledgement, responder and escalation state. SOS history is
-  web-only.
+  web-only and supports both a synchronized past-incidents list and a
+  multi-pin history map plotting trigger-time coordinates retained within the
+  30-day window (`BR-SOS-008`), filtered by outcome and search query.
 - **FR-SOS-003** · Implemented — A user with `sos.configure` (System
   Administrator) manages the company emergency contacts used for escalation on
   the **Users & access → SOS contacts** tab: name, role, phone in E.164 format

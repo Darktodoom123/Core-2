@@ -24,9 +24,13 @@ const SosPreciseMap = lazy(() => import('./sos-precise-map'));
 
 interface SosLocationSummaryProps {
     incident: SosIncidentViewModel;
+    hideMap?: boolean;
 }
 
-export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
+export function SosLocationSummary({
+    incident,
+    hideMap = false,
+}: SosLocationSummaryProps) {
     const location = incident.location;
     const latitude = location?.latitude ?? null;
     const longitude = location?.longitude ?? null;
@@ -104,26 +108,28 @@ export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
                 </div>
             </div>
 
-            <div className="relative overflow-hidden rounded-xl border border-line bg-surface">
-                <Suspense
-                    fallback={
-                        <div
-                            className="flex h-72 items-center justify-center bg-surface-subtle text-sm text-ink-soft md:h-80"
-                            role="status"
-                        >
-                            Loading location map…
-                        </div>
-                    }
-                >
-                    <SosPreciseMap
-                        latitude={latitude}
-                        longitude={longitude}
-                        accuracyMetres={location.accuracy_metres}
-                        status={incident.status.value}
-                        workerName={incident.worker.name}
-                    />
-                </Suspense>
-            </div>
+            {!hideMap && (
+                <div className="relative overflow-hidden rounded-xl border border-line bg-surface">
+                    <Suspense
+                        fallback={
+                            <div
+                                className="flex h-72 items-center justify-center bg-surface-subtle text-sm text-ink-soft md:h-80"
+                                role="status"
+                            >
+                                Loading location map…
+                            </div>
+                        }
+                    >
+                        <SosPreciseMap
+                            latitude={latitude}
+                            longitude={longitude}
+                            accuracyMetres={location.accuracy_metres}
+                            status={incident.status.value}
+                            workerName={incident.worker.name}
+                        />
+                    </Suspense>
+                </div>
+            )}
 
             <div
                 className="rounded-xl border border-line bg-surface-subtle p-4"

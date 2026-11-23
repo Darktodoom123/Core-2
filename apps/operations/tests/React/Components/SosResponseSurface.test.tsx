@@ -24,6 +24,63 @@ vi.mock('@inertiajs/react', () => ({
         React.createElement(React.Fragment, null, children),
 }));
 
+vi.mock('@/components/sos/sos-history-map', () => {
+    const MockSosHistoryMap = ({
+        incidents,
+        selectedIncidentId,
+        onSelectIncident,
+    }: {
+        incidents: SosIncidentViewModel[];
+        selectedIncidentId: string | null;
+        onSelectIncident: (incidentId: string) => void;
+    }) => {
+        const mapped = incidents.filter(
+            (item) =>
+                item.location?.latitude !== null &&
+                item.location?.latitude !== undefined &&
+                item.location?.longitude !== null &&
+                item.location?.longitude !== undefined,
+        );
+
+        return React.createElement(
+            'div',
+            { 'data-testid': 'mock-sos-history-map' },
+            mapped.map((item) =>
+                React.createElement(
+                    'button',
+                    {
+                        key: item.id,
+                        type: 'button',
+                        'data-testid': `history-pin-${item.id}`,
+                        'aria-pressed': item.id === selectedIncidentId,
+                        onClick: () => onSelectIncident(item.id),
+                    },
+                    item.worker.name,
+                ),
+            ),
+        );
+    };
+
+    return {
+        SosHistoryMap: MockSosHistoryMap,
+        default: MockSosHistoryMap,
+    };
+});
+
+vi.mock('@/components/sos/sos-precise-map', () => {
+    const MockSosPreciseMap = ({ workerName }: { workerName: string }) =>
+        React.createElement(
+            'div',
+            { 'data-testid': 'mock-sos-precise-map' },
+            workerName,
+        );
+
+    return {
+        SosPreciseMap: MockSosPreciseMap,
+        default: MockSosPreciseMap,
+    };
+});
+
 function createIncident(
     overrides: Partial<SosIncidentViewModel> = {},
 ): SosIncidentViewModel {
@@ -324,5 +381,133 @@ describe('SOS response queue tabs & closed incident history', () => {
         });
         expect(within(pastList).getAllByRole('button')).toHaveLength(1);
         expect(within(pastList).getByText('Elena Santos')).toBeInTheDocument();
+    });
+
+    it('switches between History List and Map views, avoids duplicate maps, and syncs pin clicks with the list and detail pane', async () => {
+        const firstMapped = createIncident({
+            id: 'sos-map-1',
+            status: { value: 'resolved', label: 'Resolved' },
+            worker: { id: 41, name: 'Elena Santos', phone: '+639181112233' },
+            resolved_at: '2026-09-09T10:25:00Z',
+            resolution_code: 'worker_safe',
+            resolution_code_label: 'Worker safe',
+            can_acknowledge: false,
+            can_resolve: false,
+            can_cancel: false,
+        });
+        const secondMapped = createIncident({
+            id: 'sos-map-2',
+            status: { value: 'resolved', label: 'Resolved' },
+            worker: { id: 42, name: 'Carlo Mendoza', phone: '+639181119988' },
+            resolved_at: '2026-09-09T09:15:00Z',
+            resolution_code: 'medical_clear',
+            resolution_code_label: 'Medical clear',
+            location: {
+                latitude: 14.83215,
+                longitude: 120.89234,
+                accuracy_metres: 8,
+                captured_at: '2026-09-09T09:00:00Z',
+                freshness_status: 'live',
+                context: 'Bulacan yard gate',
+            },
+            can_acknowledge: false,
+            can_resolve: false,
+            can_cancel: false,
+        });
+        const prunedCancelled = createIncident({
+            id: 'sos-map-3-pruned',
+            status: { value: 'cancelled', label: 'Cancelled' },
+            worker: { id: 43, name: 'Jun Dela Cruz', phone: null },
+            cancelled_at: '2026-09-08T14:10:00Z',
+            cancellation_reason: 'Pocket press.',
+            location: null,
+            location_pruned_at: '2026-10-10T00:00:00Z',
+            can_acknowledge: false,
+            can_resolve: false,
+            can_cancel: false,
+        });
+
+        render(
+            <SosResponseQueue
+                incidents={[]}
+                history={[firstMapped, secondMapped, prunedCancelled]}
+                initialTab="history"
+            />,
+        );
+
+        const viewGroup = screen.getByRole('group', {
+            name: 'History view mode',
+        });
+        const listButton = within(viewGroup).getByRole('button', {
+            name: 'List',
+        });
+        const mapButton = within(viewGroup).getByRole('button', {
+            name: 'Map',
+        });
+
+        expect(listButton).toHaveAttribute('aria-pressed', 'true');
+        expect(mapButton).toHaveAttribute('aria-pressed', 'false');
+
+        // Default List view shows the single per-incident map for the selected record.
+        expect(
+            await screen.findByTestId('mock-sos-precise-map'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByTestId('mock-sos-history-map'),
+        ).not.toBeInTheDocument();
+
+        const pastList = screen.getByRole('list', {
+            name: 'Past SOS incidents',
+        });
+        expect(within(pastList).getAllByText('Pinned')).toHaveLength(2);
+        expect(
+            within(pastList).getByText('GPS pruned (30d)'),
+        ).toBeInTheDocument();
+
+        // Switch to History Map view.
+        fireEvent.click(mapButton);
+        expect(mapButton).toHaveAttribute('aria-pressed', 'true');
+        expect(listButton).toHaveAttribute('aria-pressed', 'false');
+
+        expect(
+            await screen.findByTestId('mock-sos-history-map'),
+        ).toBeInTheDocument();
+        // Avoid duplicate WebGL map below the History Map.
+        expect(
+            screen.queryByTestId('mock-sos-precise-map'),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByText('2 of 3 matching past incidents pinned on map'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                '1 without GPS or pruned after 30 days (BR-SOS-008)',
+            ),
+        ).toBeInTheDocument();
+
+        // Clicking a pin on the History Map synchronizes list selection and detail pane.
+        fireEvent.click(screen.getByTestId('history-pin-sos-map-2'));
+        expect(
+            within(pastList).getByRole('button', { name: /Carlo Mendoza/i }),
+        ).toHaveAttribute('aria-pressed', 'true');
+        expect(
+            screen.getByRole('heading', { name: 'Carlo Mendoza' }),
+        ).toBeInTheDocument();
+
+        // Filtering to False alarms updates the mapped count cleanly.
+        const outcomeGroup = screen.getByRole('group', {
+            name: 'Filter past SOS incidents by outcome',
+        });
+        fireEvent.click(
+            within(outcomeGroup).getByRole('button', { name: 'False alarms' }),
+        );
+        expect(
+            screen.getByText('0 of 1 matching past incidents pinned on map'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                '1 without GPS or pruned after 30 days (BR-SOS-008)',
+            ),
+        ).toBeInTheDocument();
     });
 });

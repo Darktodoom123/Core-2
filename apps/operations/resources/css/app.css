@@ -908,6 +908,69 @@ textarea {
     outline-offset: 3px;
 }
 
+.maplibre-sos-marker[data-sos-status='resolved'] .maplibre-sos-marker__surface,
+.maplibre-sos-marker[data-sos-status='cancelled']
+    .maplibre-sos-marker__surface {
+    color: #ffffff;
+}
+
+.maplibre-sos-marker[data-sos-status='resolved'] .maplibre-sos-marker__surface {
+    background-color: #067647;
+    border-color: #ffffff;
+}
+
+.maplibre-sos-marker[data-sos-status='cancelled']
+    .maplibre-sos-marker__surface {
+    background-color: #475467;
+    border-color: #ffffff;
+}
+
+.maplibre-sos-marker[data-sos-status='resolved']
+    .maplibre-sos-marker__indicator {
+    background-color: #067647;
+    color: #ffffff;
+}
+
+.maplibre-sos-marker[data-sos-status='cancelled']
+    .maplibre-sos-marker__indicator {
+    background-color: #475467;
+    color: #ffffff;
+}
+
+.maplibre-sos-marker[aria-pressed='true'] .maplibre-sos-marker__surface {
+    box-shadow:
+        0 0 0 3px #ffffff,
+        0 0 0 5px #0f172a,
+        0 10px 20px -6px rgb(15 23 42 / 0.45);
+    transform: scale(1.14);
+}
+
+.maplibre-sos-marker[data-sos-status='resolved'][aria-pressed='true']
+    .maplibre-sos-marker__surface {
+    box-shadow:
+        0 0 0 3px #ffffff,
+        0 0 0 5px #067647,
+        0 10px 20px -6px rgb(6 118 71 / 0.45);
+}
+
+.maplibre-sos-marker[data-sos-status='resolved']:focus-visible {
+    outline: 3px solid #067647;
+    outline-offset: 3px;
+}
+
+.maplibre-sos-marker[data-sos-status='cancelled']:focus-visible {
+    outline: 3px solid #475467;
+    outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .maplibre-sos-marker .maplibre-sos-marker__surface {
+        transition:
+            transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+            box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+}
+
 .maplibre-popup-card {
     min-width: 14rem;
     max-width: 18.5rem;

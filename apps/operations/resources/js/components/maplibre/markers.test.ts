@@ -134,6 +134,26 @@ test('uses a strong, motion-free fading halo when reduced motion is requested', 
     assert.match(halo?.style.boxShadow ?? '', /0 0 0 6px/);
 });
 
+test('sets selection data and aria-pressed state when isSelected is provided', () => {
+    installFakeDocument();
+
+    const selected = createSosMarker({
+        status: 'resolved',
+        label: 'Resolved pin',
+        isSelected: true,
+    }) as unknown as FakeElement;
+    const unselected = createSosMarker({
+        status: 'cancelled',
+        label: 'False alarm pin',
+        isSelected: false,
+    }) as unknown as FakeElement;
+
+    assert.equal(selected.dataset.selected, 'true');
+    assert.equal(selected.attributes.get('aria-pressed'), 'true');
+    assert.equal(unselected.dataset.selected, 'false');
+    assert.equal(unselected.attributes.get('aria-pressed'), 'false');
+});
+
 test('keeps the halo inside the same marker element that MapLibre repositions', () => {
     const marker = createMarker('acknowledged');
     const halo = findByClass(marker, 'maplibre-sos-marker__halo');

@@ -1,27 +1,39 @@
 import {
     History,
+    List,
+    Map as MapIcon,
     MapPin,
     RefreshCw,
     Search,
     ShieldCheck,
     Siren,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, StatusBadge } from '@/components/ui';
 import { ContextBand, SectionCard } from '@/components/ui/surface';
+import { MapErrorBoundary } from '@/components/workspace/fleet/map-error-boundary';
 import { cn } from '@/lib/utils';
 import type { PlaceViewModel, SosIncidentViewModel } from '@/types/workspace';
 import {
     formatSosAge,
     formatSosTimestamp,
+    getMappedSosHistoryIncidents,
+    getSosHistoryCoordinateStatus,
     humanizeSosValue,
 } from './sos-helpers';
 import { SosIncidentDetail } from './sos-incident-detail';
 import { useSosPlaceName } from './use-sos-place-name';
 
+const SosHistoryMap = lazy(() =>
+    import('./sos-history-map').then((module) => ({
+        default: module.SosHistoryMap,
+    })),
+);
+
 type SosQueueTab = 'active' | 'history';
 type SosHistoryFilter = 'all' | 'resolved' | 'cancelled';
+type SosHistoryViewMode = 'list' | 'map';
 
 interface SosResponseQueueProps {
     incidents: SosIncidentViewModel[];
@@ -49,6 +61,8 @@ export function SosResponseQueue({
     );
     const [historyFilter, setHistoryFilter] = useState<SosHistoryFilter>('all');
     const [historyQuery, setHistoryQuery] = useState('');
+    const [historyViewMode, setHistoryViewMode] =
+        useState<SosHistoryViewMode>('list');
     const activeTabRef = useRef<HTMLButtonElement>(null);
     const historyTabRef = useRef<HTMLButtonElement>(null);
 
@@ -117,6 +131,13 @@ export function SosResponseQueue({
         filteredHistory.find(
             (incident) => incident.id === effectiveHistoryId,
         ) ?? null;
+
+    const mappedHistoryIncidents = useMemo(
+        () => getMappedSosHistoryIncidents(filteredHistory),
+        [filteredHistory],
+    );
+    const unmappedHistoryCount =
+        filteredHistory.length - mappedHistoryIncidents.length;
 
     const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         const order: SosQueueTab[] = ['active', 'history'];
@@ -398,7 +419,7 @@ export function SosResponseQueue({
                     hidden={activeTab !== 'history'}
                     className="space-y-4"
                 >
-                    <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-3 lg:flex-row lg:items-center lg:justify-between">
                         <div
                             className="flex flex-wrap items-center gap-1.5"
                             role="group"
@@ -424,33 +445,60 @@ export function SosResponseQueue({
                                         onClick={() =>
                                             setHistoryFilter(option.value)
                                         }
-                                        className={cn(
-                                            'min-h-10 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-8',
-                                            pressed
-                                                ? 'border-ink bg-surface text-ink shadow-xs'
-                                                : 'border-line bg-surface-subtle text-ink-soft hover:bg-surface hover:text-ink',
-                                        )}
+                                        className="min-h-10 rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden aria-pressed:border-ink aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-xs lg:min-h-8"
                                     >
                                         {option.label}
                                     </button>
                                 );
                             })}
                         </div>
-                        <div className="relative w-full sm:max-w-xs">
-                            <Search
-                                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft"
-                                aria-hidden="true"
-                            />
-                            <input
-                                type="search"
-                                aria-label="Search past SOS incidents"
-                                value={historyQuery}
-                                onChange={(event) =>
-                                    setHistoryQuery(event.target.value)
-                                }
-                                placeholder="Search worker, dispatch, asset, or closure note…"
-                                className="min-h-10 w-full rounded-lg border border-line-strong bg-surface py-1.5 pr-3 pl-9 text-xs text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-8"
-                            />
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+                            <div className="relative w-full sm:w-72">
+                                <Search
+                                    className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft"
+                                    aria-hidden="true"
+                                />
+                                <input
+                                    type="search"
+                                    aria-label="Search past SOS incidents"
+                                    value={historyQuery}
+                                    onChange={(event) =>
+                                        setHistoryQuery(event.target.value)
+                                    }
+                                    placeholder="Search worker, dispatch, asset, or closure note…"
+                                    className="min-h-10 w-full rounded-lg border border-line-strong bg-surface py-1.5 pr-3 pl-9 text-xs text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-8"
+                                />
+                            </div>
+                            <div
+                                className="inline-flex shrink-0 items-center self-start rounded-lg border border-line bg-surface-subtle p-0.5 sm:self-auto"
+                                role="group"
+                                aria-label="History view mode"
+                            >
+                                <button
+                                    type="button"
+                                    aria-pressed={historyViewMode === 'list'}
+                                    onClick={() => setHistoryViewMode('list')}
+                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1 text-xs font-medium text-ink-soft transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden aria-pressed:border-line aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-xs lg:min-h-7"
+                                >
+                                    <List
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                    />
+                                    List
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-pressed={historyViewMode === 'map'}
+                                    onClick={() => setHistoryViewMode('map')}
+                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1 text-xs font-medium text-ink-soft transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden aria-pressed:border-line aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-xs lg:min-h-7"
+                                >
+                                    <MapIcon
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                    />
+                                    Map
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -515,7 +563,7 @@ export function SosResponseQueue({
                                     />
                                 </div>
                                 <ul
-                                    className="divide-y divide-line"
+                                    className="[scrollbar-gutter:stable] divide-y divide-line overscroll-contain lg:max-h-[38rem] lg:overflow-y-auto"
                                     aria-label="Past SOS incidents"
                                 >
                                     {filteredHistory.map((incident) => {
@@ -536,18 +584,20 @@ export function SosResponseQueue({
                                             incident.resolved_at ??
                                             incident.cancelled_at ??
                                             incident.received_at;
+                                        const coordinateStatus =
+                                            getSosHistoryCoordinateStatus(
+                                                incident,
+                                            );
 
                                         return (
                                             <li key={incident.id}>
                                                 <button
                                                     type="button"
                                                     className={cn(
-                                                        'min-h-11 w-full border-l-4 px-4 py-3 text-left transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none focus-visible:ring-inset',
+                                                        'min-h-11 w-full border-l-4 px-4 py-3 text-left transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none focus-visible:ring-inset aria-pressed:bg-surface-subtle',
                                                         isResolved
                                                             ? 'border-l-success-strong'
                                                             : 'border-l-line-strong',
-                                                        selected &&
-                                                            'bg-surface-subtle',
                                                     )}
                                                     onClick={() =>
                                                         setSelectedHistoryId(
@@ -579,7 +629,7 @@ export function SosResponseQueue({
                                                             ? ` · ${incident.dispatch.reference}`
                                                             : ''}
                                                     </p>
-                                                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-soft">
+                                                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-soft">
                                                         <span className="font-medium text-ink">
                                                             {outcomeSummary}
                                                         </span>
@@ -588,6 +638,25 @@ export function SosResponseQueue({
                                                                 closedAt,
                                                             )}
                                                         </span>
+                                                        {coordinateStatus ===
+                                                        'pinned' ? (
+                                                            <span className="inline-flex items-center gap-1 rounded bg-surface px-1.5 py-0.5 text-[11px] font-medium text-ink-soft ring-1 ring-line">
+                                                                <MapPin
+                                                                    className="h-3 w-3"
+                                                                    aria-hidden="true"
+                                                                />
+                                                                Pinned
+                                                            </span>
+                                                        ) : coordinateStatus ===
+                                                          'pruned' ? (
+                                                            <span className="inline-flex items-center rounded bg-surface-subtle px-1.5 py-0.5 text-[11px] text-ink-soft">
+                                                                GPS pruned (30d)
+                                                            </span>
+                                                        ) : (
+                                                            <span className="inline-flex items-center rounded bg-surface-subtle px-1.5 py-0.5 text-[11px] text-ink-soft">
+                                                                No GPS
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 </button>
                                             </li>
@@ -595,9 +664,69 @@ export function SosResponseQueue({
                                     })}
                                 </ul>
                             </SectionCard>
-                            <SosIncidentDetail
-                                incident={selectedHistoryIncident}
-                            />
+                            <div className="min-w-0 space-y-4">
+                                {historyViewMode === 'map' && (
+                                    <SectionCard className="overflow-hidden">
+                                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+                                            <div>
+                                                <h3 className="font-semibold text-ink">
+                                                    SOS trigger locations
+                                                </h3>
+                                                <p className="mt-0.5 text-xs text-ink-soft">
+                                                    {
+                                                        mappedHistoryIncidents.length
+                                                    }{' '}
+                                                    of {filteredHistory.length}{' '}
+                                                    matching past incidents
+                                                    pinned on map
+                                                </p>
+                                            </div>
+                                            {unmappedHistoryCount > 0 && (
+                                                <p className="text-xs text-ink-soft">
+                                                    {unmappedHistoryCount}{' '}
+                                                    without GPS or pruned after
+                                                    30 days (BR-SOS-008)
+                                                </p>
+                                            )}
+                                        </div>
+                                        <div className="p-3 sm:p-4">
+                                            <MapErrorBoundary
+                                                compact
+                                                fallbackTitle="SOS history map unavailable"
+                                                fallbackMessage="The trigger history map could not be displayed. Closure details and retained coordinates remain accessible below."
+                                            >
+                                                <Suspense
+                                                    fallback={
+                                                        <div
+                                                            className="flex h-[340px] items-center justify-center rounded-xl border border-line bg-surface-subtle text-sm text-ink-soft md:h-[400px]"
+                                                            role="status"
+                                                        >
+                                                            Loading SOS history
+                                                            map…
+                                                        </div>
+                                                    }
+                                                >
+                                                    <SosHistoryMap
+                                                        incidents={
+                                                            filteredHistory
+                                                        }
+                                                        selectedIncidentId={
+                                                            effectiveHistoryId
+                                                        }
+                                                        onSelectIncident={
+                                                            setSelectedHistoryId
+                                                        }
+                                                    />
+                                                </Suspense>
+                                            </MapErrorBoundary>
+                                        </div>
+                                    </SectionCard>
+                                )}
+                                <SosIncidentDetail
+                                    incident={selectedHistoryIncident}
+                                    hideLocationMap={historyViewMode === 'map'}
+                                />
+                            </div>
                         </div>
                     )}
                 </div>

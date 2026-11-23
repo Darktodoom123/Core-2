@@ -26,9 +26,13 @@ import { useSosPlaceName } from './use-sos-place-name';
 
 interface SosIncidentDetailProps {
     incident: SosIncidentViewModel | null;
+    hideLocationMap?: boolean;
 }
 
-export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
+export function SosIncidentDetail({
+    incident,
+    hideLocationMap = false,
+}: SosIncidentDetailProps) {
     const [moreOpen, setMoreOpen] = useState(false);
     const [falseAlarmOpen, setFalseAlarmOpen] = useState(false);
     const moreContainerRef = useRef<HTMLDivElement>(null);
@@ -300,7 +304,10 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                 )}
 
                 <div className="p-4 md:p-5">
-                    <SosLocationSummary incident={incident} />
+                    <SosLocationSummary
+                        incident={incident}
+                        hideMap={hideLocationMap}
+                    />
                 </div>
             </SectionCard>
 

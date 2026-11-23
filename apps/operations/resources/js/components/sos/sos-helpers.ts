@@ -304,3 +304,53 @@ export function describeSosEscalation(
         escalatedCopy: null,
     };
 }
+
+export interface MappedSosHistoryIncident {
+    incident: SosIncidentViewModel;
+    latitude: number;
+    longitude: number;
+}
+
+/**
+ * Closed SOS incidents whose trigger-time GPS coordinates are finite and still
+ * retained (not pruned after 30 days under BR-SOS-008).
+ */
+export function getMappedSosHistoryIncidents(
+    incidents: ReadonlyArray<SosIncidentViewModel>,
+): MappedSosHistoryIncident[] {
+    const mapped: MappedSosHistoryIncident[] = [];
+
+    for (const incident of incidents) {
+        const rawLatitude = incident.location?.latitude;
+        const rawLongitude = incident.location?.longitude;
+
+        if (rawLatitude === null || rawLatitude === undefined) {
+            continue;
+        }
+
+        if (rawLongitude === null || rawLongitude === undefined) {
+            continue;
+        }
+
+        const latitude = Number(rawLatitude);
+        const longitude = Number(rawLongitude);
+
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+            continue;
+        }
+
+        mapped.push({ incident, latitude, longitude });
+    }
+
+    return mapped;
+}
+
+export function getSosHistoryCoordinateStatus(
+    incident: SosIncidentViewModel,
+): 'pinned' | 'pruned' | 'unavailable' {
+    if (getMappedSosHistoryIncidents([incident]).length > 0) {
+        return 'pinned';
+    }
+
+    return incident.location_pruned_at ? 'pruned' : 'unavailable';
+}
