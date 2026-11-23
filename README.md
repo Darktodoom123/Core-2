@@ -85,17 +85,10 @@ Initialize dependencies, application keys, database migrations, and frontend ass
 composer run setup
 ```
 
-*(This command installs dependencies for `apps/operations` and `apps/tracking`, copies default `.env` files if missing, generates the Operations application key, migrates the Operations database, installs workspace npm packages, and builds the frontend bundle.)*
-
-For the Tracking service, generate its application key and migrate its separate database if running locally:
-
-```bash
-php apps/tracking/artisan key:generate
-php apps/tracking/artisan migrate
-```
+*(This command installs dependencies for `apps/operations` and `apps/tracking`, copies default `.env` files if missing, generates `APP_KEY` for each service only when empty, migrates both databases (`core2` for Operations and `core2_ms_tracking` for Tracking by default), installs workspace npm packages, and builds the frontend bundle. It does **not** seed data.)*
 
 ### 4. Seed Database with Default Data
-Seed default roles, permissions, and initial admin and operational accounts:
+Database seeding is intentionally separate and must be run manually when needed to seed default roles, permissions, and initial admin and operational accounts:
 
 ```bash
 php apps/operations/artisan db:seed

@@ -8,8 +8,8 @@ The approved architecture is **Plan A: The Pragmatic 2-Service Model**, comprisi
 
 | Service / Component | Authoritative Data & Domain Responsibilities |
 | --- | --- |
-| **Core Operations Service**<br>(`apps/operations`) | **Stack:** Laravel 13 + Inertia 3 + PostgreSQL (`core2_ms_operations`).<br>**Authoritative Domain:** Users, authentication (Sanctum tokens, sessions, CSRF), roles & permissions (Spatie), dispatch planning & approvals, crane and heavy equipment management, fleet assets, crew/driver assignments, Hours of Service (HoS) & statutory DOLE 10h fatigue rules, DVIR walkaround inspections & immediate critical defect safety lockouts, fuel requests & logs, rental agreements & reservations, safety & SOS incidents, business attachments, field job reports and meter updates, operational audit, Web & Mobile Backend-For-Frontend (BFF), and Reverb real-time workspace updates.<br>**Internal Queue Workers:** Dedicated worker pools for direct OpenAI recommendations (`ai` queue) and compliance reporting (`reports` queue). |
-| **Tracking & Telemetry Microservice**<br>(`apps/tracking`) | **Stack:** Dedicated high-throughput service + isolated storage (Redis / partitioned PostgreSQL / TimescaleDB) (`core2_ms_tracking`).<br>**Authoritative Domain:** High-frequency mobile GPS sample ingestion, live position caching for dispatch maps, historical coordinate tracking, automated 30-day coordinate privacy pruning, ingestion command receipts, and local telemetry audit.<br>**Isolation Purpose:** Isolates heavy mobile GPS write traffic from the primary dispatch database. |
+| **Core Operations Service**<br>(`apps/operations`) | **Stack:** Laravel 13 + Inertia 3 + PostgreSQL (`core2`; `core2_production` on HostForge production).<br>**Authoritative Domain:** Users, authentication (Sanctum tokens, sessions, CSRF), roles & permissions (Spatie), dispatch planning & approvals, crane and heavy equipment management, fleet assets, crew/driver assignments, Hours of Service (HoS) & statutory DOLE 10h fatigue rules, DVIR walkaround inspections & immediate critical defect safety lockouts, fuel requests & logs, rental agreements & reservations, safety & SOS incidents, business attachments, field job reports and meter updates, operational audit, Web & Mobile Backend-For-Frontend (BFF), and Reverb real-time workspace updates.<br>**Internal Queue Workers:** Dedicated worker pools for direct OpenAI recommendations (`ai` queue) and compliance reporting (`reports` queue). |
+| **Tracking & Telemetry Microservice**<br>(`apps/tracking`) | **Stack:** Dedicated high-throughput service + isolated storage (Redis / partitioned PostgreSQL / TimescaleDB) (`core2_ms_tracking`; `core2_tracking_production` on HostForge production).<br>**Authoritative Domain:** High-frequency mobile GPS sample ingestion, live position caching for dispatch maps, historical coordinate tracking, automated 30-day coordinate privacy pruning, ingestion command receipts, and local telemetry audit.<br>**Isolation Purpose:** Isolates heavy mobile GPS write traffic from the primary dispatch database. |
 
 ### Client Applications Topology
 
@@ -45,11 +45,11 @@ Core-2/
 
 ### Database Isolation & Schemas
 
-- **Operations Database (`core2_ms_operations`)**: Dedicated PostgreSQL 16+ database housing all operational schemas (auth, dispatch, fleet, equipment, HoS, DVIR, fuel, safety, reports, gpt metadata, queue jobs).
-- **Tracking Database (`core2_ms_tracking`)**: Dedicated database with isolated storage:
+- **Operations Database (`core2`)**: Dedicated PostgreSQL 16+ database housing all operational schemas (auth, dispatch, fleet, equipment, HoS, DVIR, fuel, safety, reports, gpt metadata, queue jobs). HostForge production uses `core2_production`.
+- **Tracking Database (`core2_ms_tracking`)**: Dedicated database with isolated storage (HostForge production uses `core2_tracking_production`):
   - Redis 7 for high-speed latest-location lookups and geospatial caching.
   - Partitioned PostgreSQL (or TimescaleDB) for append-only `location_samples` with monthly partitions to support high-throughput ingestion and instant 30-day data drops.
-- **Test Databases**: Suffix with `_test` (`core2_ms_operations_test`, `core2_ms_tracking_test`).
+- **Test Databases**: Unit/feature PHPUnit suites use SQLite `:memory:` by default; PostgreSQL CI and Docker concurrency suites use dedicated test databases (`core2_concurrency_test`, `core2_migration_test`, `core2_rental_sales_test`, `core2_ci`, `core2_tracking_ci`).
 - **Isolation Invariants**:
   - Services access only their own database credentials. No shared database users, cross-database foreign keys, or cross-database SQL joins.
   - Operational entity references (`user_id`, `dispatch_job_id`, `operational_asset_id`) in Tracking travel as unconstrained scalar integers with local b-tree indexes.

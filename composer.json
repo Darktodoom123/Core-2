@@ -11,8 +11,10 @@
             "@composer --working-dir=apps/tracking install",
             "@php -r \"file_exists('apps/operations/.env') || copy('apps/operations/.env.example', 'apps/operations/.env');\"",
             "@php -r \"file_exists('apps/tracking/.env') || copy('apps/tracking/.env.example', 'apps/tracking/.env');\"",
-            "@php apps/operations/artisan key:generate",
+            "@php -r \"preg_match('/^APP_KEY=(?!\\x22{2}|\\x27{2})[^\\r\\n\\s#]+/m', (string) @file_get_contents('apps/operations/.env')) || passthru(escapeshellarg(PHP_BINARY).' apps/operations/artisan key:generate');\"",
+            "@php -r \"preg_match('/^APP_KEY=(?!\\x22{2}|\\x27{2})[^\\r\\n\\s#]+/m', (string) @file_get_contents('apps/tracking/.env')) || passthru(escapeshellarg(PHP_BINARY).' apps/tracking/artisan key:generate');\"",
             "@php apps/operations/artisan migrate --force",
+            "@php apps/tracking/artisan migrate --force",
             "npm install",
             "npm run build"
         ],

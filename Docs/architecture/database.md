@@ -2,7 +2,8 @@
 
 **Last updated:** 2026-10-16  
 **Source of truth:** Laravel migrations and Eloquent models  
-**Production target:** HostForge managed PostgreSQL 16 (`core2_production` for Operations and `core2_tracking_production` for Tracking), accessed only by persistent Laravel web and worker services. Supabase is no longer used.
+**Local / Docker default:** `core2` (Operations) and `core2_ms_tracking` (Tracking)  
+**Production target (HostForge):** Managed PostgreSQL 16 (`core2_production` for Operations and `core2_tracking_production` for Tracking), accessed only by persistent Laravel web and worker services. Supabase is no longer used.
 
 ## Security boundary
 
