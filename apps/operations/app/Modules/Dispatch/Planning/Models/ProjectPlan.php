@@ -2,6 +2,7 @@
 
 namespace App\Modules\Dispatch\Planning\Models;
 
+use App\Modules\Dispatch\Planning\Enums\ProjectPlanStatus;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -44,7 +45,16 @@ class ProjectPlan extends Model
 
     protected function casts(): array
     {
-        return ['version' => 'integer', 'approved_version' => 'integer', 'approved_at' => 'datetime'];
+        return [
+            'version' => 'integer',
+            'approved_version' => 'integer',
+            'approved_at' => 'datetime',
+        ];
+    }
+
+    public function statusEnum(): ProjectPlanStatus
+    {
+        return ProjectPlanStatus::from((string) $this->status);
     }
 
     /** @return HasMany<ProjectPhase, $this> */

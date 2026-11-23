@@ -71,7 +71,7 @@ final class ProjectShiftReadiness
         if ($job->trashed()) {
             $blockers[] = 'Restore the archived project shift before dispatch.';
         }
-        if ($plan->status !== 'approved' || $plan->approved_version === null) {
+        if (! $plan->statusEnum()->isApproved() || $plan->approved_version === null) {
             $blockers[] = 'Confirm the project baseline.';
         }
         if ($shift->confirmed_plan_version === null || $shift->confirmed_plan_version !== $plan->approved_version) {

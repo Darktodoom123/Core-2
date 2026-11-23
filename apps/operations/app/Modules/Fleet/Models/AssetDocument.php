@@ -3,6 +3,7 @@
 namespace App\Modules\Fleet\Models;
 
 use App\Modules\Fleet\Enums\AssetDocumentCategory;
+use App\Modules\Fleet\Enums\AssetDocumentStatus;
 use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
@@ -26,7 +27,7 @@ use Illuminate\Support\Carbon;
  * @property string $issuing_authority
  * @property Carbon|null $issued_at
  * @property Carbon|null $expires_at
- * @property string $status
+ * @property AssetDocumentStatus $status
  * @property string|null $notes
  * @property int|null $created_by
  * @property int|null $updated_by
@@ -62,6 +63,7 @@ class AssetDocument extends Model
         return [
             'issued_at' => 'date',
             'expires_at' => 'date',
+            'status' => AssetDocumentStatus::class,
         ];
     }
 
@@ -123,11 +125,11 @@ class AssetDocument extends Model
 
     public function validityStatus(?CarbonInterface $now = null): string
     {
-        if ($this->status === 'revoked') {
+        if ($this->status === AssetDocumentStatus::Revoked) {
             return 'revoked';
         }
 
-        if ($this->status === 'superseded') {
+        if ($this->status === AssetDocumentStatus::Superseded) {
             return 'superseded';
         }
 

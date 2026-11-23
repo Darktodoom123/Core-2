@@ -4,6 +4,7 @@ namespace App\Platform\Notifications\Models;
 
 use App\Platform\Identity\Models\User;
 use App\Platform\Identity\Models\UserDeviceToken;
+use App\Platform\Notifications\Enums\PushDeliveryStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -74,6 +75,11 @@ class PushDelivery extends Model
         ];
     }
 
+    public function statusEnum(): ?PushDeliveryStatus
+    {
+        return PushDeliveryStatus::tryFrom((string) $this->status);
+    }
+
     /**
      * @return BelongsTo<User, $this>
      */
@@ -106,8 +112,13 @@ class PushDelivery extends Model
 
     public function markAccepted(string $ticketId): void
     {
+        $current = $this->statusEnum();
+        if ($current !== null && ! $current->canTransitionTo(PushDeliveryStatus::Accepted)) {
+            return;
+        }
+
         $this->update([
-            'status' => self::STATUS_ACCEPTED,
+            'status' => PushDeliveryStatus::Accepted->value,
             'ticket_id' => $ticketId,
             'sent_at' => now(),
         ]);
@@ -115,16 +126,26 @@ class PushDelivery extends Model
 
     public function markDelivered(): void
     {
+        $current = $this->statusEnum();
+        if ($current !== null && ! $current->canTransitionTo(PushDeliveryStatus::Delivered)) {
+            return;
+        }
+
         $this->update([
-            'status' => self::STATUS_DELIVERED,
+            'status' => PushDeliveryStatus::Delivered->value,
             'delivered_at' => now(),
         ]);
     }
 
     public function markFailed(?string $errorCode, ?string $errorMessage): void
     {
+        $current = $this->statusEnum();
+        if ($current !== null && ! $current->canTransitionTo(PushDeliveryStatus::Failed)) {
+            return;
+        }
+
         $this->update([
-            'status' => self::STATUS_FAILED,
+            'status' => PushDeliveryStatus::Failed->value,
             'error_code' => $errorCode,
             'error_message' => $errorMessage,
         ]);
@@ -132,8 +153,13 @@ class PushDelivery extends Model
 
     public function markOpened(): void
     {
+        $current = $this->statusEnum();
+        if ($current !== null && ! $current->canTransitionTo(PushDeliveryStatus::Opened)) {
+            return;
+        }
+
         $this->update([
-            'status' => self::STATUS_OPENED,
+            'status' => PushDeliveryStatus::Opened->value,
             'opened_at' => now(),
         ]);
     }

@@ -3,6 +3,7 @@
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Fleet\Enums\AssetDocumentStatus;
 use App\Modules\Fleet\Models\AssetDocument;
 use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Identity\Enums\RoleName;
@@ -387,7 +388,7 @@ it('rolls back a renewal when superseding the earlier permit fails', function ()
         ->assertServerError();
 
     expect(AssetDocument::query()->where('operational_asset_id', $asset->id)->count())->toBe(1);
-    expect($permit->fresh()->status)->toBe('active');
+    expect($permit->fresh()->status)->toBe(AssetDocumentStatus::Active);
     $this->assertDatabaseMissing('audit_events', ['action' => 'asset.document_added']);
 });
 

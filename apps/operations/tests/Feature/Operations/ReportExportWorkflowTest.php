@@ -229,7 +229,11 @@ it('allows authorized manager to request report export and queues generation job
             'export_type' => 'job_reports',
             'format' => 'csv',
         ])
-        ->assertRedirect();
+        ->assertRedirect()
+        ->assertSessionHas('flash', [
+            'tone' => 'success',
+            'message' => 'Export task requested. Your file is generating in the background.',
+        ]);
 
     $export = ReportExport::query()->first();
     expect($export)->not()->toBeNull()
@@ -1100,3 +1104,27 @@ it('successfully generates storage files for system audit exports across all par
     'CSV with full date range' => ['csv', '2026-08-10', '2026-08-20'],
     'PDF with full date range' => ['pdf', '2026-08-10', '2026-08-20'],
 ]);
+
+it('flashes canonical error tone when downloading a missing export file', function (): void {
+    $manager = createExportUser(RoleName::OperationsManager);
+
+    $export = ReportExport::query()->create([
+        'user_id' => $manager->id,
+        'export_type' => ReportExportType::JobReports,
+        'format' => 'csv',
+        'status' => ReportExportStatus::Completed,
+        'file_path' => 'exports/missing-file.csv',
+        'expires_at' => now()->addDay(),
+        'download_expires_at' => now()->addDay(),
+        'purge_at' => now()->addDays(7),
+    ]);
+
+    $this->actingAs($manager)
+        ->from('/operations?section=reports')
+        ->get(URL::temporarySignedRoute('operations.exports.download', now()->addHour(), ['export' => $export->id], absolute: false))
+        ->assertRedirect('/operations?section=reports')
+        ->assertSessionHas('flash', [
+            'tone' => 'error',
+            'message' => 'The requested export file is no longer available or has expired.',
+        ]);
+});

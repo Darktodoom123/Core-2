@@ -214,69 +214,72 @@ final class FieldDispatchJobController extends Controller
                 );
 
                 try {
-                    if ($statusStr === 'accepted') {
-                        $offer = $attempt->offers()->where('user_id', $request->user()->id)->first();
-                        if ($offer !== null && $offer->status !== DispatchAssignmentOfferStatus::Accepted) {
-                            $commands->acceptOffer($request->user(), $offer, $mutation);
-                        }
+                    DB::transaction(function () use ($statusStr, $attempt, $request, $commands, $mutation, $dispatchJob): void {
+                        if ($statusStr === 'accepted') {
+                            $offer = $attempt->offers()->where('user_id', $request->user()->id)->first();
+                            if ($offer !== null && $offer->status !== DispatchAssignmentOfferStatus::Accepted) {
+                                $commands->acceptOffer($request->user(), $offer, $mutation);
+                            }
 
-                        $legacyAssignment = $dispatchJob->personnelAssignments()
-                            ->where('user_id', $request->user()->id)
-                            ->open()
-                            ->first();
+                            $legacyAssignment = $dispatchJob->personnelAssignments()
+                                ->where('user_id', $request->user()->id)
+                                ->open()
+                                ->first();
 
-                        if ($legacyAssignment !== null) {
-                            $legacyAssignment->update([
-                                'response_status' => AssignmentResponse::Accepted,
-                                'responded_at' => now(),
+                            if ($legacyAssignment !== null) {
+                                $legacyAssignment->update([
+                                    'response_status' => AssignmentResponse::Accepted,
+                                    'responded_at' => now(),
+                                ]);
+                            }
+                        } elseif ($statusStr === 'cancelled') {
+                            $commands->cancel($request->user(), $attempt, $mutation);
+                            $dispatchJob->transitionTo(DispatchStatus::Cancelled, [
+                                'version' => $attempt->fresh()->version,
+                            ]);
+                        } elseif (in_array($statusStr, ['en_route', 'arrived', 'working', 'completed'], true)) {
+                            $attemptStatus = match ($statusStr) {
+                                'en_route' => DispatchAttemptStatus::EnRoute,
+                                'arrived' => DispatchAttemptStatus::Arrived,
+                                'working' => DispatchAttemptStatus::Working,
+                                'completed' => DispatchAttemptStatus::Completed,
+                            };
+
+                            $commands->progress($request->user(), $attempt, $attemptStatus, $mutation);
+                            $dispatchJob->transitionTo(DispatchStatus::from($statusStr), [
+                                'version' => $attempt->fresh()->version,
                             ]);
                         }
-                    } elseif ($statusStr === 'cancelled') {
-                        $commands->cancel($request->user(), $attempt, $mutation);
-                        $dispatchJob->update([
-                            'status' => DispatchStatus::Cancelled,
-                            'version' => $attempt->fresh()->version,
-                        ]);
-                    } elseif (in_array($statusStr, ['en_route', 'arrived', 'working', 'completed'], true)) {
-                        $attemptStatus = match ($statusStr) {
-                            'en_route' => DispatchAttemptStatus::EnRoute,
-                            'arrived' => DispatchAttemptStatus::Arrived,
-                            'working' => DispatchAttemptStatus::Working,
-                            'completed' => DispatchAttemptStatus::Completed,
-                        };
-
-                        $commands->progress($request->user(), $attempt, $attemptStatus, $mutation);
-                        $dispatchJob->update([
-                            'status' => DispatchStatus::from($statusStr),
-                            'version' => $attempt->fresh()->version,
-                        ]);
-                    }
+                    });
                 } catch (DispatchV2CommandException $e) {
                     $this->handleV2CommandException($e, $dispatchJob, $attempt, $request, $expectedVersion);
                 }
             } else {
                 try {
-                    $updatedJob = $action->handle(
-                        $request->user(),
-                        $dispatchJob,
-                        DispatchStatus::from($statusStr),
-                        $expectedVersion,
-                    );
-                    $dispatchJob = $updatedJob;
-                    if ($attempt !== null) {
-                        $attempt->update([
-                            'status' => match ($statusStr) {
-                                'dispatched' => DispatchAttemptStatus::Dispatched,
-                                'en_route' => DispatchAttemptStatus::EnRoute,
-                                'arrived' => DispatchAttemptStatus::Arrived,
-                                'working' => DispatchAttemptStatus::Working,
-                                'completed' => DispatchAttemptStatus::Completed,
-                                'cancelled' => DispatchAttemptStatus::Cancelled,
-                                default => $attempt->status,
-                            },
-                            'version' => $updatedJob->version,
-                        ]);
-                    }
+                    $dispatchJob = DB::transaction(function () use ($action, $request, $dispatchJob, $statusStr, $expectedVersion, $attempt): DispatchJob {
+                        $updatedJob = $action->handle(
+                            $request->user(),
+                            $dispatchJob,
+                            DispatchStatus::from($statusStr),
+                            $expectedVersion,
+                        );
+                        if ($attempt !== null) {
+                            $attempt->update([
+                                'status' => match ($statusStr) {
+                                    'dispatched' => DispatchAttemptStatus::Dispatched,
+                                    'en_route' => DispatchAttemptStatus::EnRoute,
+                                    'arrived' => DispatchAttemptStatus::Arrived,
+                                    'working' => DispatchAttemptStatus::Working,
+                                    'completed' => DispatchAttemptStatus::Completed,
+                                    'cancelled' => DispatchAttemptStatus::Cancelled,
+                                    default => $attempt->status,
+                                },
+                                'version' => $updatedJob->version,
+                            ]);
+                        }
+
+                        return $updatedJob;
+                    });
                 } catch (ValidationException $e) {
                     if (isset($e->errors()['version'])) {
                         $freshJob = DispatchJob::query()->find($dispatchJob->id);

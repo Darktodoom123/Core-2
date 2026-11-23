@@ -13,7 +13,10 @@ use Illuminate\Validation\ValidationException;
 /** Requester cancels their own request before the office decides it. */
 final class WithdrawFuelRequest
 {
-    public function __construct(private RecordAuditEvent $audit) {}
+    public function __construct(
+        private RecordAuditEvent $audit,
+        private ?FuelNotifier $notifier = null,
+    ) {}
 
     public function handle(User $actor, FuelRequest $fuel, ?string $reason = null): FuelRequest
     {
@@ -29,7 +32,7 @@ final class WithdrawFuelRequest
                 return $locked;
             }
 
-            if (! $locked->status->isAwaitingDecision()) {
+            if (! $locked->status->canTransitionTo(FuelRequestStatus::Withdrawn)) {
                 throw ValidationException::withMessages(['status' => "This request is already {$locked->status->label()} and can no longer be withdrawn."]);
             }
 
@@ -40,6 +43,7 @@ final class WithdrawFuelRequest
                 'withdrawal_reason' => $reason !== null && trim($reason) !== '' ? trim($reason) : null,
             ]);
             $this->audit->handle($actor, $locked, 'fuel.withdrawn', $before, ['status' => FuelRequestStatus::Withdrawn->value], $locked->withdrawal_reason);
+            ($this->notifier ?? app(FuelNotifier::class))->statusChanged($locked);
 
             return $locked->refresh();
         });

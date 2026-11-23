@@ -73,7 +73,7 @@ class CertifyAndCompleteShiftAction
             /** @var OperatorShift|null $shift */
             $shift = OperatorShift::query()
                 ->where('user_id', $user->id)
-                ->whereIn('status', [ShiftStatus::ACTIVE, ShiftStatus::ON_BREAK])
+                ->whereIn('status', ShiftStatus::openValues())
                 ->latest('started_at')
                 ->lockForUpdate()
                 ->first();
@@ -88,6 +88,10 @@ class CertifyAndCompleteShiftAction
                 // Nothing to end: the operator is already off duty.
                 if ($lastShift === null) {
                     return null;
+                }
+
+                if ($lastShift->is_certified) {
+                    return $lastShift->load(['dutyLogs', 'activeDutyLog']);
                 }
 
                 if ($lastShift->ended_at !== null && $eventAt->lt($lastShift->ended_at)) {

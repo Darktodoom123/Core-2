@@ -3,6 +3,7 @@
 namespace App\Platform\Identity\Models;
 
 use App\Platform\Attachments\Models\Attachment;
+use App\Platform\Identity\Enums\PersonnelCredentialStatus;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -48,7 +49,16 @@ class PersonnelCredential extends Model
 
     protected function casts(): array
     {
-        return ['issued_at' => 'date', 'expires_at' => 'date', 'verified_at' => 'datetime'];
+        return [
+            'issued_at' => 'date',
+            'expires_at' => 'date',
+            'verified_at' => 'datetime',
+        ];
+    }
+
+    public function statusEnum(): ?PersonnelCredentialStatus
+    {
+        return PersonnelCredentialStatus::tryFrom((string) $this->status);
     }
 
     /** @return BelongsTo<User, $this> */
@@ -103,11 +113,11 @@ class PersonnelCredential extends Model
 
     public function validityStatus(?CarbonInterface $now = null): string
     {
-        if ($this->status === 'revoked') {
+        if ($this->statusEnum() === PersonnelCredentialStatus::Revoked) {
             return 'revoked';
         }
 
-        if ($this->status === 'superseded') {
+        if ($this->statusEnum() === PersonnelCredentialStatus::Superseded) {
             return 'superseded';
         }
 

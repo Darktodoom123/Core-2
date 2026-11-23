@@ -12,6 +12,8 @@ use App\Modules\HoursOfService\Support\AssertShiftAssignment;
 use App\Modules\HoursOfService\Support\DoleOperatingLimit;
 use App\Modules\HoursOfService\Support\DutyEventTime;
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
+use App\Shared\Assets\Services\UnitLinkReleaser;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +24,7 @@ class RecordDutyStatusTransitionAction
     public function __construct(
         private readonly StartOperatorShiftAction $startShiftAction,
         private readonly DutyLocationSnapshotService $locationSnapshotService,
+        private readonly ?UnitLinkReleaser $unitLinks = null,
     ) {}
 
     public function execute(
@@ -75,7 +78,7 @@ class RecordDutyStatusTransitionAction
             /** @var OperatorShift|null $shift */
             $shift = OperatorShift::query()
                 ->where('user_id', $user->id)
-                ->whereIn('status', [ShiftStatus::ACTIVE, ShiftStatus::ON_BREAK])
+                ->whereIn('status', ShiftStatus::openValues())
                 ->latest('started_at')
                 ->lockForUpdate()
                 ->first();
@@ -196,11 +199,14 @@ class RecordDutyStatusTransitionAction
                     'status' => ShiftStatus::COMPLETED,
                     'ended_at' => $eventAt,
                 ]);
+
+                ($this->unitLinks ?? app(UnitLinkReleaser::class))
+                    ->forUser($user->id, UnitLinkReleaseReason::ShiftEnded);
             } else {
-                // Update shift status (e.g. on_break vs active)
-                $shiftStatus = $nextStatus === DutyStatus::ON_BREAK
-                    ? ShiftStatus::ON_BREAK
-                    : ShiftStatus::ACTIVE;
+                // Lock out the shift once the 10-hour DOLE cap has been reached; otherwise derive from duty status.
+                $shiftStatus = ($shift->status === ShiftStatus::LOCKED_OUT || DoleOperatingLimit::isReached($shift, null, $eventAt))
+                    ? ShiftStatus::LOCKED_OUT
+                    : ShiftStatus::fromDutyStatus($nextStatus);
 
                 $shift->update([
                     'status' => $shiftStatus,

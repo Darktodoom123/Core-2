@@ -96,11 +96,7 @@ final class AssetDvirHistoryController extends Controller
     private function serialize(DvirInspection $dvir): array
     {
         $criticalCount = (int) $dvir->critical_defects_count;
-        $status = match (true) {
-            $criticalCount > 0 => 'critical_defect',
-            (bool) $dvir->has_defects => 'defect_flagged',
-            default => 'passed',
-        };
+        $status = $dvir->outcome()->value;
 
         return [
             'id' => (int) $dvir->id,

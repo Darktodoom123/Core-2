@@ -66,12 +66,17 @@ final class ReturnRental
             foreach ($items as $item) {
                 $asset = $assets->get($item->operational_asset_id);
                 if ($asset instanceof OperationalAsset && $asset->status === AssetStatus::Assigned) {
-                    $this->statusGuard->tryTransition($asset, AssetStatus::Available, new AssetUsageRequest(
+                    $transitioned = $this->statusGuard->tryTransition($asset, AssetStatus::Available, new AssetUsageRequest(
                         assetId: (int) $asset->id,
                         usageType: AssetUsageType::RentalReturn,
                         targetStatus: AssetStatus::Available,
                         source: new AssetUsageSource('rental_reservation', (int) $locked->id),
                     ));
+                    if (! $transitioned) {
+                        throw ValidationException::withMessages([
+                            'status' => "Equipment unit {$asset->code} could not be returned to available status.",
+                        ]);
+                    }
                 }
             }
             $locked->update(['status' => RentalReservationStatus::Returned]);

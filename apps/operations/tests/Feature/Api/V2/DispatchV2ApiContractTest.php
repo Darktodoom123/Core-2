@@ -322,6 +322,8 @@ it('allows the designated lead to progress execution lifecycle through v2 progre
     $fixture = createV2Fixture();
     $commands = app(DispatchV2Commands::class);
     $commands->dispatch($fixture['dispatcher'], $fixture['attempt'], DispatchV2Mutation::forVersion(1));
+    // The dispatch endpoint moves the job with the attempt; mirror it here.
+    $fixture['job']->transitionTo(DispatchStatus::Dispatched);
     $fixture['attempt']->refresh();
 
     $token = $fixture['leadWorker']->createToken('v2-token')->plainTextToken;
@@ -339,6 +341,26 @@ it('allows the designated lead to progress execution lifecycle through v2 progre
         ->assertJsonPath('data.status', 'en_route');
 
     expect($fixture['attempt']->fresh()->status)->toBe(DispatchAttemptStatus::EnRoute);
+});
+
+it('refuses v2 progress and rolls back the attempt when the job status is out of step', function (): void {
+    $fixture = createV2Fixture();
+    app(DispatchV2Commands::class)->dispatch($fixture['dispatcher'], $fixture['attempt'], DispatchV2Mutation::forVersion(1));
+    $fixture['attempt']->refresh();
+    // The job was never activated, so it is still Draft while the attempt is Dispatched.
+
+    $token = $fixture['leadWorker']->createToken('v2-token')->plainTextToken;
+
+    $this->withToken($token)
+        ->postJson("/api/v2/dispatch-jobs/{$fixture['job']->id}/progress", [
+            'status' => 'en_route',
+            'version' => $fixture['attempt']->version,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('status');
+
+    expect($fixture['attempt']->fresh()->status)->toBe(DispatchAttemptStatus::Dispatched)
+        ->and($fixture['job']->fresh()->status)->toBe(DispatchStatus::Draft);
 });
 
 it('forbids non-lead worker from progressing execution lifecycle in v2', function (): void {
@@ -382,6 +404,8 @@ it('reopens a cancelled attempt into a new monotonic attempt via v2 reopen endpo
     $fixture = createV2Fixture();
     $commands = app(DispatchV2Commands::class);
     $commands->cancel($fixture['dispatcher'], $fixture['attempt'], DispatchV2Mutation::forVersion(1, reason: 'Test cancel'));
+    // The cancel endpoint moves the job with the attempt; mirror it here.
+    $fixture['job']->transitionTo(DispatchStatus::Cancelled);
     $fixture['attempt']->refresh();
 
     $token = $fixture['manager']->createToken('v2-token')->plainTextToken;
@@ -448,6 +472,19 @@ it('handles assignment offer acceptance, rejection, and withdrawal via v2 offer 
         ->assertJsonPath('data.offer.status', 'rejected');
 
     expect($fixture['secondOffer']->fresh()->status)->toBe(DispatchAssignmentOfferStatus::Rejected);
+});
+
+it('refuses to accept an assignment offer that was only proposed and never sent', function (): void {
+    $fixture = createV2Fixture(approved: true, acceptedOffers: false);
+    $fixture['leadOffer']->update(['status' => DispatchAssignmentOfferStatus::Proposed, 'offered_at' => null]);
+    $workerToken = $fixture['leadWorker']->createToken('v2-token')->plainTextToken;
+
+    $this->withToken($workerToken)->postJson(
+        "/api/v2/dispatch-jobs/{$fixture['job']->id}/offers/{$fixture['leadOffer']->id}/accept",
+        ['version' => $fixture['attempt']->version]
+    )->assertStatus(409);
+
+    expect($fixture['leadOffer']->fresh()->status)->toBe(DispatchAssignmentOfferStatus::Proposed);
 });
 
 it('designates and replaces lead driver via v2 lead endpoint', function (): void {

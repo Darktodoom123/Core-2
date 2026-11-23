@@ -50,6 +50,33 @@ it('redirects an active verified user on an unrecognized browser to verification
     $this->assertGuest();
 });
 
+it('turns two-step sign-in on by default once an email address is verified', function (): void {
+    $user = User::factory()->unverified()->create();
+    expect($user->fresh()->email_otp_enabled)->toBeFalse();
+
+    $user->markEmailAsVerified();
+
+    expect($user->fresh()->email_otp_enabled)->toBeTrue();
+});
+
+it('signs a user in with the password alone when they turned two-step sign-in off', function (): void {
+    $user = User::factory()->create(['username' => 'ops.manager', 'email_otp_enabled' => false]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
+
+    $this->post('/login', ['username' => 'ops.manager', 'password' => 'password'])
+        ->assertRedirect('/');
+    $this->assertAuthenticatedAs($user);
+});
+
+it('still asks System Administrators for a code even when the switch is off', function (): void {
+    $user = User::factory()->create(['username' => 'sys.admin', 'email_otp_enabled' => false]);
+    $user->syncRoles([RoleName::SystemAdministrator->value]);
+
+    $this->post('/login', ['username' => 'sys.admin', 'password' => 'password'])
+        ->assertRedirect(route('login.challenge'));
+    $this->assertGuest();
+});
+
 it('does not lock out unverified users, allowing login to complete email verification', function () {
     $user = User::factory()->unverified()->create(['email' => 'unverified@example.com', 'username' => 'unverified.admin']);
 

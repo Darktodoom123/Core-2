@@ -4,7 +4,11 @@ namespace App\Modules\Assignment\Actions;
 
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
+use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
+use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\UnitLinkReleaseReason;
@@ -47,36 +51,51 @@ final class ClaimEquipmentHandover
     /** @return array<string, mixed> */
     public function byJob(User $actor, DispatchJob $job, ?string $token, ?string $pin): array
     {
-        if ($token !== null) {
-            $handover = Cache::get("handover:token:{$token}");
+        return Cache::lock("handover:lock:job:{$job->id}", 10)->block(5, function () use ($actor, $job, $token, $pin): array {
+            if ($token !== null) {
+                $handover = Cache::get("handover:token:{$token}");
 
-            abort_if(
-                ! is_array($handover) || (int) $handover['dispatch_job_id'] !== $job->id,
-                422,
-                'Handover session expired or invalid for this equipment.',
-            );
+                abort_if(
+                    ! is_array($handover) || (int) $handover['dispatch_job_id'] !== $job->id,
+                    422,
+                    'Handover session expired or invalid for this equipment.',
+                );
 
-            return $this->transfer($actor, $handover);
-        }
+                return $this->transfer($actor, $handover);
+            }
 
-        $handover = Cache::get("handover:job:{$job->id}");
-        abort_unless(is_array($handover), 422, 'Handover session expired or invalid for this equipment.');
+            $handover = Cache::get("handover:job:{$job->id}");
+            abort_unless(is_array($handover), 422, 'Handover session expired or invalid for this equipment.');
 
-        return $this->checkPinThenTransfer($actor, $handover, (string) $pin);
+            return $this->checkPinThenTransfer($actor, $handover, (string) $pin);
+        });
     }
 
     /** @return array<string, mixed> */
     public function byUnit(User $actor, string $assetCode, string $pin): array
     {
-        $handover = Cache::get(self::assetKey($assetCode));
+        $assetKey = self::assetKey($assetCode);
+        $initial = Cache::get($assetKey);
 
         abort_unless(
-            is_array($handover),
+            is_array($initial),
             422,
             'No handover is waiting for this unit. Ask the outgoing operator to start one.',
         );
 
-        return $this->checkPinThenTransfer($actor, $handover, $pin);
+        $jobId = (int) $initial['dispatch_job_id'];
+
+        return Cache::lock("handover:lock:job:{$jobId}", 10)->block(5, function () use ($actor, $assetKey, $pin): array {
+            $handover = Cache::get($assetKey);
+
+            abort_unless(
+                is_array($handover),
+                422,
+                'No handover is waiting for this unit. Ask the outgoing operator to start one.',
+            );
+
+            return $this->checkPinThenTransfer($actor, $handover, $pin);
+        });
     }
 
     /**
@@ -136,15 +155,19 @@ final class ClaimEquipmentHandover
                 'notes' => 'Transferred equipment to relief operator ID '.$actor->id,
             ]);
 
+            $assignmentType = $outgoingAssignment->assignment_type ?? 'driver';
+
             DispatchPersonnelAssignment::query()->create([
                 'dispatch_job_id' => $job->id,
                 'user_id' => $actor->id,
-                'assignment_type' => $outgoingAssignment->assignment_type ?? 'driver',
+                'assignment_type' => $assignmentType,
                 'assigned_by' => $actor->id,
                 'response_status' => AssignmentResponse::Accepted,
                 'responded_at' => now(),
                 'created_at' => now(),
             ]);
+
+            $this->syncV2Offer($actor, $job, (int) $handover['outgoing_user_id'], $assignmentType);
 
             $job->increment('version');
 
@@ -195,6 +218,56 @@ final class ClaimEquipmentHandover
             'dispatch_job_id' => $job->id,
             'linked_at' => now(),
         ]);
+    }
+
+    private function syncV2Offer(User $actor, DispatchJob $job, int $outgoingUserId, string $assignmentType): void
+    {
+        /** @var DispatchExecutionAttempt|null $attempt */
+        $attempt = $job->currentAttempt()->lockForUpdate()->first();
+        if (! $attempt instanceof DispatchExecutionAttempt) {
+            return;
+        }
+
+        /** @var DispatchPlanVersion|null $plan */
+        $plan = $attempt->planVersions()->latest('version')->latest('id')->lockForUpdate()->first();
+        if (! $plan instanceof DispatchPlanVersion) {
+            return;
+        }
+
+        $now = now();
+        $outgoingOffers = $attempt->offers()
+            ->where('plan_version_id', $plan->id)
+            ->where('user_id', $outgoingUserId)
+            ->whereIn('status', DispatchAssignmentOfferStatus::openValues())
+            ->lockForUpdate()
+            ->get();
+        foreach ($outgoingOffers as $outgoing) {
+            $outgoing->release($actor->id, 'Transferred equipment to relief operator.', $now);
+        }
+
+        $relief = DispatchAssignmentOffer::query()->create([
+            'attempt_id' => $attempt->id,
+            'plan_version_id' => $plan->id,
+            'workspace_key' => $attempt->workspace_key,
+            'user_id' => $actor->id,
+            'assignment_type' => $assignmentType,
+            'is_mandatory' => true,
+            'status' => DispatchAssignmentOfferStatus::Accepted,
+            'offered_at' => $now,
+            'responded_at' => $now,
+            'accepted_at' => $now,
+            'created_by' => $actor->id,
+        ]);
+
+        // The relief operator takes over as lead when the outgoing operator held it.
+        if ($outgoingOffers->contains('id', $attempt->designated_lead_offer_id)) {
+            $attempt->update([
+                'designated_lead_offer_id' => $relief->id,
+                'lead_designated_by' => $actor->id,
+                'lead_designated_at' => $now,
+                'lead_designation_reason' => 'Equipment handover to relief operator.',
+            ]);
+        }
     }
 
     /** @param array<string, mixed> $handover */

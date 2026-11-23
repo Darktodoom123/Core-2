@@ -35,7 +35,7 @@ class ReportExportController extends Controller
         $createAction->execute($user, $type, $format, $filters);
 
         return back(fallback: route('operations', ['section' => 'reports']))->with('flash', [
-            'type' => 'success',
+            'tone' => 'success',
             'message' => 'Export task requested. Your file is generating in the background.',
         ]);
     }
@@ -54,7 +54,7 @@ class ReportExportController extends Controller
 
         if (! $export->file_path || $activeDisk === null) {
             return back()->with('flash', [
-                'type' => 'error',
+                'tone' => 'error',
                 'message' => 'The requested export file is no longer available or has expired.',
             ]);
         }
@@ -93,7 +93,7 @@ class ReportExportController extends Controller
         $result = $retryAction->execute($request->user(), $export);
 
         return back()->with('flash', [
-            'type' => 'success',
+            'tone' => 'success',
             'message' => $result['queued']
                 ? 'Export task retried and queued for generation.'
                 : 'Export task is already queued for generation.',

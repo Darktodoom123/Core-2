@@ -7,6 +7,7 @@ use App\Platform\Attachments\Actions\UploadAttachmentAction;
 use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
+use App\Platform\Identity\Enums\PersonnelCredentialStatus;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
 use Illuminate\Database\Eloquent\Collection;
@@ -121,6 +122,17 @@ final class PersonnelController extends Controller
 
         DB::transaction(function () use ($request, $user, $credential, $validated, $audit): void {
             $locked = PersonnelCredential::query()->lockForUpdate()->findOrFail($credential->id);
+
+            if (isset($validated['status'])) {
+                $currentStatus = $locked->statusEnum();
+                $targetStatus = PersonnelCredentialStatus::from((string) $validated['status']);
+                if ($currentStatus !== null && $currentStatus !== $targetStatus && ! $currentStatus->canTransitionTo($targetStatus)) {
+                    throw ValidationException::withMessages([
+                        'status' => "Cannot transition credential from '{$currentStatus->value}' to '{$targetStatus->value}'.",
+                    ]);
+                }
+            }
+
             $before = $locked->toArray();
             $locked->update($validated);
 

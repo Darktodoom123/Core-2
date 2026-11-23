@@ -12,6 +12,7 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
     $planning = ProjectPlanningController::class;
     Route::post('/project-plans', [$planning, 'store']);
     Route::post('/project-plans/{projectPlan}/phases/{phase?}', [$planning, 'phase']);
+    Route::get('/project-plans/{projectPlan}/phases/{phase}/preview', [$planning, 'phasePreview']);
     Route::post('/project-plans/{projectPlan}/phases/{phase}/allocations/{allocation?}', [$planning, 'allocation']);
     Route::get('/project-plans/{projectPlan}/phases/{phase}/allocation-preview/{allocation?}', [$planning, 'preview']);
     Route::post('/project-plans/{projectPlan}/confirm', [$planning, 'confirm']);

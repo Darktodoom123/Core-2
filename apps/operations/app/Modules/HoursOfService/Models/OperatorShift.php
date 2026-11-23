@@ -123,7 +123,7 @@ class OperatorShift extends Model
      */
     public function scopeActive(Builder $query): Builder
     {
-        return $query->whereIn('status', [ShiftStatus::ACTIVE, ShiftStatus::ON_BREAK]);
+        return $query->whereIn('status', ShiftStatus::openValues());
     }
 
     /**

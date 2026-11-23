@@ -2,6 +2,7 @@
 
 namespace App\Modules\Dispatch\Planning\Services;
 
+use App\Modules\Dispatch\Planning\Enums\ProjectPlanStatus;
 use App\Modules\Dispatch\Planning\Models\ProjectAllocation;
 use App\Modules\Dispatch\Planning\Models\ProjectPhase;
 use App\Modules\Dispatch\Planning\Models\ProjectPlan;
@@ -37,24 +38,24 @@ final class ProjectPlanService
     }
 
     /** @param Closure(ProjectPlan):void $operation */
-    public function change(User $actor, ProjectPlan $plan, int $version, string $action, Closure $operation, bool $baseline = true): void
+    public function change(User $actor, ProjectPlan $plan, int $version, string $action, Closure $operation, bool $baseline = true, ?string $reason = null): void
     {
         abort_unless(PlanningAccess::edit($actor), 403);
-        DB::transaction(function () use ($actor, $plan, $version, $action, $operation, $baseline) {
+        DB::transaction(function () use ($actor, $plan, $version, $action, $operation, $baseline, $reason) {
             $locked = ProjectPlan::query()->lockForUpdate()->findOrFail($plan->id);
             $this->assertVersion($locked, $version);
             $before = $locked->toArray();
             $operation($locked);
             $locked->version++;
             if ($baseline) {
-                $locked->status = 'draft';
+                $locked->status = ProjectPlanStatus::Draft->value;
                 $locked->approved_version = null;
                 $locked->approved_by = null;
                 $locked->approved_at = null;
                 $locked->submitted_by = null;
             }
             $locked->save();
-            $this->audit->handle($actor, $locked, $action, $before, $locked->toArray());
+            $this->audit->handle($actor, $locked, $action, $before, $locked->toArray(), $reason);
         });
     }
 
@@ -73,7 +74,10 @@ final class ProjectPlanService
     /** @param array<string, mixed> $data */
     public function savePhase(User $actor, ProjectPlan $plan, array $data, ?int $id = null): void
     {
-        $this->change($actor, $plan, (int) $data['version'], 'project_plan.phase_changed', function (ProjectPlan $locked) use ($data, $id, $actor) {
+        $rawReason = $data['change_reason'] ?? $data['reason'] ?? null;
+        $reason = is_string($rawReason) && trim($rawReason) !== '' ? trim($rawReason) : null;
+
+        $this->change($actor, $plan, (int) $data['version'], 'project_plan.phase_changed', function (ProjectPlan $locked) use ($data, $id, $actor, $reason) {
             if ($id === null && $locked->phases()->count() >= 32) {
                 throw ValidationException::withMessages(['phase' => 'A project plan may contain at most 32 phases.']);
             }
@@ -90,8 +94,137 @@ final class ProjectPlanService
             }
             $before = $phase->exists ? $phase->toArray() : null;
             $phase->fill(['name' => $data['name'], 'kind' => $data['kind'], 'starts_at' => $start, 'ends_at' => $end, 'coverage' => $data['coverage']])->save();
-            $this->audit->handle($actor, $phase, 'project_phase.saved', $before, $phase->toArray());
-        });
+            $this->audit->handle($actor, $phase, 'project_phase.saved', $before, $phase->toArray(), $reason);
+        }, true, $reason);
+    }
+
+    /**
+     * Read-only impact preview for editing an existing operating phase (FR-PLN-002 / BR-PLN-001).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{
+     *   affected_dispatches: list<array{id:int, reference:string, title:string, status:string, scheduled_start:string|null, scheduled_end:string|null}>,
+     *   affected_count: int,
+     *   reservation_conflicts: list<array{allocation_id:int, asset_id:int, asset_code:string|null, asset_name:string|null, kind:string, starts_at:string, ends_at:string, reason:string, message:string}>,
+     *   baseline_resets_to_draft: bool,
+     *   consequence: string
+     * }
+     */
+    public function phasePreview(ProjectPhase $phase, array $data): array
+    {
+        $phase->loadMissing(['plan', 'allocations.asset', 'shifts.job.assetAssignments']);
+        $plan = $phase->plan;
+        $start = CarbonImmutable::parse((string) $data['starts_at']);
+        $end = CarbonImmutable::parse((string) $data['ends_at']);
+
+        $shifts = $phase->shifts;
+        $excludedAssignmentIds = $shifts
+            ->flatMap(fn ($shift) => $shift->job->assetAssignments->pluck('id'))
+            ->values()
+            ->all();
+
+        $reservationConflicts = [];
+        foreach ($phase->allocations as $allocation) {
+            $asset = $allocation->asset;
+            $assetCode = $asset?->code;
+            $assetName = $asset?->name;
+            $assetLabel = trim(($assetCode ?? 'Asset').($assetName !== null ? ' · '.$assetName : ''));
+            $conflictEntry = static fn (string $reason, string $message): array => [
+                'allocation_id' => $allocation->id,
+                'asset_id' => $allocation->operational_asset_id,
+                'asset_code' => $assetCode,
+                'asset_name' => $assetName,
+                'kind' => $allocation->kind,
+                'starts_at' => $allocation->starts_at->toIso8601String(),
+                'ends_at' => $allocation->ends_at->toIso8601String(),
+                'reason' => $reason,
+                'message' => $message,
+            ];
+
+            if ($allocation->starts_at->lt($start) || $allocation->ends_at->gt($end)) {
+                $reservationConflicts[] = $conflictEntry(
+                    'outside_phase_window',
+                    "{$assetLabel} ({$allocation->kind}) falls outside the proposed phase dates.",
+                );
+            }
+
+            $assessment = $this->availability->assess(new AssetUsageRequest(
+                $allocation->operational_asset_id,
+                AssetUsageType::DispatchAssign,
+                $allocation->starts_at->toImmutable(),
+                $allocation->ends_at->toImmutable(),
+                source: new AssetUsageSource('project_phase', (int) $phase->id),
+                excludedAssignmentIds: $excludedAssignmentIds,
+            ));
+
+            foreach ($assessment->conflicts as $conflict) {
+                if ($allocation->kind === 'maintenance' && in_array($conflict->code, ['asset.not_dispatchable', 'asset.maintenance_block', 'asset.inspection_required'], true)) {
+                    continue;
+                }
+
+                $reservationConflicts[] = $conflictEntry(
+                    $conflict->code,
+                    "{$assetLabel}: {$conflict->message}",
+                );
+            }
+        }
+
+        $affectedDispatches = [];
+        $hasActiveShift = false;
+        $hasOutOfWindowShift = false;
+        foreach ($shifts as $shift) {
+            $job = $shift->job;
+            if ($job->trashed() || in_array($job->status->value, ['completed', 'cancelled'], true)) {
+                continue;
+            }
+
+            $outside = $job->scheduled_start?->lt($start) === true || $job->scheduled_end?->gt($end) === true;
+            $overlaps = $job->scheduled_start !== null
+                && $job->scheduled_end !== null
+                && $job->scheduled_start->lt($end)
+                && $job->scheduled_end->gt($start);
+
+            if ($outside || $overlaps || $job->scheduled_start === null || $job->scheduled_end === null) {
+                $affectedDispatches[] = [
+                    'id' => $job->id,
+                    'reference' => $job->reference,
+                    'title' => $job->title,
+                    'status' => $job->status->value,
+                    'scheduled_start' => $job->scheduled_start?->toIso8601String(),
+                    'scheduled_end' => $job->scheduled_end?->toIso8601String(),
+                ];
+            }
+
+            if ($outside) {
+                $hasOutOfWindowShift = true;
+            }
+
+            if (! in_array($job->status->value, ['draft', 'pending_approval', 'scheduled'], true)) {
+                $hasActiveShift = true;
+            }
+        }
+
+        $baselineResetsToDraft = $plan->statusEnum()->isApproved();
+
+        if ($hasActiveShift) {
+            $consequence = 'An active shift uses this phase. Finish or cancel it before changing the phase.';
+        } elseif ($hasOutOfWindowShift || $reservationConflicts !== []) {
+            $consequence = 'Existing shifts or asset reservations fall outside the proposed phase dates or have booking conflicts. Adjust them before saving.';
+        } elseif ($baselineResetsToDraft) {
+            $consequence = 'This returns the confirmed baseline to Draft. Confirm the baseline again and reconfirm crews before affected shifts can dispatch.';
+        } elseif ($affectedDispatches !== []) {
+            $consequence = 'Confirm the baseline and shift crews before affected shifts can dispatch.';
+        } else {
+            $consequence = 'This updates the draft operating phase.';
+        }
+
+        return [
+            'affected_dispatches' => $affectedDispatches,
+            'affected_count' => count($affectedDispatches),
+            'reservation_conflicts' => $reservationConflicts,
+            'baseline_resets_to_draft' => $baselineResetsToDraft,
+            'consequence' => $consequence,
+        ];
     }
 
     /** @param array<string, mixed> $data
@@ -170,7 +303,7 @@ final class ProjectPlanService
         DB::transaction(function () use ($actor, $plan, $version) {
             $locked = ProjectPlan::query()->lockForUpdate()->findOrFail($plan->id);
             $this->assertVersion($locked, $version);
-            if ($locked->status === 'approved') {
+            if (! $locked->statusEnum()->canTransitionTo(ProjectPlanStatus::Approved)) {
                 throw ValidationException::withMessages(['plan' => 'This baseline is already confirmed.']);
             }
             $phases = $locked->phases()->with('allocations')->get();
@@ -189,7 +322,7 @@ final class ProjectPlanService
             }
             $before = $locked->toArray();
             $locked->update([
-                'status' => 'approved', 'version' => $version + 1, 'approved_version' => $version + 1,
+                'status' => ProjectPlanStatus::Approved->value, 'version' => $version + 1, 'approved_version' => $version + 1,
                 'approved_by' => $actor->id, 'approved_at' => now(), 'submitted_by' => $actor->id, 'decision_reason' => null,
             ]);
             $this->audit->handle($actor, $locked, 'project_plan.confirmed', $before, $locked->toArray());

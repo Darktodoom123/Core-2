@@ -10,6 +10,7 @@ use App\Shared\Assets\Data\AssetUsageRequest;
 use App\Shared\Assets\Data\AssetUsageSource;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Enums\AssetUsageType;
+use App\Shared\Assets\Enums\MaintenanceWorkOrderStatus;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\OperationalAssetStatusGuard;
@@ -50,7 +51,7 @@ final class MaintenanceWorkOrderController extends Controller
                 $work = $asset->maintenanceWorkOrders()->create([
                     ...$validated,
                     'technician_id' => $request->user()->id,
-                    'status' => AssetStatus::UnderMaintenance->value,
+                    'status' => MaintenanceWorkOrderStatus::UnderMaintenance->value,
                 ]);
                 $statusGuard->transition($asset, AssetStatus::UnderMaintenance, new AssetUsageRequest(
                     assetId: (int) $asset->id,
@@ -113,7 +114,8 @@ final class MaintenanceWorkOrderController extends Controller
                 $isFleet = in_array($asset->kind, ['truck', 'vehicle'], true);
                 Gate::forUser($request->user())->authorize(($isFleet ? PermissionName::FleetMaintain : PermissionName::EquipmentMaintain)->value);
 
-                if ($work->released_at !== null) {
+                $currentStatus = $work->statusEnum();
+                if ($work->released_at !== null || ($currentStatus !== null && ! $currentStatus->canTransitionTo(MaintenanceWorkOrderStatus::ReadyForService))) {
                     throw ValidationException::withMessages([
                         'status' => 'Cannot record repair completion on an already released maintenance work order.',
                     ]);
@@ -149,7 +151,7 @@ final class MaintenanceWorkOrderController extends Controller
 
                 $updateData = [
                     'completed_at' => $completedAt,
-                    'status' => 'repair_completed',
+                    'status' => MaintenanceWorkOrderStatus::RepairCompleted->value,
                 ];
 
                 if (isset($validated['work_performed'])) {
@@ -224,6 +226,13 @@ final class MaintenanceWorkOrderController extends Controller
                 $asset = OperationalAsset::query()->withTrashed()->lockForUpdate()->findOrFail($work->operational_asset_id);
                 $isFleet = in_array($asset->kind, ['truck', 'vehicle'], true);
                 Gate::forUser($request->user())->authorize(($isFleet ? PermissionName::FleetMaintain : PermissionName::EquipmentMaintain)->value);
+
+                $currentStatus = $work->statusEnum();
+                if ($work->released_at !== null || ($currentStatus !== null && ! $currentStatus->canTransitionTo(MaintenanceWorkOrderStatus::ReadyForService))) {
+                    throw ValidationException::withMessages([
+                        'status' => 'This maintenance work order has already been released.',
+                    ]);
+                }
 
                 $statusRecheckCanRestore = in_array($asset->status, [
                     AssetStatus::UnderInspection,
@@ -309,7 +318,7 @@ final class MaintenanceWorkOrderController extends Controller
                 $updateData = [
                     'work_performed' => $validated['work_performed'],
                     'parts' => $validated['parts'] ?? [],
-                    'status' => AssetStatus::ReadyForService->value,
+                    'status' => MaintenanceWorkOrderStatus::ReadyForService->value,
                     'dispatch_blocking' => false,
                     'completed_at' => $work->completed_at ?? (isset($validated['completed_at']) ? Carbon::parse($validated['completed_at']) : now()),
                     'released_at' => now(),
@@ -338,7 +347,7 @@ final class MaintenanceWorkOrderController extends Controller
                 }
 
                 $auditPayload = [
-                    'status' => AssetStatus::ReadyForService->value,
+                    'status' => MaintenanceWorkOrderStatus::ReadyForService->value,
                     'released_at' => now()->toIso8601String(),
                     'release_verified_by' => $request->user()->id,
                 ];

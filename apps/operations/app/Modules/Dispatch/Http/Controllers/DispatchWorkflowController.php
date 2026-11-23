@@ -46,22 +46,23 @@ final class DispatchWorkflowController extends Controller
             );
 
             try {
-                $commands->dispatch($request->user(), $attempt, $mutation);
-                $dispatchJob->update([
-                    'status' => DispatchStatus::Dispatched,
-                    'activated_by' => $request->user()->id,
-                    'version' => $attempt->fresh()->version,
-                ]);
+                DB::transaction(function () use ($commands, $request, $attempt, $mutation, $dispatchJob): void {
+                    $commands->dispatch($request->user(), $attempt, $mutation);
+                    $dispatchJob->transitionTo(DispatchStatus::Dispatched, [
+                        'activated_by' => $request->user()->id,
+                        'version' => $attempt->fresh()->version,
+                    ]);
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $dispatchJob, $attempt);
             }
         } else {
-            $action->handle($request->user(), $dispatchJob, $expectedVersion);
+            $activatedJob = $action->handle($request->user(), $dispatchJob, $expectedVersion);
             if ($attempt !== null) {
                 $attempt->update([
                     'status' => DispatchAttemptStatus::Dispatched,
                     'activated_by' => $request->user()->id,
-                    'version' => $dispatchJob->fresh()->version,
+                    'version' => $activatedJob->version,
                 ]);
             }
         }
@@ -92,8 +93,7 @@ final class DispatchWorkflowController extends Controller
                         expectedVersion: $attempt->fresh()->version,
                         reason: $reason,
                     ));
-                    $locked->update([
-                        'status' => DispatchStatus::Cancelled,
+                    $locked->transitionTo(DispatchStatus::Cancelled, [
                         'cancelled_by' => $request->user()->id,
                         'cancellation_reason' => $reason,
                         'version' => $locked->version + 1,
@@ -139,8 +139,7 @@ final class DispatchWorkflowController extends Controller
                         expectedVersion: $attempt->fresh()->version,
                         reason: $reason,
                     ));
-                    $locked->update([
-                        'status' => DispatchStatus::Draft,
+                    $locked->transitionTo(DispatchStatus::Draft, [
                         'cancelled_by' => null,
                         'cancellation_reason' => null,
                         'version' => $locked->version + 1,
@@ -182,9 +181,12 @@ final class DispatchWorkflowController extends Controller
             );
 
             try {
-                // Archive the attempt and soft-delete the job together, or neither.
+                // Archive the attempt, close open assignments, and soft-delete the job together, or neither.
                 DB::transaction(function () use ($commands, $request, $attempt, $mutation, $dispatchJob): void {
                     $commands->archive($request->user(), $attempt, $mutation);
+                    $now = now();
+                    $dispatchJob->personnelAssignments()->whereNull('active_until')->update(['active_until' => $now]);
+                    $dispatchJob->assetAssignments()->whereNull('active_until')->update(['active_until' => $now]);
                     $dispatchJob->delete();
                 });
             } catch (DispatchV2CommandException $e) {

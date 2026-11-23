@@ -62,10 +62,17 @@ class CreateDvirInspectionAction
         $asset = $this->resolveTargetAsset($validated);
 
         $this->authorizeInspectionTarget($validated, $asset, $user);
-        $this->validateDispatchPreTrip($validated, $asset, $user);
+
+        if ($asset === null) {
+            throw ValidationException::withMessages([
+                'asset_code' => 'The specified asset code does not match an active operational asset.',
+            ]);
+        }
 
         $checksPayload = $request->checksPayload();
         $photosPayload = $request->photosPayload();
+
+        $this->validateDispatchPreTrip($validated, $asset, $user, $checksPayload);
 
         $decodedPhotos = [];
         foreach ($photosPayload as $index => $photoItem) {
@@ -318,8 +325,11 @@ class CreateDvirInspectionAction
         });
     }
 
-    /** @param array<string, mixed> $validated */
-    private function validateDispatchPreTrip(array $validated, ?OperationalAsset $asset, User $user): void
+    /**
+     * @param  array<string, mixed>  $validated
+     * @param  list<array<string, mixed>>  $checksPayload
+     */
+    private function validateDispatchPreTrip(array $validated, ?OperationalAsset $asset, User $user, array $checksPayload = []): void
     {
         if (($validated['inspection_type'] ?? null) !== DvirInspectionType::PRE_TRIP->value || ! isset($validated['dispatch_job_id'])) {
             return;

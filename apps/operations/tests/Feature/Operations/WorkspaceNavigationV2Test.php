@@ -80,7 +80,7 @@ it('gives the system administrator no Assign item and the administration group',
         ->and($items['audit']['group'])->toBe('administration');
 });
 
-it('shows each asset page only to holders of its own view permission', function (): void {
+it('shows Fleet and Cranes & equipment separately by view permission', function (): void {
     $fleetOnly = User::factory()->create();
     $fleetOnly->givePermissionTo(PermissionName::FleetViewAll->value);
 

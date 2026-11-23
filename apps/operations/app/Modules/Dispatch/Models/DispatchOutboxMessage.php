@@ -2,6 +2,7 @@
 
 namespace App\Modules\Dispatch\Models;
 
+use App\Modules\Dispatch\Enums\DispatchOutboxStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -34,6 +35,11 @@ class DispatchOutboxMessage extends Model
             'available_at' => 'datetime',
             'delivered_at' => 'datetime',
         ];
+    }
+
+    public function statusEnum(): DispatchOutboxStatus
+    {
+        return DispatchOutboxStatus::from((string) $this->status);
     }
 
     /** @return BelongsTo<DispatchExecutionAttempt, $this> */

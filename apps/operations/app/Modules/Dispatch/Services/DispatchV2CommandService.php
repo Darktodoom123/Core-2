@@ -4,12 +4,14 @@ namespace App\Modules\Dispatch\Services;
 
 use App\Modules\Dispatch\Data\DispatchReadinessProjection;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
+use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
 use App\Modules\Dispatch\Enums\DispatchPlanApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchPlanVersionStatus;
 use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
 use App\Modules\Dispatch\Exceptions\DispatchV2CommandException;
+use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchEmergencyOverride;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchHandoff;
@@ -391,17 +393,14 @@ final class DispatchV2CommandService
                     throw $this->invalidTransition('That execution step is not a progress transition.');
                 }
 
-                $expectedNext = match ($lockedAttempt->status) {
-                    DispatchAttemptStatus::Dispatched => DispatchAttemptStatus::EnRoute,
-                    DispatchAttemptStatus::EnRoute => DispatchAttemptStatus::Arrived,
-                    DispatchAttemptStatus::Arrived => DispatchAttemptStatus::Working,
-                    DispatchAttemptStatus::Working => DispatchAttemptStatus::Completed,
-                    DispatchAttemptStatus::Draft => null,
-                    DispatchAttemptStatus::Completed, DispatchAttemptStatus::Cancelled => throw new DispatchV2CommandException(
+                if ($lockedAttempt->status->isTerminal()) {
+                    throw new DispatchV2CommandException(
                         DispatchV2CommandCode::TerminalRecord,
                         'Terminal dispatch records cannot be progressed.',
-                    ),
-                };
+                    );
+                }
+
+                $expectedNext = $lockedAttempt->status->nextProgressStatus();
 
                 if ($expectedNext !== $next) {
                     throw $this->invalidTransition('That execution step is not available from the current state.');
@@ -540,6 +539,11 @@ final class DispatchV2CommandService
                     ->lockForUpdate()
                     ->get();
                 $nextNumber = ((int) $handoffAttempts->max('attempt_number')) + 1;
+                $legacyDispatchJobId = $lockedAttempt->legacy_dispatch_job_id ?? $handoff->legacy_dispatch_job_id;
+                if ($lockedAttempt->legacy_dispatch_job_id !== null) {
+                    // Preserve the unique legacy_dispatch_job_id link on the new active attempt.
+                    $lockedAttempt->update(['legacy_dispatch_job_id' => null]);
+                }
                 $replacement = DispatchExecutionAttempt::query()->create([
                     'handoff_id' => $handoff->id,
                     'workspace_key' => $lockedAttempt->workspace_key,
@@ -548,7 +552,7 @@ final class DispatchV2CommandService
                     'replaces_attempt_id' => $lockedAttempt->id,
                     'replacement_policy' => $replacementPolicy,
                     'replacement_reason' => trim((string) $mutation->reason),
-                    'legacy_dispatch_job_id' => null,
+                    'legacy_dispatch_job_id' => $legacyDispatchJobId,
                     'status' => DispatchAttemptStatus::Draft,
                     'compatibility_state' => 'v2_command',
                     'scheduled_start' => $lockedAttempt->scheduled_start,
@@ -687,10 +691,13 @@ final class DispatchV2CommandService
             ->get()
             ->each->update(['status' => DispatchPlanApprovalStatus::Superseded]);
         $plan->assignmentOffers()
-            ->whereIn('status', ['proposed', 'offered', 'accepted'])
+            ->whereIn('status', DispatchAssignmentOfferStatus::openValues())
             ->lockForUpdate()
             ->get()
-            ->each->update(['status' => 'withdrawn', 'withdrawn_at' => now(), 'response_reason' => 'Plan version superseded.']);
+            ->each(fn (DispatchAssignmentOffer $offer) => $offer->transitionTo(DispatchAssignmentOfferStatus::Withdrawn, [
+                'withdrawn_at' => now(),
+                'response_reason' => 'Plan version superseded.',
+            ]));
         $plan->update(['status' => DispatchPlanVersionStatus::Superseded, 'superseded_at' => now()]);
     }
 

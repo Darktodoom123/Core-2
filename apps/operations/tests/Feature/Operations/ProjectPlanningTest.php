@@ -330,8 +330,11 @@ it('dispatches aligned canonical resources and rejects an unconfirmed canonical 
     $executionPlan = $attempt->planVersions()->sole();
     $executionPlan->update(['status' => 'approved']);
     $workerId = $shift->job->personnelAssignments()->whereNull('active_until')->sole()->user_id;
-    $offer = $attempt->offers()->create(['workspace_key' => 'operations', 'plan_version_id' => $executionPlan->id, 'user_id' => $workerId, 'assignment_type' => 'crane_operator', 'status' => 'accepted', 'accepted_at' => now(), 'is_mandatory' => true]);
-    $executionPlan->requirementSlots()->create(['attempt_id' => $attempt->id, 'workspace_key' => 'operations', 'kind' => 'asset', 'slot_key' => 'crane', 'assignment_type' => 'crane', 'is_mandatory' => true, 'operational_asset_id' => $this->asset->id]);
+    $offer = $attempt->offers()->where('plan_version_id', $executionPlan->id)->where('user_id', $workerId)->first()
+        ?? $attempt->offers()->create(['workspace_key' => 'operations', 'plan_version_id' => $executionPlan->id, 'user_id' => $workerId, 'assignment_type' => 'crane_operator', 'status' => 'accepted', 'accepted_at' => now(), 'is_mandatory' => true]);
+    if (! $executionPlan->requirementSlots()->where('kind', 'asset')->where('operational_asset_id', $this->asset->id)->exists()) {
+        $executionPlan->requirementSlots()->create(['attempt_id' => $attempt->id, 'workspace_key' => 'operations', 'kind' => 'asset', 'slot_key' => 'crane', 'assignment_type' => 'crane', 'is_mandatory' => true, 'operational_asset_id' => $this->asset->id]);
+    }
     $attempt->update(['designated_lead_offer_id' => $offer->id]);
     $other = User::factory()->create();
     $offer->update(['user_id' => $other->id]);
@@ -424,4 +427,81 @@ it('rejects shift generation beyond the per-project limit before creating dispat
     }
     $this->post("/operations/project-plans/{$plan->id}/phases/{$phase->id}/shifts", ['version' => $plan->version, 'starts_at' => $this->start->copy()->addDays(2)->toIso8601String(), 'ends_at' => $this->start->copy()->addDays(2)->addHours(8)->toIso8601String(), 'days' => 1])->assertSessionHasErrors('days');
     expect(ProjectShift::query()->count())->toBe(1000)->and(DispatchJob::query()->count())->toBe(1000);
+});
+
+it('previews affected dispatches, reservation conflicts, and draft baseline reset for a phase edit without mutating state', function () {
+    $shift = planningPreparedShift($this);
+    $phase = $shift->phase;
+    $plan = $phase->plan->refresh();
+    $otherPlan = ProjectPlan::query()->create([
+        'name' => 'Other plan', 'source_reference' => 'CORE1-OTHER',
+        'client' => 'Client', 'site' => 'Site', 'created_by' => $this->manager->id,
+    ]);
+
+    $shrunkStart = $shift->job->scheduled_end->copy()->addDay();
+    $response = $this->getJson('/operations/project-plans/'.$plan->id.'/phases/'.$phase->id.'/preview?'.http_build_query([
+        'version' => $plan->version,
+        'starts_at' => $shrunkStart->toIso8601String(),
+        'ends_at' => $phase->ends_at->toIso8601String(),
+        'coverage' => ['crane_operator' => 2, 'driver' => 0],
+    ]))->assertOk();
+
+    expect($response->json('affected_count'))->toBe(1)
+        ->and($response->json('affected_dispatches.0.id'))->toBe($shift->job->id)
+        ->and($response->json('affected_dispatches.0.reference'))->toBe($shift->job->reference)
+        ->and($response->json('affected_dispatches.0.title'))->toBe($shift->job->title)
+        ->and($response->json('affected_dispatches.0.status'))->toBe($shift->job->status->value)
+        ->and($response->json('reservation_conflicts'))->toHaveCount(1)
+        ->and($response->json('reservation_conflicts.0.reason'))->toBe('outside_phase_window')
+        ->and($response->json('baseline_resets_to_draft'))->toBeTrue()
+        ->and($response->json('consequence'))->toBeString()->not->toBeEmpty()
+        ->and($plan->refresh()->status)->toBe('approved');
+
+    $plan->update(['status' => 'draft', 'approved_version' => null]);
+    $draftResponse = $this->getJson('/operations/project-plans/'.$plan->id.'/phases/'.$phase->id.'/preview?'.http_build_query([
+        'version' => $plan->version,
+        'starts_at' => $phase->starts_at->toIso8601String(),
+        'ends_at' => $phase->ends_at->toIso8601String(),
+    ]))->assertOk();
+
+    expect($draftResponse->json('baseline_resets_to_draft'))->toBeFalse()
+        ->and($draftResponse->json('reservation_conflicts'))->toBe([]);
+
+    $this->getJson('/operations/project-plans/'.$otherPlan->id.'/phases/'.$phase->id.'/preview?'.http_build_query([
+        'starts_at' => $phase->starts_at->toIso8601String(),
+        'ends_at' => $phase->ends_at->toIso8601String(),
+    ]))->assertNotFound();
+});
+
+it('forbids unauthorized users from previewing phase impact', function () {
+    $shift = planningPreparedShift($this);
+    $phase = $shift->phase;
+    $plan = $phase->plan;
+    $viewer = User::factory()->create();
+    $viewer->givePermissionTo(['dispatch.view_all', 'assignments.view_all']);
+
+    $this->actingAs($viewer)->getJson('/operations/project-plans/'.$plan->id.'/phases/'.$phase->id.'/preview?'.http_build_query([
+        'starts_at' => $phase->starts_at->toIso8601String(),
+        'ends_at' => $phase->ends_at->toIso8601String(),
+    ]))->assertForbidden();
+});
+
+it('records an optional change reason in the audit log when updating a phase', function () {
+    $shift = planningPreparedShift($this);
+    $phase = $shift->phase;
+    $plan = $phase->plan->refresh();
+
+    $this->post("/operations/project-plans/{$plan->id}/phases/{$phase->id}", [
+        'version' => $plan->version,
+        'name' => 'Extended lifting operations',
+        'kind' => $phase->kind,
+        'starts_at' => $phase->starts_at->toIso8601String(),
+        'ends_at' => $phase->ends_at->copy()->addDays(2)->toIso8601String(),
+        'coverage' => $phase->coverage,
+        'change_reason' => 'Extended crane mobilization window',
+    ])->assertSessionHasNoErrors();
+
+    expect($plan->refresh()->status)->toBe('draft')
+        ->and(AuditEvent::query()->where('action', 'project_phase.saved')->latest('id')->first()?->reason)->toBe('Extended crane mobilization window')
+        ->and(AuditEvent::query()->where('action', 'project_plan.phase_changed')->latest('id')->first()?->reason)->toBe('Extended crane mobilization window');
 });

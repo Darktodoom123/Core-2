@@ -8,6 +8,7 @@ use App\Modules\Dispatch\Commands\DispatchV2Commands;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
+use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
 use App\Modules\Dispatch\Exceptions\DispatchV2CommandException;
 use App\Modules\Dispatch\Http\Requests\Api\V2\ArchiveDispatchJobV2Request;
@@ -26,6 +27,7 @@ use App\Shared\Http\Exceptions\VersionConflictException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
@@ -140,7 +142,13 @@ class DispatchJobV2Controller extends Controller
             );
 
             try {
-                $commands->dispatch($actor, $attempt, $mutation);
+                DB::transaction(function () use ($commands, $actor, $attempt, $mutation, $dispatchJob): void {
+                    $updatedAttempt = $commands->dispatch($actor, $attempt, $mutation);
+                    $dispatchJob->transitionTo(DispatchStatus::Dispatched, [
+                        'activated_by' => $actor->id,
+                        'version' => $updatedAttempt->version,
+                    ]);
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }
@@ -186,7 +194,12 @@ class DispatchJobV2Controller extends Controller
             );
 
             try {
-                $commands->progress($actor, $attempt, $nextStatus, $mutation);
+                DB::transaction(function () use ($commands, $actor, $attempt, $nextStatus, $mutation, $dispatchJob): void {
+                    $updatedAttempt = $commands->progress($actor, $attempt, $nextStatus, $mutation);
+                    $dispatchJob->transitionTo(DispatchStatus::from($nextStatus->value), [
+                        'version' => $updatedAttempt->version,
+                    ]);
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }
@@ -231,7 +244,14 @@ class DispatchJobV2Controller extends Controller
             );
 
             try {
-                $commands->cancel($actor, $attempt, $mutation);
+                DB::transaction(function () use ($commands, $actor, $attempt, $mutation, $dispatchJob, $request): void {
+                    $updatedAttempt = $commands->cancel($actor, $attempt, $mutation);
+                    $dispatchJob->transitionTo(DispatchStatus::Cancelled, [
+                        'cancelled_by' => $actor->id,
+                        'cancellation_reason' => (string) $request->validated('reason'),
+                        'version' => $updatedAttempt->version,
+                    ]);
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }
@@ -276,7 +296,14 @@ class DispatchJobV2Controller extends Controller
             );
 
             try {
-                $commands->reopen($actor, $attempt, $mutation);
+                DB::transaction(function () use ($commands, $actor, $attempt, $mutation, $dispatchJob): void {
+                    $replacement = $commands->reopen($actor, $attempt, $mutation);
+                    $dispatchJob->transitionTo(DispatchStatus::Draft, [
+                        'cancelled_by' => null,
+                        'cancellation_reason' => null,
+                        'version' => $replacement->version,
+                    ]);
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }
@@ -321,16 +348,26 @@ class DispatchJobV2Controller extends Controller
             );
 
             try {
-                $commands->archive($actor, $attempt, $mutation);
+                DB::transaction(function () use ($commands, $actor, $attempt, $mutation, $dispatchJob): void {
+                    $commands->archive($actor, $attempt, $mutation);
+                    $now = now();
+                    $dispatchJob->personnelAssignments()->whereNull('active_until')->update(['active_until' => $now]);
+                    $dispatchJob->assetAssignments()->whereNull('active_until')->update(['active_until' => $now]);
+                    if (! $dispatchJob->trashed()) {
+                        $dispatchJob->delete();
+                    }
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }
 
-            return (new DispatchJobV2Resource($dispatchJob->fresh([
+            $freshJob = DispatchJob::withTrashed()->with([
                 'currentAttempt.designatedLeadOffer.user',
                 'currentAttempt.activePlanVersion',
                 'currentAttempt.offers.user',
-            ])))->response();
+            ])->findOrFail($dispatchJob->id);
+
+            return (new DispatchJobV2Resource($freshJob))->response();
         };
 
         if ($commandId !== null) {

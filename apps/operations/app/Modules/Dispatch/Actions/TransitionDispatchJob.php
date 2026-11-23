@@ -67,7 +67,7 @@ final class TransitionDispatchJob
             }
 
             $before = $job->only(['status', 'version']);
-            $job->update(['status' => $next, 'version' => $job->version + 1]);
+            $job->transitionTo($next, ['version' => $job->version + 1]);
             $this->audit->handle($actor, $job, 'dispatch.status_updated', $before, $job->only(['status', 'version']));
 
             return $job->refresh();

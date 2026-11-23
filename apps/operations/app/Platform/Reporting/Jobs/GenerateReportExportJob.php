@@ -92,26 +92,39 @@ class GenerateReportExportJob implements ShouldQueue
                 throw new \RuntimeException('Unable to calculate export checksum.');
             }
 
-            $export->update([
-                'status' => ReportExportStatus::Completed,
-                'file_path' => $relativePath,
-                'file_size_bytes' => $fileSize,
-                'mime_type' => $format === 'pdf' ? 'application/pdf' : 'text/csv; charset=UTF-8',
-                'checksum_sha256' => $checksum,
-                'row_count' => $rowCount,
-                'completed_at' => now(),
-            ]);
+            $completed = DB::transaction(function () use ($relativePath, $fileSize, $format, $checksum, $rowCount): ?ReportExport {
+                $lockedExport = ReportExport::query()->lockForUpdate()->find($this->exportId);
+                if (! $lockedExport instanceof ReportExport || ! $lockedExport->status->canTransitionTo(ReportExportStatus::Completed)) {
+                    return null;
+                }
 
-            $recordAudit->handle(
-                actor: $user,
-                subject: $export,
-                action: 'report_export.completed',
-                after: [
+                $lockedExport->update([
+                    'status' => ReportExportStatus::Completed,
                     'file_path' => $relativePath,
-                    'row_count' => $rowCount,
                     'file_size_bytes' => $fileSize,
-                ]
-            );
+                    'mime_type' => $format === 'pdf' ? 'application/pdf' : 'text/csv; charset=UTF-8',
+                    'checksum_sha256' => $checksum,
+                    'row_count' => $rowCount,
+                    'completed_at' => now(),
+                ]);
+
+                return $lockedExport->fresh();
+            });
+
+            if ($completed instanceof ReportExport) {
+                $recordAudit->handle(
+                    actor: $user,
+                    subject: $completed,
+                    action: 'report_export.completed',
+                    after: [
+                        'file_path' => $relativePath,
+                        'row_count' => $rowCount,
+                        'file_size_bytes' => $fileSize,
+                    ]
+                );
+            } elseif (Storage::disk($targetDisk)->exists($relativePath)) {
+                Storage::disk($targetDisk)->delete($relativePath);
+            }
         } catch (Throwable $e) {
             $targetDisk = $this->targetDisk();
             if ($temporaryPath !== null && Storage::disk($targetDisk)->exists($temporaryPath)) {
@@ -121,19 +134,30 @@ class GenerateReportExportJob implements ShouldQueue
                 Storage::disk($targetDisk)->delete($relativePath);
             }
 
-            $export->update([
-                'status' => ReportExportStatus::Failed,
-                'error_message' => 'Export generation failed. Please retry or contact support.',
-            ]);
+            $failed = DB::transaction(function (): ?ReportExport {
+                $lockedExport = ReportExport::query()->lockForUpdate()->find($this->exportId);
+                if (! $lockedExport instanceof ReportExport || ! $lockedExport->status->canTransitionTo(ReportExportStatus::Failed)) {
+                    return null;
+                }
 
-            $recordAudit->handle(
-                actor: $export->user,
-                subject: $export,
-                action: 'report_export.failed',
-                after: [
-                    'reason' => class_basename($e),
-                ]
-            );
+                $lockedExport->update([
+                    'status' => ReportExportStatus::Failed,
+                    'error_message' => 'Export generation failed. Please retry or contact support.',
+                ]);
+
+                return $lockedExport->fresh();
+            });
+
+            if ($failed instanceof ReportExport) {
+                $recordAudit->handle(
+                    actor: $failed->user,
+                    subject: $failed,
+                    action: 'report_export.failed',
+                    after: [
+                        'reason' => class_basename($e),
+                    ]
+                );
+            }
 
             throw $e;
         }

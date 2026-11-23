@@ -180,6 +180,35 @@ it('requires a reason to reject and blocks self review', function (): void {
     expect($own->refresh()->status)->toBe(FuelRequestStatus::Submitted);
 });
 
+it('requires a reason when rejecting through the status transition endpoint', function (): void {
+    $manager = fuelLifecycleManager();
+    $operator = fuelLifecycleOperator();
+    $fuel = fuelLifecycleRequest($operator, FuelRequestStatus::Forwarded);
+
+    $this->actingAs($manager, 'web')
+        ->postJson("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'rejected'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('reason');
+
+    $this->actingAs($manager, 'web')
+        ->postJson("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'rejected', 'reason' => '   '])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('reason');
+
+    expect($fuel->refresh()->status)->toBe(FuelRequestStatus::Forwarded);
+
+    $this->actingAs($manager, 'web')
+        ->post("/operations/fuel-requests/{$fuel->id}/status", [
+            'status' => 'rejected',
+            'reason' => 'Exceeds daily crane fuel limit',
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($fuel->refresh()->status)->toBe(FuelRequestStatus::Rejected)
+        ->and($fuel->decision_reason)->toBe('Exceeds daily crane fuel limit');
+});
+
 it('forbids review without approval permission and rejects already decided requests', function (): void {
     $operator = fuelLifecycleOperator();
     $fuel = fuelLifecycleRequest($operator);

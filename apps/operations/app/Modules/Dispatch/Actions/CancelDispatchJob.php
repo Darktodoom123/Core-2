@@ -62,8 +62,7 @@ final class CancelDispatchJob
                 ->update(['active_until' => $now]);
 
             $before = $job->only(['status', 'version', 'cancelled_by', 'cancellation_reason']);
-            $job->update([
-                'status' => DispatchStatus::Cancelled,
+            $job->transitionTo(DispatchStatus::Cancelled, [
                 'cancelled_by' => $actor->id,
                 'cancellation_reason' => $trimmedReason,
                 'version' => $job->version + 1,
@@ -81,7 +80,7 @@ final class CancelDispatchJob
             DB::afterCommit(function () use ($job, $affectedPersonnel, $trimmedReason): void {
                 foreach ($affectedPersonnel as $assignment) {
                     $user = $assignment->user;
-                    if ($user && $user->is_active) {
+                    if ($user && $user->isAccountActive()) {
                         SendQueuedNotificationJob::dispatch(
                             $user,
                             new DispatchCancellationNotification($job, $trimmedReason)

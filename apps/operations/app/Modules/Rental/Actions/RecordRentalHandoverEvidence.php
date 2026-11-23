@@ -188,18 +188,18 @@ final class RecordRentalHandoverEvidence
                     ->unique();
                 $allAssetsEvidenced = $requiredAssetIds->isEmpty() || $requiredAssetIds->diff($evidencedAssetIds)->isEmpty();
 
-                // Only complete the execution attempt and job if ALL assets have evidence and attempt is working/arrived
+                // Only complete the execution attempt and job if ALL assets have evidence and the record can transition to Completed (i.e. from Working).
                 if ($targetDispatchJobId !== null && $allAssetsEvidenced) {
                     /** @var DispatchJob|null $job */
                     $job = DispatchJob::query()->lockForUpdate()->find($targetDispatchJobId);
-                    if ($job !== null && in_array($job->status, [DispatchStatus::Working, DispatchStatus::Arrived], true)) {
+                    if ($job !== null && $job->status->canTransitionTo(DispatchStatus::Completed)) {
                         $job->update([
                             'status' => DispatchStatus::Completed,
                             'version' => $job->version + 1,
                         ]);
                     }
 
-                    if ($attempt instanceof DispatchExecutionAttempt && in_array($attempt->status, [DispatchAttemptStatus::Working, DispatchAttemptStatus::Arrived], true)) {
+                    if ($attempt instanceof DispatchExecutionAttempt && $attempt->status->canTransitionTo(DispatchAttemptStatus::Completed)) {
                         $attempt->update([
                             'status' => DispatchAttemptStatus::Completed,
                             'version' => $attempt->version + 1,

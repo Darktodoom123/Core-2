@@ -22,6 +22,7 @@ use App\Modules\Dispatch\Support\DispatchScheduleUrl;
 use App\Modules\Dispatch\ViewModels\DispatchExecutionViewModel;
 use App\Platform\Gpt\Services\BlockerAdviceReview;
 use App\Platform\Identity\Enums\PermissionName;
+use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -203,6 +204,8 @@ final class DispatchJobController extends Controller
                 'reopen' => Gate::forUser($user)->allows('reopen', $job),
                 'archive' => Gate::forUser($user)->allows('archive', $job),
                 'restore' => Gate::forUser($user)->allows('restore', $job),
+                'emergency_abort' => $user->hasRole(RoleName::SystemAdministrator->value)
+                    || $user->can(PermissionName::SystemConfigure->value),
                 'request_gpt_assistance' => ! config('services.openai.blocker_resolution_enabled', false)
                     && ($user->can(PermissionName::GptUseDispatch->value) || $user->can(PermissionName::GptUseOperations->value)),
                 'blocker_resolution_enabled' => (bool) config('services.openai.blocker_resolution_enabled', false),
@@ -249,7 +252,10 @@ final class DispatchJobController extends Controller
             'site_longitude' => $validated['site_longitude'],
         ]);
 
-        return back()->with('success', 'Project site coordinates updated successfully.');
+        return back()->with('flash', [
+            'tone' => 'success',
+            'message' => 'Project site coordinates updated successfully.',
+        ]);
     }
 
     public function updateResourceRequirements(

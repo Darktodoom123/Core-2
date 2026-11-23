@@ -13,6 +13,7 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
 
     Route::get('/sos-configuration/contacts', [SosConfigurationController::class, 'index'])->name('sos-configuration.contacts.index');
     Route::post('/sos-configuration/contacts', [SosConfigurationController::class, 'store'])->name('sos-configuration.contacts.store');
+    Route::put('/sos-configuration/contacts/reorder', [SosConfigurationController::class, 'reorder'])->name('sos-configuration.contacts.reorder');
     Route::put('/sos-configuration/contacts/{sosEmergencyContact}', [SosConfigurationController::class, 'update'])->name('sos-configuration.contacts.update');
     Route::delete('/sos-configuration/contacts/{sosEmergencyContact}', [SosConfigurationController::class, 'deactivate'])->name('sos-configuration.contacts.deactivate');
 });

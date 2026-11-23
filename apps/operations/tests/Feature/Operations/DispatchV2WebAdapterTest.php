@@ -166,6 +166,8 @@ it('routes web reopen workflow through DispatchV2Commands::reopen', function ():
     $fixture = createWebAdapterFixture();
     $commands = app(DispatchV2Commands::class);
     $commands->cancel($fixture['dispatcher'], $fixture['attempt'], DispatchV2Mutation::forVersion(1, reason: 'Web cancel'));
+    // The cancel endpoint moves the job with the attempt; mirror it here.
+    $fixture['job']->transitionTo(DispatchStatus::Cancelled);
     $fixture['attempt']->refresh();
 
     $response = $this->actingAs($fixture['manager'])

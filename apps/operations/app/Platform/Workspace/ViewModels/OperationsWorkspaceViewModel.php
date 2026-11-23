@@ -1055,7 +1055,7 @@ final class OperationsWorkspaceViewModel
                 'hidden_for' => [RoleName::SystemAdministrator],
             ],
             [
-                // Trucks and vehicles (BR-AST-001).
+                // Trucks and service vehicles (M3 / BR-AST-001).
                 'id' => 'assets',
                 'key' => 'fleet',
                 'label' => 'Fleet',
@@ -1063,7 +1063,7 @@ final class OperationsWorkspaceViewModel
                 'params' => ['asset_scope' => 'fleet'],
             ],
             [
-                // Cranes, tower cranes and equipment (BR-AST-001).
+                // Cranes and heavy lifting equipment (M4 / BR-AST-001).
                 'id' => 'assets',
                 'key' => 'equipment',
                 'label' => 'Cranes & equipment',
@@ -1171,8 +1171,6 @@ final class OperationsWorkspaceViewModel
             'decide_approval' => $user->can(PermissionName::AssignmentsApprove->value)
                 || $user->can(PermissionName::DispatchApprovePriority->value),
             'update_asset_status' => $user->can(PermissionName::FleetUpdateStatus->value) || $user->can(PermissionName::EquipmentUpdateStatus->value),
-            'register_fleet_asset' => $user->can(PermissionName::FleetUpdateStatus->value),
-            'register_equipment_asset' => $user->can(PermissionName::EquipmentUpdateStatus->value),
             'safety_lockdown_asset' => $user->hasRole(RoleName::SystemAdministrator->value)
                 || $user->hasRole(RoleName::OperationsManager->value)
                 || $user->can(PermissionName::SystemConfigure->value),
@@ -1198,6 +1196,7 @@ final class OperationsWorkspaceViewModel
             'restore_dispatch' => $user->can(PermissionName::ArchiveManage->value),
             'view_sos' => $user->can('sos.view'),
             'respond_sos' => $user->can('sos.respond'),
+            'configure_sos' => $user->operationalRole() === RoleName::SystemAdministrator && $user->can(PermissionName::SosConfigure->value),
             'manage_users' => $user->can(PermissionName::UsersManage->value),
             'view_audit' => $user->can(PermissionName::AuditView->value),
         ];
@@ -1939,5 +1938,172 @@ final class OperationsWorkspaceViewModel
                     'assignment_type' => $assignment === null ? 'asset' : $assignment->assignment_type,
                 ];
             })->all());
+    }
+
+    /**
+     * Build the signed-in user's own "Handled today" list (IF-UI-005).
+     * Strictly self-scoped to `actor_id = $user->id` and today's operational
+     * day; omits raw audit payloads, IP addresses, request IDs, and PII.
+     *
+     * @return list<array{
+     *     id: int,
+     *     action: string,
+     *     label: string,
+     *     subject_type: string|null,
+     *     subject_id: int|string|null,
+     *     summary: string,
+     *     occurred_at: string|null
+     * }>
+     */
+    public static function handledToday(User $user): array
+    {
+        return array_values(AuditEvent::query()
+            ->where('actor_id', $user->id)
+            ->where('occurred_at', '>=', now()->startOfDay())
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->limit(12)
+            ->get(['id', 'action', 'subject_type', 'subject_id', 'after', 'reason', 'occurred_at'])
+            ->map(static function (AuditEvent $event): array {
+                $subjectType = is_string($event->subject_type) && $event->subject_type !== ''
+                    ? $event->subject_type
+                    : null;
+                $rawSubjectId = $event->getAttribute('subject_id');
+                $subjectId = is_int($rawSubjectId)
+                    ? $rawSubjectId
+                    : (is_string($rawSubjectId) && $rawSubjectId !== ''
+                        ? (ctype_digit($rawSubjectId) ? (int) $rawSubjectId : $rawSubjectId)
+                        : null);
+                $action = (string) $event->action;
+
+                return [
+                    'id' => (int) $event->getKey(),
+                    'action' => $action,
+                    'label' => self::handledTodayActionLabel($action),
+                    'subject_type' => $subjectType,
+                    'subject_id' => $subjectId,
+                    'summary' => self::handledTodaySummary($event, $subjectType, $subjectId),
+                    'occurred_at' => $event->occurred_at?->toIso8601String(),
+                ];
+            })
+            ->all());
+    }
+
+    private static function handledTodayActionLabel(string $action): string
+    {
+        $known = [
+            'dispatch.created' => 'Dispatch created',
+            'dispatch.activated' => 'Dispatch activated',
+            'dispatch.status_updated' => 'Dispatch status changed',
+            'dispatch.resources_assigned' => 'Crew and equipment assigned',
+            'dispatch.resource_requirements_updated' => 'Resource needs changed',
+            'dispatch.cancelled' => 'Dispatch cancelled',
+            'dispatch.reopened' => 'Dispatch reopened',
+            'dispatch.archived' => 'Dispatch archived',
+            'dispatch.restored' => 'Dispatch restored',
+            'dispatch.emergency_abort' => 'Dispatch emergency abort',
+            'approval.decided' => 'Approval decided',
+            'fuel.forwarded' => 'Fuel request forwarded',
+            'fuel.approved' => 'Fuel request approved',
+            'fuel.rejected' => 'Fuel request rejected',
+            'fuel.verified' => 'Fuel request verified',
+            'safety.sos_triggered' => 'SOS raised',
+            'safety.sos_acknowledged' => 'SOS acknowledged',
+            'safety.sos_resolved' => 'SOS resolved',
+            'safety.sos_cancelled' => 'SOS cancelled',
+            'asset.safety_lockdown' => 'Unit safety lockdown',
+            'asset.status_updated' => 'Unit status changed',
+            'asset.registered' => 'Unit registered',
+            'asset.inspected' => 'Unit inspected',
+            'maintenance.opened' => 'Maintenance opened',
+            'maintenance.completed' => 'Maintenance completed',
+            'maintenance.released' => 'Maintenance released',
+            'gpt.recommendation_accepted' => 'AI advice accepted',
+            'gpt.recommendation_rejected' => 'AI advice rejected',
+            'rental_reservation.approved' => 'Rental approved',
+            'rental_reservation.checked_out' => 'Rental checked out',
+            'rental_reservation.returned' => 'Rental returned',
+        ];
+
+        if (isset($known[$action])) {
+            return $known[$action];
+        }
+
+        $parts = explode('.', $action, 2);
+        $domain = $parts[0];
+        $verb = isset($parts[1]) ? trim(str_replace(['.', '_'], ' ', $parts[1])) : '';
+        $domainLabels = [
+            'user' => 'Account',
+            'personnel' => 'Personnel',
+            'dispatch' => 'Dispatch',
+            'dispatch_job' => 'Dispatch',
+            'project_plan' => 'Project plan',
+            'project_shift' => 'Project shift',
+            'project_phase' => 'Project phase',
+            'project_allocation' => 'Project allocation',
+            'asset' => 'Unit',
+            'operational_asset' => 'Unit',
+            'maintenance' => 'Maintenance',
+            'fuel' => 'Fuel',
+            'fuel_request' => 'Fuel',
+            'safety' => 'Safety',
+            'sos_incident' => 'SOS',
+            'gpt' => 'AI advice',
+            'job_report' => 'Job report',
+            'rental_reservation' => 'Rental',
+            'service_request' => 'Service request',
+            'approval' => 'Approval',
+        ];
+        $domainLabel = $domainLabels[$domain] ?? ucfirst(str_replace('_', ' ', $domain));
+
+        return $verb !== '' ? "{$domainLabel} · {$verb}" : $domainLabel;
+    }
+
+    private static function handledTodaySummary(
+        AuditEvent $event,
+        ?string $subjectType,
+        int|string|null $subjectId,
+    ): string {
+        $parts = [];
+
+        $subjectLabel = self::handledTodaySubjectLabel($subjectType, $subjectId);
+        if ($subjectLabel !== null) {
+            $parts[] = $subjectLabel;
+        }
+
+        $after = is_array($event->after) ? $event->after : [];
+        foreach (['reference', 'code'] as $identifierKey) {
+            $val = $after[$identifierKey] ?? null;
+            if (is_string($val) && trim($val) !== '') {
+                $parts[] = trim($val);
+                break;
+            }
+        }
+
+        $outcome = $after['decision'] ?? $after['status'] ?? null;
+        if (is_string($outcome) && trim($outcome) !== '') {
+            $parts[] = ucfirst(str_replace('_', ' ', trim($outcome)));
+        }
+
+        $reason = is_string($event->reason) ? trim($event->reason) : '';
+        if ($reason !== '') {
+            $parts[] = mb_strimwidth($reason, 0, 80, '…');
+        }
+
+        return $parts !== [] ? implode(' · ', $parts) : 'Recorded action';
+    }
+
+    private static function handledTodaySubjectLabel(?string $subjectType, int|string|null $subjectId): ?string
+    {
+        if ($subjectType === null) {
+            return null;
+        }
+
+        $segments = explode('\\', $subjectType);
+        $base = (string) end($segments);
+        $words = strtolower(trim((string) preg_replace('/([a-z])([A-Z])/', '$1 $2', str_replace('_', ' ', $base))));
+        $label = ucfirst($words);
+
+        return $subjectId === null ? $label : "{$label} #{$subjectId}";
     }
 }

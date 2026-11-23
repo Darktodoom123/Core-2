@@ -141,7 +141,7 @@ final class ActivateDispatchJob
             }
 
             $before = $job->only(['status', 'version']);
-            $job->update(['status' => DispatchStatus::Dispatched, 'activated_by' => $actor->id, 'version' => $job->version + 1]);
+            $job->transitionTo(DispatchStatus::Dispatched, ['activated_by' => $actor->id, 'version' => $job->version + 1]);
             $this->audit->handle($actor, $job, 'dispatch.activated', $before, $job->only(['status', 'version']));
 
             return $job->refresh();

@@ -10,6 +10,8 @@ use App\Modules\HoursOfService\Services\DutyLocationSnapshotService;
 use App\Modules\HoursOfService\Support\AssertShiftAssignment;
 use App\Modules\HoursOfService\Support\DutyEventTime;
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
+use App\Shared\Assets\Services\UnitLinkReleaser;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +21,7 @@ class StartOperatorShiftAction
 {
     public function __construct(
         private readonly DutyLocationSnapshotService $locationSnapshotService,
+        private readonly ?UnitLinkReleaser $unitLinks = null,
     ) {}
 
     public function execute(
@@ -70,7 +73,7 @@ class StartOperatorShiftAction
             // End any existing active shift for this user to avoid dangling open shifts
             $existingShift = OperatorShift::query()
                 ->where('user_id', $user->id)
-                ->whereIn('status', [ShiftStatus::ACTIVE, ShiftStatus::ON_BREAK])
+                ->whereIn('status', ShiftStatus::openValues())
                 ->latest('started_at')
                 ->lockForUpdate()
                 ->first();
@@ -103,7 +106,7 @@ class StartOperatorShiftAction
             /** @var OperatorShift|null $lastCompletedShift */
             $lastCompletedShift = OperatorShift::query()
                 ->where('user_id', $user->id)
-                ->whereNotIn('status', [ShiftStatus::ACTIVE, ShiftStatus::ON_BREAK])
+                ->whereNotIn('status', ShiftStatus::openValues())
                 ->latest('started_at')
                 ->lockForUpdate()
                 ->first();
@@ -119,8 +122,9 @@ class StartOperatorShiftAction
                 'user_id' => $user->id,
                 'operational_asset_id' => $operationalAssetId,
                 'dispatch_job_id' => $dispatchJobId,
-                'status' => ShiftStatus::ACTIVE,
+                'status' => ShiftStatus::fromDutyStatus($initialDutyStatus),
                 'started_at' => $eventAt,
+                'ended_at' => $initialDutyStatus === DutyStatus::OFF_DUTY ? $eventAt : null,
                 'remarks' => $remarks,
             ]);
 
@@ -144,10 +148,8 @@ class StartOperatorShiftAction
                     'ended_at' => $eventAt,
                     'duration_minutes' => 0,
                 ]);
-                $shift->update([
-                    'status' => ShiftStatus::COMPLETED,
-                    'ended_at' => $eventAt,
-                ]);
+                ($this->unitLinks ?? app(UnitLinkReleaser::class))
+                    ->forUser($user->id, UnitLinkReleaseReason::ShiftEnded);
             }
 
             return $shift->load(['dutyLogs', 'activeDutyLog']);

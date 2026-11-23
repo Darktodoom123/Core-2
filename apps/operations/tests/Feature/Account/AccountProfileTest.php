@@ -39,7 +39,7 @@ it('renders the account settings page with user profile data', function (): void
         ->where('profile.phone', '+15551234567')
         ->where('profile.role', RoleName::OperationsManager->value)
         ->where('profile.account_status', 'active')
-        ->where('security.email_otp_enabled', false)
+        ->where('security.email_otp_enabled', true)
     );
 });
 

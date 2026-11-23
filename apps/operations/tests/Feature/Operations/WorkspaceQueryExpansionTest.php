@@ -1,11 +1,16 @@
 <?php
 
+use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\Client;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
+use App\Modules\Rental\Enums\RentalFulfillmentMode;
+use App\Modules\Rental\Enums\RentalReservationStatus;
+use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
@@ -15,6 +20,7 @@ use App\Platform\Workspace\Queries\WorkspaceAssetsQuery;
 use App\Platform\Workspace\Queries\WorkspaceFuelRequestsQuery;
 use App\Platform\Workspace\Queries\WorkspaceJobReportsQuery;
 use App\Shared\Assets\Enums\AssetStatus;
+use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -314,4 +320,141 @@ it('supports Inertia partial reload for companion props on operations workspace'
         ->and($page['props'])->not->toHaveKey('jobReports_stats');
     expect($page['props']['jobReports_total'])->toBe(1);
     expect($page['props']['jobReports_pagination']['current_page'])->toBe(1);
+});
+
+it('filters assets free in a requested time window across dispatch, maintenance, and rental commitments', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    $client = Client::query()->create([
+        'code' => 'CLI-WIN-01',
+        'company_name' => 'Window Filter Client',
+        'contact_person' => 'Client Rep',
+        'phone' => '09171234567',
+        'email' => 'window-client@example.com',
+        'status' => 'active',
+    ]);
+
+    $freeAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-FREE-01',
+        'name' => 'Free Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $disjointAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-DISJOINT-02',
+        'name' => 'Disjoint Dispatch Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $busyDispatchAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-BUSY-03',
+        'name' => 'Busy Dispatch Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $maintenanceAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-MAINT-04',
+        'name' => 'Blocked Maintenance Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $rentalAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-RENT-05',
+        'name' => 'Rented Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $unavailableAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-UNAVAIL-06',
+        'name' => 'Locked Out Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Unavailable,
+    ]);
+
+    $windowStart = '2026-12-01T08:00:00';
+    $windowEnd = '2026-12-01T17:00:00';
+
+    $disjointJob = DispatchJob::query()->create([
+        'reference' => 'DSP-WIN-DISJOINT',
+        'client' => $client->company_name,
+        'title' => 'Earlier Morning Lift',
+        'site' => 'North Yard',
+        'status' => DispatchStatus::Scheduled,
+        'priority' => DispatchPriority::Routine,
+        'scheduled_start' => '2026-12-01 05:00:00',
+        'scheduled_end' => '2026-12-01 07:30:00',
+        'created_by' => $manager->id,
+        'version' => 1,
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $disjointJob->id,
+        'operational_asset_id' => $disjointAsset->id,
+        'assignment_type' => 'crane',
+        'assigned_by' => $manager->id,
+    ]);
+
+    $overlappingJob = DispatchJob::query()->create([
+        'reference' => 'DSP-WIN-OVERLAP',
+        'client' => $client->company_name,
+        'title' => 'Conflicting Day Lift',
+        'site' => 'South Yard',
+        'status' => DispatchStatus::Scheduled,
+        'priority' => DispatchPriority::Routine,
+        'scheduled_start' => '2026-12-01 10:00:00',
+        'scheduled_end' => '2026-12-01 14:00:00',
+        'created_by' => $manager->id,
+        'version' => 1,
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $overlappingJob->id,
+        'operational_asset_id' => $busyDispatchAsset->id,
+        'assignment_type' => 'crane',
+        'assigned_by' => $manager->id,
+    ]);
+
+    MaintenanceWorkOrder::query()->create([
+        'operational_asset_id' => $maintenanceAsset->id,
+        'status' => 'pending',
+        'defect' => 'Hydraulic check',
+        'dispatch_blocking' => true,
+        'technician_id' => $manager->id,
+    ]);
+
+    $reservation = RentalReservation::query()->create([
+        'reference' => 'RNT-WIN-01',
+        'client_id' => $client->id,
+        'created_by' => $manager->id,
+        'status' => RentalReservationStatus::Reserved,
+        'start_date' => '2026-11-30',
+        'end_date' => '2026-12-02',
+        'fulfillment_mode' => RentalFulfillmentMode::Pickup,
+        'total_cents' => 100000,
+    ]);
+    $reservation->items()->create([
+        'operational_asset_id' => $rentalAsset->id,
+        'quantity' => 1,
+        'rate_cents' => 100000,
+        'line_total_cents' => 100000,
+    ]);
+
+    $query = app(WorkspaceAssetsQuery::class);
+    $free = $query->paginate($manager, [
+        'free_from' => $windowStart,
+        'free_until' => $windowEnd,
+    ]);
+
+    $codes = collect($free->items())->pluck('code')->all();
+    expect($codes)->toBe(['WIN-DISJOINT-02', 'WIN-FREE-01'])
+        ->and($query->total($manager, ['free_from' => $windowStart, 'free_until' => $windowEnd]))->toBe(2)
+        ->and($freeAsset->exists)->toBeTrue()
+        ->and($unavailableAsset->exists)->toBeTrue();
+
+    // Reversed or invalid windows are ignored rather than failing or hiding all assets.
+    expect($query->total($manager, ['free_from' => $windowEnd, 'free_until' => $windowStart]))->toBe(6);
 });

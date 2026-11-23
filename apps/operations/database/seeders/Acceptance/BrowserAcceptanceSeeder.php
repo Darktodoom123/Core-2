@@ -128,6 +128,18 @@ final class BrowserAcceptanceSeeder extends Seeder
             'requirements' => [],
             'created_by' => $manager->id,
         ]);
+        DispatchJob::query()->create([
+            'reference' => 'R6-BROWSER-TODAY',
+            'client' => 'Browser Weekly Client',
+            'title' => 'Current day crane mobilization',
+            'site' => 'Central yard fixture site',
+            'scheduled_start' => now()->startOfDay()->addHours(9),
+            'scheduled_end' => now()->startOfDay()->addHours(13),
+            'priority' => DispatchPriority::Routine,
+            'status' => DispatchStatus::Scheduled,
+            'requirements' => [],
+            'created_by' => $manager->id,
+        ]);
         DispatchPersonnelAssignment::query()->create([
             'dispatch_job_id' => $assignedJob->id,
             'user_id' => $operator->id,

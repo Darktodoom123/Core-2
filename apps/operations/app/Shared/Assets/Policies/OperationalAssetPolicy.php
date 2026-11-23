@@ -18,23 +18,4 @@ final class OperationalAssetPolicy
         return $user->can(PermissionName::FleetViewAll->value) || $user->can(PermissionName::EquipmentViewAll->value)
             || OperationalAsset::query()->visibleTo($user)->whereKey($asset->id)->exists();
     }
-
-    /**
-     * Fleet kinds need fleet.update_status; crane and equipment kinds need
-     * equipment.update_status. With no kind (or an unknown one), any holder
-     * may proceed so validation, not a 403, rejects the bad input.
-     */
-    public function create(User $user, ?string $kind = null): bool
-    {
-        if (in_array($kind, OperationalAsset::FLEET_KINDS, true)) {
-            return $user->can(PermissionName::FleetUpdateStatus->value);
-        }
-
-        if (in_array($kind, OperationalAsset::EQUIPMENT_KINDS, true)) {
-            return $user->can(PermissionName::EquipmentUpdateStatus->value);
-        }
-
-        return $user->can(PermissionName::FleetUpdateStatus->value)
-            || $user->can(PermissionName::EquipmentUpdateStatus->value);
-    }
 }

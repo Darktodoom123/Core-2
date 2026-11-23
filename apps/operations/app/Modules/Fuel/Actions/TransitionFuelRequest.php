@@ -31,11 +31,11 @@ final class TransitionFuelRequest
      */
     public function handle(User $actor, FuelRequest $fuel, FuelRequestStatus $next, ?string $reason = null, array $logDetails = []): FuelRequest
     {
-        [$requiredPreviousStatus, $permission] = match ($next) {
-            FuelRequestStatus::Forwarded => [FuelRequestStatus::Submitted, PermissionName::FuelForward],
-            FuelRequestStatus::Approved, FuelRequestStatus::Rejected => [FuelRequestStatus::Forwarded, PermissionName::FuelApprove],
-            FuelRequestStatus::Verified => [FuelRequestStatus::Approved, PermissionName::FuelVerify],
-            FuelRequestStatus::Logged => [FuelRequestStatus::Verified, PermissionName::FuelRecord],
+        $permission = match ($next) {
+            FuelRequestStatus::Forwarded => PermissionName::FuelForward,
+            FuelRequestStatus::Approved, FuelRequestStatus::Rejected => PermissionName::FuelApprove,
+            FuelRequestStatus::Verified => PermissionName::FuelVerify,
+            FuelRequestStatus::Logged => PermissionName::FuelRecord,
             FuelRequestStatus::Submitted, FuelRequestStatus::Withdrawn => throw ValidationException::withMessages(['status' => 'Unsupported fuel transition.']),
         };
 
@@ -43,19 +43,25 @@ final class TransitionFuelRequest
             throw new AuthorizationException;
         }
 
+        $reason = $reason !== null && trim($reason) !== '' ? trim($reason) : null;
+
+        if ($next === FuelRequestStatus::Rejected && $reason === null) {
+            throw ValidationException::withMessages(['reason' => 'Give the requester a reason for declining.']);
+        }
+
         if (array_key_exists('receipt_path', $logDetails)) {
             throw ValidationException::withMessages(['receipt' => 'Receipt paths must be generated from an uploaded file.']);
         }
 
         if ($next === FuelRequestStatus::Logged && ($logDetails['receipt'] ?? null) instanceof UploadedFile) {
-            return $this->handleLoggedWithReceipt($actor, $fuel, $logDetails);
+            return $this->handleLoggedWithReceipt($actor, $fuel, $reason, $logDetails);
         }
 
-        return DB::transaction(function () use ($actor, $fuel, $next, $reason, $requiredPreviousStatus, $logDetails): FuelRequest {
+        return DB::transaction(function () use ($actor, $fuel, $next, $reason, $logDetails): FuelRequest {
             /** @var FuelRequest $fuel */
             $fuel = FuelRequest::query()->with('asset')->lockForUpdate()->findOrFail($fuel->id);
 
-            if ($fuel->status !== $requiredPreviousStatus) {
+            if (! $fuel->status->canTransitionTo($next)) {
                 throw ValidationException::withMessages(['status' => 'The fuel request is not at the required stage.']);
             }
 
@@ -118,7 +124,7 @@ final class TransitionFuelRequest
      *
      * @param  array<string, mixed>  $logDetails
      */
-    private function handleLoggedWithReceipt(User $actor, FuelRequest $fuel, array $logDetails): FuelRequest
+    private function handleLoggedWithReceipt(User $actor, FuelRequest $fuel, ?string $reason, array $logDetails): FuelRequest
     {
         /** @var UploadedFile $receipt */
         $receipt = $logDetails['receipt'];
@@ -126,13 +132,19 @@ final class TransitionFuelRequest
             /** @var FuelRequest $lockedFuel */
             $lockedFuel = FuelRequest::query()->with('asset')->lockForUpdate()->findOrFail($fuel->id);
 
-            if ($lockedFuel->status !== FuelRequestStatus::Verified) {
+            if (! $lockedFuel->status->canTransitionTo(FuelRequestStatus::Logged)) {
                 throw ValidationException::withMessages(['status' => 'The fuel request is not at the required stage.']);
             }
 
-            if ($lockedFuel->logs()->exists()) {
+            $hasFinalizedLog = $lockedFuel->logs()
+                ->where(fn ($query) => $query->whereNotNull('receipt_path')->orWhereNotNull('no_receipt_reason'))
+                ->exists();
+            if ($hasFinalizedLog) {
                 throw ValidationException::withMessages(['status' => 'The fuel request has already been logged.']);
             }
+
+            // Clean up any orphaned staged log left behind by an interrupted upload so Verified requests are never trapped.
+            $lockedFuel->logs()->delete();
 
             return $this->createFuelLog($actor, $lockedFuel, $logDetails);
         });
@@ -142,21 +154,22 @@ final class TransitionFuelRequest
         try {
             $receiptAttachment = $this->uploadAttachment->execute($actor, $fuelLog, $receipt, 'fuel_receipt');
 
-            return DB::transaction(function () use ($actor, $fuel, $fuelLog, $receiptAttachment, $logDetails): FuelRequest {
+            return DB::transaction(function () use ($actor, $fuel, $fuelLog, $receiptAttachment, $reason, $logDetails): FuelRequest {
                 /** @var FuelRequest $lockedFuel */
                 $lockedFuel = FuelRequest::query()->with('asset')->lockForUpdate()->findOrFail($fuel->id);
                 /** @var FuelLog $lockedLog */
                 $lockedLog = FuelLog::query()->lockForUpdate()->findOrFail($fuelLog->id);
 
-                if ($lockedFuel->status !== FuelRequestStatus::Verified) {
+                if (! $lockedFuel->status->canTransitionTo(FuelRequestStatus::Logged)) {
                     throw ValidationException::withMessages(['status' => 'The fuel request is no longer ready for logging.']);
                 }
 
                 $before = ['status' => $lockedFuel->status->value];
                 $lockedLog->update(['receipt_path' => $receiptAttachment->path]);
-                $lockedFuel->update(['status' => FuelRequestStatus::Logged, 'decision_reason' => null]);
+                $lockedFuel->update(['status' => FuelRequestStatus::Logged, 'decision_reason' => $reason]);
                 $this->updateAssetMeter($lockedFuel, $logDetails);
-                $this->audit->handle($actor, $lockedFuel, 'fuel.status_updated', $before, ['status' => FuelRequestStatus::Logged->value]);
+                $this->audit->handle($actor, $lockedFuel, 'fuel.status_updated', $before, ['status' => FuelRequestStatus::Logged->value], $reason);
+                $this->notifier->statusChanged($lockedFuel);
 
                 return $lockedFuel->refresh();
             });

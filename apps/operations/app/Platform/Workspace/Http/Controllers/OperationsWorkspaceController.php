@@ -49,7 +49,7 @@ final class OperationsWorkspaceController extends Controller
 
     /** @var array<string, list<string>> */
     private const SECTION_PROPS = [
-        'overview' => ['jobs', 'clients', 'serviceRequests', 'assets', 'assets_total', 'fuelRequests', 'locations', 'approvals', 'users', 'gptRecommendations'],
+        'overview' => ['jobs', 'clients', 'serviceRequests', 'assets', 'assets_total', 'fuelRequests', 'locations', 'approvals', 'users', 'gptRecommendations', 'handledToday'],
         'dispatch' => ['jobs', 'clients', 'serviceRequests', 'rentalHandoffs', 'incoming_total', 'assets', 'assets_total', 'approvals', 'dispatchResourceUsers', 'gptRecommendations', 'projectPlanning'],
         // Assign: People & assets for a day (FR-DSP-051) and coverage plans (FR-PLN-001).
         'assign' => ['jobs', 'assets', 'assets_total', 'dispatchResourceUsers', 'projectPlanning'],
@@ -88,11 +88,13 @@ final class OperationsWorkspaceController extends Controller
 
         $initialSection = $this->initialSection($request, $navigation, $user, $resolveActiveSos);
 
-        /** @var array{search?: string|null, category?: string|null, scope?: string|null, page?: int|null, per_page?: int|null} $assetFilters */
+        /** @var array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null} $assetFilters */
         $assetFilters = [
             'scope' => WorkspaceAssetsQuery::scope($request->query('asset_scope')),
             'search' => $request->query('asset_search') ?? ($initialSection === 'assets' ? ($request->query('search') ?? $request->query('q')) : null),
             'category' => $request->query('asset_category') ?? ($initialSection === 'assets' ? $request->query('category') : null),
+            'free_from' => $request->query('asset_free_from'),
+            'free_until' => $request->query('asset_free_until'),
             'page' => $request->integer('asset_page') ?: ($initialSection === 'assets' ? $request->integer('page', 1) : 1),
             'per_page' => $request->integer('asset_per_page') ?: 50,
         ];
@@ -201,7 +203,7 @@ final class OperationsWorkspaceController extends Controller
     }
 
     /**
-     * @param  array{search?: string|null, category?: string|null, scope?: string|null, page?: int|null, per_page?: int|null}  $assetFilters
+     * @param  array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null}  $assetFilters
      * @param  array{search?: string|null, status?: string|null, page?: int|null, per_page?: int|null}  $fuelFilters
      * @param  array{search?: string|null, status?: string|null, job_id?: int|null, page?: int|null, per_page?: int|null}  $reportFilters
      * @param  list<string>|null  $requestedProps
@@ -258,6 +260,9 @@ final class OperationsWorkspaceController extends Controller
                 if ($wants('gptRecommendations')) {
                     $data['gptRecommendations'] = OperationsWorkspaceViewModel::gptRecommendations($this->fetchGptRecommendations($user));
                 }
+                if ($wants('handledToday')) {
+                    $data['handledToday'] = OperationsWorkspaceViewModel::handledToday($user);
+                }
 
                 return $data;
             })(),
@@ -295,6 +300,9 @@ final class OperationsWorkspaceController extends Controller
                 }
                 if ($wants('gptRecommendations')) {
                     $data['gptRecommendations'] = OperationsWorkspaceViewModel::gptRecommendations($this->fetchGptRecommendations($user));
+                }
+                if ($wants('handledToday')) {
+                    $data['handledToday'] = OperationsWorkspaceViewModel::handledToday($user);
                 }
 
                 return $data;
@@ -335,6 +343,8 @@ final class OperationsWorkspaceController extends Controller
 
                         $isUnfiltered = ($assetFilters['scope'] ?? null) === null
                             && trim((string) ($assetFilters['search'] ?? '')) === ''
+                            && trim((string) ($assetFilters['free_from'] ?? '')) === ''
+                            && trim((string) ($assetFilters['free_until'] ?? '')) === ''
                             && in_array($assetFilters['category'] ?? 'all', ['all', '', null], true);
                         if ($isUnfiltered) {
                             $preloadedAssets = $assets;
@@ -515,7 +525,7 @@ final class OperationsWorkspaceController extends Controller
     }
 
     /**
-     * @param  array{search?: string|null, category?: string|null, scope?: string|null, page?: int|null, per_page?: int|null}  $assetFilters
+     * @param  array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null}  $assetFilters
      * @param  array{search?: string|null, status?: string|null, page?: int|null, per_page?: int|null}  $fuelFilters
      * @param  array{search?: string|null, status?: string|null, job_id?: int|null, page?: int|null, per_page?: int|null}  $reportFilters
      */
@@ -539,7 +549,7 @@ final class OperationsWorkspaceController extends Controller
     }
 
     /**
-     * @param  array{search?: string|null, category?: string|null, scope?: string|null, page?: int|null, per_page?: int|null}  $assetFilters
+     * @param  array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null}  $assetFilters
      * @param  array{search?: string|null, status?: string|null, page?: int|null, per_page?: int|null}  $fuelFilters
      * @param  array{search?: string|null, status?: string|null, job_id?: int|null, page?: int|null, per_page?: int|null}  $reportFilters
      */
@@ -581,6 +591,7 @@ final class OperationsWorkspaceController extends Controller
             'dispatchResourceUsers' => OperationsWorkspaceViewModel::dispatchResourceUsers($this->fetchDispatchResourceUsers($user)),
             'users' => OperationsWorkspaceViewModel::users($this->fetchUsers($user)),
             'gptRecommendations' => OperationsWorkspaceViewModel::gptRecommendations($this->fetchGptRecommendations($user)),
+            'handledToday' => OperationsWorkspaceViewModel::handledToday($user),
             'jobReports' => OperationsWorkspaceViewModel::jobReports($this->fetchJobReports($user)),
             'jobReports_total' => app(WorkspaceJobReportsQuery::class)->count($user, $reportFilters),
             'jobReports_pagination' => [

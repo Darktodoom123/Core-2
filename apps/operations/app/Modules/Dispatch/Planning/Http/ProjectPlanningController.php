@@ -31,6 +31,17 @@ final class ProjectPlanningController extends Controller
         return $this->saved('Phase saved. Confirm the updated baseline before dispatch.');
     }
 
+    public function phasePreview(PlanningRequest $request, ProjectPlan $projectPlan, int $phase, ProjectPlanService $plans): JsonResponse
+    {
+        $validated = $request->validated();
+        if (isset($validated['version'])) {
+            $plans->assertVersion($projectPlan, (int) $validated['version']);
+        }
+        $model = $plans->phase($projectPlan, $phase);
+
+        return response()->json($plans->phasePreview($model, $validated));
+    }
+
     public function allocation(PlanningRequest $request, ProjectPlan $projectPlan, int $phase, ProjectPlanService $plans, ?int $allocation = null): RedirectResponse
     {
         $plans->saveAllocation($request->user(), $projectPlan, $phase, $request->validated(), $allocation);

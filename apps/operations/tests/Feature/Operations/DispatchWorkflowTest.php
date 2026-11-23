@@ -406,3 +406,23 @@ it('blocks unsafe assets from assignment', function () {
     $asset = OperationalAsset::query()->create(['code' => 'CR-01', 'name' => 'Crane 01', 'kind' => 'crane', 'status' => AssetStatus::UnderMaintenance]);
     $this->actingAs($dispatcher)->postJson("/operations/dispatch-jobs/{$job->id}/assignments", ['assets' => [['operational_asset_id' => $asset->id, 'assignment_type' => 'crane']]])->assertUnprocessable();
 });
+
+it('updates project site coordinates with canonical workspace flash', function () {
+    $dispatcher = operationsUser(RoleName::OperationsManager);
+    $job = workflowDispatchJob($dispatcher, 'CON-3002');
+
+    $this->actingAs($dispatcher)
+        ->from("/operations/dispatch-jobs/{$job->id}")
+        ->patch("/operations/dispatch-jobs/{$job->id}/site-coordinates", [
+            'site_latitude' => 14.5764,
+            'site_longitude' => 121.0851,
+        ])
+        ->assertRedirect("/operations/dispatch-jobs/{$job->id}")
+        ->assertSessionHas('flash', [
+            'tone' => 'success',
+            'message' => 'Project site coordinates updated successfully.',
+        ]);
+
+    expect((float) $job->fresh()->site_latitude)->toEqualWithDelta(14.5764, 0.0001)
+        ->and((float) $job->fresh()->site_longitude)->toEqualWithDelta(121.0851, 0.0001);
+});

@@ -4,6 +4,7 @@ namespace App\Shared\Assets\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Fleet\Enums\AssetDocumentCategory;
+use App\Modules\Fleet\Enums\AssetDocumentStatus;
 use App\Modules\Fleet\Models\AssetDocument;
 use App\Platform\Attachments\Actions\UploadAttachmentAction;
 use App\Platform\Attachments\Models\Attachment;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 final class AssetDocumentController extends Controller
 {
@@ -43,7 +45,7 @@ final class AssetDocumentController extends Controller
                 Rule::exists('asset_documents', 'id')
                     ->where('operational_asset_id', $operationalAsset->id)
                     ->where('category', (string) $request->input('category'))
-                    ->where('status', 'active'),
+                    ->where('status', AssetDocumentStatus::Active->value),
             ],
         ]);
 
@@ -57,7 +59,7 @@ final class AssetDocumentController extends Controller
             'issued_at' => $validated['issued_at'] ?? null,
             'expires_at' => $validated['expires_at'] ?? null,
             'notes' => $validated['notes'] ?? null,
-            'status' => 'active',
+            'status' => AssetDocumentStatus::Active,
             'created_by' => $request->user()->id,
         ]);
 
@@ -78,8 +80,8 @@ final class AssetDocumentController extends Controller
         try {
             DB::transaction(function () use ($request, $operationalAsset, $document, $attachment, $supersededId, $audit): void {
                 if ($supersededId !== null) {
-                    AssetDocument::query()->whereKey($supersededId)->where('status', 'active')->lockForUpdate()->first()?->update([
-                        'status' => 'superseded',
+                    AssetDocument::query()->whereKey($supersededId)->where('status', AssetDocumentStatus::Active->value)->lockForUpdate()->first()?->update([
+                        'status' => AssetDocumentStatus::Superseded,
                         'updated_by' => $request->user()->id,
                     ]);
                 }
@@ -116,11 +118,19 @@ final class AssetDocumentController extends Controller
             'issued_at' => ['nullable', 'date'],
             'expires_at' => ['nullable', 'date', 'after_or_equal:issued_at'],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'status' => ['sometimes', 'in:active,revoked,superseded'],
+            'status' => ['sometimes', Rule::enum(AssetDocumentStatus::class)],
         ]);
 
         DB::transaction(function () use ($request, $operationalAsset, $document, $validated, $audit): void {
             $locked = AssetDocument::query()->lockForUpdate()->findOrFail($document->id);
+            if (isset($validated['status'])) {
+                $targetStatus = AssetDocumentStatus::from((string) $validated['status']);
+                if (! $locked->status->canTransitionTo($targetStatus)) {
+                    throw ValidationException::withMessages([
+                        'status' => "Cannot transition a {$locked->status->label()} document to {$targetStatus->label()}.",
+                    ]);
+                }
+            }
             $before = $locked->toArray();
             $locked->fill($validated);
             $locked->updated_by = $request->user()->id;
@@ -148,6 +158,12 @@ final class AssetDocumentController extends Controller
             'expires_at' => ['nullable', 'date'],
         ]);
 
+        if (! $document->status->isActive()) {
+            throw ValidationException::withMessages([
+                'status' => 'Only active documents can be replaced.',
+            ]);
+        }
+
         // Store the new file first (remote I/O stays outside the transaction).
         $attachment = $uploadAction->execute(
             uploader: $request->user(),
@@ -160,6 +176,11 @@ final class AssetDocumentController extends Controller
             /** @var Collection<int, Attachment> $replaced */
             $replaced = DB::transaction(function () use ($request, $operationalAsset, $document, $validated, $attachment, $audit): Collection {
                 $locked = AssetDocument::query()->lockForUpdate()->findOrFail($document->id);
+                if (! $locked->status->isActive()) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Only active documents can be replaced.',
+                    ]);
+                }
                 if (array_key_exists('notes', $validated)) {
                     $locked->notes = $validated['notes'];
                 }

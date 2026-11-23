@@ -3,6 +3,7 @@
 namespace App\Shared\Assets\Models;
 
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Enums\MaintenanceWorkOrderStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -25,7 +26,21 @@ class MaintenanceWorkOrder extends Model
 
     protected function casts(): array
     {
-        return ['work_performed' => 'array', 'parts' => 'array', 'dispatch_blocking' => 'boolean', 'completed_at' => 'datetime', 'released_at' => 'datetime', 'scheduled_at' => 'datetime', 'next_due_at' => 'datetime', 'release_checklist' => 'array'];
+        return [
+            'work_performed' => 'array',
+            'parts' => 'array',
+            'dispatch_blocking' => 'boolean',
+            'completed_at' => 'datetime',
+            'released_at' => 'datetime',
+            'scheduled_at' => 'datetime',
+            'next_due_at' => 'datetime',
+            'release_checklist' => 'array',
+        ];
+    }
+
+    public function statusEnum(): ?MaintenanceWorkOrderStatus
+    {
+        return MaintenanceWorkOrderStatus::tryFrom((string) $this->status);
     }
 
     /** @return BelongsTo<OperationalAsset, $this> */
