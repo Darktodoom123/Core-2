@@ -390,6 +390,91 @@ Instead of stamping every screen with a permanent `400px` right panel, v3 matche
 | **6** | **Investigative Table + Slide-Over Drawer** | `100%`-width multi-column table + on-demand dismissible right overlay drawer (`Esc` closes; stays below SOS strip) | Archived Dispatches (`A06`), Users & Access → Accounts (`A02`), AI Advice (`A04`), Audit Trail (`A05`) |
 | **7** | **Dedicated Task Workspace** | Record command (`2/3 + 1/3`), staged allocation picker, centered form (`640px`), builder + queue, summary tables, feed, or settings link-list | Dispatch Detail (`M14`), Assign (`M04`) & Fill Coverage (`M20`), New Dispatch (`F01`), Exports (`M09`), Weekly Summaries (`T10`/`M09b`), Notifications (`M13`), Account (`M10`/`T11`/`T13`), Auth & Error pages |
 
+### Illustration system (proposed, not implemented)
+
+**Status:** proposed on 2026-11-23 by a three-role panel (art director, UX designer, front-end engineer), and not yet approved or built. Today's art is the 11 flat SVGs in `apps/operations/public/images/illustrations/`. They are rendered as decorative `<img>` by `components/ui/v3-illustration.tsx`, use hardcoded hex colours, and don't follow dark mode. The direction below replaces them so the art doesn't look flat.
+
+**Style: sheet-lit site dioramas.**
+
+- **Layers:** each piece is three layers (background, subject, ground) on a rounded base that matches the layered-sheet UI. Nothing floats on an ellipse shadow.
+- **Light:** one key light from the top left. Every shape has a lit, mid and shadow face. Cast shadows are sharp, low-opacity shapes with a soft edge built from two stacked layers, not a blur filter. Metal on medium and hero art gets a thin highlight edge.
+- **Colour:** four base colours (slate, cobalt, construction orange, gold), each with lit, mid and shadow steps calculated from its token. Shadow steps lean slightly cool. Green and red appear only as small status details.
+- **SOS red:** art never uses SOS or alert red. Orange is the construction colour only and must stay clearly distinct from SOS red.
+- **Texture:** one shared grain tile at 6–9% opacity. Halftone dots go on shadow faces in medium and hero art only. Far layers fade toward the canvas colour.
+- **Viewpoint:** spot and medium art is isometric. Hero art uses a low three-quarter view with a horizon. Flat side views are not used.
+- **Lines:** shapes are filled, not outlined. Strokes are used only for cables, crane lattice and rebar, in the neighbouring shadow colour, never black.
+- **Gold:** exactly one focal detail per piece, under 5% of the area. Error and offline art has no gold.
+- **Local detail:** rebar-topped columns, hollow-block walls, barricades, cones, corrugated-roof barracks, acacia trees, and a Metro Manila skyline. A jeepney appears in hero art only.
+- **People:** they appear only in the login and first-run hero art. They are small and faceless, wear correct safety gear, and vary in skin tone and gender. People never appear in error or SOS art.
+- **Dark mode:** dark mode swaps colour tokens and adds one dusk overlay layer. There is no second file.
+- **Readability check:** each piece must still read as one object when shown at 96px in greyscale.
+
+**Motifs (large / empty state).**
+
+| Area | Large (header or first run) | Empty state |
+| :--- | :--- | :--- |
+| Dispatch and scheduling | Mobile crane on outriggers over a half-built frame | Job tickets on a clipboard |
+| Assign + hours of service | Boom truck with a hard hat on the seat | Cab clock on a base |
+| Fleet + DVIR | Truck cab with the inspection clipboard on its door | Four corner cones around an empty slab |
+| Cranes and equipment | Crawler crane with lattice boom | Crane hook resting on a pallet |
+| Fuel | Fuel bowser with hose reel | Nozzle hung on the bowser |
+| Login | Three-quarter crane-site scene | — |
+| Today | First run: early-morning site with no people | "Nothing needs you": parked crane with the boom down |
+| Errors (404, 429, 500, 503) | Lost map pin, hourglass, crane on a service stand | The same art at spot size on phones |
+| Offline | — | Unplugged cable reel |
+| Reports and exports | — | Document tray |
+| AI advice | — | Shown only before the first question |
+| SOS contacts | — | Phone and radio in muted slate, with no red and no siren |
+
+**Placement.** Art appears only at the edges of work: empty, first-run, success, sign-in and error states. There is at most one piece per screen.
+
+- **Where it goes, by layout archetype:**
+  - Today: "all clear" and a dismissible first-run band.
+  - Triage queues: empty and success states only. A list filtered to zero rows shows text only.
+  - Workbench: empty states only, never on SOS incidents.
+  - Spatial canvas: none.
+  - Registries: empty states only.
+  - Investigative tables: empty states only, never in drawers or the audit trail.
+  - Task workspaces: the login hero at `≥1024px` and the error pages only, never on forms or dispatch detail.
+- **No-art zones:** tables and lists with rows, the schedule board, the map, forms, dialogs, drawers, toasts, stats, the sidebar, and print.
+- **Size and order:** art takes at most 25% of viewport height and 35% of content width. The order is always heading, one line of copy, the primary action, then the art. Below 768px, art drops to spot size. It is hidden in docked panels narrower than 400px. Loading shows skeletons, never art.
+- **SOS:** no art within 16px of the strip and none on SOS incident screens. While an SOS is active, all other art is hidden.
+- **Fatigue:** first-run bands can be dismissed and retire after the first action in that area. Empty-state art is full size for the first three views, then spot size. Success art shows once a day.
+- **Hiding art:** an Account setting hides decorative art, and so do reduced-data mode, print and forced-colours mode.
+- **Motion:** one fade of 200ms or less when the art appears, skipped under reduced motion. There are no loops.
+
+**Delivery (planned).**
+
+- **Component files:** each asset is a hand-written `.tsx` component that returns `<svg>`, with no new SVG build plugin. Assets load lazily with `React.lazy` inside a fixed-size box, so the page doesn't shift.
+- **Locations:** the wrapper and registry go in `resources/js/components/illustration/`. Assets go in `resources/js/assets/illustrations/{spot,medium,hero}/<area>-<subject>.tsx`. Each registry entry states its slot (empty, first-run, success, auth or error) and its size.
+- **Tokens:**
+  - The four base colours plus paper, ground, ink, shadow, highlight and grain opacity, defined as `--illo-*` tokens.
+  - Each token aliases an existing `--color-*` token and is set in both `:root` and `.dark`.
+  - Shade steps are derived in oklch.
+  - Raw hex colours in art are rejected.
+- **Texture:** grain is one shared tile pattern, and halftone is a `<pattern>`. There are no live `feTurbulence` or blur filters.
+- **Budgets (gzipped):** spot 1.5 KB, medium 3 KB, hero 10 KB. Each asset is at most 20 KB minified, and the full set of about 16 assets is about 120 KB.
+- **Accessibility:** art is decorative by default (`aria-hidden`, `focusable="false"`). An optional `title` turns it into `role="img"`. The meaning is always in the adjacent text.
+- **Migration:**
+  - `V3Illustration` stays as a wrapper, so its current call sites don't change.
+  - Assets are repainted in this order: login, errors, empty states, then the area art.
+  - The `public/` SVGs are deleted at the end.
+- **Vitest guards:**
+  - Every registry entry resolves, and each asset is used only in its declared slot.
+  - Art is decorative by default.
+  - The fixed-size box renders before the art loads.
+  - Art contains no raw colours, and all ids are unique.
+  - Each asset stays within its budget.
+  - Every token is defined in both themes.
+  - No art renders on SOS or incident routes, or while an SOS is active.
+
+**Open decisions:**
+
+- Depth level: the full layered scenes, or the UX preference of two-tone with one shadow.
+- Where to store the fatigue counters: a per-user server preference or browser storage.
+- Who produces the art.
+- Whether field mobile shares this style.
+
 ## Component rules
 
 - Use explicit verb–object labels such as “Activate dispatch” and “Release asset.”
