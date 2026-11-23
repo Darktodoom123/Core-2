@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { createRef } from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -168,29 +168,100 @@ describe('DetailPanel', () => {
         expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
     });
 
-    it('closes overlay mode on Escape and restores focus while staying below the SOS strip', () => {
+    it('renders overlay mode as a modal drawer below the SOS strip that traps focus and closes on Escape', () => {
         const onClose = vi.fn();
 
         render(
             <div>
                 <aside id="sos-alert-strip">SOS Strip</aside>
-                <button type="button">Row trigger</button>
+                <aside id="workspace-navigation">Sidebar</aside>
+                <main id="workspace-content" tabIndex={-1}>
+                    <button type="button">Row trigger</button>
+                </main>
                 <DetailPanel mode="overlay" title="CRN-102" onClose={onClose}>
-                    <p>Overlay body</p>
+                    <button type="button">Inside action</button>
                 </DetailPanel>
             </div>,
         );
 
-        const panel = screen.getByRole('region', { name: 'CRN-102' });
-        expect(panel.className).toContain(
+        const drawer = screen.getByRole('dialog', { name: 'CRN-102' });
+        expect(drawer).toHaveAttribute('aria-modal', 'true');
+        expect(drawer.parentElement?.className).toContain(
             'top-[var(--sos-strip-offset,var(--sos-strip-h,0px))]',
+        );
+
+        // Page and sidebar go inert; the SOS strip never does.
+        expect(document.getElementById('workspace-content')).toHaveAttribute(
+            'inert',
+        );
+        expect(document.getElementById('workspace-navigation')).toHaveAttribute(
+            'inert',
         );
         expect(document.getElementById('sos-alert-strip')).not.toHaveAttribute(
             'inert',
         );
 
+        // Focus lands on the drawer heading.
+        expect(screen.getByRole('heading', { name: 'CRN-102' })).toHaveFocus();
+
+        // Tab from the last control wraps back inside the drawer.
+        const closeButton = screen.getByRole('button', {
+            name: 'Close details',
+        });
+        const insideAction = screen.getByRole('button', {
+            name: 'Inside action',
+        });
+        insideAction.focus();
+        fireEvent.keyDown(window, { key: 'Tab' });
+        expect(closeButton).toHaveFocus();
+
         fireEvent.keyDown(window, { key: 'Escape' });
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('lifts inert and returns focus to the trigger when the overlay closes', async () => {
+        function Harness() {
+            const [open, setOpen] = useState(false);
+
+            return (
+                <div>
+                    <main id="workspace-content" tabIndex={-1}>
+                        <button type="button" onClick={() => setOpen(true)}>
+                            Open record
+                        </button>
+                    </main>
+                    <DetailPanel
+                        open={open}
+                        mode="overlay"
+                        title="CRN-103"
+                        onClose={() => setOpen(false)}
+                    />
+                </div>
+            );
+        }
+
+        render(<Harness />);
+        const trigger = screen.getByRole('button', { name: 'Open record' });
+        trigger.focus();
+        fireEvent.click(trigger);
+        expect(
+            screen.getByRole('dialog', { name: 'CRN-103' }),
+        ).toBeInTheDocument();
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        expect(screen.queryByRole('dialog', { name: 'CRN-103' })).toBeNull();
+        expect(
+            document.getElementById('workspace-content'),
+        ).not.toHaveAttribute('inert');
+        await waitFor(() => expect(trigger).toHaveFocus());
+    });
+
+    it('renders sheet mode as a full-width modal drawer', () => {
+        render(<DetailPanel mode="sheet" title="CRN-104" onClose={vi.fn()} />);
+
+        const drawer = screen.getByRole('dialog', { name: 'CRN-104' });
+        expect(drawer.className).toContain('w-full');
     });
 
     it('allocates the 25rem docked column in DetailLayoutContainer only when detail is present', () => {

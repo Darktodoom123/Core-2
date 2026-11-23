@@ -313,15 +313,9 @@ export function ArchiveSurface({
 
                 {activeInspectedJob && (
                     <>
-                        <div
-                            aria-hidden="true"
-                            onClick={() => setInspectedJob(null)}
-                            className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-30 bg-ink/15"
-                        />
                         <DetailPanel
                             open
                             mode="overlay"
-                            className="w-[min(27rem,100%)]"
                             returnFocusTo={inspectTrigger}
                             referenceId={activeInspectedJob.reference}
                             status={

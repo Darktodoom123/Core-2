@@ -1,7 +1,16 @@
 import { AlertTriangle, X } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useEffect, useId, useRef, useState } from 'react';
+import {
+    useEffect,
+    useId,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from 'react';
 import type { MouseEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useFocusTrap } from '@/hooks/use-focus-trap';
+import { useOverlayLayer } from '@/hooks/use-overlay-stack';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
 
@@ -33,6 +42,8 @@ const sizeClasses: Record<NonNullable<ModalProps['size']>, string> = {
     full: 'max-w-[calc(100vw-2rem)] min-h-[calc(100vh-2rem)]',
 };
 
+const subscribeNothing = () => () => undefined;
+
 export function Modal({
     open,
     onClose,
@@ -53,8 +64,12 @@ export function Modal({
     returnFocusTo,
 }: ModalProps) {
     const prefersReducedMotion = useReducedMotion() ?? false;
+    const isClient = useSyncExternalStore(
+        subscribeNothing,
+        () => true,
+        () => false,
+    );
     const dialogRef = useRef<HTMLDivElement>(null);
-    const previouslyFocusedRef = useRef<HTMLElement | null>(null);
     const onCloseRef = useRef(onClose);
     const closeOnEscapeRef = useRef(closeOnEscape);
     const [detectedSosStrip, setDetectedSosStrip] = useState(() => {
@@ -105,86 +120,29 @@ export function Modal({
         return () => observer.disconnect();
     }, [hasActiveSos, open]);
 
+    // Focus moves in on open, Tab stays inside, and focus returns to the trigger
+    // (or `main`, never <body>) on close.
+    const isTopLayer = useOverlayLayer(open);
+
+    useFocusTrap(dialogRef, open, {
+        returnFocusTo,
+        skipInitialSelector: '[data-skip-sos]',
+        isActive: isTopLayer,
+    });
+
     useEffect(() => {
         if (!open) {
             return;
         }
 
-        previouslyFocusedRef.current =
-            returnFocusTo ??
-            (document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null);
-        const dialog = dialogRef.current;
-        const focusableElements = () =>
-            Array.from(
-                dialog?.querySelectorAll<HTMLElement>(
-                    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-                ) ?? [],
-            );
-        const focusable = focusableElements();
-        const activeInsideDialog =
-            dialog &&
-            document.activeElement instanceof HTMLElement &&
-            dialog.contains(document.activeElement) &&
-            document.activeElement !== dialog &&
-            !document.activeElement.hasAttribute('data-skip-sos')
-                ? document.activeElement
-                : null;
-        const initialFocus =
-            activeInsideDialog ??
-            focusable.find(
-                (el) =>
-                    !el.hasAttribute('data-skip-sos') &&
-                    ((el as HTMLButtonElement | HTMLInputElement).autofocus ||
-                        el.hasAttribute('autofocus') ||
-                        el.hasAttribute('data-autofocus')),
-            ) ??
-            dialog?.querySelector<HTMLElement>(
-                '[autofocus]:not([data-skip-sos]), [data-autofocus]:not([data-skip-sos])',
-            ) ??
-            focusable.find((el) => !el.hasAttribute('data-skip-sos')) ??
-            focusable[0] ??
-            dialog;
-        initialFocus?.focus({ preventScroll: true });
-
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape' && closeOnEscapeRef.current) {
+            if (
+                event.key === 'Escape' &&
+                closeOnEscapeRef.current &&
+                isTopLayer()
+            ) {
                 event.preventDefault();
                 onCloseRef.current();
-
-                return;
-            }
-
-            if (event.key !== 'Tab' || !dialog) {
-                return;
-            }
-
-            const focusable = focusableElements();
-            const first = focusable[0];
-            const last = focusable.at(-1);
-
-            if (!first || !last) {
-                event.preventDefault();
-                dialog.focus({ preventScroll: true });
-
-                return;
-            }
-
-            if (
-                event.shiftKey &&
-                (document.activeElement === first ||
-                    !dialog.contains(document.activeElement))
-            ) {
-                event.preventDefault();
-                last.focus({ preventScroll: true });
-            } else if (
-                !event.shiftKey &&
-                (document.activeElement === last ||
-                    !dialog.contains(document.activeElement))
-            ) {
-                event.preventDefault();
-                first.focus({ preventScroll: true });
             }
         };
 
@@ -196,35 +154,8 @@ export function Modal({
         return () => {
             window.removeEventListener('keydown', handleKeyDown);
             document.body.style.overflow = originalOverflow;
-
-            const previouslyFocused = previouslyFocusedRef.current;
-            previouslyFocusedRef.current = null;
-
-            // When the trigger is gone (its row changed or was removed), land on
-            // the page's main region instead of losing focus to <body>.
-            const focusFallback = () =>
-                document
-                    .querySelector<HTMLElement>('main[tabindex="-1"]')
-                    ?.focus({ preventScroll: true });
-
-            if (previouslyFocused?.isConnected) {
-                previouslyFocused.focus({ preventScroll: true });
-            } else {
-                focusFallback();
-            }
-
-            window.requestAnimationFrame?.(() => {
-                if (previouslyFocused?.isConnected) {
-                    previouslyFocused.focus({ preventScroll: true });
-                } else if (
-                    document.activeElement === document.body ||
-                    document.activeElement === null
-                ) {
-                    focusFallback();
-                }
-            });
         };
-    }, [open, returnFocusTo]);
+    }, [isTopLayer, open]);
 
     const handleSkipToSos = (event: MouseEvent<HTMLAnchorElement>) => {
         event.preventDefault();
@@ -247,11 +178,11 @@ export function Modal({
         target.focus({ preventScroll: true });
     };
 
-    return (
+    const content = (
         <AnimatePresence>
             {open && (
                 <div
-                    className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-50 flex items-center justify-center p-4 sm:p-6"
+                    className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-(--z-modal) flex items-center justify-center p-4 sm:p-6"
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby={title ? titleId : undefined}
@@ -371,4 +302,8 @@ export function Modal({
             )}
         </AnimatePresence>
     );
+
+    // Rendered into <body> so it stays usable when an open drawer has made the
+    // page behind it inert, and stacks above that drawer.
+    return isClient ? createPortal(content, document.body) : content;
 }

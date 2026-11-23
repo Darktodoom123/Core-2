@@ -90,14 +90,18 @@ describe('ArchiveSurface (A06, AF03)', () => {
             screen.getByText('Searches the loaded 100 only.'),
         ).toBeInTheDocument();
 
-        fireEvent.click(
-            within(row).getByRole('button', { name: 'DSP-2026-0891' }),
-        );
-
-        const detailRegion = screen.getByRole('region', {
-            name: archivedJob.title,
+        const rowTrigger = within(row).getByRole('button', {
+            name: 'DSP-2026-0891',
         });
-        expect(detailRegion).toHaveAttribute('data-detail-mode', 'overlay');
+        rowTrigger.focus();
+        fireEvent.click(rowTrigger);
+
+        const drawer = screen.getByRole('dialog', { name: archivedJob.title });
+        expect(drawer).toHaveAttribute('aria-modal', 'true');
+        expect(
+            drawer.querySelector('[data-detail-mode="overlay"]'),
+        ).not.toBeNull();
+        expect(drawer).toContainElement(document.activeElement as HTMLElement);
 
         const restoreBtn = screen.getByRole('button', {
             name: 'Restore dispatch',
@@ -105,6 +109,7 @@ describe('ArchiveSurface (A06, AF03)', () => {
         expect(restoreBtn).toBeInTheDocument();
         expect(restoreBtn.className).toContain('bg-brand');
 
+        restoreBtn.focus();
         fireEvent.click(restoreBtn);
 
         const dialog = screen.getByRole('dialog', {
@@ -116,16 +121,29 @@ describe('ArchiveSurface (A06, AF03)', () => {
             ).toHaveFocus();
         });
 
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+        // Escape closes only the confirm on top; the drawer stays open and
+        // focus goes back to the button that opened the confirm.
+        fireEvent.keyDown(window, { key: 'Escape' });
         expect(
             screen.queryByRole('dialog', {
                 name: /Restore Dispatch DSP-2026-0891/i,
             }),
         ).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('dialog', { name: archivedJob.title }),
+        ).toBeInTheDocument();
+        await waitFor(() => {
+            expect(
+                screen.getByRole('button', { name: 'Restore dispatch' }),
+            ).toHaveFocus();
+        });
 
         fireEvent.keyDown(window, { key: 'Escape' });
         expect(
-            screen.queryByRole('region', { name: archivedJob.title }),
+            screen.queryByRole('dialog', { name: archivedJob.title }),
         ).not.toBeInTheDocument();
+        await waitFor(() => {
+            expect(rowTrigger).toHaveFocus();
+        });
     });
 });

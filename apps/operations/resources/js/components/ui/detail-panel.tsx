@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { KeyboardEvent, PropsWithChildren, ReactNode, RefObject } from 'react';
 import { Button } from '@/components/ui/button';
+import { Drawer } from '@/components/ui/drawer';
 import { cn } from '@/lib/utils';
 
 export type DetailPanelMode = 'auto' | 'docked' | 'overlay' | 'sheet';
@@ -197,7 +198,6 @@ export function DetailPanel({
     const moreTriggerRef = useRef<HTMLButtonElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const focusFirstOnMenuOpenRef = useRef(false);
-    const previouslyFocusedRef = useRef<HTMLElement | null>(null);
     const tabButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
     const focusMenuItemAt = useCallback((index: number) => {
@@ -237,44 +237,6 @@ export function DetailPanel({
         }
         onClose?.();
     }, [onClose, onRequestClose]);
-
-    // Record return target and restore focus when overlay/sheet closes without making SOS strip inert.
-    useEffect(() => {
-        if (!open || resolvedMode === 'docked') {
-            return;
-        }
-
-        previouslyFocusedRef.current =
-            returnFocusTo ??
-            (document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null);
-
-        const handleKeyDown = (
-            event: KeyboardEvent | globalThis.KeyboardEvent,
-        ) => {
-            if (event.key !== 'Escape' || menuOpen) {
-                return;
-            }
-            if (document.querySelector('[role="dialog"]')) {
-                return;
-            }
-
-            event.preventDefault();
-            handleAttemptClose();
-        };
-
-        window.addEventListener('keydown', handleKeyDown);
-
-        return () => {
-            window.removeEventListener('keydown', handleKeyDown);
-            const target = previouslyFocusedRef.current;
-            previouslyFocusedRef.current = null;
-            if (target?.isConnected) {
-                target.focus({ preventScroll: true });
-            }
-        };
-    }, [handleAttemptClose, menuOpen, open, resolvedMode, returnFocusTo]);
 
     // Close overflow menu on outside pointer press.
     useEffect(() => {
@@ -398,12 +360,7 @@ export function DetailPanel({
         (item) => item.section === 'break-glass',
     );
 
-    const modeContainerClasses =
-        resolvedMode === 'docked'
-            ? 'w-full lg:w-[25rem] shrink-0 rounded-xl border border-border-raised bg-surface text-ink elevation-2'
-            : resolvedMode === 'overlay'
-              ? 'fixed right-0 bottom-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] z-40 flex w-[min(25rem,100%)] flex-col border-l border-border-raised bg-surface text-ink elevation-3'
-              : 'fixed inset-x-0 bottom-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] z-40 flex flex-col bg-surface text-ink elevation-3';
+    const isDocked = resolvedMode === 'docked';
 
     const showActionBar =
         state !== 'loading' &&
@@ -412,16 +369,20 @@ export function DetailPanel({
             secondaryActions.length > 0 ||
             moreActions.length > 0);
 
-    return (
+    // Docked: a non-modal region beside the list. Overlay and sheet: a modal
+    // drawer (the Drawer supplies role="dialog" and the accessible name).
+    const panel = (
         <section
-            role="region"
-            aria-labelledby={titleId}
+            role={isDocked ? 'region' : undefined}
+            aria-labelledby={isDocked ? titleId : undefined}
             data-detail-mode={resolvedMode}
             data-detail-state={state}
             className={cn(
                 'flex flex-col overflow-hidden',
-                modeContainerClasses,
-                className,
+                isDocked
+                    ? 'w-full shrink-0 rounded-xl border border-border-raised bg-surface text-ink elevation-2 lg:w-[25rem]'
+                    : 'h-full min-h-0',
+                isDocked && className,
             )}
         >
             {/* Header */}
@@ -791,5 +752,23 @@ export function DetailPanel({
                 </footer>
             )}
         </section>
+    );
+
+    if (isDocked) {
+        return panel;
+    }
+
+    return (
+        <Drawer
+            open
+            onClose={handleAttemptClose}
+            aria-labelledby={titleId}
+            width={resolvedMode === 'sheet' ? 'full' : 'default'}
+            returnFocusTo={returnFocusTo}
+            initialFocusRef={internalHeadingRef}
+            className={className}
+        >
+            {panel}
+        </Drawer>
     );
 }

@@ -399,6 +399,13 @@ Instead of stamping every screen with a permanent `400px` right panel, v3 matche
 - Errors stay near the field/action and preserve entered data.
 - Disabled actions explain the unmet rule when safe to disclose.
 - Menus and dialogs escape clipping and restore focus on close.
+- **Overlays.** A detail panel docked beside its list is non-modal: it has no scrim and no focus trap, and Escape returns focus to the row. Anything that slides over the page is a modal `Drawer` (`components/ui/drawer.tsx`):
+  - It is `role="dialog"` with `aria-modal="true"`, rendered into `<body>`.
+  - The sidebar and `main` become `inert`, and the scrim (`--scrim`) covers the sidebar.
+  - Focus moves to the drawer heading, Tab stays inside, and focus returns to the trigger on close (or to `main`, never `<body>`).
+  - Widths come only from `--drawer-w` (26rem) and `--drawer-w-wide` (32rem). Drawers are full width on phones.
+- **Why the drawer is not a native `showModal()` dialog.** A native modal would make the SOS strip inert. The strip stays outside every inert region and above every overlay, and a drawer or dialog never covers or disables it.
+- **Stacking.** `Modal` also renders into `<body>`, so a confirmation opened from a drawer sits above it. Escape and Tab act only on the topmost layer (`hooks/use-overlay-stack.ts`), so the first Escape closes the confirmation and the second closes the drawer.
 - Confirmations name the record, consequence, and approval requirement.
 
 ## Surface rules

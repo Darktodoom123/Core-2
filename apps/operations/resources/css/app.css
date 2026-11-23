@@ -96,6 +96,18 @@
 }
 
 :root {
+    /* Overlay stacking: the sidebar sits at 50, then drawers, then modals
+       (so a confirm opened from a drawer covers it), toasts, and SOS on top. */
+    --z-drawer: 52;
+    --z-modal: 54;
+    /* Modal and overlay-drawer scrim; covers the sidebar so it reads inert. */
+    --scrim: rgb(15 23 42 / 0.4);
+    --drawer-w: 26rem;
+    --drawer-w-wide: 32rem;
+    --shadow-edge-left:
+        -1px 0 0 rgb(15 23 42 / 0.06), -14px 0 32px -8px rgb(15 23 42 / 0.16),
+        -2px 0 6px rgb(15 23 42 / 0.05);
+
     color-scheme: light;
     scroll-padding-top: calc(
         var(--sos-strip-offset, var(--sos-strip-h, 0px)) + 4.5rem
@@ -361,6 +373,27 @@ textarea {
 
 :is(.dark, [data-theme='dark']) .elevation-4 {
     box-shadow: 0 16px 38px rgb(0 0 0 / 0.55);
+}
+
+/* Overlay drawer: casts its shadow left onto the page it covers. */
+.drawer-panel {
+    box-shadow:
+        var(--shadow-edge-left),
+        0 10px 24px -4px rgb(15 23 42 / 0.14);
+}
+
+:is(.dark, [data-theme='dark']) {
+    --scrim: rgb(0 0 0 / 0.55);
+}
+
+:is(.dark, [data-theme='dark']) .drawer-panel {
+    box-shadow: -16px 0 38px rgb(0 0 0 / 0.5);
+}
+
+@media (forced-colors: active) {
+    .drawer-panel {
+        border-left: 1px solid CanvasText;
+    }
 }
 
 .ui-table-container {
