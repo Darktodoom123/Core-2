@@ -2,6 +2,7 @@ import { FlaskConical, Inbox, Plus, RefreshCw, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, EmptyState, V3Illustration } from '@/components/ui';
 import { ServiceRequestIntakeForm } from '@/components/workspace/live-dispatch-intake';
+import { useEscapeClose } from '@/hooks/use-escape-close';
 import { formatDate } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
@@ -56,6 +57,7 @@ export function IncomingWork({
     );
     const [simulating, setSimulating] = useState(false);
     const detailRef = useRef<HTMLDivElement>(null);
+    const lastTriggerRef = useRef<HTMLElement | null>(null);
 
     const serviceById = new Map(
         (queue.result?.service_requests ?? []).map((request) => [
@@ -90,7 +92,12 @@ export function IncomingWork({
         }
     }, [showDetail, selectedKey]);
 
-    const openItem = (key: string) => {
+    const openItem = (key: string, trigger?: HTMLElement | null) => {
+        lastTriggerRef.current =
+            trigger ??
+            (document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null);
         setSimulating(false);
         setSelectedKey(key);
     };
@@ -98,7 +105,17 @@ export function IncomingWork({
     const closeDetail = () => {
         setSimulating(false);
         setSelectedKey(null);
+        const target = lastTriggerRef.current;
+        lastTriggerRef.current = null;
+
+        if (target?.isConnected) {
+            window.requestAnimationFrame(() =>
+                target.focus({ preventScroll: true }),
+            );
+        }
     };
+
+    useEscapeClose(showDetail, closeDetail);
 
     const counts = {
         all: items.length,
@@ -135,7 +152,9 @@ export function IncomingWork({
                         {capabilities.create_service_request && (
                             <Button
                                 variant="secondary"
-                                onClick={() => {
+                                onClick={(event) => {
+                                    lastTriggerRef.current =
+                                        event.currentTarget;
                                     setSelectedKey(null);
                                     setSimulating(true);
                                 }}
@@ -276,7 +295,7 @@ function QueueList({
     filter: IncomingFilter;
     onFilter: (filter: IncomingFilter) => void;
     selectedKey: string | null;
-    onOpen: (key: string) => void;
+    onOpen: (key: string, trigger?: HTMLElement | null) => void;
     serviceById: Map<number, ServiceRequestViewModel>;
     rentalById: Map<number, RentalDispatchHandoffViewModel>;
     pending: boolean;
@@ -394,7 +413,9 @@ function QueueList({
                                     aria-current={
                                         isSelected ? 'true' : undefined
                                     }
-                                    onClick={() => onOpen(item.key)}
+                                    onClick={(event) =>
+                                        onOpen(item.key, event.currentTarget)
+                                    }
                                     className={cn(
                                         'w-full border-l-4 px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                         isSelected

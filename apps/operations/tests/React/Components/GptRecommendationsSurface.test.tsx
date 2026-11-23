@@ -191,10 +191,13 @@ describe('GPT recommendations surface', () => {
                 name: 'Pause AI advice',
             }),
         ).toBeInTheDocument();
+        expect(
+            screen.queryByText('Crane Load Matching'),
+        ).not.toBeInTheDocument();
         expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
-    it('opens the recommendation referenced by a dispatch deep link', async () => {
+    it('opens the recommendation referenced by a dispatch deep link and closes on Escape', async () => {
         window.history.replaceState(
             {},
             '',
@@ -219,6 +222,11 @@ describe('GPT recommendations surface', () => {
         expect(
             screen.getByText('The operator holds the required credential.'),
         ).toBeInTheDocument();
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(
+            screen.queryByRole('dialog', { name: /Recommendation #42/ }),
+        ).not.toBeInTheDocument();
     });
 
     it('requests the next retained history page without resetting the workspace', async () => {

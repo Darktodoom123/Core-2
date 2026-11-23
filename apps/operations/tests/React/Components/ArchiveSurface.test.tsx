@@ -80,6 +80,9 @@ describe('ArchiveSurface (A06, AF03)', () => {
 
         const row = screen.getByRole('row', { name: /DSP-2026-0891/ });
         expect(
+            screen.queryByRole('region', { name: archivedJob.title }),
+        ).not.toBeInTheDocument();
+        expect(
             within(row).queryByRole('button', { name: /Restore/i }),
         ).not.toBeInTheDocument();
         expect(within(row).getByText(archivedJob.title)).toBeInTheDocument();
@@ -90,6 +93,11 @@ describe('ArchiveSurface (A06, AF03)', () => {
         fireEvent.click(
             within(row).getByRole('button', { name: 'DSP-2026-0891' }),
         );
+
+        const detailRegion = screen.getByRole('region', {
+            name: archivedJob.title,
+        });
+        expect(detailRegion).toHaveAttribute('data-detail-mode', 'overlay');
 
         const restoreBtn = screen.getByRole('button', {
             name: 'Restore dispatch',
@@ -107,5 +115,17 @@ describe('ArchiveSurface (A06, AF03)', () => {
                 within(dialog).getByRole('button', { name: 'Cancel' }),
             ).toHaveFocus();
         });
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+        expect(
+            screen.queryByRole('dialog', {
+                name: /Restore Dispatch DSP-2026-0891/i,
+            }),
+        ).not.toBeInTheDocument();
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(
+            screen.queryByRole('region', { name: archivedJob.title }),
+        ).not.toBeInTheDocument();
     });
 });

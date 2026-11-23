@@ -10,6 +10,7 @@ import {
     Search,
     ShieldCheck,
     UserRound,
+    X,
 } from 'lucide-react';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
@@ -32,6 +33,7 @@ import {
     TempPasswordDialog,
 } from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
+import { useEscapeClose } from '@/hooks/use-escape-close';
 import { cn } from '@/lib/utils';
 import type {
     WorkspaceCapabilities,
@@ -787,9 +789,35 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
 
     const accounts = result?.data ?? EMPTY_ACCOUNT_LIST;
     const selectedAccount =
-        accounts.find((account) => account.id === selectedUserId) ??
-        accounts[0] ??
-        null;
+        selectedUserId !== null
+            ? (accounts.find((account) => account.id === selectedUserId) ??
+              null)
+            : null;
+    const lastSelectedTriggerRef = useRef<HTMLElement | null>(null);
+
+    const closeAccountDetail = useCallback(() => {
+        setSelectedUserId(null);
+        setShowMobileDetail(false);
+        setRoleSelection(null);
+        setPendingAction(null);
+        setActionError(null);
+        const target = lastSelectedTriggerRef.current;
+        lastSelectedTriggerRef.current = null;
+
+        if (target?.isConnected) {
+            window.requestAnimationFrame(() =>
+                target.focus({ preventScroll: true }),
+            );
+        }
+    }, []);
+
+    useEscapeClose(
+        Boolean(selectedAccount) &&
+            !showCreate &&
+            pendingAction === null &&
+            revealedPassword === null,
+        closeAccountDetail,
+    );
 
     useEffect(() => {
         const wasShowingDetail = previousMobileDetail.current;
@@ -797,7 +825,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
 
         if (
             wasShowingDetail === showMobileDetail ||
-            !window.matchMedia?.('(max-width: 959px)').matches
+            !window.matchMedia?.('(max-width: 767px)').matches
         ) {
             return;
         }
@@ -977,7 +1005,14 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
         setCreateErrors((current) => ({ ...current, [field]: '' }));
     };
 
-    const selectAccount = (account: AccountUser) => {
+    const selectAccount = (
+        account: AccountUser,
+        trigger?: HTMLElement | null,
+    ) => {
+        if (trigger) {
+            lastSelectedTriggerRef.current = trigger;
+        }
+
         setSelectedUserId(account.id);
         setShowMobileDetail(true);
         setRoleSelection(null);
@@ -997,14 +1032,14 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                 aria-pressed={isSelected}
                 onClick={(event) => {
                     event.stopPropagation();
-                    selectAccount(account);
+                    selectAccount(account, event.currentTarget);
                 }}
                 className={cn(
                     'w-full rounded-lg text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                     isSelected
                         ? 'bg-surface-subtle text-ink ring-1 ring-line-strong ring-inset'
                         : 'hover:bg-surface-subtle',
-                    mobile ? 'p-3' : 'min-h-12 px-2 py-1',
+                    mobile ? 'p-3' : 'min-h-11 px-2 py-1',
                 )}
             >
                 <span className="flex min-w-0 items-center justify-between gap-3">
@@ -1044,15 +1079,14 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
             <div
                 className={cn(
                     'grid items-start gap-4',
-                    (selectedAccount || loading) &&
-                        'min-[960px]:grid-cols-[minmax(18rem,0.82fr)_minmax(0,1.18fr)] xl:grid-cols-[minmax(0,1.4fr)_minmax(19rem,1fr)]',
+                    selectedAccount && 'xl:grid-cols-[minmax(0,1fr)_27rem]',
                 )}
                 data-testid="account-management"
             >
                 <SectionCard
                     className={cn(
                         'min-w-0 space-y-4 p-4 md:p-5',
-                        showMobileDetail && 'hidden min-[960px]:block',
+                        showMobileDetail && 'hidden md:block',
                     )}
                 >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1093,8 +1127,8 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                         </Button>
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <div className="relative sm:col-span-2">
+                    <div className="grid gap-3 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]">
+                        <div className="relative">
                             <Search
                                 className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-ink-soft"
                                 aria-hidden="true"
@@ -1210,17 +1244,30 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                         </div>
                     ) : (
                         <>
-                            <div className="hidden xl:block">
+                            <div className="hidden md:block">
                                 <Table
+                                    density="compact"
+                                    stickyHeader
                                     aria-label="User accounts"
-                                    className="min-w-[37rem]"
-                                    containerClassName="max-h-[min(56vh,36rem)] overflow-auto overscroll-contain"
+                                    className="min-w-[34rem]"
+                                    containerClassName="max-h-[min(58vh,38rem)] overflow-auto overscroll-contain"
                                 >
-                                    <TableHeader className="sticky top-0 z-10">
+                                    <TableHeader>
                                         <TableRow hoverable={false}>
-                                            <TableHead>Account</TableHead>
-                                            <TableHead>Role</TableHead>
-                                            <TableHead>Status</TableHead>
+                                            <TableHead scope="col">
+                                                Status
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Account
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Role
+                                            </TableHead>
+                                            {!selectedAccount && (
+                                                <TableHead scope="col">
+                                                    Two-step
+                                                </TableHead>
+                                            )}
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
@@ -1233,34 +1280,52 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                                                 }
                                                 className="cursor-pointer"
                                                 onClick={(event) => {
-                                                    selectAccount(account);
-                                                    event.currentTarget
-                                                        .querySelector('button')
-                                                        ?.focus();
+                                                    const button =
+                                                        event.currentTarget.querySelector(
+                                                            'button',
+                                                        );
+                                                    selectAccount(
+                                                        account,
+                                                        button,
+                                                    );
+                                                    button?.focus();
                                                 }}
                                             >
-                                                <TableCell className="min-w-64">
-                                                    {renderAccountButton(
-                                                        account,
-                                                    )}
-                                                </TableCell>
-                                                <TableCell>
-                                                    {roleLabel(
-                                                        roleFor(account),
-                                                    )}
-                                                </TableCell>
-                                                <TableCell>
+                                                <TableCell label="Status">
                                                     <AccountStatus
                                                         account={account}
                                                     />
                                                 </TableCell>
+                                                <TableCell
+                                                    label="Account"
+                                                    className="min-w-60"
+                                                >
+                                                    {renderAccountButton(
+                                                        account,
+                                                    )}
+                                                </TableCell>
+                                                <TableCell label="Role">
+                                                    {roleLabel(
+                                                        roleFor(account),
+                                                    )}
+                                                </TableCell>
+                                                {!selectedAccount && (
+                                                    <TableCell
+                                                        label="Two-step"
+                                                        className="text-xs text-ink-soft"
+                                                    >
+                                                        {account.email_otp_enabled
+                                                            ? 'Enabled'
+                                                            : 'Disabled'}
+                                                    </TableCell>
+                                                )}
                                             </TableRow>
                                         ))}
                                     </TableBody>
                                 </Table>
                             </div>
                             <div
-                                className="max-h-[min(48vh,28rem)] divide-y divide-line overflow-y-auto overscroll-contain rounded-lg border border-line xl:hidden"
+                                className="max-h-[min(48vh,28rem)] divide-y divide-line overflow-y-auto overscroll-contain rounded-lg border border-line md:hidden"
                                 role="list"
                                 aria-label="User accounts"
                             >
@@ -1331,274 +1396,283 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                     )}
                 </SectionCard>
 
-                {loading && !selectedAccount && (
-                    <SectionCard
-                        className="min-w-0 space-y-4 p-4 md:p-5"
-                        aria-label="Loading account details"
-                        aria-busy="true"
-                    >
-                        <span className="sr-only">Loading account details</span>
+                {selectedAccount && (
+                    <>
                         <div
                             aria-hidden="true"
-                            className="h-7 w-2/3 animate-pulse rounded-md bg-surface-subtle"
+                            onClick={closeAccountDetail}
+                            className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-30 hidden bg-ink/15 md:block xl:hidden"
                         />
-                        <div className="space-y-2 border-t border-line pt-4">
-                            <div
-                                aria-hidden="true"
-                                className="h-4 w-full animate-pulse rounded-md bg-surface-subtle"
-                            />
-                            <div
-                                aria-hidden="true"
-                                className="h-4 w-3/4 animate-pulse rounded-md bg-surface-subtle"
-                            />
-                        </div>
-                    </SectionCard>
-                )}
-
-                {selectedAccount && (
-                    <SectionCard
-                        className={cn(
-                            'min-w-0 space-y-4 p-4 min-[960px]:sticky min-[960px]:top-20 min-[960px]:max-h-[calc(100vh-6rem)] min-[960px]:overflow-y-auto md:p-5',
-                            showMobileDetail
-                                ? 'block'
-                                : 'hidden min-[960px]:block',
-                        )}
-                    >
-                        <Button
-                            ref={detailBackButtonRef}
-                            size="sm"
-                            variant="secondary"
-                            className="min-[960px]:hidden"
-                            onClick={() => setShowMobileDetail(false)}
+                        <SectionCard
+                            className={cn(
+                                'min-w-0 space-y-4 overscroll-contain p-4 md:p-5',
+                                'md:max-xl:elevation-3 md:max-xl:fixed md:max-xl:top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] md:max-xl:right-0 md:max-xl:bottom-0 md:max-xl:z-40 md:max-xl:w-[min(27rem,100%)] md:max-xl:overflow-y-auto md:max-xl:rounded-none md:max-xl:border-l',
+                                'xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto',
+                                showMobileDetail ? 'block' : 'hidden md:block',
+                            )}
                         >
-                            <ChevronLeft
-                                className="h-4 w-4"
-                                aria-hidden="true"
-                            />
-                            All accounts
-                        </Button>
-                        <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between">
-                            <div className="min-w-0">
-                                <h2 className="text-lg font-semibold break-words text-ink">
-                                    {selectedAccount.name}
-                                </h2>
-                                <dl className="mt-2 space-y-1 text-sm">
-                                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2">
-                                        <dt className="text-ink-soft">
-                                            Username
-                                        </dt>
-                                        <dd className="min-w-0 break-words text-ink">
-                                            @{selectedAccount.username}
-                                        </dd>
-                                    </div>
-                                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2">
-                                        <dt className="text-ink-soft">Email</dt>
-                                        <dd className="min-w-0 break-words text-ink">
-                                            {selectedAccount.email}
-                                        </dd>
-                                    </div>
-                                    {selectedAccount.phone && (
-                                        <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2">
-                                            <dt className="text-ink-soft">
-                                                Phone
-                                            </dt>
-                                            <dd className="min-w-0 break-words text-ink">
-                                                {selectedAccount.phone}
-                                            </dd>
-                                        </div>
-                                    )}
-                                </dl>
-                            </div>
-                            <div className="self-start">
-                                <AccountStatus account={selectedAccount} />
-                            </div>
-                        </div>
-
-                        {feedback && (
-                            <div
-                                className="flex items-start gap-2 rounded-lg bg-success-soft p-3 text-sm text-success-strong"
-                                role="status"
-                                aria-live="polite"
+                            <Button
+                                ref={detailBackButtonRef}
+                                size="sm"
+                                variant="secondary"
+                                className="md:hidden"
+                                onClick={() => {
+                                    setShowMobileDetail(false);
+                                    setSelectedUserId(null);
+                                }}
                             >
-                                <Check
-                                    className="mt-0.5 h-4 w-4 shrink-0"
+                                <ChevronLeft
+                                    className="h-4 w-4"
                                     aria-hidden="true"
                                 />
-                                <span>{feedback}</span>
+                                All accounts
+                            </Button>
+                            <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between">
+                                <div className="min-w-0">
+                                    <h2 className="text-lg font-semibold break-words text-ink">
+                                        {selectedAccount.name}
+                                    </h2>
+                                    <dl className="mt-2 space-y-1 text-sm">
+                                        <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2">
+                                            <dt className="text-ink-soft">
+                                                Username
+                                            </dt>
+                                            <dd className="min-w-0 break-words text-ink">
+                                                @{selectedAccount.username}
+                                            </dd>
+                                        </div>
+                                        <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2">
+                                            <dt className="text-ink-soft">
+                                                Email
+                                            </dt>
+                                            <dd className="min-w-0 break-words text-ink">
+                                                {selectedAccount.email}
+                                            </dd>
+                                        </div>
+                                        {selectedAccount.phone && (
+                                            <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2">
+                                                <dt className="text-ink-soft">
+                                                    Phone
+                                                </dt>
+                                                <dd className="min-w-0 break-words text-ink">
+                                                    {selectedAccount.phone}
+                                                </dd>
+                                            </div>
+                                        )}
+                                    </dl>
+                                </div>
+                                <div className="flex items-center gap-2 self-start">
+                                    <AccountStatus account={selectedAccount} />
+                                    <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="quiet"
+                                        aria-label="Close account details"
+                                        className="hidden md:inline-flex"
+                                        onClick={closeAccountDetail}
+                                    >
+                                        <X
+                                            className="h-4 w-4"
+                                            aria-hidden="true"
+                                        />
+                                    </Button>
+                                </div>
                             </div>
-                        )}
 
-                        <div className="grid gap-4 2xl:grid-cols-2">
-                            <div className="space-y-3">
-                                <div className="flex items-center gap-2">
-                                    <ShieldCheck
-                                        className="h-4 w-4 text-ink-soft"
+                            {feedback && (
+                                <div
+                                    className="flex items-start gap-2 rounded-lg bg-success-soft p-3 text-sm text-success-strong"
+                                    role="status"
+                                    aria-live="polite"
+                                >
+                                    <Check
+                                        className="mt-0.5 h-4 w-4 shrink-0"
                                         aria-hidden="true"
                                     />
-                                    <h3 className="font-semibold text-ink">
-                                        Access
-                                    </h3>
+                                    <span>{feedback}</span>
                                 </div>
-                                <FormField
-                                    label="Account role"
-                                    description="A role change revokes existing sign-in sessions and trusted devices."
-                                >
-                                    <Select
-                                        aria-label="Account role"
-                                        value={selectedRole}
-                                        onChange={(event) => {
-                                            if (selectedAccount) {
-                                                setRoleSelection({
-                                                    userId: selectedAccount.id,
-                                                    role: event.target.value,
-                                                });
-                                            }
-                                        }}
-                                        disabled={actionPending}
+                            )}
+
+                            <div className="grid gap-4 2xl:grid-cols-2">
+                                <div className="space-y-3">
+                                    <div className="flex items-center gap-2">
+                                        <ShieldCheck
+                                            className="h-4 w-4 text-ink-soft"
+                                            aria-hidden="true"
+                                        />
+                                        <h3 className="font-semibold text-ink">
+                                            Access
+                                        </h3>
+                                    </div>
+                                    <FormField
+                                        label="Account role"
+                                        description="A role change revokes existing sign-in sessions and trusted devices."
                                     >
-                                        {!ROLE_OPTIONS.some(
-                                            (option) =>
-                                                option.value === selectedRole,
-                                        ) &&
-                                            selectedRole && (
-                                                <option
-                                                    value={selectedRole}
-                                                    disabled
-                                                >
-                                                    Current role:{' '}
-                                                    {roleLabel(selectedRole)}
+                                        <Select
+                                            aria-label="Account role"
+                                            value={selectedRole}
+                                            onChange={(event) => {
+                                                if (selectedAccount) {
+                                                    setRoleSelection({
+                                                        userId: selectedAccount.id,
+                                                        role: event.target
+                                                            .value,
+                                                    });
+                                                }
+                                            }}
+                                            disabled={actionPending}
+                                        >
+                                            {!ROLE_OPTIONS.some(
+                                                (option) =>
+                                                    option.value ===
+                                                    selectedRole,
+                                            ) &&
+                                                selectedRole && (
+                                                    <option
+                                                        value={selectedRole}
+                                                        disabled
+                                                    >
+                                                        Current role:{' '}
+                                                        {roleLabel(
+                                                            selectedRole,
+                                                        )}
+                                                    </option>
+                                                )}
+                                            {!selectedRole && (
+                                                <option value="" disabled>
+                                                    Choose a role
                                                 </option>
                                             )}
-                                        {!selectedRole && (
-                                            <option value="" disabled>
-                                                Choose a role
-                                            </option>
-                                        )}
-                                        {ROLE_OPTIONS.map((option) => (
-                                            <option
-                                                key={option.value}
-                                                value={option.value}
-                                            >
-                                                {option.label}
-                                            </option>
-                                        ))}
-                                    </Select>
-                                </FormField>
-                                <Button
-                                    variant="secondary"
-                                    disabled={
-                                        actionPending ||
-                                        !selectedRole ||
-                                        selectedRole === currentRole
-                                    }
-                                    onClick={() => {
-                                        setActionError(null);
-                                        setPendingAction('change-role');
-                                    }}
-                                >
-                                    Save role
-                                </Button>
-                            </div>
-
-                            <div className="space-y-3">
-                                <div className="flex items-center gap-2">
-                                    <KeyRound
-                                        className="h-4 w-4 text-ink-soft"
-                                        aria-hidden="true"
-                                    />
-                                    <h3 className="font-semibold text-ink">
-                                        Sign-in controls
-                                    </h3>
-                                </div>
-                                <p className="text-sm leading-5 text-ink-soft">
-                                    Suspending or resetting a password revokes
-                                    active sessions and trusted devices.
-                                </p>
-                                <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 border-y border-line py-2">
-                                    <dt className="text-sm font-medium text-ink">
-                                        Two-step sign-in
-                                    </dt>
-                                    <dd className="text-sm font-medium text-ink">
-                                        {selectedAccount.email_otp_enabled
-                                            ? 'Enabled'
-                                            : 'Disabled'}
-                                    </dd>
-                                    <dd className="col-span-2 text-xs text-ink-soft">
-                                        Email verification code
-                                    </dd>
-                                </dl>
-                                {suspensionProtectionMessage && (
-                                    <p
-                                        id="account-suspension-protection"
-                                        className="text-sm text-ink-soft"
-                                    >
-                                        {suspensionProtectionMessage}
-                                    </p>
-                                )}
-                                <div className="flex flex-wrap gap-2">
-                                    {statusFor(selectedAccount) === 'Active' ? (
-                                        <Button
-                                            variant="danger"
-                                            locked={Boolean(
-                                                suspensionProtectionMessage,
-                                            )}
-                                            disabled={actionPending}
-                                            aria-describedby={
-                                                suspensionProtectionMessage
-                                                    ? 'account-suspension-protection'
-                                                    : undefined
-                                            }
-                                            onClick={() => {
-                                                setActionError(null);
-                                                setPendingAction('suspend');
-                                            }}
-                                        >
-                                            Suspend account
-                                        </Button>
-                                    ) : (
-                                        <Button
-                                            variant="secondary"
-                                            disabled={actionPending}
-                                            onClick={() =>
-                                                void performAccessUpdate(
-                                                    { is_active: true },
-                                                    'Account reactivated. Recorded in the audit trail.',
-                                                )
-                                            }
-                                        >
-                                            Reactivate account
-                                        </Button>
-                                    )}
+                                            {ROLE_OPTIONS.map((option) => (
+                                                <option
+                                                    key={option.value}
+                                                    value={option.value}
+                                                >
+                                                    {option.label}
+                                                </option>
+                                            ))}
+                                        </Select>
+                                    </FormField>
                                     <Button
                                         variant="secondary"
-                                        disabled={actionPending}
+                                        disabled={
+                                            actionPending ||
+                                            !selectedRole ||
+                                            selectedRole === currentRole
+                                        }
                                         onClick={() => {
                                             setActionError(null);
-                                            setPendingAction('reset-password');
+                                            setPendingAction('change-role');
                                         }}
                                     >
-                                        Reset password
+                                        Save role
                                     </Button>
                                 </div>
 
-                                {actionError && (
-                                    <InlineNotice
-                                        tone="warning"
-                                        title="Account change was not applied"
-                                        role="alert"
-                                    >
-                                        {actionError}
-                                    </InlineNotice>
-                                )}
+                                <div className="space-y-3">
+                                    <div className="flex items-center gap-2">
+                                        <KeyRound
+                                            className="h-4 w-4 text-ink-soft"
+                                            aria-hidden="true"
+                                        />
+                                        <h3 className="font-semibold text-ink">
+                                            Sign-in controls
+                                        </h3>
+                                    </div>
+                                    <p className="text-sm leading-5 text-ink-soft">
+                                        Suspending or resetting a password
+                                        revokes active sessions and trusted
+                                        devices.
+                                    </p>
+                                    <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 border-y border-line py-2">
+                                        <dt className="text-sm font-medium text-ink">
+                                            Two-step sign-in
+                                        </dt>
+                                        <dd className="text-sm font-medium text-ink">
+                                            {selectedAccount.email_otp_enabled
+                                                ? 'Enabled'
+                                                : 'Disabled'}
+                                        </dd>
+                                        <dd className="col-span-2 text-xs text-ink-soft">
+                                            Email verification code
+                                        </dd>
+                                    </dl>
+                                    {suspensionProtectionMessage && (
+                                        <p
+                                            id="account-suspension-protection"
+                                            className="text-sm text-ink-soft"
+                                        >
+                                            {suspensionProtectionMessage}
+                                        </p>
+                                    )}
+                                    <div className="flex flex-wrap gap-2">
+                                        {statusFor(selectedAccount) ===
+                                        'Active' ? (
+                                            <Button
+                                                variant="danger"
+                                                locked={Boolean(
+                                                    suspensionProtectionMessage,
+                                                )}
+                                                disabled={actionPending}
+                                                aria-describedby={
+                                                    suspensionProtectionMessage
+                                                        ? 'account-suspension-protection'
+                                                        : undefined
+                                                }
+                                                onClick={() => {
+                                                    setActionError(null);
+                                                    setPendingAction('suspend');
+                                                }}
+                                            >
+                                                Suspend account
+                                            </Button>
+                                        ) : (
+                                            <Button
+                                                variant="secondary"
+                                                disabled={actionPending}
+                                                onClick={() =>
+                                                    void performAccessUpdate(
+                                                        { is_active: true },
+                                                        'Account reactivated. Recorded in the audit trail.',
+                                                    )
+                                                }
+                                            >
+                                                Reactivate account
+                                            </Button>
+                                        )}
+                                        <Button
+                                            variant="secondary"
+                                            disabled={actionPending}
+                                            onClick={() => {
+                                                setActionError(null);
+                                                setPendingAction(
+                                                    'reset-password',
+                                                );
+                                            }}
+                                        >
+                                            Reset password
+                                        </Button>
+                                    </div>
+
+                                    {actionError && (
+                                        <InlineNotice
+                                            tone="warning"
+                                            title="Account change was not applied"
+                                            role="alert"
+                                        >
+                                            {actionError}
+                                        </InlineNotice>
+                                    )}
+                                </div>
                             </div>
-                        </div>
-                        <SignInActivitySection
-                            key={selectedAccount.id}
-                            accountId={selectedAccount.id}
-                            accountName={selectedAccount.name}
-                            canViewAudit={canViewAudit}
-                        />
-                    </SectionCard>
+                            <SignInActivitySection
+                                key={selectedAccount.id}
+                                accountId={selectedAccount.id}
+                                accountName={selectedAccount.name}
+                                canViewAudit={canViewAudit}
+                            />
+                        </SectionCard>
+                    </>
                 )}
             </div>
 

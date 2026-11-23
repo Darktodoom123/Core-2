@@ -6,6 +6,7 @@ import type { KeyboardEvent } from 'react';
 import { Button } from '@/components/ui';
 import { FilterBar } from '@/components/ui/surface';
 import { ListPager } from '@/components/workspace/list-pager';
+import { useEscapeClose } from '@/hooks/use-escape-close';
 import { cn } from '@/lib/utils';
 import type {
     FuelRequestStatsViewModel,
@@ -186,6 +187,7 @@ export function FuelSurface({
         query.selectRequest(null);
         setMobileDetail(false);
     };
+    useEscapeClose(selected !== null && !exportOpen, closeDetail);
 
     const backToResults = () => {
         focusSelectedRow();

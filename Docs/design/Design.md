@@ -309,9 +309,13 @@ Today replaces the dashboard. It is a single screen with no page scroll at
 
 ### Layout patterns
 
-- **List with docked panel.** Lists and the selected item sit side by side
-  (list 744px, panel 400px on desktop). A panel never covers the list. The
-  selected row has the gold edge and tint.
+- **List with docked panel (operational triage queues).** For high-churn queues
+  (Dispatch list, Incoming work, Fuel requests/logs, Completion records), lists
+  start at full width and open the selected item beside the list (400px docked
+  panel on desktop, never covering queue columns, dismissing on `Escape`). Low-frequency
+  registries and multi-tab domain workbenches use purpose-matched layouts instead
+  of a blanket `400px` dock (see [Layout archetypes](#layout-archetypes-7-purpose-built-patterns)).
+  The selected row uses a raised surface with a clear left edge indicator.
 - **Status and readiness are separate.** The status chip shows only a real
   lifecycle status ([BR-DSP-021](../srs/m1-dispatch.md)). Missing crew,
   overlaps and other problems are readiness chips with a warning or blocker
@@ -363,14 +367,28 @@ Today replaces the dashboard. It is a single screen with no page scroll at
 v3 keeps the v2 information architecture while unifying visual tokens, dialog safety, empty/error states, and cross-screen behavior:
 
 - **Surface ladder and neutral focus (`resources/css/app.css`):** Canvas ground (`#edf0f4`), sunken filter/bar surface (`#f5f7fa`), and white sheets (`#ffffff`) paired with a 3:1 control border (`#7a8494`) and neutral keyboard focus ring (`--color-focus-ring`: `#0f172a` light / `#f8fafc` dark). Gold (`#ffbf00`) is reserved for brand accents, at most one primary button per region, active sidebar navigation, and selected row edge/tint.
-- **Shared primitives and X1–X10 rules:** `DetailLayoutContainer` and `DetailPanel` (`400px` docked panel with responsive overlay/sheet modes), focusable locked controls (`aria-disabled="true"` with plain-language reason), unified export dialog flow with inline queued notice (no nested modal or transient toast), submit-time validation with error summary focus management, unified `UtilizationMeter`, and flat `V3Illustration` empty/auth/error artwork (`v3-illustration.tsx`).
+- **Shared primitives and X1–X10 rules:** `DetailLayoutContainer` (which allocates the `25rem` docked column only when a docked panel is open, leaving zero permanent blank column at rest) and `DetailPanel` (`400px` docked panel with responsive overlay/sheet modes and `Escape` dismissal without blocking the `40px` SOS strip), focusable locked controls (`aria-disabled="true"` with plain-language reason), unified export dialog flow with inline queued notice (no nested modal or transient toast), submit-time validation with error summary focus management, unified `UtilizationMeter`, and flat `V3Illustration` empty/auth/error artwork (`v3-illustration.tsx`).
 - **Standardized dialog classes (`dialog-classes.tsx`) and SOS non-interference:**
   - **Class A (`StandardDialog`):** standard confirmation with primary gold verb and optional safe Cancel autofocus (`focusCancel`, e.g. archive dispatch restore).
   - **Class B (`DestructiveDialog`):** destructive confirmation (`Suspend account`, `Reset password`, `Change role`, `Reject proposal`, `Pause AI advice`, `Remove credential`, `Deactivate contact`, `End assignment`, `Discard direct dispatch draft`, `Leave dispatch without assigning`) with autofocus on the safe `"Keep …"` / `"Stay …"` / `"Cancel"` button.
   - **Class C (`BreakGlassDialog`):** high-consequence break-glass actions (`Force-abort` per `FR-DSP-040`, safety lockdown per `FR-AST-005`, maintenance override release per `BR-AST-005`, active field cancel) requiring typed record ID confirmation, a required reason, red top edge, and audit warning.
   - **Non-dismissable reveal (`TempPasswordDialog`):** blocks Esc/backdrop dismissal until the user copies the one-time temporary password or ticks `"I've saved it"`.
   - **SOS strip & modal layer isolation:** sticky SOS alert strip (`z-[70]`) renders above modal/popover backdrops (`DateTimePicker` `z-[55]` + top offset, `NotificationCenterPopover` `z-[55]`/`z-[54]`, `SuccessToast` `z-[55]` + SOS offset) and is never obstructed by `DvirWalkaroundModal` (`<Modal size="xl">`, optional 4-angle copy per `FR-DVR-002`) or blocked by unsaved-draft navigation guards (`isSosNavigationUrl`).
-- **Role & surface completion:** Auth/OTP/error screens (`Login`, `TwoFactor`, `Error`), 5-module top sidebar alignment (`Today`, `Dispatch`, `Assign`, `Fleet` [`asset_scope=fleet`], `Cranes & equipment` [`asset_scope=equipment`], `Fuel`) alongside shared `Live tracking` discoverability (`Today -> Open map` -> `/?view=assets&asset_view=map` with header `Live tracking` / `Live positions` + `Search or jump` -> `Live tracking`), Manager and Admin `Today` (5-subsystem health strip), `Dispatch` (`List`/`Day`/`Week`/`Month`/History/Incoming/Detail, `"AI suggestion"` toggle), `Assign` (`People & assets`, `Coverage plans`), `Fleet` & `Cranes & equipment` (`Free in window`, DVIR, release stepper, Trips), `Fuel` (stage-first with `Withdrawn`, verify before log, Reject in More, Weekly summary, Export), `Approvals` (`<h2>` section heading under shell `<h1>`), `Completion records` & `Exports`, `Account` link-list + unified Change email, and Admin (`Users & access` with keyboard-navigable `Accounts`, `Personnel credentials`, and `SOS contacts` tabs + priority reordering, `AI advice` without Admin Accept, `Audit trail` with `Recent exports` anchor, and `Archived dispatches` with docked detail and Class A restore), plus unbadged `Records -> SOS incidents` (`Active` triage + web-only `History` tabs for resolved and cancelled incidents per `FR-SOS-002` / `BR-SOS-006`).
+- **Role & surface completion:** Auth/OTP/error screens (`Login`, `TwoFactor`, `Error`), 5-module top sidebar alignment (`Today`, `Dispatch`, `Assign`, `Fleet` [`asset_scope=fleet`], `Cranes & equipment` [`asset_scope=equipment`], `Fuel`) alongside shared `Live tracking` discoverability (`Today -> Open map` -> `/?view=assets&asset_view=map` with header `Live tracking` / `Live positions` + `Search or jump` -> `Live tracking`), Manager and Admin `Today` (5-subsystem health strip), `Dispatch` (`List`/`Day`/`Week`/`Month`/History/Incoming/Detail, `"AI suggestion"` toggle), `Assign` (`People & assets`, `Coverage plans`), `Fleet` & `Cranes & equipment` (`Free in window`, DVIR, release stepper, Trips), `Fuel` (stage-first with `Withdrawn`, verify before log, Reject in More, Weekly summary, Export), `Approvals` (`<h2>` section heading under shell `<h1>`), `Completion records` & `Exports`, `Account` link-list + unified Change email, and Admin (`Users & access` with keyboard-navigable `Accounts`, `Personnel credentials`, and `SOS contacts` tabs + priority reordering, `AI advice` without Admin Accept, `Audit trail` with `Recent exports` anchor, and `Archived dispatches` with on-demand slide-over detail and Class A restore), plus unbadged `Records -> SOS incidents` (`Active` triage + web-only `History` tabs for resolved and cancelled incidents per `FR-SOS-002` / `BR-SOS-006`).
+
+### Layout archetypes (7 purpose-built patterns)
+
+Instead of stamping every screen with a permanent `400px` right panel, v3 matches each surface to one of seven layout archetypes while sharing the same tokens, focus rings, dialog classes, and `40px` SOS strip rules:
+
+| # | Archetype | Desktop Structure (`≥1024px`) | Screens |
+| :-: | :--- | :--- | :--- |
+| **1** | **Command Briefing** | Priority action stream (`1fr`) + compact status/agenda rail (`25rem`) | Manager Today (`M01`), Admin Today (`A01`) |
+| **2** | **Operational Triage Queue** | `100%`-width table at rest → docks `400px` `DetailPanel` on selection (`Esc` closes & restores row focus) | Dispatch List / In Progress / History (`M02`/`T03`/`T04`), Incoming Work (`M03`), Fuel Requests & Logs (`M07`/`T09`), Completion Records (`M08`) |
+| **3** | **Wide Domain Workbench** | Compact left list rail (`~30–35%`) + wide multi-tab/map workspace (`~65–70%`) | Fleet & Cranes (`M05`/`M06`), SOS Incidents (`T12`/`M12`) |
+| **4** | **Spatial / Temporal Canvas** | Full-bleed schedule grid, timeline, or MapLibre map + on-demand inspector | Dispatch Schedule Day / Week / Month (`T01`/`T02`), Coverage Record (`M19`), Live Tracking (`M16`) |
+| **5** | **Full-Width Actionable Registry** | `100%`-width grouped table/ordered list with inline actions + focused Class A/B dialogs (no docked panel) | Personnel Credentials (`A03`), SOS Contacts (`A21`), Assign → People & Assets (`M15`), Coverage Plans List (`M19L`) |
+| **6** | **Investigative Table + Slide-Over Drawer** | `100%`-width multi-column table + on-demand dismissible right overlay drawer (`Esc` closes; stays below SOS strip) | Archived Dispatches (`A06`), Users & Access → Accounts (`A02`), AI Advice (`A04`), Audit Trail (`A05`) |
+| **7** | **Dedicated Task Workspace** | Record command (`2/3 + 1/3`), staged allocation picker, centered form (`640px`), builder + queue, summary tables, feed, or settings link-list | Dispatch Detail (`M14`), Assign (`M04`) & Fill Coverage (`M20`), New Dispatch (`F01`), Exports (`M09`), Weekly Summaries (`T10`/`M09b`), Notifications (`M13`), Account (`M10`/`T11`/`T13`), Auth & Error pages |
 
 ## Component rules
 

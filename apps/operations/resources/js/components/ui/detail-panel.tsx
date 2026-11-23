@@ -119,11 +119,17 @@ function getServerModeSnapshot(): ResolvedDetailPanelMode {
 export function DetailLayoutContainer({
     children,
     className,
-}: PropsWithChildren<{ className?: string }>) {
+    hasDetail,
+}: PropsWithChildren<{ className?: string; hasDetail?: boolean }>) {
     return (
         <div
             className={cn(
-                '@container grid items-start gap-4 @[64rem]:grid-cols-[minmax(0,1fr)_25rem]',
+                '@container grid items-start gap-4',
+                hasDetail === true
+                    ? '@[64rem]:grid-cols-[minmax(0,1fr)_25rem]'
+                    : hasDetail === false
+                      ? undefined
+                      : "has-[>[data-detail-mode='docked']]:@[64rem]:grid-cols-[minmax(0,1fr)_25rem]",
                 className,
             )}
         >
@@ -396,7 +402,7 @@ export function DetailPanel({
         resolvedMode === 'docked'
             ? 'w-full lg:w-[25rem] shrink-0 rounded-xl border border-border-raised bg-surface text-ink elevation-2'
             : resolvedMode === 'overlay'
-              ? 'fixed right-0 bottom-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] z-40 flex w-[min(25rem,100vw)] flex-col border-l border-border-raised bg-surface text-ink elevation-3'
+              ? 'fixed right-0 bottom-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] z-40 flex w-[min(25rem,100%)] flex-col border-l border-border-raised bg-surface text-ink elevation-3'
               : 'fixed inset-x-0 bottom-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] z-40 flex flex-col bg-surface text-ink elevation-3';
 
     const showActionBar =

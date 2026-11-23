@@ -140,17 +140,40 @@ export function DispatchResources({
         }));
         const term = query.trim().toLowerCase();
 
-        return (kind === 'people' ? people : equipment)
+        const mapped = (kind === 'people' ? people : equipment)
             .filter((row) =>
                 `${row.name} ${row.detail} ${row.status}`
                     .toLowerCase()
                     .includes(term),
             )
-            .map((row) => ({
-                ...row,
-                commitments: resourceCommitments(jobs, kind, row.id, date),
-            }));
-    }, [assets, users, jobs, kind, query, date]);
+            .map((row) => {
+                const commitments = resourceCommitments(
+                    jobs,
+                    kind,
+                    row.id,
+                    date,
+                );
+                const hasOverlap = hasResourceOverlap(commitments);
+
+                return {
+                    ...row,
+                    commitments,
+                    hasOverlap,
+                };
+            });
+
+        if (!fullPage) {
+            return mapped;
+        }
+
+        return [...mapped].sort((left, right) => {
+            const leftNeedsAttention = left.warning || left.hasOverlap ? 0 : 1;
+            const rightNeedsAttention =
+                right.warning || right.hasOverlap ? 0 : 1;
+
+            return leftNeedsAttention - rightNeedsAttention;
+        });
+    }, [assets, users, jobs, kind, query, date, fullPage]);
 
     return (
         <section
@@ -341,11 +364,39 @@ export function DispatchResources({
                 ) : (
                     <ul className="divide-y divide-line">
                         {rows.map((row) => (
-                            <li key={row.id} className="grid gap-2 px-4 py-3">
+                            <li
+                                key={row.id}
+                                className={cn(
+                                    'grid px-4 py-3',
+                                    fullPage
+                                        ? 'gap-3 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] md:items-start md:gap-6'
+                                        : 'gap-2',
+                                )}
+                            >
                                 <div className="min-w-0">
-                                    <p className="text-sm font-semibold break-words text-ink">
-                                        {row.name}
-                                    </p>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <p className="text-sm font-semibold break-words text-ink">
+                                            {row.name}
+                                        </p>
+                                        {fullPage && (
+                                            <span
+                                                className={cn(
+                                                    'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                                                    row.hasOverlap
+                                                        ? 'bg-danger-soft text-danger-strong'
+                                                        : row.warning
+                                                          ? 'bg-warning-soft text-warning-strong'
+                                                          : 'bg-success-soft text-success-strong',
+                                                )}
+                                            >
+                                                {row.hasOverlap
+                                                    ? 'Overlap'
+                                                    : row.warning
+                                                      ? 'Needs attention'
+                                                      : 'Ready'}
+                                            </span>
+                                        )}
+                                    </div>
                                     <p className="mt-1 text-xs text-ink-soft">
                                         {row.detail}
                                     </p>
@@ -361,7 +412,7 @@ export function DispatchResources({
                                     </p>
                                 </div>
                                 <div className="min-w-0 text-xs text-ink-soft">
-                                    {hasResourceOverlap(row.commitments) && (
+                                    {row.hasOverlap && (
                                         <p className="mb-1 font-semibold text-danger-strong">
                                             Overlapping assignments
                                         </p>

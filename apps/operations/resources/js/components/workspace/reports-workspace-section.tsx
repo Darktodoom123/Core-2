@@ -12,6 +12,7 @@ import {
     JobReportTable,
 } from '@/components/workspace/reports/job-report-table';
 import { useReportQuery } from '@/components/workspace/reports/use-report-query';
+import { useEscapeClose } from '@/hooks/use-escape-close';
 import { cn } from '@/lib/utils';
 import type {
     JobReportViewModel,
@@ -88,6 +89,14 @@ export function ReportsSurface({
             document.getElementById(rowId)?.focus(),
         );
     };
+
+    const closeDetail = () => {
+        focusSelectedRow();
+        query.selectReport(null);
+        setMobileDetail(false);
+    };
+
+    useEscapeClose(selected !== null && !showExport, closeDetail);
 
     return (
         <div>
@@ -218,11 +227,7 @@ export function ReportsSurface({
                                     key={selected.id}
                                     report={selected}
                                     capabilities={capabilities}
-                                    onClose={() => {
-                                        focusSelectedRow();
-                                        query.selectReport(null);
-                                        setMobileDetail(false);
-                                    }}
+                                    onClose={closeDetail}
                                 />
                             </div>
                         )}

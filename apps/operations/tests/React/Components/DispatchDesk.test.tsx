@@ -906,4 +906,75 @@ describe('DispatchDesk', () => {
             /\b\d{1,2}[/.-]\d{1,2}([/.-]\d{2,4})?\b/,
         );
     });
+
+    it('closes an open dispatch review panel on Escape', () => {
+        window.history.replaceState({}, '', '/');
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('region', { name: 'Dispatch details' }),
+        ).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /DSP-7/ }));
+        expect(
+            screen.getByRole('region', { name: 'Dispatch details' }),
+        ).toBeInTheDocument();
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(
+            screen.queryByRole('region', { name: 'Dispatch details' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('sorts attention items first and applies full-page roster layout when fullPage is true', () => {
+        render(
+            <DispatchResources
+                users={[
+                    {
+                        id: 10,
+                        name: 'Clear Operator',
+                        role: 'crane_operator',
+                        role_label: 'Operator',
+                        is_active: true,
+                        suspended_at: null,
+                        availability_status: 'available',
+                        has_credentials: true,
+                    },
+                    {
+                        id: 21,
+                        name: 'Leave Operator',
+                        role: 'crane_operator',
+                        role_label: 'Operator',
+                        is_active: true,
+                        suspended_at: null,
+                        availability_status: 'on_leave',
+                        has_credentials: false,
+                    },
+                ]}
+                assets={[]}
+                jobs={[]}
+                initialDate="2026-09-05"
+                returnTo="/?view=assign"
+                refreshing={false}
+                fullPage
+            />,
+        );
+
+        const region = screen.getByRole('region', { name: 'Resource results' });
+        const items = within(region).getAllByRole('listitem');
+        expect(items[0]).toHaveTextContent('Leave Operator');
+        expect(items[0]).toHaveTextContent('Needs attention');
+        expect(items[1]).toHaveTextContent('Clear Operator');
+        expect(items[1]).toHaveTextContent('Ready');
+    });
 });

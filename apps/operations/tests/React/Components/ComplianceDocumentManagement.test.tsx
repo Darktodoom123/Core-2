@@ -254,7 +254,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
             ).toBeInTheDocument();
         });
 
-        it('keeps the selected details aligned with the filtered directory', () => {
+        it('groups expired/missing credentials first and filters by status and search', () => {
             const secondUser: WorkspaceUserViewModel = {
                 id: 102,
                 name: 'Maria Santos',
@@ -264,27 +264,64 @@ describe('Compliance Document Management & RBAC Gating', () => {
                 is_active: true,
                 credentials: [],
             };
+            const validSample: PersonnelCredentialViewModel = {
+                ...sampleCredential,
+                id: 10,
+                validity_status: 'valid',
+            };
 
             render(
                 <PersonnelWorkspaceSection
-                    users={[sampleUser, secondUser]}
-                    capabilities={defaultCapabilities}
+                    users={[
+                        { ...sampleUser, credentials: [validSample] },
+                        secondUser,
+                    ]}
+                    capabilities={{
+                        ...defaultCapabilities,
+                        manage_users: true,
+                    }}
                 />,
             );
 
+            const attentionGroup = screen.getByRole('region', {
+                name: 'Needs attention (Expired or missing)',
+            });
+            const currentGroup = screen.getByRole('region', {
+                name: 'Current & expiring soon',
+            });
+
+            expect(
+                within(attentionGroup).getByText('Maria Santos'),
+            ).toBeInTheDocument();
+            expect(
+                within(currentGroup).getByText('Juan Dela Cruz'),
+            ).toBeInTheDocument();
+
+            fireEvent.click(
+                screen.getByRole('button', { name: /Needs attention/i }),
+            );
+            expect(screen.getByText('Maria Santos')).toBeInTheDocument();
+            expect(
+                screen.queryByText('Juan Dela Cruz'),
+            ).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /^All/i }));
             fireEvent.change(
                 screen.getByRole('textbox', { name: /search personnel/i }),
                 {
-                    target: { value: 'Maria' },
+                    target: { value: 'N01-12-345678' },
                 },
             );
 
+            expect(screen.getByText('Juan Dela Cruz')).toBeInTheDocument();
+            expect(screen.queryByText('Maria Santos')).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByTestId('edit-credential-10'));
             expect(
-                screen.getByRole('heading', { name: 'Maria Santos' }),
+                screen.getByRole('dialog', {
+                    name: 'Edit Credential Metadata',
+                }),
             ).toBeInTheDocument();
-            expect(
-                screen.queryByRole('heading', { name: 'Juan Dela Cruz' }),
-            ).not.toBeInTheDocument();
         });
 
         it('summarizes personnel and credentials across the full directory', () => {
@@ -347,7 +384,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
             ).toBeInTheDocument();
         });
 
-        it('filters user list based on search query', () => {
+        it('filters the compliance matrix by personnel search query and opens row upload directly', () => {
             const secondUser: WorkspaceUserViewModel = {
                 id: 102,
                 name: 'Maria Santos',
@@ -361,17 +398,15 @@ describe('Compliance Document Management & RBAC Gating', () => {
             render(
                 <PersonnelWorkspaceSection
                     users={[sampleUser, secondUser]}
-                    capabilities={defaultCapabilities}
+                    capabilities={{
+                        ...defaultCapabilities,
+                        manage_users: true,
+                    }}
                 />,
             );
 
-            const userList = screen.getByRole('list');
-            expect(
-                within(userList).getByText('Juan Dela Cruz'),
-            ).toBeInTheDocument();
-            expect(
-                within(userList).getByText('Maria Santos'),
-            ).toBeInTheDocument();
+            expect(screen.getByText('Juan Dela Cruz')).toBeInTheDocument();
+            expect(screen.getByText('Maria Santos')).toBeInTheDocument();
 
             const searchInput = screen.getByPlaceholderText(
                 'Search personnel...',
@@ -379,10 +414,19 @@ describe('Compliance Document Management & RBAC Gating', () => {
             fireEvent.change(searchInput, { target: { value: 'Maria' } });
 
             expect(
-                within(userList).queryByText('Juan Dela Cruz'),
+                screen.queryByText('Juan Dela Cruz'),
             ).not.toBeInTheDocument();
+            expect(screen.getByText('Maria Santos')).toBeInTheDocument();
+
+            fireEvent.click(
+                screen.getByRole('button', {
+                    name: 'Add compliance credential for Maria Santos',
+                }),
+            );
             expect(
-                within(userList).getByText('Maria Santos'),
+                screen.getByRole('dialog', {
+                    name: 'Add Credential for Maria Santos',
+                }),
             ).toBeInTheDocument();
         });
 

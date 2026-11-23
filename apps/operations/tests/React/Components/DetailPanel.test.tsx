@@ -2,7 +2,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Badge } from '@/components/ui/badge';
-import { DetailPanel } from '@/components/ui/detail-panel';
+import {
+    DetailLayoutContainer,
+    DetailPanel,
+} from '@/components/ui/detail-panel';
 
 describe('DetailPanel', () => {
     it('renders DS4 docked header, action bar with locked reason, readiness, tabs, and audit footer', () => {
@@ -188,5 +191,38 @@ describe('DetailPanel', () => {
 
         fireEvent.keyDown(window, { key: 'Escape' });
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('allocates the 25rem docked column in DetailLayoutContainer only when detail is present', () => {
+        const { container, rerender } = render(
+            <DetailLayoutContainer hasDetail={false}>
+                <div>List content</div>
+            </DetailLayoutContainer>,
+        );
+
+        expect(container.firstElementChild?.className).not.toContain(
+            '@[64rem]:grid-cols-[minmax(0,1fr)_25rem]',
+        );
+
+        rerender(
+            <DetailLayoutContainer hasDetail>
+                <div>List content</div>
+                <div>Detail content</div>
+            </DetailLayoutContainer>,
+        );
+
+        expect(container.firstElementChild?.className).toContain(
+            '@[64rem]:grid-cols-[minmax(0,1fr)_25rem]',
+        );
+
+        rerender(
+            <DetailLayoutContainer>
+                <div>List content</div>
+            </DetailLayoutContainer>,
+        );
+
+        expect(container.firstElementChild?.className).toContain(
+            "has-[>[data-detail-mode='docked']]:@[64rem]:grid-cols-[minmax(0,1fr)_25rem]",
+        );
     });
 });

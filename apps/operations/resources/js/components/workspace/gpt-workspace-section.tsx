@@ -13,6 +13,7 @@ import {
     Cpu,
     Truck,
     User,
+    X,
     XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -22,9 +23,16 @@ import {
     Button,
     DestructiveDialog,
     Modal,
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
     V3Illustration,
 } from '@/components/ui';
 import { ContextBand, SectionCard } from '@/components/ui/surface';
+import { useEscapeClose } from '@/hooks/use-escape-close';
 import {
     formatDateTime,
     formatResourceCount,
@@ -115,6 +123,22 @@ export function GptRecommendationsSurface({
             : null;
     const recommendationDetails =
         selectedForDetails ?? deepLinkedRecommendation;
+    const closeDetailsDrawer = useCallback(() => {
+        setSelectedForDetails(null);
+
+        if (selectedId) {
+            setDismissedDeepLinkId(selectedId);
+        }
+
+        const target = modalTrigger;
+
+        if (target?.isConnected) {
+            window.requestAnimationFrame(() =>
+                target.focus({ preventScroll: true }),
+            );
+        }
+    }, [modalTrigger, selectedId]);
+
     const [pollingStoppedFor, setPollingStoppedFor] = useState<string | null>(
         null,
     );
@@ -130,6 +154,15 @@ export function GptRecommendationsSurface({
         string | null
     >(null);
     const [confirmingPause, setConfirmingPause] = useState(false);
+
+    useEscapeClose(
+        Boolean(recommendationDetails) &&
+            selectedForAccept === null &&
+            selectedForReject === null &&
+            !confirmingPause,
+        closeDetailsDrawer,
+        { ignoreInsideDialog: false },
+    );
 
     const refreshTelemetry = useCallback(async () => {
         setTelemetryLoading(true);
@@ -350,9 +383,34 @@ export function GptRecommendationsSurface({
             >
                 <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
-                        <h2 className="text-xl font-semibold text-ink">
-                            GPT AI Advisory &amp; Resource Recommendations
-                        </h2>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <h2 className="text-xl font-semibold text-ink">
+                                GPT AI Advisory &amp; Resource Recommendations
+                            </h2>
+                            {telemetry && (
+                                <span
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold',
+                                        telemetry.circuit_breaker_active
+                                            ? 'bg-danger-soft text-danger-strong'
+                                            : 'bg-success-soft text-success-strong',
+                                    )}
+                                >
+                                    <span
+                                        aria-hidden="true"
+                                        className={cn(
+                                            'h-1.5 w-1.5 rounded-full',
+                                            telemetry.circuit_breaker_active
+                                                ? 'bg-danger-solid'
+                                                : 'bg-success-strong',
+                                        )}
+                                    />
+                                    {telemetry.circuit_breaker_active
+                                        ? 'Paused'
+                                        : 'Running'}
+                                </span>
+                            )}
+                        </div>
                         <p className="mt-0.5 text-sm text-ink-soft">
                             Review explainable AI dispatch and resource
                             proposals. All recommendations are purely advisory
@@ -576,42 +634,6 @@ export function GptRecommendationsSurface({
                                     requirements, operator certifications, and
                                     conflict-free schedules.
                                 </p>
-
-                                <div className="mt-6 grid grid-cols-1 gap-3 text-left sm:grid-cols-3">
-                                    <div className="rounded-xl border border-line bg-surface-subtle p-3.5">
-                                        <div className="flex items-center gap-2 text-xs font-bold text-ink">
-                                            <span>Crane Load Matching</span>
-                                        </div>
-                                        <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-                                            Calculates required rated capacity,
-                                            verifies zero maintenance work order
-                                            blocks, and checks pre-shift
-                                            inspections.
-                                        </p>
-                                    </div>
-
-                                    <div className="rounded-xl border border-line bg-surface-subtle p-3.5">
-                                        <div className="flex items-center gap-2 text-xs font-bold text-ink">
-                                            <span>Operator Licensing</span>
-                                        </div>
-                                        <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-                                            Validates operator qualification,
-                                            active TESDA NC II certificates, and
-                                            non-expired safety credentials.
-                                        </p>
-                                    </div>
-
-                                    <div className="rounded-xl border border-line bg-surface-subtle p-3.5">
-                                        <div className="flex items-center gap-2 text-xs font-bold text-ink">
-                                            <span>Conflict Prevention</span>
-                                        </div>
-                                        <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-                                            Guarantees zero overlapping
-                                            schedules across Service, Rental,
-                                            and Hauling modes before deployment.
-                                        </p>
-                                    </div>
-                                </div>
 
                                 {onSectionChange && (
                                     <div className="mt-6">
@@ -843,62 +865,62 @@ export function GptRecommendationsSurface({
                                 aria-label="GPT recommendations table scroll region"
                                 tabIndex={0}
                             >
-                                <table className="w-full text-left text-sm">
-                                    <thead className="border-b border-line bg-surface-subtle text-xs font-semibold text-ink-soft uppercase">
-                                        <tr>
-                                            <th className="px-4 py-3">
-                                                Proposal ID
-                                            </th>
-                                            <th className="px-4 py-3">
-                                                Purpose
-                                            </th>
-                                            <th className="px-4 py-3">
+                                <Table
+                                    density="compact"
+                                    stack
+                                    stickyHeader
+                                    containerClassName="border-0 rounded-none overflow-x-visible"
+                                    aria-label="AI recommendation decision history"
+                                >
+                                    <TableHeader>
+                                        <TableRow hoverable={false}>
+                                            <TableHead scope="col">
                                                 Status
-                                            </th>
-                                            <th className="px-4 py-3">Model</th>
-                                            <th className="px-4 py-3">
-                                                Cost / Tokens
-                                            </th>
-                                            <th className="px-4 py-3">
-                                                Requested By
-                                            </th>
-                                            <th className="px-4 py-3">
-                                                Decided By
-                                            </th>
-                                            <th className="px-4 py-3">
-                                                Decided At
-                                            </th>
-                                            <th className="px-4 py-3 text-right">
-                                                Action
-                                            </th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-line">
-                                        {filteredHistory.map((rec) => (
-                                            <tr
-                                                key={rec.id}
-                                                className="text-xs hover:bg-surface-subtle/50"
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Proposal
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Purpose
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Model
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Cost / tokens
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Requested by
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Decided by
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Decided at
+                                            </TableHead>
+                                            <TableHead
+                                                scope="col"
+                                                className="text-right"
                                             >
-                                                <td className="px-4 py-3 font-mono font-semibold text-ink">
-                                                    #{rec.id}
-                                                    <span className="block text-[10px] font-normal text-ink-soft">
-                                                        Dispatch #
-                                                        {rec.subject_id}
-                                                    </span>
-                                                </td>
-
-                                                <td className="px-4 py-3 font-medium text-ink capitalize">
-                                                    {rec.purpose.replace(
-                                                        '_',
-                                                        ' ',
-                                                    )}
-                                                </td>
-
-                                                <td className="px-4 py-3">
+                                                Action
+                                            </TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {filteredHistory.map((rec) => (
+                                            <TableRow
+                                                key={rec.id}
+                                                selected={
+                                                    recommendationDetails?.id ===
+                                                    rec.id
+                                                }
+                                                className="text-xs"
+                                            >
+                                                <TableCell label="Status">
                                                     <div className="space-y-1">
                                                         <span
                                                             className={cn(
-                                                                'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium',
+                                                                'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
                                                                 rec.status ===
                                                                     'accepted'
                                                                     ? 'bg-success-soft text-success-strong'
@@ -929,13 +951,40 @@ export function GptRecommendationsSurface({
                                                             </p>
                                                         )}
                                                     </div>
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 font-mono text-ink-soft">
+                                                <TableCell
+                                                    label="Proposal"
+                                                    className="font-mono font-semibold whitespace-nowrap text-ink"
+                                                >
+                                                    #{rec.id}
+                                                    <span className="block text-[10px] font-normal text-ink-soft">
+                                                        Dispatch #
+                                                        {rec.subject_id}
+                                                    </span>
+                                                </TableCell>
+
+                                                <TableCell
+                                                    label="Purpose"
+                                                    className="font-medium text-ink capitalize"
+                                                >
+                                                    {rec.purpose.replace(
+                                                        '_',
+                                                        ' ',
+                                                    )}
+                                                </TableCell>
+
+                                                <TableCell
+                                                    label="Model"
+                                                    className="font-mono text-xs text-ink-soft"
+                                                >
                                                     {rec.model}
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 text-ink-soft">
+                                                <TableCell
+                                                    label="Cost / tokens"
+                                                    className="text-xs text-ink-soft tabular-nums"
+                                                >
                                                     <span>
                                                         {rec.cost_usd !== null
                                                             ? `$${rec.cost_usd.toFixed(4)}`
@@ -947,27 +996,39 @@ export function GptRecommendationsSurface({
                                                             tok
                                                         </span>
                                                     )}
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 text-ink">
+                                                <TableCell
+                                                    label="Requested by"
+                                                    className="text-xs text-ink"
+                                                >
                                                     {rec.requested_by.name}
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 text-ink">
+                                                <TableCell
+                                                    label="Decided by"
+                                                    className="text-xs text-ink"
+                                                >
                                                     {rec.decided_by?.name ||
                                                         rec.decided_by_name ||
                                                         'N/A'}
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 text-ink-soft">
+                                                <TableCell
+                                                    label="Decided at"
+                                                    className="text-xs whitespace-nowrap text-ink-soft tabular-nums"
+                                                >
                                                     {rec.decided_at
                                                         ? formatDateTime(
                                                               rec.decided_at,
                                                           )
                                                         : '—'}
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 text-right">
+                                                <TableCell
+                                                    label="Action"
+                                                    className="text-right"
+                                                >
                                                     <div className="flex justify-end gap-2">
                                                         <Button
                                                             size="sm"
@@ -1027,11 +1088,11 @@ export function GptRecommendationsSurface({
                                                                 </Button>
                                                             )}
                                                     </div>
-                                                </td>
-                                            </tr>
+                                                </TableCell>
+                                            </TableRow>
                                         ))}
-                                    </tbody>
-                                </table>
+                                    </TableBody>
+                                </Table>
                             </div>
                         </SectionCard>
                     )}
@@ -1078,48 +1139,97 @@ export function GptRecommendationsSurface({
             </div>
 
             {recommendationDetails && (
-                <Modal
-                    open
-                    size="md"
-                    onClose={() => {
-                        setSelectedForDetails(null);
-
-                        if (selectedId) {
-                            setDismissedDeepLinkId(selectedId);
-                        }
-                    }}
-                    returnFocusTo={modalTrigger}
-                    title={`Recommendation #${recommendationDetails.id}`}
-                    description={`Dispatch #${recommendationDetails.subject_id} · ${recommendationDetails.purpose.replace('_', ' ')}`}
-                >
-                    <div className="space-y-4">
-                        <div className="space-y-1 text-xs text-ink-soft">
-                            <p>
-                                Requested by{' '}
-                                {recommendationDetails.requested_by.name}
-                                {(recommendationDetails.decided_by?.name ||
-                                    recommendationDetails.decided_by_name) &&
-                                    ` · decided by ${recommendationDetails.decided_by?.name ?? recommendationDetails.decided_by_name}`}
-                            </p>
-                            <p>
-                                Generated{' '}
-                                {recommendationDetails.generated_at
-                                    ? formatDateTime(
-                                          recommendationDetails.generated_at,
-                                      )
-                                    : 'time unavailable'}
-                                {recommendationDetails.expires_at &&
-                                    ` · valid until ${formatDateTime(recommendationDetails.expires_at)}`}
-                            </p>
+                <>
+                    <div
+                        aria-hidden="true"
+                        onClick={closeDetailsDrawer}
+                        className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-30 bg-ink/15"
+                    />
+                    <aside
+                        role="dialog"
+                        aria-labelledby="gpt-recommendation-drawer-title"
+                        className="elevation-3 fixed top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] right-0 bottom-0 z-40 flex w-[min(32rem,100%)] flex-col border-l border-border-raised bg-surface text-ink"
+                    >
+                        <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+                            <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-medium text-ink">
+                                        {recommendationDetails.is_expired
+                                            ? 'Expired'
+                                            : humanize(
+                                                  recommendationDetails.status,
+                                              )}
+                                    </span>
+                                    <span className="text-xs text-ink-soft">
+                                        Suggested · advisory only
+                                    </span>
+                                </div>
+                                <h2
+                                    id="gpt-recommendation-drawer-title"
+                                    className="mt-1.5 text-base font-semibold text-ink"
+                                >
+                                    Recommendation #{recommendationDetails.id}
+                                </h2>
+                                <p className="mt-0.5 text-xs text-ink-soft">
+                                    Dispatch #{recommendationDetails.subject_id}{' '}
+                                    ·{' '}
+                                    {recommendationDetails.purpose.replace(
+                                        '_',
+                                        ' ',
+                                    )}
+                                </p>
+                            </div>
+                            <Button
+                                type="button"
+                                size="icon"
+                                variant="quiet"
+                                aria-label="Close details"
+                                onClick={closeDetailsDrawer}
+                            >
+                                <X className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                        </header>
+                        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
+                            <div className="space-y-1 text-xs text-ink-soft">
+                                <p>
+                                    Requested by{' '}
+                                    {recommendationDetails.requested_by.name}
+                                    {(recommendationDetails.decided_by?.name ||
+                                        recommendationDetails.decided_by_name) &&
+                                        ` · decided by ${recommendationDetails.decided_by?.name ?? recommendationDetails.decided_by_name}`}
+                                </p>
+                                <p>
+                                    Generated{' '}
+                                    {recommendationDetails.generated_at
+                                        ? formatDateTime(
+                                              recommendationDetails.generated_at,
+                                          )
+                                        : 'time unavailable'}
+                                    {recommendationDetails.expires_at &&
+                                        ` · valid until ${formatDateTime(recommendationDetails.expires_at)}`}
+                                </p>
+                            </div>
+                            {recommendationDetails.response_summary && (
+                                <p className="text-sm leading-relaxed text-ink">
+                                    {recommendationDetails.response_summary}
+                                </p>
+                            )}
+                            <RecommendationDetails
+                                rec={recommendationDetails}
+                            />
                         </div>
-                        {recommendationDetails.response_summary && (
-                            <p className="text-sm leading-relaxed text-ink">
-                                {recommendationDetails.response_summary}
-                            </p>
-                        )}
-                        <RecommendationDetails rec={recommendationDetails} />
-                    </div>
-                </Modal>
+                        <footer className="flex justify-end border-t border-line px-5 py-3">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={closeDetailsDrawer}
+                            >
+                                Close
+                            </Button>
+                        </footer>
+                    </aside>
+                </>
             )}
 
             {/* Accept Modal */}

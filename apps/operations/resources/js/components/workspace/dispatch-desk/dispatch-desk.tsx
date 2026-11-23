@@ -26,6 +26,7 @@ import { ScheduleBoardTable } from '@/components/workspace/live-dispatch-workspa
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
 import { ScheduleBoardMonthView } from '@/components/workspace/schedule-board-month-view';
 import { ScheduleBoardWeekView } from '@/components/workspace/schedule-board-week-view';
+import { useEscapeClose } from '@/hooks/use-escape-close';
 import { localDateKey } from '@/lib/date-utils';
 import { formatWorkWindow } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -406,6 +407,8 @@ export function DispatchDesk({
         setMobileReview(false);
         requestAnimationFrame(() => focusSelectedRow(jobId));
     };
+
+    useEscapeClose(panelOpen && !discardDraftDialogOpen, closeReview);
 
     const switchView = (value: DispatchDeskView) =>
         changeDesk(() => {

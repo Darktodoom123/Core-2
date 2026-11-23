@@ -103,7 +103,7 @@ export function AssignWorkspace({
                     aria-labelledby="assign-tab-people"
                     className="p-4 md:p-6"
                 >
-                    <div className="mx-auto max-w-4xl rounded-xl border border-line bg-surface shadow-2xs">
+                    <div className="mx-auto max-w-[1600px] overflow-hidden rounded-xl border border-line bg-surface shadow-2xs">
                         <DispatchResources
                             users={users}
                             assets={assets}
