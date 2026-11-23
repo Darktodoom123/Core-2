@@ -47,6 +47,12 @@ const manager: WorkspaceNavigationItem[] = [
         group: 'records',
         params: { report: 'asset' },
     },
+    {
+        id: 'sos',
+        key: 'sos',
+        label: 'SOS incidents',
+        group: 'records',
+    },
 ];
 
 const keyOf = (item: WorkspaceNavigationItem | null) =>
@@ -160,6 +166,13 @@ describe('filterNavigation', () => {
         expect(filterNavigation(manager, 'records').map(navKey)).toEqual([
             'reports',
             'asset-reports',
+            'sos',
+        ]);
+        expect(filterNavigation(manager, 'emergency').map(navKey)).toEqual([
+            'sos',
+        ]);
+        expect(filterNavigation(manager, 'false alarm').map(navKey)).toEqual([
+            'sos',
         ]);
         expect(filterNavigation(manager, '  ')).toHaveLength(manager.length);
         expect(filterNavigation(manager, 'zzz')).toEqual([]);
@@ -244,5 +257,23 @@ describe('navigationUrl', () => {
         expect(url.searchParams.has('fuel_tab')).toBe(false);
         expect(url.searchParams.has('fuel_search')).toBe(false);
         expect(url.searchParams.has('fuel_page')).toBe(false);
+    });
+
+    it('clears sos_tab when leaving or reopening SOS incidents from the sidebar', () => {
+        const toOverview = navigationUrl(
+            manager,
+            manager[0],
+            'https://ops.test/?view=sos&sos_tab=history',
+        );
+        expect(toOverview.searchParams.get('view')).toBe('overview');
+        expect(toOverview.searchParams.has('sos_tab')).toBe(false);
+
+        const toSos = navigationUrl(
+            manager,
+            manager[8],
+            'https://ops.test/?view=sos&sos_tab=history',
+        );
+        expect(toSos.searchParams.get('view')).toBe('sos');
+        expect(toSos.searchParams.has('sos_tab')).toBe(false);
     });
 });

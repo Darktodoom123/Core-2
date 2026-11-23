@@ -3,6 +3,7 @@
 namespace App\Platform\Safety\Http\Resources;
 
 use App\Platform\Geocoding\Services\PlaceNameResolver;
+use App\Platform\Safety\Enums\SosResolutionCode;
 use App\Platform\Safety\Models\SosIncident;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -45,9 +46,20 @@ final class SosIncidentResource extends JsonResource
             ]),
             'escalated_at' => $this->escalated_at?->toIso8601String(),
             'resolved_at' => $this->resolved_at?->toIso8601String(),
+            'resolved_by' => $this->when($this->relationLoaded('resolvedBy') && $this->resolvedBy !== null, fn (): array => [
+                'id' => $this->resolvedBy->id,
+                'name' => $this->resolvedBy->name,
+            ]),
             'resolution_code' => $this->resolution_code,
+            'resolution_code_label' => is_string($this->resolution_code) && $this->resolution_code !== ''
+                ? (SosResolutionCode::tryFrom($this->resolution_code)?->label() ?? $this->resolution_code)
+                : null,
             'resolution_notes' => $this->resolution_notes,
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
+            'cancelled_by' => $this->when($this->relationLoaded('cancelledBy') && $this->cancelledBy !== null, fn (): array => [
+                'id' => $this->cancelledBy->id,
+                'name' => $this->cancelledBy->name,
+            ]),
             'cancellation_reason' => $this->cancellation_reason,
             'dispatch' => $this->when($this->relationLoaded('dispatchJob') && $this->dispatchJob !== null, fn (): array => [
                 'id' => $this->dispatchJob->id,

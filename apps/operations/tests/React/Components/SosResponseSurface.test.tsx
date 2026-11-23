@@ -4,6 +4,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SOS_ESCALATED_COPY } from '@/components/sos/sos-helpers';
 import { SosIncidentDetail } from '@/components/sos/sos-incident-detail';
+import { SosResponseQueue } from '@/components/sos/sos-response-queue';
 import type { SosIncidentViewModel } from '@/types/workspace';
 
 vi.mock('@inertiajs/react', () => ({
@@ -211,5 +212,117 @@ describe('SOS incident response detail (Wave 5)', () => {
         expect(
             screen.queryByRole('button', { name: 'Acknowledge emergency' }),
         ).toBeNull();
+    });
+});
+
+describe('SOS response queue tabs & closed incident history', () => {
+    it('provides an accessible tablist without aria-controls, keyboard tab navigation, and an empty-state CTA to past incidents', () => {
+        const resolvedIncident = createIncident({
+            id: 'sos-2001-resolved',
+            status: { value: 'resolved', label: 'Resolved' },
+            worker: { id: 30, name: 'Elena Santos', phone: '+639181112233' },
+            acknowledged_at: '2026-09-09T10:02:00Z',
+            acknowledged_by: { id: 2, name: 'Marco Lim', phone: null },
+            resolved_at: '2026-09-09T10:25:00Z',
+            resolved_by: { id: 2, name: 'Marco Lim', phone: null },
+            resolution_code: 'worker_safe',
+            resolution_code_label: 'Worker safe',
+            resolution_notes: 'Operator evacuated safely from cab.',
+            can_acknowledge: false,
+            can_resolve: false,
+            can_cancel: false,
+        });
+        const cancelledIncident = createIncident({
+            id: 'sos-2002-cancelled',
+            status: { value: 'cancelled', label: 'Cancelled' },
+            worker: { id: 31, name: 'Jun Dela Cruz', phone: null },
+            cancelled_at: '2026-09-08T14:10:00Z',
+            cancelled_by: { id: 2, name: 'Marco Lim', phone: null },
+            cancellation_reason: 'Pocket press during rig inspection.',
+            location: null,
+            location_pruned_at: '2026-10-10T00:00:00Z',
+            can_acknowledge: false,
+            can_resolve: false,
+            can_cancel: false,
+        });
+
+        render(
+            <SosResponseQueue
+                incidents={[]}
+                history={[resolvedIncident, cancelledIncident]}
+            />,
+        );
+
+        const tablist = screen.getByRole('tablist', {
+            name: 'SOS incident views',
+        });
+        const activeTab = within(tablist).getByRole('tab', {
+            name: 'Active (0)',
+        });
+        const historyTab = within(tablist).getByRole('tab', {
+            name: 'History (2)',
+        });
+
+        expect(activeTab).toHaveAttribute('aria-selected', 'true');
+        expect(historyTab).toHaveAttribute('aria-selected', 'false');
+        expect(activeTab).not.toHaveAttribute('aria-controls');
+        expect(historyTab).not.toHaveAttribute('aria-controls');
+
+        expect(
+            screen.getByText('All Systems Normal · Zero Active Emergencies'),
+        ).toBeInTheDocument();
+
+        // Empty state shortcut switches directly to History
+        fireEvent.click(
+            screen.getByRole('button', { name: 'View past incidents (2)' }),
+        );
+        expect(historyTab).toHaveAttribute('aria-selected', 'true');
+
+        // Keyboard ArrowLeft returns to Active, ArrowRight returns to History
+        fireEvent.keyDown(tablist, { key: 'ArrowLeft' });
+        expect(activeTab).toHaveAttribute('aria-selected', 'true');
+        expect(activeTab).toHaveFocus();
+
+        fireEvent.keyDown(tablist, { key: 'End' });
+        expect(historyTab).toHaveAttribute('aria-selected', 'true');
+        expect(historyTab).toHaveFocus();
+
+        // Resolved detail shows Closure record and omits active controls & admin notice
+        expect(screen.getByText('Closure record')).toBeInTheDocument();
+        expect(
+            screen.getByText('Operator evacuated safely from cab.'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText('View only for System Administrators'),
+        ).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: 'Acknowledge emergency' }),
+        ).toBeNull();
+
+        // Filter to False alarms & inspect pruned-coordinate retention state
+        fireEvent.click(screen.getByRole('button', { name: 'False alarms' }));
+        expect(
+            screen.getByRole('heading', { name: 'False alarm cancellation' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('Pocket press during rig inspection.'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('Location coordinates pruned'),
+        ).toBeInTheDocument();
+
+        // Search across All
+        fireEvent.click(screen.getByRole('button', { name: 'All' }));
+        fireEvent.change(
+            screen.getByRole('searchbox', {
+                name: 'Search past SOS incidents',
+            }),
+            { target: { value: 'evacuated safely' } },
+        );
+        const pastList = screen.getByRole('list', {
+            name: 'Past SOS incidents',
+        });
+        expect(within(pastList).getAllByRole('button')).toHaveLength(1);
+        expect(within(pastList).getByText('Elena Santos')).toBeInTheDocument();
     });
 });

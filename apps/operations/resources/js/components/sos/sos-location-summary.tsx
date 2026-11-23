@@ -33,6 +33,19 @@ export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
     const place = useSosPlaceName(latitude, longitude, location?.place);
 
     if (!location || latitude === null || longitude === null) {
+        if (incident.location_pruned_at) {
+            return (
+                <div className="rounded-xl border border-line bg-surface-subtle p-3">
+                    <EmptyState
+                        compact
+                        icon={ShieldAlert}
+                        title="Location coordinates pruned"
+                        message="GPS coordinates were cleared after the 30-day privacy retention window (BR-SOS-008)."
+                    />
+                </div>
+            );
+        }
+
         return (
             <div className="rounded-xl border border-line bg-surface-subtle p-3">
                 <EmptyState

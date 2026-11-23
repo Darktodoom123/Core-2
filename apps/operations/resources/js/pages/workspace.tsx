@@ -175,7 +175,7 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
     ],
     users: ['users'],
     audit: ['reportExports'],
-    sos: [],
+    sos: ['sosHistory'],
 };
 
 function urlSearchOf(url: string): string {
@@ -884,7 +884,10 @@ export default function Workspace(props: WorkspacePageProps) {
         (pendingDispatchView === null &&
             pageParams.get('dispatch_view') === 'incoming');
     const sectionReady =
-        availableSection !== null && hasSectionProps(props, availableSection);
+        availableSection !== null &&
+        (availableSection === 'sos' && props.activeSosIncidents.length > 0
+            ? true
+            : hasSectionProps(props, availableSection));
     // Header primary action: "New dispatch" on Today and Dispatch.
     const primaryAction =
         availableSection === 'overview' &&
@@ -1044,7 +1047,19 @@ export default function Workspace(props: WorkspacePageProps) {
                     >
                         {availableSection === 'sos' ? (
                             <SosResponseQueue
+                                key={
+                                    pageParams.get('sos_tab') === 'history'
+                                        ? 'sos-history'
+                                        : 'sos-active'
+                                }
                                 incidents={props.activeSosIncidents}
+                                history={props.sosHistory ?? []}
+                                historyLoading={!('sosHistory' in props)}
+                                initialTab={
+                                    pageParams.get('sos_tab') === 'history'
+                                        ? 'history'
+                                        : undefined
+                                }
                                 refreshing={refreshing}
                                 onRefresh={refreshWorkspace}
                             />

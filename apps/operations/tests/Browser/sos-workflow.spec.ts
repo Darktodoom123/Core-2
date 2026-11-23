@@ -196,4 +196,39 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
             page.getByRole('menu', { name: 'User account options' }),
         ).not.toBeVisible();
     });
+
+    test('Scenario 7: Operations Manager opens Records -> SOS incidents from the sidebar and inspects closed history', async ({
+        page,
+    }) => {
+        await page.goto('/');
+
+        const nav = page.locator('#workspace-navigation');
+        const sosNavButton = nav.getByRole('button', { name: 'SOS incidents' });
+        await expect(sosNavButton).toBeVisible();
+        await expect(
+            page.getByRole('button', { name: /Active SOS/i }),
+        ).toHaveCount(0);
+
+        await sosNavButton.click();
+        await expect(
+            page.getByRole('heading', { name: 'Emergency Response Queue' }),
+        ).toBeVisible();
+
+        const historyTab = page.getByRole('tab', { name: /^History/ });
+        await expect(historyTab).toBeVisible();
+        await historyTab.click();
+        await expect(historyTab).toHaveAttribute('aria-selected', 'true');
+
+        await expect(
+            page.getByRole('list', { name: 'Past SOS incidents' }),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('heading', { name: 'Closure record' }),
+        ).toBeVisible();
+        await expect(
+            page.getByText(
+                'Crane boom secured and operator safe in staging area.',
+            ),
+        ).toBeVisible();
+    });
 });

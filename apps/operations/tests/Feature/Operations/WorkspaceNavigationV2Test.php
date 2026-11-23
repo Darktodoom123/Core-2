@@ -3,6 +3,10 @@
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Safety\Enums\SosIncidentCategory;
+use App\Platform\Safety\Enums\SosIncidentStatus;
+use App\Platform\Safety\Enums\SosResolutionCode;
+use App\Platform\Safety\Models\SosIncident;
 use App\Platform\Workspace\Queries\WorkspaceAssetsQuery;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetStatus;
@@ -40,13 +44,13 @@ function blockedAsset(string $code, string $kind): OperationalAsset
     return $asset;
 }
 
-it('gives the operations manager the v2 sidebar with Assign and the split asset pages', function (): void {
+it('gives the operations manager the v2 sidebar with Assign, the split asset pages, and Records -> SOS incidents', function (): void {
     $manager = User::factory()->create();
     $manager->syncRoles([RoleName::OperationsManager->value]);
 
     expect(navigationKeys($manager))->toBe([
         'overview', 'dispatch', 'assign', 'fleet', 'equipment', 'fuel',
-        'reports', 'asset-reports',
+        'reports', 'asset-reports', 'sos',
     ]);
 
     $items = collect(OperationsWorkspaceViewModel::navigation($manager))->keyBy('key');
@@ -60,21 +64,23 @@ it('gives the operations manager the v2 sidebar with Assign and the split asset 
         ->and($items['fleet'])->toMatchArray(['id' => 'assets', 'label' => 'Fleet', 'params' => ['asset_scope' => 'fleet']])
         ->and($items['equipment'])->toMatchArray(['id' => 'assets', 'label' => 'Cranes & equipment', 'params' => ['asset_scope' => 'equipment']])
         ->and($items['reports']['group'])->toBe('records')
-        ->and($items['asset-reports'])->toMatchArray(['id' => 'reports', 'label' => 'Reports', 'group' => 'records', 'params' => ['report' => 'asset']]);
+        ->and($items['asset-reports'])->toMatchArray(['id' => 'reports', 'label' => 'Reports', 'group' => 'records', 'params' => ['report' => 'asset']])
+        ->and($items['sos'])->toMatchArray(['id' => 'sos', 'label' => 'SOS incidents', 'group' => 'records', 'params' => []]);
 });
 
-it('gives the system administrator no Assign item and the administration group', function (): void {
+it('gives the system administrator no Assign item, Records -> SOS incidents, and the administration group', function (): void {
     $admin = User::factory()->create();
     $admin->syncRoles([RoleName::SystemAdministrator->value]);
 
     expect(navigationKeys($admin))->toBe([
         'overview', 'dispatch', 'fleet', 'equipment', 'fuel',
-        'archive', 'users', 'gpt-recommendations', 'audit',
+        'archive', 'sos', 'users', 'gpt-recommendations', 'audit',
     ]);
 
     $items = collect(OperationsWorkspaceViewModel::navigation($admin))->keyBy('key');
 
     expect($items['archive']['group'])->toBe('records')
+        ->and($items['sos'])->toMatchArray(['id' => 'sos', 'label' => 'SOS incidents', 'group' => 'records', 'params' => []])
         ->and($items['users']['group'])->toBe('administration')
         ->and($items['gpt-recommendations']['label'])->toBe('AI advice')
         ->and($items['audit']['group'])->toBe('administration');
@@ -167,4 +173,95 @@ it('keeps administrators out of Assign', function (): void {
     $this->actingAs($admin)->get('/?view=assign')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('initial_section', 'overview'));
+});
+
+it('hides SOS incidents navigation and sosHistory when an account lacks sos.view', function (): void {
+    $fleetOnly = User::factory()->create();
+    $fleetOnly->givePermissionTo(PermissionName::FleetViewAll->value);
+
+    SosIncident::factory()->create([
+        'status' => SosIncidentStatus::Resolved,
+        'resolved_at' => now(),
+        'resolution_code' => SosResolutionCode::WorkerSafe->value,
+        'resolution_notes' => 'Operator cleared site safely.',
+    ]);
+
+    expect(navigationKeys($fleetOnly))->toBe(['overview', 'fleet', 'asset-reports']);
+
+    $this->actingAs($fleetOnly)->get('/?view=sos')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('initial_section', 'overview')
+            ->missing('sosHistory'));
+});
+
+it('loads activeSosIncidents and closed sosHistory for view=sos while leaving sosHistory absent on overview', function (): void {
+    $manager = User::factory()->create(['name' => 'Manager Elena']);
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+    $worker = User::factory()->create(['name' => 'Operator Carlos']);
+    $worker->syncRoles([RoleName::CraneOperator->value]);
+
+    $active = SosIncident::factory()->create([
+        'reporter_id' => $worker->id,
+        'category' => SosIncidentCategory::SiteAccident,
+        'status' => SosIncidentStatus::Active,
+        'received_at' => now()->subMinute(),
+    ]);
+
+    $resolved = SosIncident::factory()->create([
+        'reporter_id' => $worker->id,
+        'category' => SosIncidentCategory::VehicularAccident,
+        'status' => SosIncidentStatus::Resolved,
+        'received_at' => now()->subHours(2),
+        'acknowledged_by' => $manager->id,
+        'acknowledged_at' => now()->subHours(2)->addMinute(),
+        'resolved_by' => $manager->id,
+        'resolved_at' => now()->subHour(),
+        'resolution_code' => SosResolutionCode::WorkerSafe->value,
+        'resolution_notes' => 'Ambulance cleared driver.',
+    ]);
+
+    $cancelled = SosIncident::factory()->create([
+        'reporter_id' => $worker->id,
+        'category' => SosIncidentCategory::Unclassified,
+        'status' => SosIncidentStatus::Cancelled,
+        'received_at' => now()->subDays(31),
+        'cancelled_by' => $manager->id,
+        'cancelled_at' => now()->subDays(31)->addMinute(),
+        'cancellation_reason' => 'Accidental button hold.',
+        'location_pruned_at' => now()->subDay(),
+    ]);
+
+    $this->actingAs($manager)->get('/')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('initial_section', 'overview')
+            ->has('activeSosIncidents', 1)
+            ->missing('sosHistory'));
+
+    $this->actingAs($manager)->get('/?view=sos')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('initial_section', 'sos')
+            ->has('activeSosIncidents', 1)
+            ->where('activeSosIncidents.0.id', (string) $active->id)
+            ->has('sosHistory', 2)
+            ->where('sosHistory.0.id', (string) $resolved->id)
+            ->where('sosHistory.0.resolved_by.name', 'Manager Elena')
+            ->where('sosHistory.0.resolution_code', 'worker_safe')
+            ->where('sosHistory.0.resolution_code_label', 'Worker safe')
+            ->where('sosHistory.0.resolution_notes', 'Ambulance cleared driver.')
+            ->where('sosHistory.0.can_acknowledge', false)
+            ->where('sosHistory.0.can_resolve', false)
+            ->where('sosHistory.0.can_cancel', false)
+            ->where('sosHistory.1.id', (string) $cancelled->id)
+            ->where('sosHistory.1.cancelled_by.name', 'Manager Elena')
+            ->where('sosHistory.1.cancellation_reason', 'Accidental button hold.')
+            ->where('sosHistory.1.location_pruned_at', fn (?string $ts): bool => is_string($ts) && $ts !== ''));
+
+    $activeIds = collect($this->actingAs($manager)->getJson('/operations/sos-incidents')->assertOk()->json('data'))->pluck('id')->all();
+    $historyIds = collect($this->actingAs($manager)->getJson('/operations/sos-incidents?scope=history')->assertOk()->json('data'))->pluck('id')->all();
+
+    expect($activeIds)->toBe([(string) $active->id])
+        ->and($historyIds)->toBe([(string) $resolved->id, (string) $cancelled->id]);
 });

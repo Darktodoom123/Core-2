@@ -49,7 +49,7 @@ The table reflects the two office roles, not custom permissions. Operators have 
 | Users & access | ✓ | — | Account management and personnel credentials. |
 | Audit trail | ✓ | — | Audit event search, detail, export, and the administrator's own audit export downloads. |
 
-**Not permanent sidebar items:** Notifications opens from the header. The SOS responder queue opens from the active banner or dashboard action for a user with `sos.view`/`sos.respond`; the standard Administrator can view but not respond, and the Manager can respond. Tracking uses the Fleet & Equipment map, so there is no separate standard Tracking item. The approval renderer exists, but standard manager approvals are entered from the dashboard or dispatch detail rather than an Approvals sidebar item. Account settings is reached from the account menu, not the sidebar.
+**Sidebar notes:** Notifications opens from the header. **SOS incidents** lives as an unbadged item under **Records** (`sos.view`) with live triage and web-only resolved/cancelled history (`FR-SOS-002` / `BR-SOS-006`), while active emergencies interrupt through the sticky SOS top strip for responders; the standard Administrator can view but not respond, and the Manager can respond. Tracking uses the Fleet & Equipment map (`Live tracking`), so there is no separate standard Tracking item. The approval renderer exists, but standard manager approvals are entered from the dashboard or dispatch detail rather than an Approvals sidebar item. Account settings is reached from the account menu, not the sidebar.
 
 ## v2 navigation (shell built, pages in progress)
 
@@ -76,7 +76,7 @@ this page, still describe the current app until each v2 screen is built.
 | Users & access | — | Users & access | Accounts and Personnel credentials as tabs; a missing credential shows on the account with an Add button. |
 | Audit trail | — | Audit trail | Category filters with counts, a list, and the selected event's before/after beside it. |
 | (header) Notifications | Notifications page | Notifications page | Grouped by safety, dispatch and fuel; each row opens its own record rather than only the section (addresses W4). |
-| (banner) SOS queue | SOS incident page | SOS incident page, view only | A red SOS badge in the header replaces the banner. Managers acknowledge and resolve; administrators can only view. |
+| (banner) SOS queue | Records → SOS incidents | Records → SOS incidents (view only) | Added under Records (`sos.view`) with live triage + resolved/cancelled history; the sticky SOS strip owns active red emergency alerts while Managers acknowledge/resolve and Administrators stay view-only. |
 | Fleet map | Live tracking | Live tracking | Its own screen with the unit list beside the map, opened from Fleet and from the tracking status on Today. |
 
 Other v2 changes: a search field at the top of the sidebar, the account at the

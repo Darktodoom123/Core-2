@@ -35,6 +35,7 @@ use App\Platform\Notifications\Models\Notification;
 use App\Platform\Reporting\AssetWeekly\AssetWeeklyReportBuilder;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Reporting\Models\ReportExport;
+use App\Platform\Safety\Enums\SosResolutionCode;
 use App\Platform\Tracking\Data\LatestLocationDto;
 use App\Platform\Tracking\Models\LocationUpdate;
 use App\Shared\Assets\Enums\AssetCategory;
@@ -1110,6 +1111,14 @@ final class OperationsWorkspaceViewModel
                 'params' => ['report' => 'asset'],
             ],
             [
+                // Live SOS triage and web-only resolved/cancelled incident history (FR-SOS-002, BR-SOS-006).
+                'id' => 'sos',
+                'key' => 'sos',
+                'label' => 'SOS incidents',
+                'group' => 'records',
+                'permissions' => [PermissionName::SosView],
+            ],
+            [
                 'id' => 'users',
                 'key' => 'users',
                 'label' => 'Users & access',
@@ -1212,12 +1221,14 @@ final class OperationsWorkspaceViewModel
             $reporter = self::sosRelation($incident, 'reporter');
             $acknowledgedBy = self::sosRelation($incident, 'acknowledgedBy');
             $resolvedBy = self::sosRelation($incident, 'resolvedBy');
+            $cancelledBy = self::sosRelation($incident, 'cancelledBy');
             $dispatch = self::sosRelation($incident, 'dispatchJob');
             $asset = self::sosRelation($incident, 'operationalAsset');
             $location = self::sosRelation($incident, 'location');
 
             $status = self::sosEnumValue($incident, 'status');
             $category = self::sosEnumValue($incident, 'category');
+            $resolutionCode = $incident->getAttribute('resolution_code');
 
             return [
                 'id' => (string) $incident->getKey(),
@@ -1239,9 +1250,13 @@ final class OperationsWorkspaceViewModel
                 'acknowledged_by' => $acknowledgedBy === null ? null : self::sosPerson($acknowledgedBy),
                 'resolved_at' => self::sosDate($incident, 'resolved_at'),
                 'resolved_by' => $resolvedBy === null ? null : self::sosPerson($resolvedBy),
-                'resolution_code' => $incident->getAttribute('resolution_code'),
+                'resolution_code' => $resolutionCode,
+                'resolution_code_label' => is_string($resolutionCode) && $resolutionCode !== ''
+                    ? (SosResolutionCode::tryFrom($resolutionCode)?->label() ?? str_replace('_', ' ', ucfirst($resolutionCode)))
+                    : null,
                 'resolution_notes' => $incident->getAttribute('resolution_notes'),
                 'cancelled_at' => self::sosDate($incident, 'cancelled_at'),
+                'cancelled_by' => $cancelledBy === null ? null : self::sosPerson($cancelledBy),
                 'cancellation_reason' => $incident->getAttribute('cancellation_reason'),
                 'dispatch' => $dispatch === null ? null : [
                     'id' => (int) $dispatch->getKey(),
@@ -1255,6 +1270,7 @@ final class OperationsWorkspaceViewModel
                     'name' => (string) $asset->getAttribute('name'),
                 ],
                 'location' => $location === null ? self::sosLocation($incident) : self::sosLocation($location),
+                'location_pruned_at' => self::sosDate($incident, 'location_pruned_at'),
                 'delivery_attempts' => self::sosDeliveryAttempts($incident),
                 'can_acknowledge' => $canRespond && in_array($status, ['active', 'escalated'], true),
                 'can_resolve' => $canRespond && in_array($status, ['acknowledged', 'escalated'], true),

@@ -1076,9 +1076,12 @@ export interface SosIncidentViewModel {
     resolved_at: string | null;
     resolved_by: SosPersonViewModel | null;
     resolution_code: string | null;
+    resolution_code_label?: string | null;
     resolution_notes: string | null;
     cancelled_at: string | null;
+    cancelled_by?: SosPersonViewModel | null;
     cancellation_reason: string | null;
+    location_pruned_at?: string | null;
     dispatch: {
         id: number;
         reference: string;
@@ -1303,6 +1306,7 @@ export interface WorkspacePageProps {
         active_sos?: number;
     };
     activeSosIncidents: SosIncidentViewModel[];
+    sosHistory?: SosIncidentViewModel[];
 }
 
 export interface ProjectPlanningViewModel {

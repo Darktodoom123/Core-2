@@ -56,6 +56,7 @@ const SECTION_FILTER_PARAMS: Partial<Record<WorkspaceSection, string[]>> = {
     ],
     'gpt-recommendations': ['selected'],
     reports: ['asset_id', 'report_search', 'report_page', 'job_report'],
+    sos: ['sos_tab'],
 };
 
 export interface NavigationGroup {
@@ -125,6 +126,7 @@ const NAV_SEARCH_ALIASES: Partial<Record<string, string>> = {
     reports: 'completion records logs',
     'asset-reports': 'weekly report utilization exports analytics',
     archive: 'archived dispatches history',
+    sos: 'sos emergency incidents history false alarm safety',
     users: 'roles permissions accounts staff',
     'gpt-recommendations': 'ai advice suggestions',
     audit: 'audit trail history events',

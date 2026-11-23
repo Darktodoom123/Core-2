@@ -65,7 +65,7 @@ final class OperationsWorkspaceController extends Controller
         // The audit trail pages its own events from /operations/audit-events;
         // the export list is where administrators collect audit exports.
         'audit' => ['reportExports'],
-        'sos' => [],
+        'sos' => ['sosHistory'],
     ];
 
     /** @var array<string, bool> */
@@ -162,8 +162,9 @@ final class OperationsWorkspaceController extends Controller
             $belongsToInitialSection = in_array($prop, self::SECTION_PROPS[$initialSection] ?? [], true);
             $isNotificationSectionProp = $initialSection === 'notifications'
                 && in_array($prop, ['notifications', 'notifications_total', 'notifications_has_more'], true);
+            $isSosSectionProp = $initialSection === 'sos' && $prop === 'sosHistory';
             $props[$prop] = $belongsToInitialSection
-                ? ($hasErrors || $isNotificationSectionProp
+                ? ($hasErrors || $isNotificationSectionProp || $isSosSectionProp
                     ? $resolver()
                     : Inertia::defer($resolver, 'workspace-'.($initialSection ?? 'none')))
                 : Inertia::optional($resolver);
@@ -519,7 +520,9 @@ final class OperationsWorkspaceController extends Controller
             'audit' => $wants('reportExports')
                 ? ['reportExports' => OperationsWorkspaceViewModel::reportExports($this->fetchReportExports($user), $user)]
                 : [],
-            'sos' => [],
+            'sos' => $wants('sosHistory')
+                ? ['sosHistory' => $this->fetchSosHistory($user)]
+                : [],
             default => [],
         };
     }
@@ -605,6 +608,7 @@ final class OperationsWorkspaceController extends Controller
             'notifications_total' => $this->countNotifications($user),
             'notifications_has_more' => $this->countNotifications($user) > 100,
             'archivedJobs' => OperationsWorkspaceViewModel::archivedJobs($this->fetchArchivedJobs($user)),
+            'sosHistory' => $this->fetchSosHistory($user),
             default => [],
         };
     }
@@ -1312,6 +1316,22 @@ final class OperationsWorkspaceController extends Controller
             ->get();
     }
 
+    private function hasSosIncidentsTable(): bool
+    {
+        $connection = Schema::getConnection();
+        $sosTableCacheKey = $connection->getName().':'.(string) $connection->getDatabaseName();
+
+        if (! (self::$sosTableExistsCache[$sosTableCacheKey] ?? false)) {
+            if (! Schema::hasTable('sos_incidents')) {
+                return false;
+            }
+
+            self::$sosTableExistsCache[$sosTableCacheKey] = true;
+        }
+
+        return true;
+    }
+
     /** @return array<int, array<string, mixed>> */
     private function fetchActiveSosIncidents(User $user): array
     {
@@ -1323,18 +1343,8 @@ final class OperationsWorkspaceController extends Controller
 
         // The workspace can be deployed ahead of the safety migration. Keep
         // the prop safely empty until that server boundary is available.
-        if (! class_exists($modelClass)) {
+        if (! class_exists($modelClass) || ! $this->hasSosIncidentsTable()) {
             return [];
-        }
-
-        $connection = Schema::getConnection();
-        $sosTableCacheKey = $connection->getName().':'.(string) $connection->getDatabaseName();
-        if (! (self::$sosTableExistsCache[$sosTableCacheKey] ?? false)) {
-            if (! Schema::hasTable('sos_incidents')) {
-                return [];
-            }
-
-            self::$sosTableExistsCache[$sosTableCacheKey] = true;
         }
 
         /** @var Collection<int, Model> $incidents */
@@ -1346,6 +1356,7 @@ final class OperationsWorkspaceController extends Controller
                 'operationalAsset:id,code,name',
                 'acknowledgedBy:id,name,phone',
                 'resolvedBy:id,name,phone',
+                'cancelledBy:id,name,phone',
                 'deliveryAttempts',
             ])
             ->latest('received_at')
@@ -1356,6 +1367,38 @@ final class OperationsWorkspaceController extends Controller
             $incidents,
             $user->can('sos.respond'),
         );
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private function fetchSosHistory(User $user): array
+    {
+        if (! $user->can('sos.view')) {
+            return [];
+        }
+
+        $modelClass = 'App\\Platform\\Safety\\Models\\SosIncident';
+
+        if (! class_exists($modelClass) || ! $this->hasSosIncidentsTable()) {
+            return [];
+        }
+
+        /** @var Collection<int, Model> $incidents */
+        $incidents = $modelClass::query()
+            ->whereIn('status', ['resolved', 'cancelled'])
+            ->with([
+                'reporter:id,name,phone',
+                'dispatchJob:id,reference,title,site',
+                'operationalAsset:id,code,name',
+                'acknowledgedBy:id,name,phone',
+                'resolvedBy:id,name,phone',
+                'cancelledBy:id,name,phone',
+                'deliveryAttempts',
+            ])
+            ->orderByRaw('COALESCE(resolved_at, cancelled_at, received_at) DESC')
+            ->limit(100)
+            ->get();
+
+        return OperationsWorkspaceViewModel::activeSosIncidents($incidents, false);
     }
 
     /** @return Collection<int, ReportExport> */

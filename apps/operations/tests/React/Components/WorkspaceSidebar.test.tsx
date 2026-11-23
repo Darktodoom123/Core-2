@@ -82,6 +82,12 @@ const managerNav: WorkspaceNavigationItem[] = [
         group: 'records',
         params: { report: 'asset' },
     },
+    {
+        id: 'sos',
+        key: 'sos',
+        label: 'SOS incidents',
+        group: 'records',
+    },
 ];
 
 const adminNav: WorkspaceNavigationItem[] = [
@@ -106,6 +112,12 @@ const adminNav: WorkspaceNavigationItem[] = [
         id: 'archive',
         key: 'archive',
         label: 'Archived dispatches',
+        group: 'records',
+    },
+    {
+        id: 'sos',
+        key: 'sos',
+        label: 'SOS incidents',
         group: 'records',
     },
     {
@@ -584,5 +596,39 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         expect(
             screen.getByRole('button', { name: 'New dispatch' }),
         ).not.toHaveClass('bg-brand');
+    });
+
+    it('renders SOS incidents under Records without a sidebar badge while SosTopStrip owns active urgency', () => {
+        render(
+            <LiveWorkspaceShell
+                navigation={managerNav}
+                section="overview"
+                stale={false}
+                refreshing={false}
+                sosIncidents={[makeIncident('active')]}
+                onNavigate={vi.fn()}
+                onSectionChange={vi.fn()}
+                onRefresh={vi.fn()}
+                onRefreshNotifications={vi.fn()}
+            >
+                <div>Content</div>
+            </LiveWorkspaceShell>,
+        );
+
+        const sidebar = document.getElementById('workspace-navigation')!;
+        const sosNavBtn = sidebar.querySelector(
+            'button[data-nav-key="sos"]',
+        ) as HTMLElement | null;
+        const allButtons = Array.from(sidebar.querySelectorAll('button'));
+        const sosButton =
+            sosNavBtn ??
+            allButtons.find(
+                (btn) => btn.textContent?.trim() === 'SOS incidents',
+            );
+
+        expect(sosButton).toBeTruthy();
+        expect(sosButton!.textContent).toBe('SOS incidents');
+        expect(sosButton!.querySelector('span[aria-hidden="true"]')).toBeNull();
+        expect(document.getElementById('sos-alert-strip')).not.toBeNull();
     });
 });

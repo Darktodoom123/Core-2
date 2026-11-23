@@ -86,8 +86,13 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
     }
 
     const awaitingAcknowledgement = !incident.acknowledged_at;
+    const isResolved = incident.status.value === 'resolved';
+    const isCancelled = incident.status.value === 'cancelled';
+    const isClosed = isResolved || isCancelled;
     const isEscalated =
-        incident.status.value === 'escalated' || Boolean(incident.escalated_at);
+        !isClosed &&
+        (incident.status.value === 'escalated' ||
+            Boolean(incident.escalated_at));
     const isAdminViewOnly =
         !incident.can_acknowledge &&
         !incident.can_resolve &&
@@ -96,11 +101,27 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
     return (
         <div className="min-w-0 space-y-4">
             <SectionCard className="overflow-hidden">
-                <div className="border-b border-l-4 border-line border-l-danger-solid bg-surface px-4 py-4 md:px-5">
+                <div
+                    className={cn(
+                        'border-b border-l-4 border-line bg-surface px-4 py-4 md:px-5',
+                        isResolved
+                            ? 'border-l-success-strong'
+                            : isCancelled
+                              ? 'border-l-line-strong'
+                              : 'border-l-danger-solid',
+                    )}
+                >
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                                <span className="inline-flex items-center gap-1.5 rounded-full bg-danger px-2.5 py-0.5 text-xs font-semibold text-danger-contrast">
+                                <span
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold',
+                                        isClosed
+                                            ? 'bg-pill-neutral text-ink'
+                                            : 'bg-danger text-danger-contrast',
+                                    )}
+                                >
                                     <Siren
                                         className="h-3.5 w-3.5"
                                         aria-hidden="true"
@@ -108,7 +129,14 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                                     SOS
                                 </span>
                                 <StatusBadge status={incident.status.label} />
-                                <span className="text-sm font-medium text-danger-strong">
+                                <span
+                                    className={cn(
+                                        'text-sm font-medium',
+                                        isClosed
+                                            ? 'text-ink-soft'
+                                            : 'text-danger-strong',
+                                    )}
+                                >
                                     {humanizeSosValue(incident.category.value)}
                                 </span>
                             </div>
@@ -123,82 +151,115 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                             />
                             <p className="mt-1 text-sm text-ink-soft">
                                 Emergency {incident.id.slice(0, 8)} · Received{' '}
-                                {formatSosTimestamp(incident.received_at)} ·{' '}
-                                <LiveAge value={incident.received_at} />
+                                {formatSosTimestamp(incident.received_at)}
+                                {!isClosed && (
+                                    <>
+                                        {' '}
+                                        ·{' '}
+                                        <LiveAge value={incident.received_at} />
+                                    </>
+                                )}
                             </p>
                         </div>
-                        <div className="flex w-full flex-wrap items-start gap-2 sm:w-auto">
-                            {incident.worker.phone ? (
-                                <a
-                                    href={`tel:${incident.worker.phone}`}
-                                    className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden sm:flex-none"
-                                >
-                                    <Phone
-                                        className="h-4 w-4 text-danger"
-                                        aria-hidden="true"
-                                    />
-                                    Call {firstName(incident.worker.name)}
-                                </a>
-                            ) : (
-                                <span className="rounded-lg border border-line bg-surface-subtle px-3 py-2 text-xs text-ink-soft">
-                                    No phone number is held here. Contact the
-                                    operator through your usual company channel.
-                                </span>
-                            )}
-                            <SosAcknowledgeControl
-                                incident={incident}
-                                className="flex-1 sm:flex-none"
-                            />
-                            {incident.can_cancel && (
-                                <div
-                                    ref={moreContainerRef}
-                                    className="relative shrink-0"
-                                >
-                                    <Button
-                                        ref={moreTriggerRef}
-                                        type="button"
-                                        variant="secondary"
-                                        aria-label="More emergency actions"
-                                        aria-haspopup="menu"
-                                        aria-expanded={moreOpen}
-                                        aria-controls={moreMenuId}
-                                        onClick={() =>
-                                            setMoreOpen((open) => !open)
-                                        }
+                        {!isClosed && (
+                            <div className="flex w-full flex-wrap items-start gap-2 sm:w-auto">
+                                {incident.worker.phone ? (
+                                    <a
+                                        href={`tel:${incident.worker.phone}`}
+                                        className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden sm:flex-none"
                                     >
-                                        <MoreHorizontal
-                                            className="h-4 w-4"
+                                        <Phone
+                                            className="h-4 w-4 text-danger"
                                             aria-hidden="true"
                                         />
-                                        <span>More</span>
-                                    </Button>
-
-                                    {moreOpen && (
-                                        <div
-                                            id={moreMenuId}
-                                            role="menu"
+                                        Call {firstName(incident.worker.name)}
+                                    </a>
+                                ) : (
+                                    <span className="rounded-lg border border-line bg-surface-subtle px-3 py-2 text-xs text-ink-soft">
+                                        No phone number is held here. Contact
+                                        the operator through your usual company
+                                        channel.
+                                    </span>
+                                )}
+                                <SosAcknowledgeControl
+                                    incident={incident}
+                                    className="flex-1 sm:flex-none"
+                                />
+                                {incident.can_cancel && (
+                                    <div
+                                        ref={moreContainerRef}
+                                        className="relative shrink-0"
+                                    >
+                                        <Button
+                                            ref={moreTriggerRef}
+                                            type="button"
+                                            variant="secondary"
                                             aria-label="More emergency actions"
-                                            className="elevation-4 absolute top-full right-0 z-30 mt-2 w-56 rounded-lg border border-border-raised bg-surface p-1.5"
+                                            aria-haspopup="menu"
+                                            aria-expanded={moreOpen}
+                                            aria-controls={moreMenuId}
+                                            onClick={() =>
+                                                setMoreOpen((open) => !open)
+                                            }
                                         >
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                onClick={() => {
-                                                    setMoreOpen(false);
-                                                    setFalseAlarmOpen(true);
-                                                }}
-                                                className="flex min-h-11 w-full items-center rounded-md px-2.5 py-2 text-left text-xs font-semibold text-danger-strong transition-colors hover:bg-danger-soft/50 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
+                                            <MoreHorizontal
+                                                className="h-4 w-4"
+                                                aria-hidden="true"
+                                            />
+                                            <span>More</span>
+                                        </Button>
+
+                                        {moreOpen && (
+                                            <div
+                                                id={moreMenuId}
+                                                role="menu"
+                                                aria-label="More emergency actions"
+                                                className="elevation-4 absolute top-full right-0 z-30 mt-2 w-56 rounded-lg border border-border-raised bg-surface p-1.5"
                                             >
-                                                Cancel as false alarm…
-                                            </button>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-                        </div>
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    onClick={() => {
+                                                        setMoreOpen(false);
+                                                        setFalseAlarmOpen(true);
+                                                    }}
+                                                    className="flex min-h-11 w-full items-center rounded-md px-2.5 py-2 text-left text-xs font-semibold text-danger-strong transition-colors hover:bg-danger-soft/50 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
+                                                >
+                                                    Cancel as false alarm…
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
 
-                    {awaitingAcknowledgement ? (
+                    {isResolved ? (
+                        <p
+                            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-success-soft px-3 py-2 text-sm font-medium text-success-strong"
+                            role="status"
+                        >
+                            <ShieldCheck
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                            />
+                            Resolved by{' '}
+                            {incident.resolved_by?.name ??
+                                'operations responder'}{' '}
+                            on {formatSosTimestamp(incident.resolved_at)}
+                        </p>
+                    ) : isCancelled ? (
+                        <p
+                            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-surface-subtle px-3 py-2 text-sm font-medium text-ink-soft"
+                            role="status"
+                        >
+                            Cancelled as false alarm by{' '}
+                            {incident.cancelled_by?.name ??
+                                'operations responder'}{' '}
+                            on {formatSosTimestamp(incident.cancelled_at)}
+                        </p>
+                    ) : awaitingAcknowledgement ? (
                         <div className="mt-3 space-y-2">
                             <AcknowledgementCountdown
                                 dueAt={incident.escalation_due_at}
@@ -242,6 +303,82 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                     <SosLocationSummary incident={incident} />
                 </div>
             </SectionCard>
+
+            {isClosed && (
+                <SectionCard className="p-4 md:p-5">
+                    <h3 className="text-base font-semibold text-ink">
+                        {isResolved
+                            ? 'Closure record'
+                            : 'False alarm cancellation'}
+                    </h3>
+                    <dl className="mt-2 grid gap-x-6 md:grid-cols-2">
+                        {isResolved ? (
+                            <>
+                                <DetailPair
+                                    label="Outcome"
+                                    value={
+                                        incident.resolution_code_label ??
+                                        (incident.resolution_code
+                                            ? humanizeSosValue(
+                                                  incident.resolution_code,
+                                              )
+                                            : 'Not recorded')
+                                    }
+                                />
+                                <DetailPair
+                                    label="Resolved by"
+                                    value={
+                                        incident.resolved_by?.name ??
+                                        'Not recorded'
+                                    }
+                                />
+                                <DetailPair
+                                    label="Resolved at"
+                                    value={formatSosTimestamp(
+                                        incident.resolved_at,
+                                    )}
+                                />
+                                <DetailPair
+                                    className="md:col-span-2"
+                                    label="Closure note"
+                                    value={
+                                        incident.resolution_notes ??
+                                        'Not recorded'
+                                    }
+                                />
+                            </>
+                        ) : (
+                            <>
+                                <DetailPair
+                                    label="Outcome"
+                                    value="False alarm (cancelled)"
+                                />
+                                <DetailPair
+                                    label="Cancelled by"
+                                    value={
+                                        incident.cancelled_by?.name ??
+                                        'Not recorded'
+                                    }
+                                />
+                                <DetailPair
+                                    label="Cancelled at"
+                                    value={formatSosTimestamp(
+                                        incident.cancelled_at,
+                                    )}
+                                />
+                                <DetailPair
+                                    className="md:col-span-2"
+                                    label="Cancellation reason"
+                                    value={
+                                        incident.cancellation_reason ??
+                                        'Not recorded'
+                                    }
+                                />
+                            </>
+                        )}
+                    </dl>
+                </SectionCard>
+            )}
 
             <SectionCard className="p-4 md:p-5">
                 <h3 className="text-base font-semibold text-ink">
@@ -347,7 +484,7 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                 <SectionCard className="p-4 md:p-5">
                     <SosResolutionForm incident={incident} />
                 </SectionCard>
-            ) : isAdminViewOnly ? (
+            ) : !isClosed && isAdminViewOnly ? (
                 <InlineNotice
                     tone="info"
                     title="View only for System Administrators"
@@ -488,13 +625,20 @@ function DetailPair({
     icon: Icon,
     label,
     value,
+    className,
 }: {
     icon?: typeof UserRound;
     label: string;
     value: string;
+    className?: string;
 }) {
     return (
-        <div className="grid grid-cols-[minmax(8rem,0.75fr)_minmax(0,1.25fr)] gap-3 border-b border-line py-2 text-sm">
+        <div
+            className={cn(
+                'grid grid-cols-[minmax(8rem,0.75fr)_minmax(0,1.25fr)] gap-3 border-b border-line py-2 text-sm',
+                className,
+            )}
+        >
             <dt className="inline-flex items-center gap-1.5 text-ink-soft">
                 {Icon && <Icon className="h-3.5 w-3.5" aria-hidden="true" />}
                 {label}
