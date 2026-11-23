@@ -291,6 +291,10 @@ export function useFuelManagement(
             return;
         }
 
+        if (!hasDraftContent(draft) && !draft.savedAt && !draft.pending) {
+            return;
+        }
+
         let ignore = false;
         const timer = setTimeout(() => {
             void store
@@ -551,6 +555,7 @@ export function useFuelManagement(
         setFieldErrors({});
         setNotice(null);
         let snapshot = draft;
+        let enqueued = false;
 
         try {
             snapshot = {
@@ -584,6 +589,7 @@ export function useFuelManagement(
             const command = await commandOutbox.enqueueSubmitFuelRequest(
                 snapshot.pending!,
             );
+            enqueued = true;
             await store.remove(actorId);
 
             if (mounted.current) {
@@ -642,7 +648,7 @@ export function useFuelManagement(
 
             return { status: 'queued', commandId: command.id, request };
         } catch (e) {
-            if (e instanceof ApiClientError && e.status === 422) {
+            if (!enqueued || (e instanceof ApiClientError && e.status === 422)) {
                 snapshot = { ...snapshot, pending: null };
                 await store.write(actorId, snapshot).catch(() => undefined);
 

@@ -34,7 +34,8 @@ export function useSosCancel({
     onIncident,
     onError,
 }: SosCancelDeps): () => Promise<void> {
-    const pendingRef = useRef(false);
+    const pendingCommandIdRef = useRef<string | null>(null);
+    const pendingSetAtRef = useRef<number>(0);
 
     const cancelOnServer = useCallback(
         async (incident: SosIncident) => {
@@ -57,14 +58,47 @@ export function useSosCancel({
     );
 
     useEffect(() => {
-        if (pendingRef.current && isCancellable(activeIncident)) {
-            pendingRef.current = false;
+        const pendingId = pendingCommandIdRef.current;
+
+        if (!pendingId) {
+            return;
+        }
+
+        const elapsed = Date.now() - pendingSetAtRef.current;
+        const commands = commandOutbox.getCommands();
+        const trackedCommand =
+            pendingId !== '__in_flight__'
+                ? commands.find((cmd) => cmd.id === pendingId)
+                : undefined;
+        const hasNewerSos = commands.some(
+            (cmd) =>
+                cmd.type === 'activate_sos' &&
+                cmd.id !== pendingId &&
+                Date.parse(cmd.createdAt) > pendingSetAtRef.current,
+        );
+
+        if (
+            elapsed > SOS_CANCEL_WINDOW_MS + WITHDRAW_SLACK_MS * 2 ||
+            hasNewerSos ||
+            (trackedCommand &&
+                (trackedCommand.state === 'failed' ||
+                    trackedCommand.state === 'expired' ||
+                    trackedCommand.state === 'conflict'))
+        ) {
+            pendingCommandIdRef.current = null;
+
+            return;
+        }
+
+        if (isCancellable(activeIncident)) {
+            pendingCommandIdRef.current = null;
             void cancelOnServer(activeIncident);
         }
-    }, [activeIncident, cancelOnServer]);
+    }, [activeIncident, cancelOnServer, commandOutbox]);
 
     return useCallback(async () => {
         if (isCancellable(activeIncident)) {
+            pendingCommandIdRef.current = null;
             await cancelOnServer(activeIncident);
 
             return;
@@ -84,9 +118,22 @@ export function useSosCancel({
                 SOS_CANCEL_WINDOW_MS + WITHDRAW_SLACK_MS,
             ))
         ) {
+            pendingCommandIdRef.current = null;
+
             return;
         }
 
-        pendingRef.current = true;
+        if (
+            !latestSosCommand ||
+            latestSosCommand.state === 'queued' ||
+            latestSosCommand.state === 'syncing' ||
+            latestSosCommand.state === 'completed'
+        ) {
+            pendingCommandIdRef.current =
+                latestSosCommand?.id ?? '__in_flight__';
+            pendingSetAtRef.current = Date.now();
+        } else {
+            pendingCommandIdRef.current = null;
+        }
     }, [activeIncident, cancelOnServer, commandOutbox]);
 }

@@ -11,6 +11,7 @@ export interface ServerUnitLinkSnapshot {
 export interface LocalUnitLink {
     link: UnitLink | null;
     changedAt: number;
+    localOnly?: boolean;
 }
 
 const LINK_COMMANDS = new Set(['link_unit', 'release_unit']);
@@ -75,7 +76,7 @@ export function reconcileUnitLink(
     }
 
     if (server.link === null) {
-        return null;
+        return local.localOnly ? local.link : null;
     }
 
     return {

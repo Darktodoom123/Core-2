@@ -542,11 +542,79 @@ export function getHumanReadableActionType(cmd: OutboxCommand): {
     };
 }
 
+const NON_RETRYABLE_ERROR_CODES = new Set([
+    'MALFORMED_COMMAND',
+    'LEGACY_RELEASE_DISALLOWED',
+    'AUTHORIZATION_DENIED',
+    'VALIDATION_FAILED',
+    'UNPROCESSABLE_ENTITY',
+    'UNKNOWN_COMMAND_TYPE',
+    'MISSING_ATTACHMENTS',
+    'SOS_EXPIRED',
+    'QUARANTINED',
+    'AUTH_BLOCKED',
+]);
+
+const NON_RETRYABLE_HTTP_STATUSES = new Set([400, 401, 403, 404, 405, 422]);
+
+/**
+ * Shared eligibility guard for retrying a command. Used by both
+ * CommandOutboxManager (retryCommand / retryAllEligible) and UI projection.
+ */
+export function isCommandRetryable(
+    command: OutboxCommand,
+    options?: { allowAuthRequired?: boolean },
+): boolean {
+    if (command.type === 'release_maintenance_work_order') {
+        return false;
+    }
+
+    const code = command.error?.code;
+
+    if (code && NON_RETRYABLE_ERROR_CODES.has(code)) {
+        return false;
+    }
+
+    if (!options?.allowAuthRequired && code === 'AUTHENTICATION_REQUIRED') {
+        return false;
+    }
+
+    if (
+        command.state === 'unresolved' &&
+        Boolean(command.error?.missingAttachmentUri)
+    ) {
+        return false;
+    }
+
+    if (
+        typeof command.error?.status === 'number' &&
+        NON_RETRYABLE_HTTP_STATUSES.has(command.error.status)
+    ) {
+        return false;
+    }
+
+    if (
+        command.state === 'completed' ||
+        command.state === 'conflict' ||
+        command.state === 'syncing' ||
+        command.state === 'expired'
+    ) {
+        return false;
+    }
+
+    if (command.state === 'failed' && command.error?.retryable !== true) {
+        return false;
+    }
+
+    return true;
+}
+
 export function isCommandDiscardable(
     command: OutboxCommand,
     allCommands?: OutboxCommand[],
+    options?: { allowCompleted?: boolean; variant?: 'manager' | 'display' },
 ): { canDiscard: boolean; reason?: string } {
-    if (command.state === 'completed') {
+    if (command.state === 'completed' && !options?.allowCompleted) {
         return {
             canDiscard: false,
             reason: 'Completed actions have already been synced to dispatch.',
@@ -556,7 +624,10 @@ export function isCommandDiscardable(
     if (command.state === 'syncing') {
         return {
             canDiscard: false,
-            reason: 'Cannot discard an action while it is syncing.',
+            reason:
+                options?.variant === 'manager'
+                    ? 'Cannot discard an action that is currently syncing.'
+                    : 'Cannot discard an action while it is syncing.',
         };
     }
 
@@ -576,72 +647,77 @@ export function isCommandDiscardable(
 
     const payload = (command.payload || {}) as Record<string, unknown>;
 
-    // Safety DVIR inspection with critical defects / lockout cannot be discarded
-    if (
-        command.type === 'submit_dvir' &&
-        (payload.has_defects === true ||
-            payload.hasDefects === true ||
-            payload.safety_status === 'unsafe' ||
-            payload.status === 'unsafe' ||
-            payload.defect_severity === 'critical' ||
-            payload.has_critical_defects === true ||
-            (Array.isArray(payload.defects) && payload.defects.length > 0))
-    ) {
-        return {
-            canDiscard: false,
-            reason: 'Safety DVIR inspections reporting defects cannot be discarded locally.',
-        };
-    }
-
-    // Failed equipment inspection cannot be discarded
-    if (
-        command.type === 'submit_equipment_inspection' &&
-        (payload.result === 'failed' ||
-            payload.status === 'failed' ||
-            payload.passed === false ||
-            payload.has_defects === true ||
-            payload.hasDefects === true ||
-            payload.defect_severity === 'critical' ||
-            (Array.isArray(payload.defects) && payload.defects.length > 0))
-    ) {
-        return {
-            canDiscard: false,
-            reason: 'Equipment inspections with defects cannot be discarded locally.',
-        };
-    }
-
-    // Maintenance work order cannot be discarded
-    if (command.type === 'submit_maintenance_work_order') {
-        return {
-            canDiscard: false,
-            reason: 'Maintenance work orders cannot be discarded locally.',
-        };
-    }
-
-    // Signed customer handovers cannot be discarded
-    if (
-        command.type === 'submit_rental_handover' &&
-        Boolean(
-            payload.signee_name ||
-            payload.signature_image_path ||
-            payload.signature,
-        )
-    ) {
-        return {
-            canDiscard: false,
-            reason: 'Signed custody handovers cannot be discarded.',
-        };
-    }
-
-    // Check for later commands that still depend on this one
-    if (allCommands) {
-        const hasDependent = hasLaterDependent(command, allCommands);
-
-        if (hasDependent) {
+    if (command.state !== 'completed') {
+        // Safety DVIR inspection with critical defects / lockout cannot be discarded
+        if (
+            command.type === 'submit_dvir' &&
+            (payload.has_defects === true ||
+                payload.hasDefects === true ||
+                payload.safety_status === 'unsafe' ||
+                payload.status === 'unsafe' ||
+                payload.defect_severity === 'critical' ||
+                payload.has_critical_defects === true ||
+                (Array.isArray(payload.defects) && payload.defects.length > 0))
+        ) {
             return {
                 canDiscard: false,
-                reason: 'Cannot discard this action because subsequent dependent actions exist for this job.',
+                reason:
+                    options?.variant === 'manager'
+                        ? 'Safety DVIR inspections reporting critical defects cannot be discarded locally.'
+                        : 'Safety DVIR inspections reporting defects cannot be discarded locally.',
             };
+        }
+
+        // Failed equipment inspection cannot be discarded
+        if (
+            command.type === 'submit_equipment_inspection' &&
+            (payload.result === 'failed' ||
+                payload.status === 'failed' ||
+                payload.passed === false ||
+                payload.has_defects === true ||
+                payload.hasDefects === true ||
+                payload.defect_severity === 'critical' ||
+                (Array.isArray(payload.defects) && payload.defects.length > 0))
+        ) {
+            return {
+                canDiscard: false,
+                reason: 'Equipment inspections with defects cannot be discarded locally.',
+            };
+        }
+
+        // Maintenance work order cannot be discarded
+        if (command.type === 'submit_maintenance_work_order') {
+            return {
+                canDiscard: false,
+                reason: 'Maintenance work orders cannot be discarded locally.',
+            };
+        }
+
+        // Signed customer handovers cannot be discarded
+        if (
+            command.type === 'submit_rental_handover' &&
+            Boolean(
+                payload.signee_name ||
+                payload.signature_image_path ||
+                payload.signature,
+            )
+        ) {
+            return {
+                canDiscard: false,
+                reason: 'Signed custody handovers cannot be discarded.',
+            };
+        }
+
+        // Check for later commands that still depend on this one
+        if (allCommands) {
+            const hasDependent = hasLaterDependent(command, allCommands);
+
+            if (hasDependent) {
+                return {
+                    canDiscard: false,
+                    reason: 'Cannot discard this action because subsequent dependent actions exist for this job.',
+                };
+            }
         }
     }
 

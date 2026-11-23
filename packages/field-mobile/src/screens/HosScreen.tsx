@@ -211,7 +211,7 @@ export const HosScreen: React.FC<HosScreenProps> = ({
 
     const executeDutyUpdate = async (
         statusToSet: DutyStatus = selectedStatus,
-    ) => {
+    ): Promise<boolean> => {
         try {
             const accepted = await onUpdateDutyStatus?.(
                 statusToSet,
@@ -223,9 +223,15 @@ export const HosScreen: React.FC<HosScreenProps> = ({
 
             if (accepted !== false) {
                 setIsSaved(true);
+
+                return true;
             }
+
+            return false;
         } catch {
             setIsSaved(false);
+
+            return false;
         }
     };
 
@@ -233,7 +239,7 @@ export const HosScreen: React.FC<HosScreenProps> = ({
     // is released, and only then does the shift end.
     const endShiftStep = endShiftStepFor(linkedAssetCode, postTripDone);
 
-    const handleConfirm = () => {
+    const handleConfirm = async () => {
         if (selectedStatus === 'off_duty') {
             if (endShiftStep === 'post_trip') {
                 onStartPostTrip?.();
@@ -242,18 +248,21 @@ export const HosScreen: React.FC<HosScreenProps> = ({
             }
 
             if (linkedAssetCode) {
-                onReleaseUnit?.(linkedAssetCode);
+                await onReleaseUnit?.(linkedAssetCode);
             }
 
             setSelectedStatus('off_duty');
-            executeDutyUpdate('off_duty');
-            onToggleShift?.('off_shift');
-            onEndShift?.();
+            const accepted = await executeDutyUpdate('off_duty');
+
+            if (accepted) {
+                await onToggleShift?.('off_shift');
+                await onEndShift?.();
+            }
 
             return;
         }
 
-        executeDutyUpdate();
+        await executeDutyUpdate();
     };
 
     const activeConfig = useMemo(() => {

@@ -74,6 +74,7 @@ export const HoldToConfirmTransitButton: React.FC<
     }, [progressAnim]);
 
     const handlePressIn = useCallback(() => {
+        cleanupTimers();
         isTouchActiveRef.current = true;
         touchReleasedEarlyRef.current = false;
         completedRef.current = false;
@@ -161,6 +162,16 @@ export const HoldToConfirmTransitButton: React.FC<
         }
     }, [onConfirm, progressAnim]);
 
+    const handleResponderTerminate = useCallback(() => {
+        isTouchActiveRef.current = false;
+        touchReleasedEarlyRef.current = false;
+        completedRef.current = false;
+        cleanupTimers();
+        setIsHolding(false);
+        setProgress(0);
+        progressAnim.setValue(0);
+    }, [cleanupTimers, progressAnim]);
+
     useEffect(() => {
         return () => cleanupTimers();
     }, [cleanupTimers]);
@@ -182,6 +193,7 @@ export const HoldToConfirmTransitButton: React.FC<
             onPress={handlePress}
             onPressIn={handlePressIn}
             onPressOut={handlePressOut}
+            onResponderTerminate={handleResponderTerminate}
             style={({ pressed }) => [
                 styles.button,
                 baseStyle,

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { PhotoAttachment } from '../components/attachments/PhotoAttachmentPicker';
 import { Icon } from '../components/common/Icon';
@@ -123,17 +123,29 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
             : (operationalAssetId ?? null),
     );
 
-    const [userSelectedAssetId, setUserSelectedAssetId] = useState<
-        number | null
-    >(null);
-    const [prevPropAssetId, setPrevPropAssetId] = useState<
-        number | null | undefined
-    >(selectedAssetId);
+    const [userSelection, setUserSelection] = useState<{
+        forPropAssetId: number | null | undefined;
+        assetId: number | null;
+    } | null>(null);
 
-    if (selectedAssetId !== prevPropAssetId) {
-        setPrevPropAssetId(selectedAssetId);
-        setUserSelectedAssetId(null);
-    }
+    const userSelectedAssetId =
+        userSelection && userSelection.forPropAssetId === selectedAssetId
+            ? userSelection.assetId
+            : null;
+    const setUserSelectedAssetId: React.Dispatch<
+        React.SetStateAction<number | null>
+    > = (action) => {
+        setUserSelection((prev) => {
+            const current =
+                prev && prev.forPropAssetId === selectedAssetId
+                    ? prev.assetId
+                    : null;
+            const next =
+                typeof action === 'function' ? action(current) : action;
+
+            return { forPropAssetId: selectedAssetId, assetId: next };
+        });
+    };
 
     const activeSelectedAssetId =
         userSelectedAssetId ??
@@ -175,9 +187,26 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
     const [replacementOpen, setReplacementOpen] = useState(false);
     const [replacementRequested, setReplacementRequested] = useState(false);
 
-    const [mode, setMode] = useState<'pre_trip' | 'post_trip' | 'history'>(
-        initialMode,
-    );
+    const [modeState, setModeState] = useState<{
+        forInitialMode: 'pre_trip' | 'post_trip' | 'history';
+        value: 'pre_trip' | 'post_trip' | 'history';
+    }>({ forInitialMode: initialMode, value: initialMode });
+    const mode =
+        modeState.forInitialMode === initialMode
+            ? modeState.value
+            : initialMode;
+    const setMode: React.Dispatch<
+        React.SetStateAction<'pre_trip' | 'post_trip' | 'history'>
+    > = (action) => {
+        setModeState((prev) => {
+            const current =
+                prev.forInitialMode === initialMode ? prev.value : initialMode;
+            const next =
+                typeof action === 'function' ? action(current) : action;
+
+            return { forInitialMode: initialMode, value: next };
+        });
+    };
     const [safetyStatus, setSafetyStatus] = useState<'safe' | 'unsafe'>('safe');
     const [selectedDefectIds, setSelectedDefectIds] = useState<string[]>([]);
     const [isDefectsModalOpen, setIsDefectsModalOpen] = useState(false);
@@ -209,10 +238,6 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
     const [chosenUnitType, setChosenUnitType] =
         useState<DesignatedEquipmentType | null>(null);
 
-    const [prevTrackedAssetKey, setPrevTrackedAssetKey] = useState<
-        string | null
-    >(activeSelectedAssetId ? String(activeSelectedAssetId) : localAssetCode);
-
     // Parked-and-secured answers; every check starts unanswered.
     const [postTripAnswers, setPostTripAnswers] = useState<PostTripAnswers>({});
 
@@ -220,8 +245,15 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
         ? String(activeSelectedAssetId)
         : localAssetCode;
 
-    if (currentTrackedAssetKey !== prevTrackedAssetKey) {
-        setPrevTrackedAssetKey(currentTrackedAssetKey);
+    const isFirstAssetRenderRef = useRef(true);
+
+    useEffect(() => {
+        if (isFirstAssetRenderRef.current) {
+            isFirstAssetRenderRef.current = false;
+
+            return;
+        }
+
         setSelectedDefectIds([]);
         setWalkaroundPhotos({});
         setSafetyStatus('safe');
@@ -233,14 +265,19 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
         setChosenUnitType(null);
         setPostTripAnswers({});
         setIsSaved(false);
-    }
+        setIsSent(false);
+        setDefectFallbackModalOpen(false);
+    }, [currentTrackedAssetKey]);
 
-    const [prevInitialMode, setPrevInitialMode] = useState(initialMode);
+    const modeBeforeHistoryRef = useRef<'pre_trip' | 'post_trip'>(
+        initialMode === 'post_trip' ? 'post_trip' : 'pre_trip',
+    );
 
-    if (initialMode && initialMode !== prevInitialMode) {
-        setPrevInitialMode(initialMode);
-        setMode(initialMode);
-    }
+    useEffect(() => {
+        if (initialMode && initialMode !== 'history') {
+            modeBeforeHistoryRef.current = initialMode;
+        }
+    }, [initialMode]);
 
     // Resolve designated equipment type and presentation attributes
     // The unit's type decides which defects exist. When it can't be
@@ -419,6 +456,13 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                                 'completed'
                             ) {
                                 setIsSent(true);
+                                setHistory((prev) =>
+                                    prev.map((item) =>
+                                        item === record
+                                            ? { ...item, syncState: 'server' }
+                                            : item,
+                                    ),
+                                );
                             }
 
                             if (
@@ -489,9 +533,13 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                         historyCount={history.length}
                         isHistoryMode={mode === 'history'}
                         onToggle={() => {
-                            setMode(
-                                mode === 'history' ? 'pre_trip' : 'history',
-                            );
+                            if (mode === 'history') {
+                                setMode(modeBeforeHistoryRef.current);
+                            } else {
+                                modeBeforeHistoryRef.current = mode;
+                                setMode('history');
+                            }
+
                             setIsSaved(false);
                         }}
                     />

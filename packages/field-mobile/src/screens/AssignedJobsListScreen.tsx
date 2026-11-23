@@ -223,40 +223,8 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
     const [isLinkedLocal, setIsLinkedLocal] = useState<boolean>(
         isUnitLinked ?? false,
     );
-    const [localDvirStatus, setLocalDvirStatus] = useState<
-        DvirReadinessStatus | 'passed' | undefined
-    >(dvirStatus);
-    const [localDefectLockout, setLocalDefectLockout] = useState<
-        boolean | null
-    >(null);
     const [activeNavItem, setActiveNavItem] = useState<FieldScreen>('today');
     const scrollViewRef = useRef<ScrollView>(null);
-
-    const [prevProps, setPrevProps] = useState({
-        isUnitLinked,
-        dvirStatus,
-        preTripDefectLockout,
-    });
-
-    if (
-        isUnitLinked !== prevProps.isUnitLinked ||
-        dvirStatus !== prevProps.dvirStatus ||
-        preTripDefectLockout !== prevProps.preTripDefectLockout
-    ) {
-        setPrevProps({ isUnitLinked, dvirStatus, preTripDefectLockout });
-
-        if (isUnitLinked !== undefined) {
-            setIsLinkedLocal(isUnitLinked);
-        }
-
-        if (dvirStatus !== undefined) {
-            setLocalDvirStatus(dvirStatus);
-        }
-
-        if (preTripDefectLockout !== undefined) {
-            setLocalDefectLockout(preTripDefectLockout);
-        }
-    }
 
     const projection = useMemo(
         () =>
@@ -381,12 +349,9 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
         setReliefHandoverMode('incoming_claim');
         setReliefHandoverOpen(true);
     };
-    const currentDvirStatus =
-        dvirStatus !== undefined ? dvirStatus : localDvirStatus;
+    const currentDvirStatus = dvirStatus;
     const isDefectLockout =
-        localDefectLockout !== null
-            ? localDefectLockout
-            : preTripDefectLockout || currentDvirStatus === 'defect';
+        preTripDefectLockout ?? currentDvirStatus === 'defect';
     const hosCompliance = useHosCompliance(shiftInfo);
     const isDoleWarning = hosCompliance.isDoleWarning;
     const isDoleCapExceeded = hosCompliance.isDoleCapExceeded;

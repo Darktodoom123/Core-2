@@ -31,13 +31,14 @@ import type { FieldApiClient, LocationBatchResult } from './apiClient';
 import { ApiClientError } from './apiClient';
 import { durableAttachmentStorage } from './durableAttachmentStorage';
 import {
-    hasLaterDependent,
     isLocationPing,
     isUnitLinkCommand,
     pingCanBeResent,
     pingIsSettledAside,
 } from './outboxDependencies';
 import { answersFor, collectPingBatch } from './outboxPingBatch';
+import { isCommandDiscardable, isCommandRetryable } from './outboxProjection';
+import { transitionOutboxState } from './outboxStateMachine';
 
 export type OutboxListener = (commands: OutboxCommand[]) => void;
 
@@ -301,7 +302,11 @@ export class CommandOutboxManager {
         }
 
         this.activeActorId = actorId;
-        this.refreshAttemptedCommands.clear();
+        this.refreshAttemptedCommands = new Set(
+            restored
+                .filter((command) => command.error?.code === 'AUTH_BLOCKED')
+                .map((command) => command.id),
+        );
         this.commands = new Map(
             restored.map((command) => [command.id, command]),
         );
@@ -833,7 +838,7 @@ export class CommandOutboxManager {
                 const scope = commandScope(command);
 
                 if (pingCanBeResent(command)) {
-                    command.state = 'queued';
+                    transitionOutboxState(command, 'queued');
                     command.nextAttemptAt = null;
                     await this.persist(command);
                 }
@@ -860,7 +865,7 @@ export class CommandOutboxManager {
                     command.expiresAt &&
                     Date.parse(command.expiresAt) <= this.now().getTime()
                 ) {
-                    command.state = 'expired';
+                    transitionOutboxState(command, 'expired');
                     command.nextAttemptAt = null;
                     command.error = {
                         code: 'SOS_EXPIRED',
@@ -888,7 +893,7 @@ export class CommandOutboxManager {
                     command.attempts >= this.maxAutomaticAttempts &&
                     !isLocationPing(command)
                 ) {
-                    command.state = 'failed';
+                    transitionOutboxState(command, 'failed');
                     command.nextAttemptAt = null;
                     command.error = {
                         code: 'RETRY_EXHAUSTED',
@@ -965,27 +970,7 @@ export class CommandOutboxManager {
         if (
             !command ||
             command.actorId !== this.activeActorId ||
-            command.type === 'release_maintenance_work_order' ||
-            command.error?.code === 'MALFORMED_COMMAND' ||
-            command.error?.code === 'LEGACY_RELEASE_DISALLOWED' ||
-            command.error?.code === 'AUTHORIZATION_DENIED' ||
-            command.error?.code === 'VALIDATION_FAILED' ||
-            command.error?.code === 'UNPROCESSABLE_ENTITY' ||
-            command.error?.code === 'UNKNOWN_COMMAND_TYPE' ||
-            command.error?.code === 'MISSING_ATTACHMENTS' ||
-            command.error?.code === 'SOS_EXPIRED' ||
-            command.error?.code === 'QUARANTINED' ||
-            (command.state === 'unresolved' &&
-                Boolean(command.error?.missingAttachmentUri)) ||
-            (typeof command.error?.status === 'number' &&
-                [400, 401, 403, 404, 405, 422].includes(
-                    command.error.status,
-                )) ||
-            command.state === 'completed' ||
-            command.state === 'conflict' ||
-            command.state === 'syncing' ||
-            command.state === 'expired' ||
-            (command.state === 'failed' && command.error?.retryable !== true)
+            !isCommandRetryable(command, { allowAuthRequired: true })
         ) {
             return result;
         }
@@ -1010,7 +995,7 @@ export class CommandOutboxManager {
         this.processingActors.add(actorId);
 
         try {
-            command.state = 'queued';
+            transitionOutboxState(command, 'queued');
             command.error = null;
             command.nextAttemptAt = null;
             await this.persist(command);
@@ -1037,7 +1022,13 @@ export class CommandOutboxManager {
                 }
             }
 
-            await this.executeCommand(command, apiClient, result);
+            const claimed = await this.claimBatch(actorId, [command]);
+
+            if (claimed.length === 0) {
+                return result;
+            }
+
+            await this.executeCommand(claimed[0], apiClient, result);
 
             return result;
         } finally {
@@ -1062,22 +1053,11 @@ export class CommandOutboxManager {
             for (const command of this.getCommands()) {
                 if (
                     command.state === 'failed' &&
-                    command.error?.retryable === true &&
-                    command.type !== 'release_maintenance_work_order' &&
-                    command.error?.code !== 'MALFORMED_COMMAND' &&
-                    command.error?.code !== 'LEGACY_RELEASE_DISALLOWED' &&
-                    command.error?.code !== 'AUTHORIZATION_DENIED' &&
-                    command.error?.code !== 'VALIDATION_FAILED' &&
-                    command.error?.code !== 'UNPROCESSABLE_ENTITY' &&
-                    command.error?.code !== 'UNKNOWN_COMMAND_TYPE' &&
-                    command.error?.code !== 'MISSING_ATTACHMENTS' &&
-                    command.error?.code !== 'QUARANTINED' &&
-                    command.error?.code !== 'AUTHENTICATION_REQUIRED' &&
-                    command.error?.code !== 'AUTH_BLOCKED' &&
+                    isCommandRetryable(command, { allowAuthRequired: false }) &&
                     (!command.nextAttemptAt ||
                         Date.parse(command.nextAttemptAt) <= nowMs)
                 ) {
-                    command.state = 'queued';
+                    transitionOutboxState(command, 'queued');
                     command.error = null;
                     command.nextAttemptAt = null;
                     await this.persist(command);
@@ -1091,91 +1071,13 @@ export class CommandOutboxManager {
     }
 
     private assertCommandDiscardable(command: OutboxCommand): void {
-        if (command.state === 'syncing') {
-            throw new Error(
-                'Cannot discard an action that is currently syncing.',
-            );
-        }
+        const check = isCommandDiscardable(command, this.getCommands(), {
+            allowCompleted: true,
+            variant: 'manager',
+        });
 
-        if (command.state === 'unresolved') {
-            throw new Error(
-                'This action has an unresolved server outcome and its evidence cannot be discarded until central dispatch reconciles the original command.',
-            );
-        }
-
-        if (command.type === 'activate_sos' && command.state !== 'expired') {
-            throw new Error('Active emergency SOS cannot be discarded.');
-        }
-
-        if (command.state !== 'completed') {
-            // Safety DVIR inspection with critical defects / lockout cannot be discarded
-            if (
-                command.type === 'submit_dvir' &&
-                (command.payload?.has_defects === true ||
-                    command.payload?.hasDefects === true ||
-                    command.payload?.safety_status === 'unsafe' ||
-                    command.payload?.status === 'unsafe' ||
-                    command.payload?.defect_severity === 'critical' ||
-                    command.payload?.has_critical_defects === true ||
-                    (Array.isArray(command.payload?.defects) &&
-                        command.payload.defects.length > 0))
-            ) {
-                throw new Error(
-                    'Safety DVIR inspections reporting critical defects cannot be discarded locally.',
-                );
-            }
-
-            // Failed equipment inspection cannot be discarded
-            if (
-                command.type === 'submit_equipment_inspection' &&
-                (command.payload?.result === 'failed' ||
-                    command.payload?.status === 'failed' ||
-                    command.payload?.passed === false ||
-                    command.payload?.has_defects === true ||
-                    command.payload?.hasDefects === true ||
-                    command.payload?.defect_severity === 'critical' ||
-                    (Array.isArray(command.payload?.defects) &&
-                        command.payload.defects.length > 0))
-            ) {
-                throw new Error(
-                    'Equipment inspections with defects cannot be discarded locally.',
-                );
-            }
-
-            // Maintenance work order cannot be discarded
-            if (command.type === 'submit_maintenance_work_order') {
-                throw new Error(
-                    'Maintenance work orders cannot be discarded locally.',
-                );
-            }
-
-            // Signed customer handovers cannot be discarded
-            if (
-                command.type === 'submit_rental_handover' &&
-                Boolean(
-                    command.payload?.signee_name ||
-                    command.payload?.signature_image_path ||
-                    command.payload?.signature,
-                )
-            ) {
-                throw new Error(
-                    'Signed custody handovers cannot be discarded.',
-                );
-            }
-
-            // Check for dependent commands for the same job (queued, syncing, or retryable failed)
-            if (command.jobId !== null && command.jobId !== undefined) {
-                const hasDependent = hasLaterDependent(
-                    command,
-                    this.getCommands(),
-                );
-
-                if (hasDependent) {
-                    throw new Error(
-                        'Cannot discard this action because subsequent dependent actions exist for this job.',
-                    );
-                }
-            }
+        if (!check.canDiscard) {
+            throw new Error(check.reason ?? 'This action cannot be discarded.');
         }
     }
 
@@ -1300,7 +1202,7 @@ export class CommandOutboxManager {
 
         // Lock state immediately to prevent duplicate replacement creation from rapid double-taps
         const previousState = conflicted.state;
-        conflicted.state = 'syncing';
+        transitionOutboxState(conflicted, 'syncing');
 
         try {
             const replacement = await this.enqueue(
@@ -1324,7 +1226,7 @@ export class CommandOutboxManager {
 
             return replacement;
         } catch (err) {
-            conflicted.state = previousState;
+            transitionOutboxState(conflicted, previousState);
 
             throw err;
         }
@@ -1354,6 +1256,12 @@ export class CommandOutboxManager {
             );
         }
 
+        if (command.state === 'expired') {
+            throw new Error(
+                'This action expired and can no longer be changed. Start a new one if it is still needed.',
+            );
+        }
+
         if (oldAttachmentUri === newAttachmentUri) {
             return command;
         }
@@ -1370,7 +1278,7 @@ export class CommandOutboxManager {
                 ));
             const previousError = command.error;
 
-            command.state = 'unresolved';
+            transitionOutboxState(command, 'unresolved');
             command.nextAttemptAt = null;
             command.error = {
                 code: 'OUTCOME_UNRESOLVED',
@@ -1567,7 +1475,7 @@ export class CommandOutboxManager {
         apiClient: FieldApiClient,
         result: OutboxProcessResult,
     ): Promise<DispatchJob | unknown | null> {
-        command.state = 'syncing';
+        transitionOutboxState(command, 'syncing');
         command.nextAttemptAt = null;
 
         const rawPhotos =
@@ -1599,7 +1507,7 @@ export class CommandOutboxManager {
         }
 
         if (missingAttachmentUri) {
-            command.state = 'failed';
+            transitionOutboxState(command, 'failed');
             command.stage = null;
             command.stageMessage = null;
             command.nextAttemptAt = null;
@@ -1636,7 +1544,7 @@ export class CommandOutboxManager {
             let response: DispatchJob | unknown = null;
 
             if (command.type === 'release_maintenance_work_order') {
-                command.state = 'failed';
+                transitionOutboxState(command, 'failed');
                 command.nextAttemptAt = null;
                 command.error = {
                     code: 'LEGACY_RELEASE_DISALLOWED',
@@ -1855,7 +1763,7 @@ export class CommandOutboxManager {
 
         await this.quietly(async () => {
             for (const command of batch) {
-                command.state = 'syncing';
+                transitionOutboxState(command, 'syncing');
                 command.nextAttemptAt = null;
                 command.attempts += 1;
                 command.lastAttemptAt = startedAt;
@@ -1917,7 +1825,7 @@ export class CommandOutboxManager {
         command: OutboxCommand,
         result: OutboxProcessResult,
     ): Promise<void> {
-        command.state = 'completed';
+        transitionOutboxState(command, 'completed');
         command.stage = null;
         command.stageMessage = null;
         command.error = null;
@@ -2025,7 +1933,7 @@ export class CommandOutboxManager {
 
         if (error instanceof ApiClientError) {
             if (error.status === 409 || error.errorCode === 'stale_version') {
-                command.state = 'conflict';
+                transitionOutboxState(command, 'conflict');
                 command.error = {
                     message:
                         error.message ||
@@ -2042,7 +1950,7 @@ export class CommandOutboxManager {
             }
 
             if (error.status === 401 || error.status === 403) {
-                command.state = 'failed';
+                transitionOutboxState(command, 'failed');
                 const isAuthBlocked =
                     error.status === 401 &&
                     this.refreshAttemptedCommands.has(command.id);
@@ -2069,7 +1977,7 @@ export class CommandOutboxManager {
             }
 
             if (error.status === 422) {
-                command.state = 'failed';
+                transitionOutboxState(command, 'failed');
                 command.error = {
                     code: error.errorCode || 'VALIDATION_FAILED',
                     message:
@@ -2095,7 +2003,7 @@ export class CommandOutboxManager {
                 return;
             }
 
-            command.state = 'failed';
+            transitionOutboxState(command, 'failed');
             command.error = {
                 code: error.errorCode || `HTTP_${error.status}`,
                 message: 'The server rejected this command.',
@@ -2128,7 +2036,7 @@ export class CommandOutboxManager {
             command.expiresAt &&
             Date.parse(command.expiresAt) <= this.now().getTime()
         ) {
-            command.state = 'expired';
+            transitionOutboxState(command, 'expired');
             command.nextAttemptAt = null;
             command.error = {
                 code: 'SOS_EXPIRED',
@@ -2159,7 +2067,7 @@ export class CommandOutboxManager {
                           ? errorObject.status
                           : undefined;
 
-                command.state = 'unresolved';
+                transitionOutboxState(command, 'unresolved');
                 command.nextAttemptAt = null;
                 command.error = {
                     code: 'OUTCOME_UNRESOLVED',
@@ -2170,7 +2078,7 @@ export class CommandOutboxManager {
                 };
                 result.failed += 1;
             } else {
-                command.state = 'failed';
+                transitionOutboxState(command, 'failed');
                 command.nextAttemptAt = null;
                 command.error = {
                     code: 'RETRY_EXHAUSTED',
@@ -2232,7 +2140,7 @@ export class CommandOutboxManager {
                 errStatus === 408 ||
                 errStatus === 504;
 
-            command.state = 'queued';
+            transitionOutboxState(command, 'queued');
             command.nextAttemptAt = new Date(
                 this.now().getTime() + delay,
             ).toISOString();

@@ -76,9 +76,11 @@ describe('RentalHandoverScreen', () => {
         expect(svg).toMatch(
             /^<svg [^>]*><g [^>]*><polyline points="[^"]+"\/><\/g><\/svg>$/,
         );
-        expect(view.getByText('Saved for synchronization')).toBeTruthy();
+        expect(view.getByText('Saved on this phone')).toBeTruthy();
         expect(
-            view.getByText(/Check synchronization status for server receipt/),
+            view.getByText(
+                /It sends to the office on its own when the phone is online/,
+            ),
         ).toBeTruthy();
     });
 

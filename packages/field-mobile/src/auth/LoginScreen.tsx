@@ -55,21 +55,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
     const [isVerifyingChallenge, setIsVerifyingChallenge] = useState(false);
     const [isResendingChallenge, setIsResendingChallenge] = useState(false);
     const [challengeCooldown, setChallengeCooldown] = useState(45);
-    const [prevChallengeId, setPrevChallengeId] = useState<string | null>(null);
-
-    if (
-        isChallenging &&
-        challengeData &&
-        challengeData.challenge_id !== prevChallengeId
-    ) {
-        setPrevChallengeId(challengeData.challenge_id);
-        setChallengeCooldown(challengeData.cooldown_seconds ?? 45);
-        setChallengeCode('');
-        setTrustDevice(false);
-    }
+    const prevChallengeIdRef = useRef<string | null>(null);
 
     useEffect(() => {
-        if (challengeCooldown <= 0 || !isChallenging) {
+        if (!isChallenging || !challengeData) {
+            prevChallengeIdRef.current = null;
+
+            return;
+        }
+
+        if (challengeData.challenge_id !== prevChallengeIdRef.current) {
+            prevChallengeIdRef.current = challengeData.challenge_id;
+            setChallengeCooldown(challengeData.cooldown_seconds ?? 45);
+            setChallengeCode('');
+            setTrustDevice(false);
+        }
+    }, [isChallenging, challengeData]);
+
+    const hasCooldown = challengeCooldown > 0;
+
+    useEffect(() => {
+        if (!hasCooldown || !isChallenging) {
             return;
         }
 
@@ -78,7 +84,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
         }, 1000);
 
         return () => clearInterval(timer);
-    }, [challengeCooldown, isChallenging]);
+    }, [hasCooldown, isChallenging]);
 
     const handleVerifyChallenge = async () => {
         if (challengeCode.length !== 6 || isVerifyingChallenge) {
@@ -107,7 +113,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
         try {
             await resendChallenge();
-            setChallengeCooldown(45);
         } finally {
             setIsResendingChallenge(false);
         }

@@ -154,10 +154,33 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
               ? 'Locating…'
               : 'No GPS fix';
 
+    const [awaitingDelivery, setAwaitingDelivery] = useState(false);
+
+    useEffect(() => {
+        if (!visible) {
+            queueMicrotask(() => {
+                setAwaitingDelivery(false);
+                setCancelUntil(null);
+            });
+        }
+    }, [visible]);
+
+    useEffect(() => {
+        if (activeIncident || deliveryState !== 'preparing') {
+            queueMicrotask(() => {
+                setAwaitingDelivery(false);
+            });
+        }
+    }, [activeIncident, deliveryState]);
+
     const hasTerminalIncident =
         activeIncident?.status === 'resolved' ||
         activeIncident?.status === 'cancelled';
-    const isPreparing = !activeIncident && deliveryState === 'preparing';
+    const isPreparing =
+        !activeIncident &&
+        deliveryState === 'preparing' &&
+        !isActivating &&
+        !awaitingDelivery;
     const isTerminalState =
         hasTerminalIncident ||
         deliveryState === 'resolved' ||
@@ -397,6 +420,7 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
         setIsHolding(false);
         // The hold is the deliberate act (FR-SOS-001): send now, then offer
         // a short window to cancel a false alarm.
+        setAwaitingDelivery(true);
         setIsActivating(true);
         Vibration.vibrate(90);
         setCancelUntil(Date.now() + SOS_CANCEL_WINDOW_MS);
@@ -408,11 +432,15 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
             operational_asset_id: selectedAssetId,
             location: cachedLocation ?? null,
             note: situationNote.trim() || null,
-        }).finally(() => {
-            setIsActivating(false);
-            setHoldProgress(0);
-            holdCompletedRef.current = false;
-        });
+        })
+            .catch(() => {
+                setAwaitingDelivery(false);
+            })
+            .finally(() => {
+                setIsActivating(false);
+                setHoldProgress(0);
+                holdCompletedRef.current = false;
+            });
     }, [
         activeIncident,
         cachedLocation,
@@ -428,6 +456,7 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
     const closeCancelWindow = useCallback(() => setCancelUntil(null), []);
     const handleCancelAlert = useCallback(() => {
         setCancelUntil(null);
+        setAwaitingDelivery(false);
         void onCancelAlert?.();
     }, [onCancelAlert]);
 

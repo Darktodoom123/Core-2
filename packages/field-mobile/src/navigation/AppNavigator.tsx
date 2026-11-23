@@ -1039,6 +1039,29 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                 // The server confirmed what is shown; refresh "last updated".
                 rememberJobs(jobsRef.current);
             } else {
+                const prevAssetIds = jobsRef.current
+                    .flatMap(
+                        (job) =>
+                            job.asset_assignments?.map(
+                                (asset) => asset.operational_asset_id,
+                            ) ?? [],
+                    )
+                    .join(',');
+                const nextAssetIds = answer.jobs
+                    .flatMap(
+                        (job) =>
+                            job.asset_assignments?.map(
+                                (asset) => asset.operational_asset_id,
+                            ) ?? [],
+                    )
+                    .join(',');
+
+                if (prevAssetIds !== nextAssetIds) {
+                    setDvirStatus((prev) =>
+                        prev === 'defect' ? 'pending' : prev,
+                    );
+                }
+
                 jobsRef.current = answer.jobs;
                 jobsEtags.remember(answer.jobs, answer.etag);
                 setJobs(answer.jobs);
@@ -1487,6 +1510,38 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         }
     }, [apiClient, applyShift, isOnline, rememberShift, status]);
 
+    const enrichSosLocation = useCallback(
+        async (
+            incident: SosIncident | null,
+            commandId: string,
+            locationPromise: ReturnType<typeof captureBoundedEmergencyLocation>,
+        ) => {
+            if (!incident || incident.location) {
+                return;
+            }
+
+            const location = await locationPromise;
+
+            if (!location) {
+                return;
+            }
+
+            try {
+                setActiveSosIncident(
+                    await apiClient.updateSosLocation(
+                        incident.id,
+                        location,
+                        commandId,
+                    ),
+                );
+            } catch {
+                // Delivery remains truthful; an optional location
+                // enrichment failure does not undo the alert.
+            }
+        },
+        [apiClient],
+    );
+
     const syncQueue = useCallback(
         async (refreshViewState = true) => {
             if (
@@ -1497,12 +1552,50 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                 return;
             }
 
+            const pendingSosIds = new Set(
+                commandOutbox
+                    .getCommands()
+                    .filter(
+                        (cmd) =>
+                            cmd.type === 'activate_sos' &&
+                            cmd.state !== 'completed' &&
+                            cmd.state !== 'expired',
+                    )
+                    .map((cmd) => cmd.id),
+            );
+
             const result = await commandOutbox.processQueue(apiClient);
 
             if (result.requiresAuthentication) {
                 await handleLogout();
 
                 return;
+            }
+
+            const completedSosCommand = commandOutbox
+                .getCommands()
+                .find(
+                    (cmd) =>
+                        pendingSosIds.has(cmd.id) &&
+                        cmd.state === 'completed',
+                );
+
+            if (completedSosCommand) {
+                const locationPromise =
+                    captureBoundedEmergencyLocation(getSosLocation);
+
+                try {
+                    const incident =
+                        await apiClient.fetchActiveSosIncident();
+                    setActiveSosIncident(incident);
+                    await enrichSosLocation(
+                        incident,
+                        completedSosCommand.id,
+                        locationPromise,
+                    );
+                } catch {
+                    // Best-effort SOS refresh & location enrichment
+                }
             }
 
             if (result.completed > 0 && refreshViewState) {
@@ -1513,7 +1606,9 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         [
             apiClient,
             commandOutbox,
+            enrichSosLocation,
             fetchJobs,
+            getSosLocation,
             handleLogout,
             refreshHosClocks,
             isOnline,
@@ -1810,91 +1905,111 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         };
     }, [jobs, linkedAssetCode]);
 
+    const dutyStatusQueueRef = useRef<Promise<boolean>>(Promise.resolve(true));
+    const stopTrackingRef = useRef<() => void>(() => {
+        setLocationSharingActive(false);
+    });
+    const shiftInfoRef = useRef(shiftInfo);
+
+    useEffect(() => {
+        shiftInfoRef.current = shiftInfo;
+    }, [shiftInfo]);
+
     const handleChangeDutyStatus = useCallback(
-        async (
+        (
             dutyStatus: DutyStatus,
             standbyReason?: StandbyReason,
             remarks?: string,
         ) => {
             if (dutyStatus === 'off_duty') {
-                setLocationSharingActive(false);
+                stopTrackingRef.current();
             }
 
-            try {
-                const { dispatchJobId, operationalAssetId } = dutyTarget({
-                    linkedJob,
-                    linkedAsset,
-                    liveJobs,
-                    selectedJobId,
-                    selectedAssetId,
-                });
-                const plan = planDutyCommand({
-                    dutyStatus,
-                    shift: {
-                        status: shiftInfo.status,
-                        dutyStatus: shiftInfo.dutyStatus,
-                    },
-                    pending: queuedHosCommands(outboxCommands),
-                    phoneNowMs: Date.now(),
-                    clockOffsetMs: serverClockOffsetRef.current,
-                });
+            const run = async (): Promise<boolean> => {
+                try {
+                    const { dispatchJobId, operationalAssetId } = dutyTarget({
+                        linkedJob,
+                        linkedAsset,
+                        liveJobs,
+                        selectedJobId,
+                        selectedAssetId,
+                    });
+                    const location = await captureDutyLocation();
+                    const plan = planDutyCommand({
+                        dutyStatus,
+                        shift: {
+                            status: shiftInfoRef.current.status,
+                            dutyStatus: shiftInfoRef.current.dutyStatus,
+                        },
+                        pending: queuedHosCommands(
+                            commandOutbox.getCommands(),
+                        ),
+                        phoneNowMs: Date.now(),
+                        clockOffsetMs: serverClockOffsetRef.current,
+                    });
 
-                if (plan.kind === null) {
+                    if (plan.kind === null) {
+                        return true;
+                    }
+
+                    const occurredAt = plan.occurredAt;
+                    const locationPayload = {
+                        latitude: location.latitude,
+                        longitude: location.longitude,
+                        accuracy_metres: location.accuracyMetres,
+                        location_observed_at: location.observedAt,
+                        location_source: location.source,
+                        location_name: location.locationName,
+                    };
+
+                    if (plan.kind === 'certify') {
+                        await commandOutbox.enqueueCertifyHosShift({
+                            operational_asset_id: operationalAssetId,
+                            dispatch_job_id: dispatchJobId,
+                            certification_statement:
+                                HOS_CERTIFICATION_STATEMENT,
+                            occurred_at: occurredAt,
+                            ...locationPayload,
+                            remarks,
+                        });
+                    } else if (plan.kind === 'start') {
+                        await commandOutbox.enqueueStartHosShift({
+                            operational_asset_id: operationalAssetId,
+                            dispatch_job_id: dispatchJobId,
+                            duty_status: dutyStatus,
+                            occurred_at: occurredAt,
+                            ...locationPayload,
+                            remarks,
+                        });
+                    } else {
+                        await commandOutbox.enqueueChangeHosDutyStatus({
+                            operational_asset_id: operationalAssetId,
+                            dispatch_job_id: dispatchJobId,
+                            duty_status: dutyStatus,
+                            standby_reason: standbyReason,
+                            occurred_at: occurredAt,
+                            ...locationPayload,
+                            remarks,
+                        });
+                    }
+
+                    await syncQueue();
+
                     return true;
+                } catch (error: unknown) {
+                    await handleRequestFailure(
+                        error,
+                        'Duty update could not be saved on this device.',
+                    );
+
+                    return false;
                 }
+            };
 
-                const occurredAt = plan.occurredAt;
-                const location = await captureDutyLocation();
-                const locationPayload = {
-                    latitude: location.latitude,
-                    longitude: location.longitude,
-                    accuracy_metres: location.accuracyMetres,
-                    location_observed_at: location.observedAt,
-                    location_source: location.source,
-                    location_name: location.locationName,
-                };
+            const next = dutyStatusQueueRef.current.then(run, run);
+            dutyStatusQueueRef.current = next;
 
-                if (plan.kind === 'certify') {
-                    await commandOutbox.enqueueCertifyHosShift({
-                        operational_asset_id: operationalAssetId,
-                        dispatch_job_id: dispatchJobId,
-                        certification_statement: HOS_CERTIFICATION_STATEMENT,
-                        occurred_at: occurredAt,
-                        ...locationPayload,
-                        remarks,
-                    });
-                } else if (plan.kind === 'start') {
-                    await commandOutbox.enqueueStartHosShift({
-                        operational_asset_id: operationalAssetId,
-                        dispatch_job_id: dispatchJobId,
-                        duty_status: dutyStatus,
-                        occurred_at: occurredAt,
-                        ...locationPayload,
-                        remarks,
-                    });
-                } else {
-                    await commandOutbox.enqueueChangeHosDutyStatus({
-                        operational_asset_id: operationalAssetId,
-                        dispatch_job_id: dispatchJobId,
-                        duty_status: dutyStatus,
-                        standby_reason: standbyReason,
-                        occurred_at: occurredAt,
-                        ...locationPayload,
-                        remarks,
-                    });
-                }
-
-                await syncQueue();
-
-                return true;
-            } catch (error: unknown) {
-                await handleRequestFailure(
-                    error,
-                    'Duty update could not be saved on this device.',
-                );
-
-                return false;
-            }
+            return next;
         },
         [
             commandOutbox,
@@ -1903,11 +2018,8 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
             linkedAsset,
             linkedJob,
             liveJobs,
-            outboxCommands,
             selectedAssetId,
             selectedJobId,
-            shiftInfo.dutyStatus,
-            shiftInfo.status,
             syncQueue,
         ],
     );
@@ -1985,6 +2097,10 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
             void locationService.pauseSharing(user, activeTrackingJob);
         }
     }, [activeTrackingJob, locationService, user]);
+
+    useEffect(() => {
+        stopTrackingRef.current = stopTracking;
+    }, [stopTracking]);
 
     // The operator's own pause is kept across a restart.
     const handleToggleLocationSharing = useCallback(() => {
@@ -2894,7 +3010,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                     onBack={() => setActiveAppView('main')}
                                     onEndShift={() => {
                                         handleToggleShift();
-                                        setLocationSharingActive(false);
+                                        stopTracking();
                                     }}
                                     onReleaseUnit={releaseUnit}
                                     onStartPostTrip={() => {

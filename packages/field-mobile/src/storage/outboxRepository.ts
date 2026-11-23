@@ -634,6 +634,7 @@ export class SqliteOutboxRepository implements OutboxRepository {
 export class ResilientOutboxRepository implements OutboxRepository {
     private activeBackend: OutboxRepository;
     private memoryFallback: MemoryOutboxRepository | null = null;
+    private usingFallback = false;
 
     constructor(
         private readonly primary: OutboxRepository = new SqliteOutboxRepository(),
@@ -643,9 +644,13 @@ export class ResilientOutboxRepository implements OutboxRepository {
         this.activeBackend = this.primary;
     }
 
+    public isUsingFallback(): boolean {
+        return this.usingFallback;
+    }
+
     private fallback(error: unknown): OutboxRepository {
         console.warn(
-            'SQLite outbox repository encountered an unrecoverable failure; activating in-memory fallback store:',
+            'SQLite outbox repository encountered a failure; activating in-memory fallback store:',
             error,
         );
 
@@ -653,12 +658,25 @@ export class ResilientOutboxRepository implements OutboxRepository {
             this.memoryFallback = this.fallbackFactory();
         }
 
+        this.usingFallback = true;
         this.activeBackend = this.memoryFallback;
 
         return this.activeBackend;
     }
 
     public async initialize(): Promise<void> {
+        if (this.usingFallback) {
+            try {
+                await this.primary.initialize();
+                this.activeBackend = this.primary;
+                this.usingFallback = false;
+
+                return;
+            } catch {
+                // Primary is still unavailable; stay on fallback for now.
+            }
+        }
+
         try {
             await this.activeBackend.initialize();
         } catch (error) {

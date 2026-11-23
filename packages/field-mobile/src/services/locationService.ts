@@ -134,13 +134,20 @@ export class LocationSharingService {
 
         this.isAutoTracking = true;
         let lastSentFix: string | null = null;
+        let inFlight = false;
 
         const captureAndQueue = async () => {
+            if (inFlight) {
+                return;
+            }
+
             if (!this.isAutoTracking || !this.canShareLocation(user, job)) {
                 this.stopAutoTracking();
 
                 return;
             }
+
+            inFlight = true;
 
             try {
                 const coords = await getLocationCoords();
@@ -171,6 +178,8 @@ export class LocationSharingService {
                 }
 
                 onCaptureIssue?.(error);
+            } finally {
+                inFlight = false;
             }
         };
 

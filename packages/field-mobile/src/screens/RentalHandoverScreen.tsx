@@ -253,7 +253,7 @@ export const RentalHandoverScreen: React.FC<RentalHandoverScreenProps> = ({
                 });
             }
 
-            setLocalSyncStatus('success');
+            setLocalSyncStatus('queued');
         } catch (err: unknown) {
             setLocalSyncStatus('failed');
             setLocalErrorMessage(
@@ -264,6 +264,17 @@ export const RentalHandoverScreen: React.FC<RentalHandoverScreenProps> = ({
         } finally {
             submitInFlightRef.current = false;
         }
+    };
+
+    const handleModeChange = (nextMode: 'checkout' | 'return') => {
+        if (nextMode === mode) {
+            return;
+        }
+
+        setMode(nextMode);
+        setLocalSyncStatus('idle');
+        setLocalErrorMessage(null);
+        setFormProblems([]);
     };
 
     const retry = () => {
@@ -298,7 +309,7 @@ export const RentalHandoverScreen: React.FC<RentalHandoverScreenProps> = ({
             >
                 <SectionHeading title="Handover" />
                 <Segments
-                    onChange={setMode}
+                    onChange={handleModeChange}
                     options={[
                         {
                             value: 'checkout',

@@ -57,6 +57,7 @@ describe('LocationSharingService Unit Tests', () => {
         try {
             service.startAutoTracking(activeUser, activeJob, capture);
             assert.equal(captures, 1);
+            await new Promise<void>((resolve) => setImmediate(resolve));
             t.mock.timers.tick(14_999);
             assert.equal(captures, 1);
             t.mock.timers.tick(1);
