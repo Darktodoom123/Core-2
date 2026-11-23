@@ -1,6 +1,6 @@
 # Core Transaction 2 — Product Design
 
-**Last updated:** 2026-11-12  
+**Last updated:** 2026-11-22  
 **Authority:** Canonical product and interface design specification; informed by the current workspace and interactive prototype. The native Android field client follows [mobile.md](mobile.md), which extends this file and takes precedence for native-specific decisions.
 
 ## Experience direction
@@ -102,8 +102,8 @@ route.
 
 - White/cool blue-gray: canvas and surfaces.
 - Graphite: primary text; slate: secondary text.
-- Gold `#FFBF00`: brand, primary action, selection, focus, and current
-  navigation across web and field mobile.
+- Gold `#FFBF00`: brand, primary action, selection, and current
+  navigation across web and field mobile (plus focus in mobile; see Web redesign v3 below for web's neutral `focus-ring`).
 - Warning and conflict states use semantic orange/amber tokens, distinct from
   brand gold, with explicit state text and icons. Use readable dark-orange text
   on light warning surfaces and pale orange text in dark mode.
@@ -214,25 +214,28 @@ utilization, or movement claims to fill the interface.
 
 ## Web redesign v2
 
-**Status:** target design, approved 2026-11-12, being built one screen group
-at a time. Built so far: the shell and navigation (2026-11-13), meaning the
-sidebar, the page header with the SOS badge, bell and primary action, and the
-Fleet / Cranes & equipment split; Today for both roles, built from the
-data the workspace already loads; and on Dispatch the docked 400px panel,
-status chips separate from readiness chips, the seven-step tracker on the
-panel and detail, one List / Day / Week / Month control, the read-only
-and duplicate notes on incoming work, `"New dispatch"` in the page header, and
-the dispatch detail page inside the v2 shell; Assign as its own page with
-People & assets and Coverage plans tabs; on Fleet and Cranes & equipment
-each issue with its fix, red when it blocks and amber when it only warns,
-and the break-glass safety lockdown dialog; Fuel, Completion records and
-Reports with the title in the header and the view chosen from the sidebar;
-Account inside the v2 shell; and SOS incidents, Archived dispatches,
-Notifications, AI advice, Audit trail, and Users & access moved onto v2
-context bands, filter bars, underline tabs, and section cards
-(2026-11-14). The administrator's Records → Reports item is not built
-([open issue D3](../srs/open-issues.md)). Screens are in Penpot, project "Core-2 Product
-Design":
+**Status:** target design, approved 2026-11-12, implemented across all Operations Manager and System Administrator surfaces (2026-11-13 through 2026-11-19). Built:
+- Shell and navigation (2026-11-13): 232px sidebar, page header with SOS badge, notifications bell, single primary action, Fleet / Cranes & equipment split, and Records → Completion records / Reports (Operations Manager) or Archived dispatches (System Administrator; Open Issue D3 resolved 2026-11-19 — admin exports stay on Audit trail).
+- Today for both roles (`M01`): Do now, Today's agenda, Readiness bars, `"Handled today"` (`IF-UI-005`, actor-scoped), and `"View hours"` read-only HoS modal (`FR-HOS-006`, backed by `GET /operations/operators/{user}/current-shift`).
+- Command palette (`F20`, `Ctrl K`, `IF-UI-004`) backed by permission-filtered `GET /operations/search`, and authenticated 403 `M18` No access inside the v2 shell (`2026-11-19`).
+- Dispatch (`M02`, `M03`, `M14`, `M21–M26`): docked 400px panel on Schedule and Incoming work (`lg:grid-cols-[minmax(0,1fr)_25rem]`), status chips separate from readiness chips, seven-step tracker, one List / Day / Week / Month control, read-only Core 1 fields and duplicate note on Incoming work, `"New dispatch"` in the page header, `"AI suggestion"` heading (`BR-AI-001`), and `F07` Cancel dispatch modal (`2026-11-19`).
+- Assign & Coverage (`M15`, `M04`, `M19–M20`, `F12–F17`): People & assets and Coverage plans tabs, `F15` Confirm baseline confirmation dialog, and `F16` Phase impact preview (`FR-PLN-002` / `BR-PLN-001`) with required change reason (`2026-11-19`).
+- Fleet & Cranes & equipment (`M05–M06`, `T05–T08`, `F03–F06`, `F09`): blocker/warning strips with inline fixes, dedicated top-level `DVIR` tab (`T06`) with 4 filter chips, `F06` Change status modal, and `F09` break-glass safety lockdown dialog (`2026-11-19`).
+- Fuel (`M07`, `T09–T10`, `F08`, `F31`): `F08` Reject fuel request modal (`BR-FUL-013` reason enforced server-side), `T10` Weekly summary tab wired to `GET /operations/reports/weekly-fuel-summary`, and capability-gated `F31` Fuel export modal (`2026-11-19`).
+- Completion records, Reports, Account, SOS incidents, Archived dispatches, Notifications, AI advice, Audit trail, and Users & access on v2 surfaces; unused legacy v1 dashboard JSX files removed (`2026-11-19`).
+- **Feedback after an action (2026-11-21):** Success on a list or form shows the success toast
+  (top right, soft green, one line, Dismiss button, `role="status"`). It stays at least
+  5 s plus 60 ms per word and pauses while hovered or focused (WCAG 2.2.1). The
+  changed row or status pill must also update, so the toast is never the only
+  feedback. On a record's own page (dispatch detail) use the inline status banner
+  under the header instead. Errors and warnings stay inline. After a dialog
+  closes, focus returns to its trigger, or to `main` if the trigger is gone.
+- **Coverage timeline:** Week, Month and Quarter each show four intervals; a gold
+  "Today" line marks the current date; maintenance bars are striped, not colour
+  only; a Table view lists every phase and allocation with dates.
+- **Deliberate web-over-Penpot alignments (2026-11-19):** Toast `Undo` is omitted on audited state-machine mutations (`BR-AUD-001`); Dispatch data-entry flows (`F10`, `F11`, `F18`, `F19`) and Account profile/password forms (`F21`, `F23`) remain inline (`F24`/`F25` remain modals); export queued status (`F33`) stays inline inside `JobReportExportDialog` / `ExportsSurface` (no nested modals); CSS `oklch` tokens and `.dark` theme remain active.
+
+Screens are in Penpot, project "Core-2 Product Design":
 
 - **Core-2 · Web — Operations Manager**, pages "1 · Start here" (index and
   how to play the flows), "2 · Design system" (tokens and components),
@@ -266,7 +269,7 @@ The sidebar follows the five business modules, with a home screen first.
 | Group | Operations Manager | System Administrator |
 | :--- | :--- | :--- |
 | (top) | Today, Dispatch, Assign, Fleet, Cranes & equipment, Fuel | Today, Dispatch, Fleet, Cranes & equipment, Fuel |
-| Records | Completion records, Reports | Archived dispatches, Reports |
+| Records | Completion records, Reports | Archived dispatches |
 | Administration | — | Users & access, AI advice, Audit trail |
 
 - **Fleet** lists trucks and vehicles only; **Cranes & equipment** lists
@@ -345,11 +348,27 @@ Today replaces the dashboard. It is a single screen with no page scroll at
 - Small section labels inside cards are drawn in Penpot as uppercase tracked
   text. Build them in sentence case, per the surface rules below.
 
-### Planned patterns with their SRS entries
+### Implemented v2 patterns with their SRS entries
 
 - Search or jump (Ctrl K): [IF-UI-004](../srs/interfaces.md).
 - "Handled today" list on Today: [IF-UI-005](../srs/interfaces.md).
 - "View hours" from Today to an operator's shift: [FR-HOS-006](../srs/m2-assignment.md).
+
+## Web redesign v3
+
+**Status:** implemented across Operations Manager and System Administrator surfaces (2026-11-22).
+
+v3 keeps the v2 information architecture while unifying visual tokens, dialog safety, empty/error states, and cross-screen behavior:
+
+- **Surface ladder and neutral focus (`resources/css/app.css`):** Canvas ground (`#edf0f4`), sunken filter/bar surface (`#f5f7fa`), and white sheets (`#ffffff`) paired with a 3:1 control border (`#7a8494`) and neutral keyboard focus ring (`--color-focus-ring`: `#0f172a` light / `#f8fafc` dark). Gold (`#ffbf00`) is reserved for brand accents, at most one primary button per region, active sidebar navigation, and selected row edge/tint.
+- **Shared primitives and X1–X10 rules:** `DetailLayoutContainer` and `DetailPanel` (`400px` docked panel with responsive overlay/sheet modes), focusable locked controls (`aria-disabled="true"` with plain-language reason), unified export dialog flow with inline queued notice (no nested modal or transient toast), submit-time validation with error summary focus management, unified `UtilizationMeter`, and flat `V3Illustration` empty/auth/error artwork (`v3-illustration.tsx`).
+- **Standardized dialog classes (`dialog-classes.tsx`) and SOS non-interference:**
+  - **Class A (`StandardDialog`):** standard confirmation with primary gold verb and optional safe Cancel autofocus (`focusCancel`, e.g. archive dispatch restore).
+  - **Class B (`DestructiveDialog`):** destructive confirmation (`Suspend account`, `Reset password`, `Change role`, `Reject proposal`, `Pause AI advice`, `Remove credential`, `Deactivate contact`, `End assignment`, `Discard direct dispatch draft`, `Leave dispatch without assigning`) with autofocus on the safe `"Keep …"` / `"Stay …"` / `"Cancel"` button.
+  - **Class C (`BreakGlassDialog`):** high-consequence break-glass actions (`Force-abort` per `FR-DSP-040`, safety lockdown per `FR-AST-005`, maintenance override release per `BR-AST-005`, active field cancel) requiring typed record ID confirmation, a required reason, red top edge, and audit warning.
+  - **Non-dismissable reveal (`TempPasswordDialog`):** blocks Esc/backdrop dismissal until the user copies the one-time temporary password or ticks `"I've saved it"`.
+  - **SOS strip & modal layer isolation:** sticky SOS alert strip (`z-[70]`) renders above modal/popover backdrops (`DateTimePicker` `z-[55]` + top offset, `NotificationCenterPopover` `z-[55]`/`z-[54]`, `SuccessToast` `z-[55]` + SOS offset) and is never obstructed by `DvirWalkaroundModal` (`<Modal size="xl">`, optional 4-angle copy per `FR-DVR-002`) or blocked by unsaved-draft navigation guards (`isSosNavigationUrl`).
+- **Role & surface completion:** Auth/OTP/error screens (`Login`, `TwoFactor`, `Error`), 5-module top sidebar alignment (`Today`, `Dispatch`, `Assign`, `Fleet` [`asset_scope=fleet`], `Cranes & equipment` [`asset_scope=equipment`], `Fuel`) alongside shared `Live tracking` discoverability (`Today -> Open map` -> `/?view=assets&asset_view=map` with header `Live tracking` / `Live positions` + `Search or jump` -> `Live tracking`), Manager and Admin `Today` (5-subsystem health strip), `Dispatch` (`List`/`Day`/`Week`/`Month`/History/Incoming/Detail, `"AI suggestion"` toggle), `Assign` (`People & assets`, `Coverage plans`), `Fleet` & `Cranes & equipment` (`Free in window`, DVIR, release stepper, Trips), `Fuel` (stage-first with `Withdrawn`, verify before log, Reject in More, Weekly summary, Export), `Approvals` (`<h2>` section heading under shell `<h1>`), `Completion records` & `Exports`, `Account` link-list + unified Change email, and Admin (`Users & access` with keyboard-navigable `Accounts`, `Personnel credentials`, and `SOS contacts` tabs + priority reordering, `AI advice` without Admin Accept, `Audit trail` with `Recent exports` anchor, and `Archived dispatches` with docked detail and Class A restore).
 
 ## Component rules
 
@@ -471,8 +490,9 @@ Before editing:
 
 Canonical design direction:
 - Instrument Sans is the UI typeface.
-- Gold `#FFBF00` owns brand, primary action, focus, selection, and active
-  navigation in both clients. Semantic orange/amber is reserved for warning
+- Gold `#FFBF00` owns brand, the primary action per region, selection, and
+  active navigation (plus mobile focus; web keyboard focus uses neutral
+  `--color-focus-ring`). Semantic orange/amber is reserved for warning
   and conflict states.
 - Cobalt is informational, not the primary brand.
 - Warning/conflict states use explicit labels and icons with semantic

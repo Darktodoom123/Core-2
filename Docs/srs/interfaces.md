@@ -18,16 +18,18 @@ requirements on each boundary.
   navigation to the device maps app (site pin, or address if no pin). Core-2
   has no in-app routing and does not apply truck bans or clearances; dispatch
   writes heavy-transit routes into the site notes.
-- **IF-UI-004** · Planned — **Search or jump** on the web: a search field at
-  the top of the sidebar, also opened with Ctrl K, finds dispatches, assets
-  and people by reference or name and opens the chosen record. Results are
-  filtered server-side by the signed-in user's permissions; it only
-  navigates and never changes a record.
-- **IF-UI-005** · Planned — **Handled today** on the web home screen (Today):
+- **IF-UI-004** · Implemented — **Search or jump** on the web: a search field at
+  the top of the sidebar, also opened with Ctrl K (`CommandPaletteModal`),
+  finds dispatches, assets and people by reference or name via
+  `GET /operations/search` (`WorkspaceSearchController`) and opens the chosen
+  record. Results are filtered server-side by the signed-in user's permissions;
+  it only navigates and never changes a record.
+- **IF-UI-005** · Implemented — **Handled today** on the web home screen (Today):
   a short list of the items the signed-in user closed today (approved,
   rejected, assigned, acknowledged), newest first, each linking to its
-  record. It is read-only and built from the audit trail, so it shows only
-  actions that were actually recorded.
+  record. It is read-only and built from the audit trail scoped strictly to
+  `actor_id = $user->id` (`OperationsWorkspaceViewModel::handledToday`), so
+  Operations Managers see only their own recorded actions without `audit.view`.
 
 ## I.2 Field mobile API
 
@@ -65,7 +67,7 @@ is local or seeded. The contracts (push or pull, authentication, IDs) are
 | ID | System | Status | Requirement |
 | :--- | :--- | :--- | :--- |
 | **IF-C1-001** | Core 1 | Planned | Accept only `service` and `rental` handoffs. Keep the Core 1 source reference and source timestamp, and use an idempotency key so retries cannot duplicate records. A handoff passes every Core-2 check (authentication, validation, authorization, availability, readiness, qualification, conflict, concurrency, audit) before it changes anything. |
-| **IF-C3-001** | Core 3 | Planned | Provide the asset register and equipment inspections as a future feed. Until it is connected, authorised users register assets locally (FR-AST-001). The contract and how feed records match local assets are not yet agreed. |
+| **IF-C3-001** | Core 3 | Planned | Provide the asset register and equipment inspections as a future feed. Core-2 does not register assets; it reads the register from Core 3 (FR-AST-001, decided 2026-11-20). Until the feed is connected, assets come from seed data. The contract and how feed records match local assets are not yet agreed. |
 | **IF-C4-001** | Core 4 | Planned | Provide asset permits/documents and personnel credentials. Core-2 keeps soft-deleted history so it can act as a mirror. Until then, local create/edit stays. |
 | **IF-HR-001** | Core HR | Planned | Provide employee identity and status keyed by `employee_number`. On `Resigned` or `Terminated`, Core-2 deactivates the user, sets availability `unavailable`, revokes all sessions and tokens, and flags active assignments for reassignment. |
 | **IF-WFM-001** | Workforce Management | Planned | Provide approved leave and rosters. Leave sets availability `on_leave`, which blocks assignment. |

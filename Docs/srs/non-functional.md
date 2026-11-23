@@ -101,8 +101,9 @@ request gets HTTP 429 with `Retry-After`.
   visible focus, screen-reader announcements, reduced motion, 200% zoom.
 - **NFR-ACC-002** · Implemented — Status never relies on colour alone; every
   status has a text label (and an icon where shown on maps).
-- **NFR-ACC-003** · Implemented — Touch targets are at least 44 px on web and
-  48 dp on the field app.
+- **NFR-ACC-003** · Implemented — Web click targets are at least 24 × 24 px
+  for a mouse (WCAG 2.5.8) and 44 × 44 px on touch screens (`pointer: coarse`);
+  field app targets are at least 48 dp.
 - **NFR-ACC-004** · Implemented — Layouts work from 320 px phones to wide
   desktops without horizontal scrolling; maps have a list alternative.
 

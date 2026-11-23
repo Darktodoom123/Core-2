@@ -32,6 +32,15 @@ Code: `app/Platform/Identity/`.
   and mobile tokens.
 - **FR-IAM-004** · Implemented — The mobile app uses Sanctum bearer tokens,
   stored in the phone's secure storage. A revoked token fails closed.
+- **FR-IAM-006** · Implemented — Two-step sign-in sends a 6-digit email code
+  when signing in on a browser or phone that is not trusted. It turns on when
+  an email is verified. Users may turn it off with their password and a code;
+  System Administrators cannot. Off means the password alone signs in.
+- **BR-IAM-005** · Implemented — After a code, users other than System
+  Administrators may trust the device for 30 days. Users see, revoke, or
+  report lost their trusted devices; reporting lost ends all sessions and
+  tokens. A password reset revokes every trusted device. A sign-in that passes
+  a code on a new device emails the owner an alert.
 - **FR-IAM-005** · Planned — Accounts and availability fed from Core HR and
   Workforce Management ([IF-HR-001](interfaces.md)).
 
@@ -115,13 +124,14 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
 - **FR-SOS-002** · Implemented — Operations Managers see a live incident list
   with acknowledgement, responder and escalation state. SOS history is
   web-only.
-- **FR-SOS-003** · Partial — A user with `sos.configure` (System
-  Administrator) manages the company emergency contacts used for escalation:
-  name, role, phone in E.164 format and escalation order. Contacts are
-  deactivated rather than deleted, and deactivation is audited. A saved phone
-  number cannot be shown again (BR-SOS-007), so editing requires entering it
-  again. `SosConfigurationController`. *Gap:* only JSON endpoints exist; the
-  web screen is designed (Users & access → SOS contacts) but not built.
+- **FR-SOS-003** · Implemented — A user with `sos.configure` (System
+  Administrator) manages the company emergency contacts used for escalation on
+  the **Users & access → SOS contacts** tab: name, role, phone in E.164 format
+  and escalation order (`PUT /operations/sos-configuration/contacts/reorder`,
+  audited). Active and deactivated contacts can be inspected
+  (`?include_inactive=1`), contacts are deactivated rather than deleted, and
+  deactivation is audited. A saved phone number cannot be shown again
+  (BR-SOS-007), so editing requires entering it again. `SosConfigurationController`.
 
 ## S.4 AI advice (AI)
 

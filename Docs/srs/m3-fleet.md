@@ -20,16 +20,13 @@ the **shared asset rules** that also apply to cranes and equipment
   `AssetStatus`
 - **BR-AST-003** · Implemented — Rated capacity and meter values cannot be
   negative.
-- **FR-AST-001** · Implemented — A user holding `fleet.update_status` (kinds
-  `truck`, `vehicle`) or `equipment.update_status` (kinds `crane`,
-  `mobile_crane`, `tower_crane`, `equipment`) registers an asset in Core-2 with
-  code, name, kind, equipment type (subtype), plate/registration number, serial
-  number, manufacturer, model, rated capacity and unit, purchase date and
-  location. New assets start `available`; activation still needs BR-AST-007.
-  Registration is audited as `asset.registered`. Implemented by
-  `OperationalAssetController::store`, `StoreOperationalAssetRequest` and
-  `OperationalAssetPolicy::create`. Core 3 may later feed the register
-  ([IF-C3-001](interfaces.md)).
+- **FR-AST-001** · Planned — The asset register (code, name, kind, equipment
+  type, plate/registration number, serial number, manufacturer, model, rated
+  capacity and unit, purchase date, location) comes from Core 3
+  ([IF-C3-001](interfaces.md)). Core-2 does not register assets: it has no
+  create route or screen (removed 2026-11-20). Until the feed is connected,
+  assets come from seed data. Imported assets start `available`; activation
+  still needs BR-AST-007.
 - **FR-AST-002** · Implemented — Asset visibility is all assets
   (`fleet.view_all` / `equipment.view_all`) or only assets on the user's
   active assignments (`*.view_assigned`).

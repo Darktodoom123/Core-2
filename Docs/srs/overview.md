@@ -97,7 +97,7 @@ Core-2 is one of several Alibaton systems. It owns operational execution only.
 | System | Owns | Relationship to Core-2 | Integration today |
 | :--- | :--- | :--- | :--- |
 | Core 1 | Customers (CRM and client management), sales, job order registration, rental management, project management | Sends service and rental handoffs | **Not connected.** Simulated by seeders and a local service-request path |
-| Core 3 | Procurement, vendors and suppliers, warehousing and inventory, asset management (asset registration and equipment inspections), scheduled preventive maintenance | Future source of the asset register and equipment inspections | **Not connected.** Authorised users register assets locally in Core-2 ([FR-AST-001](m3-fleet.md)) |
+| Core 3 | Procurement, vendors and suppliers, warehousing and inventory, asset management (asset registration and equipment inspections), scheduled preventive maintenance | Future source of the asset register and equipment inspections | **Not connected.** Core-2 does not register assets ([FR-AST-001](m3-fleet.md)); until Core 3 is connected, assets come from seed data |
 | Core 4 | Billing and invoicing, payment records, contracts and permits, document management and regulatory compliance, reporting and analytics | Source of permit, document and credential records; Core-2 records billable facts (e.g. billable standby, rental totals) for it | **Not connected.** Core-2 still has local create/edit for both |
 | Core HR | Employee identity and employment status | Feeds accounts and personnel profiles | **Not connected** |
 | Workforce Management | Rosters, shifts, leave, timesheets | Feeds leave/availability; receives field hours | **Not connected** |

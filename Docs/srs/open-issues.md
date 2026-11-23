@@ -23,6 +23,7 @@ Close an item by changing the code or the SRS, then delete the row.
 | A11 | Role code | `operator` / `crane_operator` | Only `crane_operator` exists (labelled Operator) | overview §1.6 |
 | A12 | Job reports | Submitted, reviewed and approved/rejected | One completion record per job, no review (since 2026-10-10) | FR-REC-001 |
 | A13 | Asset kind | truck, vehicle, crane, equipment | Also `mobile_crane`, `tower_crane` | BR-AST-001 |
+| A14 | Attachment size | At most 15 MiB per file | Permit and asset document uploads allow at most 10 MB | BR-REC-010 |
 
 ## B. Claimed as Implemented, but not in the code (now Planned or Partial)
 
@@ -41,6 +42,7 @@ Close an item by changing the code or the SRS, then delete the row.
 | B12 | "Mechanic" reviews DVIR defects | No mechanic role; Operations Managers do this | Remove the word from remaining docs |
 | B13 | Shift-boundary check against WFM rosters | No roster data exists | Wait for IF-WFM-001 |
 | B14 | Safety governance records (site hazard tickets, toolbox meetings, work stoppage notices) | The three tables exist from `2026_08_29_170000_create_safety_governance_tables`, but no model, action, route or screen uses them. The fourth, `critical_lift_plans`, was dropped on 2026-11-02 with FR-CEQ-010 | Build on them, or drop the tables |
+| B15 | Local asset registration (FR-AST-001, `POST /operations/assets`) | **Decided 2026-11-20:** assets come only from Core 3. The registration route, request, policy check, screen and tests were removed | Done. Waiting on IF-C3-001 for the feed |
 
 ## C. Undecided policy
 
@@ -63,4 +65,4 @@ yet follow the code; decide which one is right, then fix the other.
 | :- | :--- | :--- | :--- | :--- |
 | D1 | Who can lock down an asset | Only a System Administrator (FR-AST-005) | `AdminOverrideController::safetyLockdownAsset` also allows the Operations Manager role or `system.configure`, and the workspace exposes `safety_lockdown_asset` to managers. The demo audit trail shows a manager using it | **Resolved 2026-11-12:** the code is right; FR-AST-005 now covers Operations Managers |
 | D2 | Restoring archived dispatches | *Gap:* restore has no web screen yet (BR-DSP-052) | `POST /operations/dispatch-jobs/{dispatchJob}/restore` exists and `archive-workspace-section.tsx` shows a Restore button | **Resolved 2026-11-12:** BR-DSP-052 marked Implemented; `DispatchCancellationAndArchiveTest` covers restore |
-| D3 | Administrator "Reports" item | The v2 navigation in [Design.md](../design/Design.md#navigation) gives the System Administrator a Records → Reports item | The administrator has no reports page: completion records are hidden from that role, and its exports are collected on the Audit trail. The v2 sidebar (built 2026-11-13) shows Records → Archived dispatches only | Decide whether the administrator gets the asset weekly report as its own page, or drop the item from the design |
+| D3 | Administrator "Reports" item | The v2 navigation in [Design.md](../design/Design.md#navigation) gives the System Administrator a Records → Reports item | The administrator has no reports page: completion records are hidden from that role, and its exports are collected on the Audit trail. The v2 sidebar (built 2026-11-13) shows Records → Archived dispatches only | **Resolved 2026-11-19:** keep the code — System Administrators do not get a separate Reports page; exports remain on the Audit trail and [Design.md](../design/Design.md#navigation) updated accordingly |

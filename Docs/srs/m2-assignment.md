@@ -123,9 +123,12 @@ Code: `app/Modules/HoursOfService/`.
   field hours to Workforce Management timesheets ([IF-WFM-002](interfaces.md)).
   _Reason:_ Workforce Management is not connected and its timesheet contract is
   undecided (open issue C2).
-- **FR-HOS-006** · Planned — **View hours** on the web: from an hours
+- **FR-HOS-006** · Implemented — **View hours** on the web: from an hours
   warning on Today, an Operations Manager opens that Operator's current
-  shift read-only: duty timeline, operating plus driving time against the
-  9.0h warning and 10.0h cap ([BR-HOS-002](#25-hours-of-service-hos)) and
-  the fatigue status (BR-HOS-003). The web cannot change duty status or
-  hours; only the Operator's field app records them.
+  shift read-only (`HosSummaryModal` backed by
+  `GET /operations/operators/{user}/current-shift` in
+  `OperatorCurrentShiftController` with hydrated `asset.hos` fallback): duty
+  timeline, operating plus driving time against the 9.0h warning and 10.0h cap
+  ([BR-HOS-002](#25-hours-of-service-hos)) and the fatigue status (BR-HOS-003).
+  The web cannot change duty status or hours; only the Operator's field app
+  records them.
