@@ -27,7 +27,7 @@ const DUTY_CONFIG: Record<
     driving: {
         label: 'Driving',
         icon: Truck,
-        badgeClass: 'bg-brand-soft text-brand-strong border-brand-strong/30',
+        badgeClass: 'bg-info-soft text-info-strong border-info/30',
     },
     standby: {
         label: 'Standby',

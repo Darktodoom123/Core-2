@@ -1,11 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Button, InlineNotice } from '@/components/ui';
+import { UtilizationMeter } from '@/components/ui/utilization-meter';
 import {
     assetUtilizationUrl,
-    formatUsageMinutes,
-    formatUtilizationPercent,
     isAssetUtilization,
-    NO_SCHEDULED_TIME_LABEL,
 } from '@/components/workspace/fleet/asset-utilization';
 import type { AssetUtilization } from '@/components/workspace/fleet/asset-utilization';
 import { FleetSectionHeader } from '@/components/workspace/fleet/fleet-detail-primitives';
@@ -119,46 +117,16 @@ function UtilizationBody({
 }
 
 function UtilizationReady({ utilization }: { utilization: AssetUtilization }) {
-    const { utilization_percent: percent } = utilization;
-    const hasSchedule = percent !== null;
-
     return (
-        <div className="space-y-2">
-            <p className="text-2xl font-semibold text-ink tabular-nums">
-                {hasSchedule
-                    ? formatUtilizationPercent(percent)
-                    : NO_SCHEDULED_TIME_LABEL}
-            </p>
-
-            {hasSchedule && (
-                // Decorative: the percentage above is the accessible value.
-                <div
-                    aria-hidden="true"
-                    className="h-2 overflow-hidden rounded-full bg-surface-subtle"
-                >
-                    <div
-                        className="h-full rounded-full bg-brand-strong"
-                        style={{ width: `${Math.min(percent, 100)}%` }}
-                    />
-                </div>
-            )}
-
-            <p className="text-xs leading-5 text-ink-soft">
-                {`${formatUsageMinutes(utilization.utilized_minutes)} in use of ${formatUsageMinutes(utilization.scheduled_minutes)} assigned · ${utilization.week_start} to ${utilization.week_end}`}
-            </p>
-
-            {utilization.utilization_capped && (
-                <p className="text-xs leading-5 text-ink-soft">
-                    Recorded use is longer than assigned time, so it is shown as
-                    100%.
-                </p>
-            )}
-
-            {!hasSchedule && (
-                <p className="text-xs leading-5 text-ink-soft">
-                    This asset has no assigned time in the week so far.
-                </p>
-            )}
-        </div>
+        <UtilizationMeter
+            percent={utilization.utilization_percent}
+            utilizedMinutes={utilization.utilized_minutes}
+            scheduledMinutes={utilization.scheduled_minutes}
+            capped={utilization.utilization_capped}
+            periodLabel={`${utilization.week_start} to ${utilization.week_end}`}
+            caption=""
+            cappedExplanation="Recorded use is longer than assigned time, so it is shown as 100%."
+            emptyExplanation="This asset has no assigned time in the week so far."
+        />
     );
 }

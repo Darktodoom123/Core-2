@@ -6,7 +6,10 @@ import type { SosIncidentViewModel } from '@/types/workspace';
  * changes only when the set of incidents or their states change, so a ticking
  * age is not read out again and again.
  */
-export function useSosAnnouncement(incidents: SosIncidentViewModel[]): string {
+export function useSosAnnouncement(
+    incidents: SosIncidentViewModel[],
+    finalWarningLeadId: string | null = null,
+): string {
     const [announcement, setAnnouncement] = useState('');
     const incidentSignature = useMemo(
         () =>
@@ -16,9 +19,10 @@ export function useSosAnnouncement(incidents: SosIncidentViewModel[]): string {
         [incidents],
     );
     const previousSignatureRef = useRef<string | null>(null);
+    const announcedFinalRef = useRef<Set<string>>(new Set());
 
-    // Announce only when the set of incidents or their states change, so the
-    // ticking age is not read out again and again.
+    // Announce only when the set of incidents or their states change, or once
+    // when an unacknowledged incident enters the final 30 s window.
     useEffect(() => {
         let announcementTimer: number | undefined;
 
@@ -37,9 +41,28 @@ export function useSosAnnouncement(incidents: SosIncidentViewModel[]): string {
         const escalated = incidents.filter(
             (incident) => incident.status.value === 'escalated',
         ).length;
-        const nextAnnouncement = `${count} unresolved emergency ${count === 1 ? 'incident' : 'incidents'}.${escalated > 0 ? ` ${escalated} escalated.` : ''}`;
+        const baseAnnouncement = `${count} unresolved emergency ${count === 1 ? 'incident' : 'incidents'}.${escalated > 0 ? ` ${escalated} escalated.` : ''}`;
+        const finalWarningMessage =
+            'Emergency escalation in less than 30 seconds. Open SOS to acknowledge.';
+        const shouldAnnounceFinal =
+            finalWarningLeadId !== null &&
+            !announcedFinalRef.current.has(finalWarningLeadId);
 
-        if (previousSignatureRef.current !== incidentSignature) {
+        if (shouldAnnounceFinal && finalWarningLeadId !== null) {
+            announcedFinalRef.current.add(finalWarningLeadId);
+        }
+
+        const signatureChanged =
+            previousSignatureRef.current !== incidentSignature;
+
+        if (signatureChanged || shouldAnnounceFinal) {
+            const nextAnnouncement =
+                signatureChanged && shouldAnnounceFinal
+                    ? `${baseAnnouncement} ${finalWarningMessage}`
+                    : signatureChanged
+                      ? baseAnnouncement
+                      : finalWarningMessage;
+
             announcementTimer = window.setTimeout(
                 () => setAnnouncement(nextAnnouncement),
                 0,
@@ -53,7 +76,7 @@ export function useSosAnnouncement(incidents: SosIncidentViewModel[]): string {
                 window.clearTimeout(announcementTimer);
             }
         };
-    }, [incidentSignature, incidents]);
+    }, [finalWarningLeadId, incidentSignature, incidents]);
 
     return announcement;
 }

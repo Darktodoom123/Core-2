@@ -228,7 +228,7 @@ export function AccessPanel({
                                         type="button"
                                         onClick={() => onOpenUsers(row.tab)}
                                         aria-label={`Review ${row.name}`}
-                                        className="min-h-11 shrink-0 rounded-md px-2 text-xs font-semibold text-ink-soft underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden md:min-h-9"
+                                        className="min-h-11 shrink-0 rounded-md px-2 text-xs font-semibold text-ink-soft underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden md:min-h-9"
                                     >
                                         Review
                                     </button>

@@ -55,4 +55,97 @@ describe('DateTimePicker inside DirectDispatchView', () => {
 
         expect(onClose).toHaveBeenCalledTimes(1);
     });
+
+    it('opens Class B DestructiveDialog without window.confirm when leaving a dirty direct dispatch draft', async () => {
+        const confirmSpy = vi.spyOn(window, 'confirm');
+        const onBack = vi.fn();
+
+        render(
+            <DirectDispatchView
+                clients={[]}
+                capabilities={{ create_client: false }}
+                onBack={onBack}
+                onClose={vi.fn()}
+            />,
+        );
+
+        fireEvent.change(screen.getByLabelText(/Dispatch title \/ scope/i), {
+            target: { value: 'Pier 4 Crane Lift' },
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Back to intake' }));
+
+        expect(confirmSpy).not.toHaveBeenCalled();
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Discard direct dispatch draft?',
+        });
+        expect(dialog).toBeInTheDocument();
+
+        const safeButton = screen.getByRole('button', { name: 'Keep editing' });
+        expect(safeButton).toHaveFocus();
+        fireEvent.click(safeButton);
+
+        await waitFor(() => {
+            expect(
+                screen.queryByRole('dialog', {
+                    name: 'Discard direct dispatch draft?',
+                }),
+            ).not.toBeInTheDocument();
+        });
+        expect(onBack).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Back to intake' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
+        expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps Escape-triggered Discard draft dialog open without self-closing on window propagation', async () => {
+        const onClose = vi.fn();
+
+        render(
+            <DirectDispatchView
+                clients={[]}
+                capabilities={{ create_client: false }}
+                onClose={onClose}
+            />,
+        );
+
+        const scopeInput = screen.getByLabelText(/Dispatch title \/ scope/i);
+        fireEvent.change(scopeInput, {
+            target: { value: 'Dirty Escape Guard' },
+        });
+        scopeInput.focus();
+
+        fireEvent.keyDown(scopeInput, {
+            key: 'Escape',
+            bubbles: true,
+            cancelable: true,
+        });
+
+        await waitFor(() => {
+            expect(
+                screen.getByRole('dialog', {
+                    name: 'Discard direct dispatch draft?',
+                }),
+            ).toBeInTheDocument();
+        });
+        expect(onClose).not.toHaveBeenCalled();
+
+        // A second Escape closes only the confirmation dialog via Modal.
+        fireEvent.keyDown(window, {
+            key: 'Escape',
+            bubbles: true,
+            cancelable: true,
+        });
+
+        await waitFor(() => {
+            expect(
+                screen.queryByRole('dialog', {
+                    name: 'Discard direct dispatch draft?',
+                }),
+            ).not.toBeInTheDocument();
+        });
+        expect(onClose).not.toHaveBeenCalled();
+    });
 });

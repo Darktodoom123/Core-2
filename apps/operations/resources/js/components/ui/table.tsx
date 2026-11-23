@@ -11,11 +11,13 @@ type TableDensity = 'comfortable' | 'compact';
 interface TableLayout {
     density: TableDensity;
     stack: boolean;
+    stickyHeader: boolean;
 }
 
 const TableLayoutContext = createContext<TableLayout>({
     density: 'comfortable',
     stack: false,
+    stickyHeader: false,
 });
 
 /** Explicit table roles, kept on stacked tables whose CSS changes `display`. */
@@ -32,6 +34,8 @@ export interface TableProps extends HTMLAttributes<HTMLTableElement> {
      * Give every TableCell a `label` that matches its column header.
      */
     stack?: boolean;
+    /** Keeps column headers sticky at the top of a scrollable container. */
+    stickyHeader?: boolean;
 }
 
 export const Table = forwardRef<HTMLTableElement, TableProps>(
@@ -41,14 +45,16 @@ export const Table = forwardRef<HTMLTableElement, TableProps>(
             containerClassName,
             density = 'comfortable',
             stack = false,
+            stickyHeader = false,
             ...props
         },
         ref,
     ) => (
-        <TableLayoutContext.Provider value={{ density, stack }}>
+        <TableLayoutContext.Provider value={{ density, stack, stickyHeader }}>
             <div
                 className={cn(
                     'relative w-full overflow-x-auto rounded-lg border border-line',
+                    (stack || stickyHeader) && 'ui-table-container',
                     containerClassName,
                 )}
             >
@@ -57,6 +63,7 @@ export const Table = forwardRef<HTMLTableElement, TableProps>(
                     role={stackRole(stack, 'table')}
                     className={cn(
                         'w-full caption-bottom text-sm text-ink',
+                        stickyHeader && 'border-separate border-spacing-0',
                         stack && 'ui-table-stack',
                         className,
                     )}
@@ -72,7 +79,7 @@ export const TableHeader = forwardRef<
     HTMLTableSectionElement,
     HTMLAttributes<HTMLTableSectionElement>
 >(({ className, ...props }, ref) => {
-    const { stack } = useContext(TableLayoutContext);
+    const { stack, stickyHeader } = useContext(TableLayoutContext);
 
     return (
         <thead
@@ -80,6 +87,7 @@ export const TableHeader = forwardRef<
             role={stackRole(stack, 'rowgroup')}
             className={cn(
                 'border-b border-line bg-surface-subtle font-medium text-ink-soft',
+                stickyHeader && 'ui-table-sticky-head',
                 className,
             )}
             {...props}
@@ -134,10 +142,13 @@ export const TableRow = forwardRef<HTMLTableRowElement, TableRowProps>(
                 ref={ref}
                 role={stackRole(stack, 'row')}
                 data-state={selected ? 'selected' : undefined}
+                data-selected-row={selected ? 'true' : undefined}
+                aria-selected={selected ? true : undefined}
                 className={cn(
                     'border-b border-line transition-colors',
                     hoverable && 'hover:bg-surface-subtle',
-                    selected && 'bg-brand-soft/40 hover:bg-brand-soft/60',
+                    selected &&
+                        'relative z-[1] bg-surface elevation-2 [&_td:first-child]:shadow-[inset_4px_0_0_0_var(--color-ink)] dark:[&_td:first-child]:shadow-[inset_4px_0_0_0_var(--color-focus-ring)]',
                     className,
                 )}
                 {...props}
@@ -160,7 +171,7 @@ export const TableHead = forwardRef<
             className={cn(
                 density === 'compact'
                     ? 'h-row px-3 text-left align-middle text-xs font-semibold normal-case text-ink-soft [&:has([role=checkbox])]:pr-0'
-                    : 'h-11 px-4 text-left align-middle text-xs font-semibold uppercase tracking-wider text-ink-soft [&:has([role=checkbox])]:pr-0',
+                    : 'h-11 px-4 text-left align-middle text-xs font-semibold normal-case text-ink-soft [&:has([role=checkbox])]:pr-0',
                 className,
             )}
             {...props}

@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent } from 'react';
+import { isSosNavigationUrl } from '@/lib/workspace-navigation';
 import type {
     AssetCandidateViewModel,
     DispatchDetailPageProps,
@@ -340,7 +341,18 @@ export function useDispatchAssignment(
 
         window.addEventListener('beforeunload', handleBeforeUnload);
         const removeInertiaGuard = router.on('before', (event) => {
-            if (isCandidateEvaluationVisit(event.detail.visit)) {
+            const visit = event.detail.visit;
+
+            if (
+                isSosNavigationUrl(visit.url) ||
+                isCandidateEvaluationVisit(visit) ||
+                visit.preserveUrl ||
+                (visit.method === 'get' &&
+                    visit.only.length > 0 &&
+                    visit.url.pathname === window.location.pathname) ||
+                (visit.method !== 'get' &&
+                    visit.url.pathname.startsWith('/operations/dispatch-jobs/'))
+            ) {
                 return;
             }
 
@@ -367,6 +379,15 @@ export function useDispatchAssignment(
         };
     }, [confirmPendingNavigation, hasPendingSelections]);
 
+    const confirmAndLeave = useCallback((url: string) => {
+        bypassNavigationGuard.current = true;
+        router.visit(url, {
+            onFinish: () => {
+                bypassNavigationGuard.current = false;
+            },
+        });
+    }, []);
+
     return {
         form,
         activeStep,
@@ -383,6 +404,7 @@ export function useDispatchAssignment(
         toggleAsset,
         submit,
         confirmLeave,
+        confirmAndLeave,
         bypassNavigationGuard,
     };
 }

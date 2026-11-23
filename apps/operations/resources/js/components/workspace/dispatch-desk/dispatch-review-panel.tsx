@@ -227,6 +227,18 @@ export function DispatchReviewPanel({
                 )}
             </header>
 
+            <Link
+                href={href}
+                className={cn(
+                    'flex min-h-11 w-full items-center justify-center rounded-lg px-4 text-sm font-semibold shadow-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                    terminal
+                        ? 'border border-line-strong bg-surface text-ink hover:bg-surface-subtle'
+                        : 'border border-brand-edge bg-brand text-brand-contrast hover:bg-brand-hover',
+                )}
+            >
+                Open dispatch
+            </Link>
+
             <DispatchStatusTracker
                 status={job.status.value}
                 statusLabel={job.status.label}
@@ -295,13 +307,6 @@ export function DispatchReviewPanel({
                 </details>
             )}
 
-            <Link
-                href={href}
-                className="flex min-h-11 w-full items-center justify-center rounded-lg bg-brand px-4 text-sm font-semibold text-brand-contrast shadow-xs transition-colors hover:bg-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-offset-2 focus-visible:outline-hidden"
-            >
-                Open dispatch
-            </Link>
-
             {!terminal && (
                 <div className="space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
@@ -320,13 +325,13 @@ export function DispatchReviewPanel({
                                     );
                                 }
                             }}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         >
                             <Cpu
-                                className="h-3.5 w-3.5 text-brand-strong"
+                                className="h-3.5 w-3.5 text-ink-soft"
                                 aria-hidden="true"
                             />
-                            AI assistance
+                            AI suggestion
                         </button>
                         {hint && (
                             <span

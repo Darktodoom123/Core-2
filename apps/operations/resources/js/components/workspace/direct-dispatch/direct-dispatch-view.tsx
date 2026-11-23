@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, Plus, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
     FormEvent,
     InputHTMLAttributes,
@@ -10,7 +10,7 @@ import {
     ResourceRequirementFields,
     resourceRequirementTotals,
 } from '@/components/dispatch-resource-requirements/requirement-fields';
-import { Button, DateTimePicker } from '@/components/ui';
+import { Button, DateTimePicker, DestructiveDialog } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import {
     DirectDispatchSummary,
@@ -42,6 +42,10 @@ export function DirectDispatchView({
 }: DirectDispatchIntakeProps) {
     const headingRef = useRef<HTMLHeadingElement>(null);
     const entryFocusedRef = useRef(false);
+    const [pendingExitReason, setPendingExitReason] = useState<Exclude<
+        DirectDispatchExitReason,
+        'success'
+    > | null>(null);
     const {
         form,
         intakeData,
@@ -88,13 +92,12 @@ export function DirectDispatchView({
         onEntryFocus?.(heading);
     }, [onEntryFocus]);
 
-    const requestExit = useCallback(
-        (reason: Exclude<DirectDispatchExitReason, 'success'>) => {
-            if (isDirty && !window.confirm(DIRECT_DISPATCH_DISCARD_MESSAGE)) {
-                return;
-            }
-
-            if (isDirty) {
+    const performExit = useCallback(
+        (
+            reason: Exclude<DirectDispatchExitReason, 'success'>,
+            shouldReset: boolean,
+        ) => {
+            if (shouldReset) {
                 resetDraft();
             }
 
@@ -108,23 +111,41 @@ export function DirectDispatchView({
 
             onClose?.();
         },
-        [isDirty, onBack, onClose, onExitFocus, resetDraft],
+        [onBack, onClose, onExitFocus, resetDraft],
+    );
+
+    const requestExit = useCallback(
+        (reason: Exclude<DirectDispatchExitReason, 'success'>) => {
+            if (isDirty) {
+                setPendingExitReason(reason);
+
+                return;
+            }
+
+            performExit(reason, false);
+        },
+        [isDirty, performExit],
     );
 
     useEffect(() => {
         const handleEscape = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape' || event.defaultPrevented) {
+            if (
+                pendingExitReason !== null ||
+                event.key !== 'Escape' ||
+                event.defaultPrevented
+            ) {
                 return;
             }
 
             event.preventDefault();
+            event.stopPropagation();
             requestExit('close');
         };
 
         document.addEventListener('keydown', handleEscape);
 
         return () => document.removeEventListener('keydown', handleEscape);
-    }, [requestExit]);
+    }, [pendingExitReason, requestExit]);
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         submit(event);
@@ -143,7 +164,7 @@ export function DirectDispatchView({
                         id="direct-dispatch-title"
                         ref={headingRef}
                         tabIndex={-1}
-                        className="mt-1 text-xl font-semibold tracking-tight text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-offset-4"
+                        className="mt-1 text-xl font-semibold tracking-tight text-ink outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-4"
                     >
                         Direct dispatch
                     </h1>
@@ -196,7 +217,7 @@ export function DirectDispatchView({
                                             setWorkStream(workType.id)
                                         }
                                         className={cn(
-                                            'flex min-h-11 min-w-0 flex-col items-start justify-center rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-offset-2 focus-visible:outline-hidden',
+                                            'flex min-h-11 min-w-0 flex-col items-start justify-center rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-hidden',
                                             active
                                                 ? 'border-brand-strong bg-brand-soft text-ink ring-1 ring-brand-strong/30'
                                                 : 'border-line bg-surface text-ink-soft hover:border-line-strong hover:bg-surface-subtle',
@@ -235,7 +256,7 @@ export function DirectDispatchView({
                                                     )
                                                 }
                                                 className={cn(
-                                                    'inline-flex min-h-11 max-w-full items-center rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-offset-2 focus-visible:outline-hidden',
+                                                    'inline-flex min-h-11 max-w-full items-center rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-hidden',
                                                     active
                                                         ? 'border-brand-strong bg-brand text-brand-contrast'
                                                         : 'border-line bg-surface text-ink-soft hover:bg-surface-subtle hover:text-ink',
@@ -304,7 +325,7 @@ export function DirectDispatchView({
                                             <button
                                                 type="button"
                                                 onClick={onAddClient}
-                                                className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-semibold text-brand-strong underline decoration-brand/40 underline-offset-2 transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-offset-2 focus-visible:outline-hidden"
+                                                className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-semibold text-brand-strong underline decoration-brand/40 underline-offset-2 transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-hidden"
                                             >
                                                 Client not found? Add client
                                             </button>
@@ -331,7 +352,7 @@ export function DirectDispatchView({
                                             : undefined
                                     }
                                     className={cn(
-                                        'mt-1 h-11 w-full rounded-lg border bg-surface px-3 text-sm transition-colors focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/30 focus-visible:outline-hidden',
+                                        'mt-1 h-11 w-full rounded-lg border bg-surface px-3 text-sm transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                                         form.errors.client
                                             ? 'border-danger'
                                             : 'border-line-strong hover:border-ink-soft',
@@ -429,7 +450,7 @@ export function DirectDispatchView({
                             <button
                                 type="button"
                                 onClick={toggleAllRecommended}
-                                className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-xs font-semibold text-brand-strong underline decoration-brand/40 underline-offset-2 transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-offset-2 focus-visible:outline-hidden"
+                                className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-xs font-semibold text-brand-strong underline decoration-brand/40 underline-offset-2 transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-hidden"
                             >
                                 {intakeData.recommendedRequirements.every(
                                     (requirement) =>
@@ -498,7 +519,7 @@ export function DirectDispatchView({
 
                         {customRequirements.length > 0 && (
                             <div className="mt-4 border-t border-line/70 pt-4">
-                                <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                                <p className="text-xs font-semibold text-ink-soft">
                                     Custom requirements
                                 </p>
                                 <div className="mt-2 grid min-w-0 gap-2.5 sm:grid-cols-2">
@@ -528,7 +549,7 @@ export function DirectDispatchView({
                                                             requirement,
                                                         )
                                                     }
-                                                    className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-danger-soft hover:text-danger-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-offset-2 focus-visible:outline-none"
+                                                    className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-danger-soft hover:text-danger-strong focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-hidden"
                                                     aria-label={`Remove custom requirement: ${requirement}`}
                                                 >
                                                     <X
@@ -569,7 +590,7 @@ export function DirectDispatchView({
                                         }
                                     }}
                                     placeholder="Add a requirement for the future job brief"
-                                    className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm transition-colors placeholder:text-ink-soft focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/30 focus-visible:outline-none"
+                                    className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm transition-colors placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 />
                             </label>
                             <Button
@@ -600,7 +621,7 @@ export function DirectDispatchView({
                         <button
                             type="button"
                             onClick={() => requestExit('back')}
-                            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-offset-2 focus-visible:outline-none"
+                            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-hidden"
                         >
                             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                             Back to intake
@@ -620,6 +641,24 @@ export function DirectDispatchView({
 
                 <DirectDispatchSummary summary={summary} />
             </div>
+
+            <DestructiveDialog
+                open={pendingExitReason !== null}
+                onClose={() => setPendingExitReason(null)}
+                title="Discard direct dispatch draft?"
+                consequence={DIRECT_DISPATCH_DISCARD_MESSAGE}
+                safeLabel="Keep editing"
+                confirmLabel="Discard draft"
+                onConfirm={() => {
+                    if (!pendingExitReason) {
+                        return;
+                    }
+
+                    const reason = pendingExitReason;
+                    setPendingExitReason(null);
+                    performExit(reason, true);
+                }}
+            />
         </section>
     );
 }
@@ -677,7 +716,7 @@ function InputField({
                 aria-invalid={error ? 'true' : undefined}
                 aria-describedby={error ? errorId : undefined}
                 className={cn(
-                    'mt-1 h-11 w-full rounded-lg border bg-surface px-3 text-sm transition-colors focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/30 focus-visible:outline-none',
+                    'mt-1 h-11 w-full rounded-lg border bg-surface px-3 text-sm transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                     error
                         ? 'border-danger'
                         : 'border-line-strong hover:border-ink-soft',
@@ -724,7 +763,7 @@ function SelectField({
                 aria-invalid={error ? 'true' : undefined}
                 aria-describedby={error ? errorId : undefined}
                 className={cn(
-                    'mt-1 h-11 w-full rounded-lg border bg-surface px-3 text-sm transition-colors focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/30 focus-visible:outline-none',
+                    'mt-1 h-11 w-full rounded-lg border bg-surface px-3 text-sm transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                     error
                         ? 'border-danger'
                         : 'border-line-strong hover:border-ink-soft',
@@ -784,7 +823,7 @@ function TextAreaField({
                         .join(' ') || undefined
                 }
                 className={cn(
-                    'mt-1 w-full resize-y rounded-lg border bg-surface px-3 py-2 text-sm transition-colors focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/30 focus-visible:outline-none',
+                    'mt-1 w-full resize-y rounded-lg border bg-surface px-3 py-2 text-sm transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                     error
                         ? 'border-danger'
                         : 'border-line-strong hover:border-ink-soft',
@@ -812,7 +851,7 @@ function RequirementCheckbox({
     return (
         <label
             className={cn(
-                'group flex min-h-[52px] min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3 text-left text-xs transition-colors focus-within:border-brand-strong focus-within:ring-2 focus-within:ring-brand-strong focus-within:ring-offset-2',
+                'group flex min-h-[52px] min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3 text-left text-xs transition-colors focus-within:border-focus-ring focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-2',
                 checked
                     ? 'border-brand-strong bg-brand-soft/80 text-ink shadow-xs'
                     : 'border-line bg-surface text-ink-soft hover:border-line-strong hover:bg-surface-subtle',

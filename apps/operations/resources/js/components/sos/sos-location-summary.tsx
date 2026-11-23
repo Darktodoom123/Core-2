@@ -74,7 +74,7 @@ export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
                         href={directionsUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-danger px-3 text-sm font-semibold text-danger-contrast shadow-xs hover:bg-danger-strong lg:min-h-9"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
                     >
                         <Navigation className="h-4 w-4" aria-hidden="true" />
                         Directions
@@ -83,7 +83,7 @@ export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
                         href={pinUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-subtle lg:min-h-9"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
                     >
                         <ExternalLink className="h-4 w-4" aria-hidden="true" />
                         Open map
@@ -146,7 +146,13 @@ export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
                     </LocationFact>
                     <LocationFact label="Freshness">
                         <StatusBadge
-                            status={humanizeSosValue(location.freshness_status)}
+                            status={
+                                location.freshness_status === 'delayed'
+                                    ? 'Late ping'
+                                    : humanizeSosValue(
+                                          location.freshness_status,
+                                      )
+                            }
                         />
                     </LocationFact>
                     <LocationFact label="Captured at">
@@ -270,7 +276,7 @@ function CopyLocationButton({ value }: { value: string }) {
         <button
             type="button"
             onClick={() => void copy()}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand lg:min-h-9"
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-9"
             aria-live="polite"
         >
             {state === 'copied' ? (

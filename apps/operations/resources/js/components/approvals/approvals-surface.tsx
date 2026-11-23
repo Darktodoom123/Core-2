@@ -1,6 +1,6 @@
 import { LayoutGrid, List, Search, ShieldCheck, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { EmptyState, PageHeading, Panel } from '@/components/ui';
+import { EmptyState, Panel } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { ApprovalViewModel } from '@/types/workspace';
 import { ApprovalCard } from './approval-card';
@@ -67,10 +67,18 @@ export function ApprovalsSurface({
 
     return (
         <div>
-            <PageHeading
-                title="Pending approvals"
-                description="Review requester, operational context, proposed resource changes, and policy compliance before recording an independent decision."
-                actions={
+            <div className="border-b border-line bg-surface px-4 py-4 sm:px-5 lg:px-7">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0">
+                        <h2 className="text-lg font-semibold tracking-tight text-ink">
+                            Pending approvals
+                        </h2>
+                        <p className="mt-1 max-w-3xl text-sm text-ink-soft">
+                            Review requester, operational context, proposed
+                            resource changes, and policy compliance before
+                            recording an independent decision.
+                        </p>
+                    </div>
                     <span
                         className="rounded-full bg-warning-soft px-3 py-1.5 text-xs font-semibold text-warning-strong"
                         role="status"
@@ -80,8 +88,8 @@ export function ApprovalsSurface({
                             ? 'pending decision'
                             : 'pending decisions'}
                     </span>
-                }
-            />
+                </div>
+            </div>
 
             <div className="space-y-4 p-4 md:p-6">
                 {/* KPI Metrics Strip & Quick Filter Bar */}
@@ -107,7 +115,7 @@ export function ApprovalsSurface({
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="Search by ID, requester, title, personnel, asset..."
-                                className="w-full rounded-lg border border-line-strong bg-surface py-1.5 pr-8 pl-9 text-xs text-ink placeholder:text-ink-soft focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none"
+                                className="w-full rounded-lg border border-line-strong bg-surface py-1.5 pr-8 pl-9 text-xs text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             />
                             {searchQuery && (
                                 <button

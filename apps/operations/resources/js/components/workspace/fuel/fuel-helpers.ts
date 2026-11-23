@@ -220,3 +220,42 @@ export function receiptState(log: FuelLogViewModel): ReceiptState {
 
     return { label: 'Receipt not recorded', tone: 'muted' };
 }
+
+export interface WeeklyFuelAssetSummary {
+    asset_id: number | null;
+    asset_code: string;
+    asset_name: string;
+    total_litres: number;
+    total_cost: number;
+    average_burn_rate: number | null;
+    burn_rate_unit: string | null;
+    baseline_burn_rate: number | null;
+    anomaly_count: number;
+}
+
+export interface WeeklyFuelSummaryData {
+    week_starting: string;
+    week_ending: string;
+    summary: {
+        total_litres_requested: number;
+        total_litres_consumed: number;
+        net_variance_litres: number;
+        net_variance_percentage: number;
+        total_spend: number;
+        average_price_per_litre: number | null;
+        logs_count: number;
+        anomalies_count: number;
+    };
+    by_asset: WeeklyFuelAssetSummary[];
+}
+
+export function burnRateVariancePercent(
+    average: number | null,
+    baseline: number | null,
+): number | null {
+    if (average === null || baseline === null || baseline <= 0) {
+        return null;
+    }
+
+    return Math.round(((average - baseline) / baseline) * 1000) / 10;
+}

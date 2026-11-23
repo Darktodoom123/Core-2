@@ -1,11 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { ActiveSosBanner } from '@/components/sos/active-sos-banner';
 import { SosHeaderBadge } from '@/components/sos/sos-header-badge';
 import {
+    SOS_ESCALATED_COPY,
+    describeSosEscalation,
     describeSosStrip,
     formatSosMinutes,
 } from '@/components/sos/sos-helpers';
+import { SosTopStrip } from '@/components/sos/sos-top-strip';
 import {
     describeTrackingOutage,
     TrackingStrip,
@@ -193,53 +195,6 @@ describe('SOS strip', () => {
             ).status,
         ).toBe('8 min, not acknowledged');
     });
-
-    it('renders one red strip with an Open incident action and no dismiss', () => {
-        const onOpenQueue = vi.fn();
-        render(
-            <ActiveSosBanner
-                incidents={[incident()]}
-                onOpenQueue={onOpenQueue}
-            />,
-        );
-        const strip = screen.getByRole('region', {
-            name: 'Unresolved emergency',
-        });
-
-        expect(strip).toHaveTextContent('SOS: Site accident');
-        expect(strip).toHaveTextContent('Browser Crane Operator · Pier 4 yard');
-        expect(strip).toHaveTextContent('escalated, not acknowledged');
-        expect(strip).toHaveClass('bg-danger-solid', 'min-h-11');
-        expect(
-            screen.queryByRole('button', { name: /dismiss|close/i }),
-        ).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Open incident' }));
-        expect(onOpenQueue).toHaveBeenCalledTimes(1);
-    });
-
-    it('offers the queue when several incidents are open', () => {
-        render(
-            <ActiveSosBanner
-                incidents={[incident(), incident({ id: 'sos-2' })]}
-                onOpenQueue={() => undefined}
-            />,
-        );
-
-        expect(
-            screen.getByRole('region', { name: 'Unresolved emergency' }),
-        ).toHaveTextContent('+1 more');
-        expect(
-            screen.getByRole('button', { name: 'Open incidents (2)' }),
-        ).toBeInTheDocument();
-    });
-
-    it('renders nothing without unresolved incidents', () => {
-        const { container } = render(
-            <ActiveSosBanner incidents={[]} onOpenQueue={() => undefined} />,
-        );
-
-        expect(container).toBeEmptyDOMElement();
-    });
 });
 
 describe('SOS header badge', () => {
@@ -277,5 +232,126 @@ describe('SOS header badge', () => {
         render(<SosHeaderBadge incidents={[]} onOpen={() => undefined} />);
 
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+});
+
+describe('describeSosEscalation & SosTopStrip phases', () => {
+    it('returns all 5 escalation phases in order', () => {
+        const activeBase = incident({
+            status: { value: 'active', label: 'Active' },
+            received_at: at(13, 47),
+            escalation_due_at: at(13, 50),
+            escalated_at: null,
+        });
+
+        expect(
+            describeSosEscalation(
+                [activeBase],
+                new Date(2026, 9, 8, 13, 47, 30).getTime(),
+            ),
+        ).toEqual({
+            phase: 'arrival',
+            remainingSeconds: 150,
+            countdownLabel: null,
+            escalatedCopy: null,
+        });
+
+        expect(
+            describeSosEscalation(
+                [activeBase],
+                new Date(2026, 9, 8, 13, 48, 30).getTime(),
+            ),
+        ).toEqual({
+            phase: 'escalating',
+            remainingSeconds: 90,
+            countdownLabel: 'escalates in 1:30',
+            escalatedCopy: null,
+        });
+
+        expect(
+            describeSosEscalation(
+                [activeBase],
+                new Date(2026, 9, 8, 13, 49, 40).getTime(),
+            ),
+        ).toEqual({
+            phase: 'final-30s',
+            remainingSeconds: 20,
+            countdownLabel: 'escalates in 0:20',
+            escalatedCopy: null,
+        });
+
+        expect(describeSosEscalation([incident()], now)).toEqual({
+            phase: 'escalated',
+            remainingSeconds: 0,
+            countdownLabel: null,
+            escalatedCopy: SOS_ESCALATED_COPY,
+        });
+
+        expect(
+            describeSosEscalation(
+                [
+                    incident({
+                        status: {
+                            value: 'acknowledged',
+                            label: 'Acknowledged',
+                        },
+                    }),
+                ],
+                now,
+            ),
+        ).toEqual({
+            phase: 'acknowledged',
+            remainingSeconds: null,
+            countdownLabel: null,
+            escalatedCopy: null,
+        });
+    });
+
+    it('highlights final-30s phase and triggers one-shot assertive warning', () => {
+        const activeFinal = incident({
+            id: 'sos-final',
+            status: { value: 'active', label: 'Active' },
+            received_at: at(13, 47),
+            escalation_due_at: at(13, 50),
+            escalated_at: null,
+        });
+        render(
+            <SosTopStrip
+                incidents={[activeFinal]}
+                onOpen={() => undefined}
+                nowOverride={new Date(2026, 9, 8, 13, 49, 45).getTime()}
+            />,
+        );
+
+        const strip = document.getElementById('sos-alert-strip');
+        expect(strip).toHaveAttribute('data-sos-phase', 'final-30s');
+        expect(strip).toHaveClass('bg-sos-final', 'ring-white');
+        expect(strip).toHaveTextContent('escalates in 0:15');
+    });
+
+    it('opens SOS on Alt+S shortcut and supports compact header pill mode', () => {
+        const onOpen = vi.fn();
+        render(
+            <SosTopStrip
+                incidents={[incident(), incident({ id: 'sos-2' })]}
+                onOpen={onOpen}
+                compact
+                nowOverride={now}
+            />,
+        );
+
+        const strip = document.getElementById('sos-alert-strip');
+        expect(strip).toHaveAttribute('data-sos-phase', 'collapsed');
+        const pillButton = screen.getByRole('button', {
+            name: /Open incidents \(2\)/i,
+        });
+        expect(pillButton).toHaveClass(
+            'min-h-11',
+            'min-[840px]:h-8',
+            'bg-danger-solid',
+        );
+
+        fireEvent.keyDown(window, { key: 's', altKey: true });
+        expect(onOpen).toHaveBeenCalledTimes(1);
     });
 });

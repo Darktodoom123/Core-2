@@ -1,6 +1,14 @@
+import { router } from '@inertiajs/react';
 import { Download, FileText, RefreshCw, Search, X } from 'lucide-react';
 import { useState } from 'react';
-import { Button, EmptyState, Input, Select, Skeleton } from '@/components/ui';
+import {
+    Button,
+    EmptyState,
+    InlineNotice,
+    Input,
+    Select,
+    Skeleton,
+} from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
 import { formatDateTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -81,6 +89,9 @@ export function AuditSurface({
     const [page, setPage] = useState(1);
     const [selected, setSelected] = useState<AuditEventViewModel | null>(null);
     const [exporting, setExporting] = useState(false);
+    const [queuedNotice, setQueuedNotice] = useState<'csv' | 'pdf' | null>(
+        null,
+    );
 
     const audit = useAuditEvents({
         category,
@@ -159,19 +170,45 @@ export function AuditSurface({
                             />
                         ))}
                     </FilterGroup>
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        className="gap-1.5"
-                        onClick={() => setExporting(true)}
-                    >
-                        <Download className="size-3.5" aria-hidden="true" />
-                        Export
-                    </Button>
+                    <div className="flex items-center gap-2">
+                        <a
+                            href="#audit-exports-heading"
+                            className="inline-flex min-h-11 items-center rounded-md px-2.5 text-xs font-semibold text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring md:min-h-9"
+                        >
+                            Recent exports
+                        </a>
+                        <Button
+                            variant={selected ? 'secondary' : 'primary'}
+                            size="sm"
+                            className="gap-1.5"
+                            onClick={() => setExporting(true)}
+                        >
+                            <Download className="size-3.5" aria-hidden="true" />
+                            Export
+                        </Button>
+                    </div>
                 </div>
             </div>
 
             <div className="mx-auto max-w-[1600px] space-y-4 p-4 sm:p-5 lg:p-7">
+                {queuedNotice && (
+                    <InlineNotice
+                        tone="success"
+                        title="Export queued"
+                        role="status"
+                        action={
+                            <a
+                                href="#audit-exports-heading"
+                                className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-semibold text-success-strong underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-focus-ring"
+                            >
+                                View recent exports
+                            </a>
+                        }
+                    >
+                        {queuedNotice.toUpperCase()} export queued. It appears
+                        in Notifications and Your audit exports.
+                    </InlineNotice>
+                )}
                 <SectionCard className="p-3">
                     <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-end">
                         <label className="block">
@@ -381,8 +418,11 @@ export function AuditSurface({
                         />
                     ) : (
                         <div
+                            role="region"
+                            aria-label="Audit trail events"
+                            tabIndex={0}
                             className={cn(
-                                'overflow-x-auto transition-opacity',
+                                'overflow-x-auto transition-opacity focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
                                 audit.loading && 'opacity-60',
                             )}
                         >
@@ -545,6 +585,10 @@ export function AuditSurface({
                 initialFrom={fromDate}
                 initialTo={toDate}
                 onClose={() => setExporting(false)}
+                onQueued={(format) => {
+                    setQueuedNotice(format);
+                    router.reload({ only: ['reportExports'] });
+                }}
             />
         </div>
     );

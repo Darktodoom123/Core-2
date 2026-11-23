@@ -99,7 +99,7 @@ export function ReadinessChecks({
                         <div className="min-w-0">
                             <a
                                 href={`${pageHref}${TARGETS[check.id]}`}
-                                className="inline-flex min-h-11 min-w-11 items-center rounded text-sm font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden lg:min-h-6 lg:min-w-6"
+                                className="inline-flex min-h-11 min-w-11 items-center rounded text-sm font-semibold text-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-6 lg:min-w-6"
                             >
                                 {check.title}
                                 <span className="sr-only">
@@ -120,7 +120,7 @@ export function ReadinessChecks({
                             {check.fix && (
                                 <Link
                                     href={check.fix.href}
-                                    className="mt-1 inline-flex min-h-11 min-w-11 items-center rounded text-xs font-semibold text-brand-strong underline underline-offset-2 hover:no-underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden lg:min-h-6 lg:min-w-6"
+                                    className="mt-1 inline-flex min-h-11 min-w-11 items-center rounded text-xs font-semibold text-ink underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-6 lg:min-w-6"
                                 >
                                     {check.fix.label}
                                 </Link>

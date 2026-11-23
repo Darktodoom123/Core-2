@@ -62,7 +62,7 @@ export class MapErrorBoundary extends Component<
                     role="alert"
                     aria-live="polite"
                     className={cn(
-                        'flex flex-col items-center justify-center rounded-2xl border border-warning/40 bg-warning-soft/20 p-6 text-center',
+                        'flex flex-col items-center justify-center rounded-xl border border-warning/40 bg-warning-soft/20 p-6 text-center',
                         compact
                             ? 'h-[520px] md:h-[640px]'
                             : 'h-[560px] lg:h-[620px]',

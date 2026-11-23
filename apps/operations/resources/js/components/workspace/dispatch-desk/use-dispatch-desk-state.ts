@@ -63,6 +63,22 @@ function parseIntakeMode(
     return null;
 }
 
+function normalizeDispatchDeskState(
+    state: DispatchDeskUrlState,
+): DispatchDeskUrlState {
+    if (state.view !== 'incoming') {
+        return state.showIntake || state.intakeMode !== null
+            ? { ...state, showIntake: false, intakeMode: null }
+            : state;
+    }
+
+    if (state.intakeMode !== null && !state.showIntake) {
+        return { ...state, showIntake: true };
+    }
+
+    return state;
+}
+
 export function readDispatchDeskState(
     search: string,
     initialServiceRequestId?: number | null,
@@ -86,7 +102,7 @@ export function readDispatchDeskState(
         params.has('dispatch_view') || params.has('dispatch_tab');
     const hasExplicitIntake = params.has('dispatch_intake');
 
-    return {
+    return normalizeDispatchDeskState({
         page: Math.max(
             1,
             Math.min(
@@ -116,7 +132,7 @@ export function readDispatchDeskState(
             ? params.get('dispatch_intake') === '1'
             : hasServiceRequest && !hasExplicitView,
         intakeMode: parseIntakeMode(params.get('dispatch_intake_mode')),
-    };
+    });
 }
 
 function writeStateToUrl(state: DispatchDeskUrlState) {
@@ -265,15 +281,19 @@ export function useDispatchDeskState(
             'attentionOnly',
             'needsAssignmentOnly',
         ].some((key) => key in patch);
-        const next = {
+        const next = normalizeDispatchDeskState({
             ...stateRef.current,
             ...(filtersChanged ? { page: 1 } : {}),
             ...patch,
-        };
+        });
         stateRef.current = next;
         setState(next);
 
         const nextUrl = writeStateToUrl(next);
+
+        if (nextUrl) {
+            supersededUrls.current.delete(nextUrl);
+        }
 
         if (nextUrl && urlRef.current && urlRef.current !== nextUrl) {
             supersededUrls.current.add(urlRef.current);

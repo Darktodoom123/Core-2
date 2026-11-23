@@ -3,7 +3,9 @@ import {
     CalendarDays,
     ChevronLeft,
     ChevronRight,
+    X,
 } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
     isDateOnlyValue,
     isValidLocalDateKey,
@@ -77,6 +79,45 @@ export function ScheduleBoardMonthView({
     const gridDays = buildMonthGrid(monthStart);
     const gridStart = gridDays[0]?.key ?? safeSelectedDate;
     const gridEnd = gridDays.at(-1)?.key ?? safeSelectedDate;
+    const [popoverDayKey, setPopoverDayKey] = useState<string | null>(null);
+    const popoverRef = useRef<HTMLDivElement | null>(null);
+    const popoverTriggerRef = useRef<HTMLButtonElement | null>(null);
+    const popoverTitleId = useId();
+
+    useEffect(() => {
+        if (!popoverDayKey) {
+            return;
+        }
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                setPopoverDayKey(null);
+                requestAnimationFrame(() => popoverTriggerRef.current?.focus());
+            }
+        };
+
+        const handlePointerDown = (event: MouseEvent) => {
+            const target = event.target as Node | null;
+
+            if (
+                target &&
+                popoverRef.current &&
+                !popoverRef.current.contains(target) &&
+                target !== popoverTriggerRef.current
+            ) {
+                setPopoverDayKey(null);
+            }
+        };
+
+        document.addEventListener('keydown', handleKeyDown);
+        document.addEventListener('mousedown', handlePointerDown);
+
+        return () => {
+            document.removeEventListener('keydown', handleKeyDown);
+            document.removeEventListener('mousedown', handlePointerDown);
+        };
+    }, [popoverDayKey]);
 
     const visibleJobs = jobs.filter((job) => {
         if (!jobMatchesCategory(job, category, assets)) {
@@ -116,10 +157,10 @@ export function ScheduleBoardMonthView({
     };
 
     return (
-        <div className="overflow-hidden rounded-xl border border-line bg-surface">
+        <div className="elevation-1 overflow-hidden rounded-xl border border-border-raised bg-surface">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-subtle px-4 py-3 sm:px-5">
                 <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-strong">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface text-ink">
                         <CalendarDays className="h-4 w-4" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
@@ -152,7 +193,7 @@ export function ScheduleBoardMonthView({
                     <button
                         type="button"
                         onClick={() => goToMonth(-1)}
-                        className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-semibold text-ink transition-colors hover:bg-brand-soft hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                        className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         aria-label="Show previous month"
                     >
                         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -161,7 +202,7 @@ export function ScheduleBoardMonthView({
                     <button
                         type="button"
                         onClick={() => onSelectDate(todayKey)}
-                        className="inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-brand-soft hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                        className="inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         aria-label="Show current month"
                     >
                         Today
@@ -169,7 +210,7 @@ export function ScheduleBoardMonthView({
                     <button
                         type="button"
                         onClick={() => goToMonth(1)}
-                        className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-semibold text-ink transition-colors hover:bg-brand-soft hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                        className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         aria-label="Show next month"
                     >
                         <span className="hidden sm:inline">Next</span>
@@ -216,9 +257,19 @@ export function ScheduleBoardMonthView({
                             >
                                 {gridDays
                                     .slice(weekIndex * 7, weekIndex * 7 + 7)
-                                    .map((day) => {
+                                    .map((day, dayIndex) => {
                                         const dayJobs =
                                             jobsByDate.get(day.key) ?? [];
+                                        const visibleDayJobs = dayJobs.slice(
+                                            0,
+                                            3,
+                                        );
+                                        const overflowCount = Math.max(
+                                            0,
+                                            dayJobs.length - 3,
+                                        );
+                                        const isPopoverOpen =
+                                            popoverDayKey === day.key;
                                         const dayConflicts =
                                             countConflictsForJobs(
                                                 dayJobs,
@@ -235,11 +286,11 @@ export function ScheduleBoardMonthView({
                                             <div
                                                 key={day.key}
                                                 className={cn(
-                                                    'flex min-h-32 min-w-0 flex-col border-r border-b border-line p-1.5 last:border-r-0 sm:min-h-36 sm:p-2',
+                                                    'relative flex min-h-32 min-w-0 flex-col border-r border-b border-line p-1.5 last:border-r-0 sm:min-h-36 sm:p-2',
                                                     !isCurrentMonth &&
                                                         'bg-surface-subtle/45',
                                                     isSelected &&
-                                                        'bg-brand-soft/30',
+                                                        'bg-surface-subtle',
                                                 )}
                                                 role="gridcell"
                                                 aria-selected={isSelected}
@@ -250,11 +301,11 @@ export function ScheduleBoardMonthView({
                                                         onSelectDate(day.key)
                                                     }
                                                     className={cn(
-                                                        'flex min-h-11 w-full items-start justify-between gap-1 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
+                                                        'flex min-h-11 w-full items-start justify-between gap-1 rounded-md px-1.5 py-1 text-left text-xs transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                                         !isCurrentMonth &&
                                                             'text-ink-soft/70',
                                                         isSelected &&
-                                                            'bg-brand-soft font-semibold text-brand-strong',
+                                                            'border border-ink bg-surface font-semibold text-ink',
                                                     )}
                                                     aria-current={
                                                         isToday
@@ -272,10 +323,7 @@ export function ScheduleBoardMonthView({
                                                         className={cn(
                                                             'inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1',
                                                             isToday &&
-                                                                'bg-brand text-brand-contrast',
-                                                            isToday &&
-                                                                isSelected &&
-                                                                'bg-brand-strong',
+                                                                'bg-ink text-white',
                                                         )}
                                                     >
                                                         {day.date.getDate()}
@@ -307,57 +355,144 @@ export function ScheduleBoardMonthView({
                                                 )}
 
                                                 {dayJobs.length > 0 && (
-                                                    <div className="mt-1.5 max-h-28 space-y-1 overflow-y-auto pr-0.5 sm:max-h-32">
-                                                        {dayJobs.map((job) => {
-                                                            const hasConflict =
-                                                                derivedConflicts.some(
-                                                                    (c) =>
-                                                                        conflictAppliesToJob(
-                                                                            c,
-                                                                            job,
-                                                                        ),
-                                                                );
-
-                                                            return (
-                                                                <button
+                                                    <div className="mt-1.5 space-y-1">
+                                                        {visibleDayJobs.map(
+                                                            (job) => (
+                                                                <MonthJobChip
                                                                     key={job.id}
-                                                                    type="button"
-                                                                    onClick={() =>
-                                                                        onSelectJob(
-                                                                            job.id,
-                                                                        )
+                                                                    job={job}
+                                                                    derivedConflicts={
+                                                                        derivedConflicts
                                                                     }
-                                                                    className={cn(
-                                                                        'block min-h-11 w-full rounded-md border px-1.5 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
-                                                                        monthJobTone(
-                                                                            job,
-                                                                            hasConflict,
-                                                                        ),
-                                                                    )}
-                                                                    title={`${job.reference}: ${job.title}`}
-                                                                    aria-label={`Open dispatch ${job.reference}: ${job.title}`}
-                                                                >
-                                                                    <span className="flex items-center justify-between gap-1">
-                                                                        <span className="truncate text-[10px] font-bold text-ink">
-                                                                            {
-                                                                                job.reference
-                                                                            }
-                                                                        </span>
-                                                                        {hasConflict && (
-                                                                            <AlertTriangle
-                                                                                className="h-3 w-3 shrink-0 text-danger"
-                                                                                aria-hidden="true"
-                                                                            />
-                                                                        )}
-                                                                    </span>
-                                                                    <span className="block truncate text-[10px] leading-tight text-ink-soft">
-                                                                        {
-                                                                            job.title
+                                                                    onSelect={
+                                                                        onSelectJob
+                                                                    }
+                                                                />
+                                                            ),
+                                                        )}
+                                                        {overflowCount > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                aria-expanded={
+                                                                    isPopoverOpen
+                                                                }
+                                                                aria-haspopup="dialog"
+                                                                onClick={(
+                                                                    event,
+                                                                ) => {
+                                                                    if (
+                                                                        isPopoverOpen
+                                                                    ) {
+                                                                        setPopoverDayKey(
+                                                                            null,
+                                                                        );
+                                                                    } else {
+                                                                        popoverTriggerRef.current =
+                                                                            event.currentTarget;
+                                                                        setPopoverDayKey(
+                                                                            day.key,
+                                                                        );
+                                                                        requestAnimationFrame(
+                                                                            () =>
+                                                                                popoverRef.current?.focus(),
+                                                                        );
+                                                                    }
+                                                                }}
+                                                                className="flex min-h-11 w-full items-center justify-center rounded-md border border-line bg-surface-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-8"
+                                                            >
+                                                                +{overflowCount}{' '}
+                                                                more
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                )}
+
+                                                {isPopoverOpen && (
+                                                    <div
+                                                        ref={popoverRef}
+                                                        role="dialog"
+                                                        aria-modal="false"
+                                                        aria-labelledby={
+                                                            popoverTitleId
+                                                        }
+                                                        tabIndex={-1}
+                                                        className={cn(
+                                                            'elevation-4 absolute z-30 w-64 rounded-xl border border-border-raised bg-surface p-2.5 outline-none',
+                                                            weekIndex >= 4
+                                                                ? 'bottom-full mb-1'
+                                                                : 'top-full mt-1',
+                                                            dayIndex >= 4
+                                                                ? 'right-0'
+                                                                : 'left-0',
+                                                        )}
+                                                    >
+                                                        <div className="mb-2 flex items-center justify-between gap-2 border-b border-line pb-1.5">
+                                                            <h4
+                                                                id={
+                                                                    popoverTitleId
+                                                                }
+                                                                className="text-xs font-semibold text-ink"
+                                                            >
+                                                                {new Intl.DateTimeFormat(
+                                                                    undefined,
+                                                                    {
+                                                                        month: 'short',
+                                                                        day: 'numeric',
+                                                                    },
+                                                                ).format(
+                                                                    day.date,
+                                                                )}{' '}
+                                                                (
+                                                                {dayJobs.length}
+                                                                )
+                                                            </h4>
+                                                            <button
+                                                                type="button"
+                                                                aria-label="Close day dispatches"
+                                                                onClick={() => {
+                                                                    setPopoverDayKey(
+                                                                        null,
+                                                                    );
+                                                                    requestAnimationFrame(
+                                                                        () =>
+                                                                            popoverTriggerRef.current?.focus(),
+                                                                    );
+                                                                }}
+                                                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-8 lg:min-w-8"
+                                                            >
+                                                                <X
+                                                                    className="h-3.5 w-3.5"
+                                                                    aria-hidden="true"
+                                                                />
+                                                            </button>
+                                                        </div>
+                                                        <div className="max-h-56 space-y-1 overflow-y-auto">
+                                                            {dayJobs.map(
+                                                                (job) => (
+                                                                    <MonthJobChip
+                                                                        key={
+                                                                            job.id
                                                                         }
-                                                                    </span>
-                                                                </button>
-                                                            );
-                                                        })}
+                                                                        job={
+                                                                            job
+                                                                        }
+                                                                        derivedConflicts={
+                                                                            derivedConflicts
+                                                                        }
+                                                                        onSelect={(
+                                                                            jobId,
+                                                                        ) => {
+                                                                            setPopoverDayKey(
+                                                                                null,
+                                                                            );
+                                                                            onSelectJob(
+                                                                                jobId,
+                                                                            );
+                                                                        }}
+                                                                    />
+                                                                ),
+                                                            )}
+                                                        </div>
                                                     </div>
                                                 )}
                                             </div>
@@ -369,6 +504,48 @@ export function ScheduleBoardMonthView({
                 </div>
             </div>
         </div>
+    );
+}
+
+function MonthJobChip({
+    job,
+    derivedConflicts,
+    onSelect,
+}: {
+    job: DispatchJobViewModel;
+    derivedConflicts: readonly ScheduleBoardConflict[];
+    onSelect: (jobId: number) => void;
+}) {
+    const hasConflict = derivedConflicts.some((conflict) =>
+        conflictAppliesToJob(conflict, job),
+    );
+
+    return (
+        <button
+            type="button"
+            onClick={() => onSelect(job.id)}
+            className={cn(
+                'block min-h-11 w-full rounded-md border px-1.5 py-1 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                monthJobTone(job, hasConflict),
+            )}
+            title={`${job.reference}: ${job.title}`}
+            aria-label={`Open dispatch ${job.reference}: ${job.title}`}
+        >
+            <span className="flex items-center justify-between gap-1">
+                <span className="truncate text-[10px] font-bold text-ink">
+                    {job.reference}
+                </span>
+                {hasConflict && (
+                    <AlertTriangle
+                        className="h-3 w-3 shrink-0 text-danger"
+                        aria-hidden="true"
+                    />
+                )}
+            </span>
+            <span className="block truncate text-[10px] leading-tight text-ink-soft">
+                {job.title}
+            </span>
+        </button>
     );
 }
 
@@ -557,8 +734,8 @@ function monthJobTone(job: DispatchJobViewModel, hasConflict: boolean) {
             job.status.value,
         )
     ) {
-        return 'border-brand-strong bg-brand-soft hover:bg-brand-soft/80';
+        return 'border-info/40 bg-info-soft text-info-strong hover:bg-info-soft/80';
     }
 
-    return 'border-line bg-surface hover:border-brand-strong hover:bg-surface-subtle';
+    return 'border-line bg-surface hover:border-ink hover:bg-surface-subtle';
 }

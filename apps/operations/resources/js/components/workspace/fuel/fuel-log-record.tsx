@@ -1,6 +1,6 @@
-import { AlertTriangle, CheckCircle2, ExternalLink, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { Button } from '@/components/ui';
+import { AlertTriangle, CheckCircle2, ExternalLink } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Button, Modal } from '@/components/ui';
 import { formatWhen } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { FuelLogViewModel } from '@/types/workspace';
@@ -16,67 +16,38 @@ function ReceiptViewer({
     reference: string;
     onClose: () => void;
 }) {
-    useEffect(() => {
-        const closeOnEscape = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                onClose();
-            }
-        };
-
-        window.addEventListener('keydown', closeOnEscape);
-
-        return () => window.removeEventListener('keydown', closeOnEscape);
-    }, [onClose]);
-
     return (
-        <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-            onClick={onClose}
+        <Modal
+            open
+            onClose={onClose}
+            title={`Receipt for ${reference}`}
+            size="lg"
+            contentClassName="p-4"
+            footer={
+                <div className="flex w-full items-center justify-between gap-2">
+                    <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
+                    >
+                        Open full size
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                    <Button variant="secondary" autoFocus onClick={onClose}>
+                        Close
+                    </Button>
+                </div>
+            }
         >
-            <div
-                role="dialog"
-                aria-modal="true"
-                aria-label={`Receipt for ${reference}`}
-                className="w-full max-w-2xl overflow-hidden rounded-lg border border-line bg-surface shadow-xl"
-                onClick={(event) => event.stopPropagation()}
-            >
-                <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
-                    <p className="text-sm font-semibold text-ink">
-                        Receipt for {reference}
-                    </p>
-                    <div className="flex items-center gap-1">
-                        <a
-                            href={url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-semibold text-brand-strong hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden lg:min-h-9"
-                        >
-                            Open full size
-                            <ExternalLink
-                                className="h-3 w-3"
-                                aria-hidden="true"
-                            />
-                        </a>
-                        <Button
-                            size="iconSm"
-                            variant="quiet"
-                            aria-label="Close receipt"
-                            autoFocus
-                            onClick={onClose}
-                        >
-                            <X className="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                    </div>
-                </div>
-                <div className="flex max-h-[70vh] items-center justify-center overflow-auto bg-surface-subtle p-2">
-                    <img
-                        src={url}
-                        alt={`Receipt for ${reference}`}
-                        className="max-h-[66vh] w-auto rounded object-contain"
-                    />
-                </div>
+            <div className="flex max-h-[70vh] items-center justify-center overflow-auto rounded-lg bg-surface-subtle p-2">
+                <img
+                    src={url}
+                    alt={`Receipt for ${reference}`}
+                    className="max-h-[66vh] w-auto rounded object-contain"
+                />
             </div>
-        </div>
+        </Modal>
     );
 }
 

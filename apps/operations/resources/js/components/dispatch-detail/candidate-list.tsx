@@ -138,7 +138,7 @@ export function CandidateGroup<
                             className="group border-t border-line"
                             data-blocked-group={label}
                         >
-                            <summary className="flex min-h-row cursor-pointer list-none items-center gap-2 px-4 py-2 text-[0.8125rem] text-ink-soft hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden [&::-webkit-details-marker]:hidden">
+                            <summary className="flex min-h-row cursor-pointer list-none items-center gap-2 px-4 py-2 text-[0.8125rem] text-ink-soft hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden">
                                 <span
                                     className="text-ink-soft transition-transform group-open:rotate-90"
                                     aria-hidden="true"

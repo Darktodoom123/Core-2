@@ -72,6 +72,7 @@ export function ReadinessPanel({
     locations,
     canOpenAssets,
     onOpenMap,
+    focusNote,
 }: {
     fleet: FleetSummary;
     /** Null while today's dispatches are loading. */
@@ -79,6 +80,7 @@ export function ReadinessPanel({
     locations: LocationUpdateViewModel[];
     canOpenAssets: boolean;
     onOpenMap: () => void;
+    focusNote?: string | null;
 }) {
     const fresh = locations.filter(
         (location) => location.freshness_status === 'fresh',
@@ -88,6 +90,11 @@ export function ReadinessPanel({
         <SectionCard>
             <SectionCardHeader title="Readiness" />
             <SectionCardBody className="space-y-4">
+                {focusNote && (
+                    <p className="rounded-lg border border-line bg-surface-subtle px-3 py-2 text-xs font-medium text-ink">
+                        {focusNote}
+                    </p>
+                )}
                 <BarGroup
                     title="Fleet"
                     total={fleet.loaded}

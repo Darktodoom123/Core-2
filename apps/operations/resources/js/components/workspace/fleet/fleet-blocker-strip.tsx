@@ -8,7 +8,7 @@ import type {
 } from '@/types/workspace';
 
 export type FleetBlockerTab =
-    'status' | 'inspections' | 'maintenance' | 'documents';
+    'status' | 'inspections' | 'dvir' | 'maintenance' | 'documents';
 
 interface BlockerFix {
     label: string;
@@ -119,8 +119,8 @@ export function warningsFor(
             label: 'The last DVIR flagged a defect',
             detail: 'Not critical, so dispatch is allowed. Review it with the crew.',
             fix: {
-                label: 'View inspections',
-                onClick: () => onOpenTab('inspections'),
+                label: 'View DVIR',
+                onClick: () => onOpenTab('dvir'),
             },
         });
     }

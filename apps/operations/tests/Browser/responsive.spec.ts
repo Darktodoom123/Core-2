@@ -251,11 +251,15 @@ test.describe('responsive operations workspace contract', () => {
         );
         expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 
+        const sosStrip = page.locator('#sos-alert-strip');
+        const stripH = (await sosStrip.isVisible())
+            ? Math.round((await sosStrip.boundingBox())?.height ?? 0)
+            : 0;
         const bounds = await navigation.boundingBox();
         expect(bounds?.x).toBe(0);
-        expect(bounds?.y).toBe(0);
+        expect(bounds?.y).toBe(stripH);
         expect(bounds?.width).toBe(232);
-        expect(bounds?.height).toBe(640);
+        expect(bounds?.height).toBe(640 - stripH);
         expect(
             (await page.locator('#workspace-content').boundingBox())?.x,
         ).toBe(232);

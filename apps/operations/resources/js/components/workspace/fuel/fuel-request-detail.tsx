@@ -1,8 +1,14 @@
 import { usePage } from '@inertiajs/react';
-import { AlertTriangle, ChevronRight, Smartphone, X } from 'lucide-react';
-import { useState } from 'react';
-import type { ReactNode } from 'react';
-import { Button } from '@/components/ui';
+import {
+    AlertTriangle,
+    ChevronRight,
+    MoreHorizontal,
+    Smartphone,
+    X,
+} from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { Button, DestructiveDialog } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { formatWhen, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -47,7 +53,7 @@ function useCurrentUserId(explicit: number | null | undefined) {
     return explicit ?? page?.props?.auth?.user?.id ?? null;
 }
 
-/** Approve or reject, with the note the requester sees. */
+/** Approve inline as sole gold CTA; Reject… lives under More in a Class B DestructiveDialog. */
 function DecisionForm({
     request,
     pendingActionId,
@@ -57,85 +63,137 @@ function DecisionForm({
     pendingActionId: string | null;
     onDecide: (decision: FuelReviewDecision, reason?: string) => void;
 }) {
-    const [note, setNote] = useState('');
+    const [moreOpen, setMoreOpen] = useState(false);
+    const [rejectOpen, setRejectOpen] = useState(false);
+    const [reason, setReason] = useState('');
+    const [interacted, setInteracted] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const reasonRef = useRef<HTMLTextAreaElement>(null);
+    const moreContainerRef = useRef<HTMLDivElement>(null);
+    const moreTriggerRef = useRef<HTMLButtonElement>(null);
+    const baseId = useId();
     const busy = Boolean(pendingActionId);
     const isPending = (decision: FuelReviewDecision) =>
         pendingActionId === `${request.id}:${decision}`;
-    const noteId = `fuel-decision-note-${request.id}`;
-    const errorId = `fuel-decision-error-${request.id}`;
+    const moreMenuId = `${baseId}-more-menu`;
+    const rejectFormId = `${baseId}-reject-form`;
+    const reasonId = `${baseId}-reason`;
+    const hintId = `${baseId}-hint`;
+    const errorId = `${baseId}-error`;
+    const fuelTypeLabel = humanize(request.fuel_type || 'fuel').toLowerCase();
 
-    const decide = (decision: FuelReviewDecision) => {
-        const reason = note.trim();
+    useEffect(() => {
+        if (!moreOpen) {
+            return;
+        }
 
-        if (decision === 'rejected' && reason === '') {
+        const handlePointerDown = (event: PointerEvent) => {
+            if (
+                event.target instanceof Node &&
+                !moreContainerRef.current?.contains(event.target)
+            ) {
+                setMoreOpen(false);
+            }
+        };
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setMoreOpen(false);
+                moreTriggerRef.current?.focus();
+            }
+        };
+
+        document.addEventListener('pointerdown', handlePointerDown);
+        document.addEventListener('keydown', handleKeyDown);
+
+        return () => {
+            document.removeEventListener('pointerdown', handlePointerDown);
+            document.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [moreOpen]);
+
+    const closeRejectModal = () => {
+        if (isPending('rejected')) {
+            return;
+        }
+
+        setRejectOpen(false);
+        setReason('');
+        setInteracted(false);
+        setError(null);
+    };
+
+    const submitReject = (event: FormEvent) => {
+        event.preventDefault();
+        const trimmed = reason.trim();
+
+        if (trimmed === '') {
+            setInteracted(true);
             setError(
                 'Add a reason so the requester knows why it was declined.',
             );
+            reasonRef.current?.focus();
 
             return;
         }
 
         setError(null);
-        onDecide(decision, reason || undefined);
+        onDecide('rejected', trimmed);
     };
 
     return (
         <div className="space-y-2">
-            <label
-                htmlFor={noteId}
-                className="block text-xs font-medium text-ink"
-            >
-                Note for the requester{' '}
-                <span className="font-normal text-ink-soft">
-                    (needed to reject)
-                </span>
-            </label>
-            <textarea
-                id={noteId}
-                rows={2}
-                value={note}
-                onChange={(event) => {
-                    setNote(event.target.value);
-                    setError(null);
-                }}
-                aria-invalid={error !== null}
-                aria-describedby={error ? errorId : undefined}
-                className={cn(
-                    'w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:outline-hidden',
-                    error
-                        ? 'border-danger focus-visible:ring-danger/30'
-                        : 'border-line-strong focus-visible:border-brand-strong focus-visible:ring-brand-strong/30',
-                )}
-            />
-            {error && (
-                <p
-                    id={errorId}
-                    role="alert"
-                    className="flex items-center gap-1 text-xs font-medium text-danger"
-                >
-                    <AlertTriangle
-                        className="h-3 w-3 shrink-0"
-                        aria-hidden="true"
-                    />
-                    {error}
-                </p>
-            )}
-            <div className="grid gap-2">
+            <div className="flex flex-wrap items-center gap-2">
                 <Button
                     variant="primary"
+                    className="flex-1"
                     disabled={busy}
-                    onClick={() => decide('approved')}
+                    onClick={() => onDecide('approved')}
                 >
                     {isPending('approved') ? 'Approving…' : 'Approve request'}
                 </Button>
-                <Button
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => decide('rejected')}
-                >
-                    {isPending('rejected') ? 'Rejecting…' : 'Reject request'}
-                </Button>
+                <div ref={moreContainerRef} className="relative shrink-0">
+                    <Button
+                        ref={moreTriggerRef}
+                        type="button"
+                        variant="secondary"
+                        aria-label="More request actions"
+                        aria-haspopup="menu"
+                        aria-expanded={moreOpen}
+                        aria-controls={moreMenuId}
+                        disabled={busy}
+                        onClick={() => setMoreOpen((open) => !open)}
+                    >
+                        <MoreHorizontal
+                            className="h-4 w-4"
+                            aria-hidden="true"
+                        />
+                        <span>More</span>
+                    </Button>
+
+                    {moreOpen && (
+                        <div
+                            id={moreMenuId}
+                            role="menu"
+                            aria-label="More request actions"
+                            className="elevation-4 absolute top-full right-0 z-30 mt-2 w-48 rounded-lg border border-border-raised bg-surface p-1.5"
+                        >
+                            <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                    setMoreOpen(false);
+                                    setError(null);
+                                    setInteracted(false);
+                                    setRejectOpen(true);
+                                }}
+                                className="flex min-h-11 w-full items-center rounded-md px-2.5 py-2 text-left text-xs font-semibold text-danger-strong transition-colors hover:bg-danger-soft/50 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
+                            >
+                                Reject…
+                            </button>
+                        </div>
+                    )}
+                </div>
             </div>
             {request.status.value === 'submitted' && (
                 <p className="text-xs text-ink-soft">
@@ -143,6 +201,103 @@ function DecisionForm({
                     audit trail.
                 </p>
             )}
+
+            <DestructiveDialog
+                open={rejectOpen}
+                onClose={closeRejectModal}
+                size="sm"
+                title={`Reject ${formatLitres(request.quantity_litres)} ${fuelTypeLabel}?`}
+                consequence={`${request.asset?.code ?? 'General request'} · ${request.requester.name}`}
+                safeLabel="Cancel"
+                confirmLabel={
+                    isPending('rejected') ? 'Rejecting…' : 'Reject request'
+                }
+                formId={rejectFormId}
+                busy={isPending('rejected')}
+            >
+                <form
+                    id={rejectFormId}
+                    onSubmit={submitReject}
+                    className="space-y-4"
+                    noValidate
+                >
+                    <div className="space-y-1 rounded-lg border border-danger/30 bg-danger-soft/20 px-3 py-2.5 text-xs text-ink">
+                        <p className="font-semibold text-danger-strong">
+                            This will
+                        </p>
+                        <ul className="list-disc space-y-0.5 pl-4 text-ink">
+                            <li>
+                                Notify {request.requester.name} with this reason
+                            </li>
+                            <li>
+                                Move {request.reference} to Rejected so it
+                                cannot be logged
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label
+                            htmlFor={reasonId}
+                            className="block text-xs font-medium text-ink"
+                        >
+                            Reason{' '}
+                            <span aria-hidden="true" className="text-danger">
+                                *
+                            </span>
+                        </label>
+                        <p id={hintId} className="text-xs text-ink-soft">
+                            Explain why this fuel request is being declined.
+                        </p>
+                        <textarea
+                            ref={reasonRef}
+                            id={reasonId}
+                            name="reason"
+                            required
+                            rows={3}
+                            value={reason}
+                            onChange={(event) => {
+                                const next = event.target.value;
+                                setReason(next);
+
+                                if (next.trim() !== '') {
+                                    setError(null);
+                                }
+                            }}
+                            onBlur={() => {
+                                if (interacted && reason.trim() === '') {
+                                    setError(
+                                        'Add a reason so the requester knows why it was declined.',
+                                    );
+                                }
+                            }}
+                            aria-invalid={error !== null ? 'true' : 'false'}
+                            aria-describedby={
+                                error ? `${hintId} ${errorId}` : hintId
+                            }
+                            className={cn(
+                                'w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:outline-hidden',
+                                error
+                                    ? 'border-danger focus-visible:ring-danger/30'
+                                    : 'border-line-strong focus-visible:border-focus-ring focus-visible:ring-focus-ring/20',
+                            )}
+                        />
+                        {error && (
+                            <p
+                                id={errorId}
+                                role="alert"
+                                className="flex items-center gap-1 text-xs font-medium text-danger"
+                            >
+                                <AlertTriangle
+                                    className="h-3 w-3 shrink-0"
+                                    aria-hidden="true"
+                                />
+                                {error}
+                            </p>
+                        )}
+                    </div>
+                </form>
+            </DestructiveDialog>
         </div>
     );
 }
@@ -455,7 +610,7 @@ export function FuelRequestDetail({
 
             {asset && (
                 <details className="group border-t border-line pt-3">
-                    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-sm text-sm font-medium text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden lg:min-h-9">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-sm text-sm font-medium text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9">
                         <ChevronRight
                             className="h-4 w-4 text-ink-soft transition-transform group-open:rotate-90"
                             aria-hidden="true"

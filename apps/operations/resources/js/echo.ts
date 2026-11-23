@@ -12,7 +12,7 @@ if (typeof window !== 'undefined') {
     window.Pusher = Pusher;
 }
 
-export function reconnectEcho(): void {
+export function reconnectEcho(force = false): void {
     const echo = getEcho();
 
     if (!echo) {
@@ -25,7 +25,11 @@ export function reconnectEcho(): void {
         pusher.connection.state === 'connected' ||
         pusher.connection.state === 'connecting'
     ) {
-        return;
+        if (!force) {
+            return;
+        }
+
+        pusher.disconnect();
     }
 
     pusher.connect();

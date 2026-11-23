@@ -59,7 +59,7 @@ export const SectionCard = forwardRef<HTMLElement, SectionCardProps>(
                                 : undefined
                         }
                         className={cn(
-                            'overflow-hidden rounded-xl border border-line bg-surface text-ink shadow-2xs',
+                            'overflow-hidden rounded-xl border border-border-raised bg-surface text-ink elevation-1',
                             className,
                         )}
                         {...props}
@@ -189,7 +189,7 @@ export const FilterBar = forwardRef<HTMLDivElement, FilterBarProps>(
             role="group"
             aria-label={label}
             className={cn(
-                'flex min-h-row flex-wrap items-center gap-2 border-b border-line bg-surface-subtle px-4 py-2',
+                'flex min-h-row flex-wrap items-center gap-2 border-b border-border-raised bg-surface-subtle px-4 py-2 text-ink-soft',
                 className,
             )}
             {...props}

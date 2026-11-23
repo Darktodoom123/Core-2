@@ -145,7 +145,7 @@ export function DispatchContext({
                     value={
                         <span className="inline-flex items-start gap-2">
                             <CalendarDays
-                                className="mt-0.5 h-4 w-4 shrink-0 text-brand-strong"
+                                className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft"
                                 aria-hidden="true"
                             />
                             <span className="font-medium text-ink">
@@ -162,7 +162,7 @@ export function DispatchContext({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="inline-flex min-w-0 items-start gap-2">
                                     <MapPin
-                                        className="mt-0.5 h-4 w-4 shrink-0 text-brand-strong"
+                                        className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft"
                                         aria-hidden="true"
                                     />
                                     <span className="min-w-0 font-medium break-words text-ink">
@@ -182,7 +182,7 @@ export function DispatchContext({
                                     {isPinned ? (
                                         <>
                                             <span
-                                                className="mr-1 inline-block h-2 w-2 shrink-0 rounded-full bg-emerald-500"
+                                                className="mr-1 inline-block h-2 w-2 shrink-0 rounded-full bg-success"
                                                 aria-hidden="true"
                                             />
                                             {isPickerOpen

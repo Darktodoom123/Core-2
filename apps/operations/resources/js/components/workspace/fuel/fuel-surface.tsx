@@ -1,7 +1,8 @@
 import type { RequestPayload } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
-import { ChevronLeft, Search } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { ChevronLeft, Download, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import { Button } from '@/components/ui';
 import { FilterBar } from '@/components/ui/surface';
 import { ListPager } from '@/components/workspace/list-pager';
@@ -12,6 +13,7 @@ import type {
     PaginationMeta,
     WorkspaceCapabilities,
 } from '@/types/workspace';
+import { FuelExportModal } from './fuel-export-modal';
 import {
     defaultFilter,
     FILTER_LABELS,
@@ -19,11 +21,12 @@ import {
     fuelRecords,
     TAB_FILTERS,
 } from './fuel-helpers';
-import type { FuelTab } from './fuel-helpers';
+import type { FuelTab, WeeklyFuelSummaryData } from './fuel-helpers';
 import {
     ConsumptionSummary,
     FuelConsumptionTable,
     FuelLogTable,
+    WeeklyFuelSummaryPanel,
 } from './fuel-records-panel';
 import { FuelRequestDetail } from './fuel-request-detail';
 import type { FuelReviewDecision } from './fuel-request-detail';
@@ -38,7 +41,11 @@ import { useFuelQuery } from './use-fuel-query';
 const TABS: Array<{ value: FuelTab; label: string; region: string }> = [
     { value: 'requests', label: 'Requests', region: 'Fuel requests' },
     { value: 'logs', label: 'Fuel logs', region: 'Fuel logs' },
-    { value: 'consumption', label: 'Consumption', region: 'Fuel consumption' },
+    {
+        value: 'consumption',
+        label: 'Weekly summary',
+        region: 'Fuel consumption',
+    },
 ];
 
 interface FuelSurfaceProps {
@@ -66,7 +73,73 @@ export function FuelSurface({
     const { state } = query;
     const [pendingActionId, setPendingActionId] = useState<string | null>(null);
     const [mobileDetail, setMobileDetail] = useState(state.selectedId !== null);
+    const [exportOpen, setExportOpen] = useState(false);
+    const [exportSession, setExportSession] = useState(0);
+    const [exportNotice, setExportNotice] = useState<string | null>(null);
+    const [weeklySummary, setWeeklySummary] =
+        useState<WeeklyFuelSummaryData | null>(null);
+    const [summaryLoading, setSummaryLoading] = useState(false);
+    const [summaryError, setSummaryError] = useState<string | null>(null);
     const detailRef = useRef<HTMLDivElement>(null);
+    const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+    useEffect(() => {
+        if (state.tab !== 'consumption') {
+            return;
+        }
+
+        const controller = new AbortController();
+
+        const load = async () => {
+            await Promise.resolve();
+
+            if (controller.signal.aborted) {
+                return;
+            }
+
+            setSummaryLoading(true);
+            setSummaryError(null);
+
+            try {
+                const response = await fetch(
+                    '/operations/reports/weekly-fuel-summary',
+                    {
+                        signal: controller.signal,
+                        credentials: 'same-origin',
+                        headers: { Accept: 'application/json' },
+                    },
+                );
+
+                if (!response.ok) {
+                    throw new Error('Could not load weekly fuel summary.');
+                }
+
+                const payload = (await response.json()) as {
+                    data?: WeeklyFuelSummaryData;
+                };
+
+                if (!controller.signal.aborted && payload.data) {
+                    setWeeklySummary(payload.data);
+                }
+            } catch (error: unknown) {
+                if (!controller.signal.aborted) {
+                    setSummaryError(
+                        error instanceof Error
+                            ? error.message
+                            : 'Could not load weekly fuel summary.',
+                    );
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    setSummaryLoading(false);
+                }
+            }
+        };
+
+        void load();
+
+        return () => controller.abort();
+    }, [state.tab]);
 
     const counts = fuelCounts(stats, requests);
     const records = fuelRecords(requests);
@@ -125,17 +198,61 @@ export function FuelSurface({
           ? 'none'
           : 'no-logs';
 
+    const activeFilterSummary = [
+        state.status !== 'all' ? FILTER_LABELS[state.status] : null,
+        state.search.trim() ? `search: "${state.search.trim()}"` : null,
+    ]
+        .filter(Boolean)
+        .join(' · ');
+
+    const handleTabKeyDown = (
+        event: KeyboardEvent<HTMLButtonElement>,
+        index: number,
+    ) => {
+        let nextIndex: number | null = null;
+
+        if (event.key === 'ArrowRight') {
+            nextIndex = (index + 1) % TABS.length;
+        } else if (event.key === 'ArrowLeft') {
+            nextIndex = (index - 1 + TABS.length) % TABS.length;
+        } else if (event.key === 'Home') {
+            nextIndex = 0;
+        } else if (event.key === 'End') {
+            nextIndex = TABS.length - 1;
+        }
+
+        if (nextIndex === null) {
+            return;
+        }
+
+        event.preventDefault();
+        const target = tabRefs.current[nextIndex];
+        target?.focus();
+        target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    };
+
     const list =
         rows === 0 ? (
             query.pending ? (
                 <FuelListSkeleton />
             ) : (
-                <FuelEmptyState
-                    cause={emptyCause}
-                    readyToRefuel={counts.verified}
-                    onClearFilters={query.clearFilters}
-                    onReadyToRefuel={() => query.setTab('requests', 'verified')}
-                />
+                <>
+                    {state.tab === 'consumption' && (
+                        <WeeklyFuelSummaryPanel
+                            summary={weeklySummary}
+                            loading={summaryLoading}
+                            error={summaryError}
+                        />
+                    )}
+                    <FuelEmptyState
+                        cause={emptyCause}
+                        readyToRefuel={counts.verified}
+                        onClearFilters={query.clearFilters}
+                        onReadyToRefuel={() =>
+                            query.setTab('requests', 'verified')
+                        }
+                    />
+                </>
             )
         ) : state.tab === 'requests' ? (
             <FuelRequestTable
@@ -151,6 +268,11 @@ export function FuelSurface({
             />
         ) : (
             <>
+                <WeeklyFuelSummaryPanel
+                    summary={weeklySummary}
+                    loading={summaryLoading}
+                    error={summaryError}
+                />
                 <ConsumptionSummary records={records} />
                 <FuelConsumptionTable
                     records={records}
@@ -164,30 +286,42 @@ export function FuelSurface({
 
     return (
         <div>
-            <nav
+            <div
+                role="tablist"
                 aria-label="Fuel views"
-                className="flex border-b border-line bg-surface px-4 sm:px-5 lg:px-7"
+                className="flex overflow-x-auto border-b border-line bg-surface px-4 sm:px-5 lg:px-7"
             >
-                {TABS.map((item) => (
-                    <button
-                        key={item.value}
-                        type="button"
-                        aria-pressed={state.tab === item.value}
-                        onClick={() => {
-                            setMobileDetail(false);
-                            query.setTab(item.value);
-                        }}
-                        className={cn(
-                            'min-h-11 min-w-0 flex-auto border-b-2 px-3 text-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden focus-visible:ring-inset sm:flex-none',
-                            state.tab === item.value
-                                ? 'border-brand-strong font-semibold text-ink'
-                                : 'border-transparent font-medium text-ink-soft hover:text-ink',
-                        )}
-                    >
-                        {item.label}
-                    </button>
-                ))}
-            </nav>
+                {TABS.map((item, index) => {
+                    const isSelected = state.tab === item.value;
+
+                    return (
+                        <button
+                            key={item.value}
+                            ref={(el) => {
+                                tabRefs.current[index] = el;
+                            }}
+                            type="button"
+                            role="tab"
+                            aria-selected={isSelected}
+                            tabIndex={isSelected ? 0 : -1}
+                            onKeyDown={(event) =>
+                                handleTabKeyDown(event, index)
+                            }
+                            onClick={(event) => {
+                                setMobileDetail(false);
+                                event.currentTarget.scrollIntoView?.({
+                                    block: 'nearest',
+                                    inline: 'nearest',
+                                });
+                                query.setTab(item.value);
+                            }}
+                            className="relative min-h-11 flex-none px-3 text-sm font-medium whitespace-nowrap text-ink-soft transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-transparent hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden focus-visible:ring-inset aria-selected:font-semibold aria-selected:text-ink aria-selected:after:border-ink"
+                        >
+                            {item.label}
+                        </button>
+                    );
+                })}
+            </div>
 
             <FilterBar label="Fuel filters" className="px-4 sm:px-5 lg:px-7">
                 <label className="relative w-full sm:w-64">
@@ -204,18 +338,20 @@ export function FuelSurface({
                             query.changeSearch(event.target.value);
                         }}
                         placeholder="Reference, unit, requester, job"
-                        className="h-11 w-full rounded-md border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/30 focus-visible:outline-hidden lg:h-9"
+                        className="h-11 w-full rounded-md border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
                     />
                 </label>
                 {TAB_FILTERS[state.tab].map((filter) => (
                     <Button
                         key={filter}
                         size="sm"
-                        variant={
-                            state.status === filter ? 'primary' : 'secondary'
-                        }
+                        variant="secondary"
                         aria-pressed={state.status === filter}
-                        className="text-xs font-medium"
+                        className={cn(
+                            'text-xs font-medium',
+                            state.status === filter &&
+                                'border-ink bg-surface-subtle font-semibold text-ink',
+                        )}
                         onClick={() => {
                             setMobileDetail(false);
                             query.setStatus(filter);
@@ -229,7 +365,31 @@ export function FuelSurface({
                         Refreshing…
                     </span>
                 )}
+                {capabilities.export_reports && (
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        className="ml-auto text-xs font-medium"
+                        onClick={() => {
+                            setExportNotice(null);
+                            setExportSession((session) => session + 1);
+                            setExportOpen(true);
+                        }}
+                    >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        Export
+                    </Button>
+                )}
             </FilterBar>
+
+            {exportNotice && (
+                <p
+                    role="status"
+                    className="border-b border-line bg-success-soft/30 px-4 py-2 text-xs font-medium text-success-strong sm:px-5 lg:px-7"
+                >
+                    {exportNotice}
+                </p>
+            )}
 
             <div
                 className={cn(
@@ -317,6 +477,25 @@ export function FuelSurface({
                     </div>
                 )}
             </div>
+
+            {capabilities.export_reports && (
+                <FuelExportModal
+                    key={exportSession}
+                    open={exportOpen}
+                    initialDataset={
+                        state.tab === 'consumption'
+                            ? 'weekly_fuel_consumption'
+                            : 'fuel_logs'
+                    }
+                    activeFilterSummary={activeFilterSummary || null}
+                    onClose={() => setExportOpen(false)}
+                    onQueued={(dataset, format) =>
+                        setExportNotice(
+                            `${dataset === 'weekly_fuel_consumption' ? 'Weekly fuel summary' : 'Fuel logs'} ${format.toUpperCase()} export queued. Download it from Reports → Exports when ready.`,
+                        )
+                    }
+                />
+            )}
         </div>
     );
 }

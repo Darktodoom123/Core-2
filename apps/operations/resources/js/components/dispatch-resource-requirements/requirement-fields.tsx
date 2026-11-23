@@ -58,7 +58,7 @@ export function ResourceRequirementFields({
                                         },
                                     })
                                 }
-                                className="h-11 w-20 rounded-lg border border-line-strong bg-surface px-2 text-right focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                className="h-11 w-20 rounded-lg border border-line-strong bg-surface px-2 text-right focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             />
                         </label>
                     ))}
@@ -93,7 +93,7 @@ export function ResourceRequirementFields({
                                         },
                                     })
                                 }
-                                className="h-11 w-20 rounded-lg border border-line-strong bg-surface px-2 text-right focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                className="h-11 w-20 rounded-lg border border-line-strong bg-surface px-2 text-right focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             />
                         </label>
                     ))}

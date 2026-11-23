@@ -24,7 +24,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
-import { Button, Input, Label, Modal } from '@/components/ui';
+import {
+    Button,
+    DestructiveDialog,
+    Input,
+    Label,
+    Modal,
+} from '@/components/ui';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { cn } from '@/lib/utils';
 import { navigationUrl } from '@/lib/workspace-navigation';
@@ -313,6 +319,28 @@ export default function AccountSettings({
         challenge_id: '',
         code: '',
     });
+
+    const closeEmailModal = () => {
+        setEmailModalOpen(false);
+        setEmailStep('request');
+        setEmailChallengeId('');
+        setEmailCooldown(0);
+        emailRequestForm.reset();
+        emailRequestForm.clearErrors();
+        emailVerifyForm.reset();
+        emailVerifyForm.clearErrors();
+    };
+
+    const closeOtpModal = () => {
+        setOtpModalOpen(false);
+        setOtpStep('password');
+        setOtpChallengeId('');
+        setOtpCooldown(0);
+        otpPasswordForm.reset();
+        otpPasswordForm.clearErrors();
+        otpCodeForm.reset();
+        otpCodeForm.clearErrors();
+    };
 
     // Revoke Other Sessions Modal State
     const [revokeOthersModalOpen, setRevokeOthersModalOpen] = useState(false);
@@ -783,7 +811,7 @@ export default function AccountSettings({
                             <button
                                 type="button"
                                 onClick={() => setFeedbackMessage(null)}
-                                className="rounded p-1 text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-brand"
+                                className="rounded p-1 text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-focus-ring"
                                 aria-label="Dismiss feedback"
                             >
                                 <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -837,7 +865,7 @@ export default function AccountSettings({
                                         handleTabKeyDown(e, 'profile')
                                     }
                                     className={cn(
-                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-brand sm:text-sm lg:w-full',
+                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
                                         activeTab === 'profile'
                                             ? 'bg-surface-subtle font-semibold text-ink'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
@@ -869,7 +897,7 @@ export default function AccountSettings({
                                         handleTabKeyDown(e, 'security')
                                     }
                                     className={cn(
-                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-brand sm:text-sm lg:w-full',
+                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
                                         activeTab === 'security'
                                             ? 'bg-surface-subtle font-semibold text-ink'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
@@ -901,7 +929,7 @@ export default function AccountSettings({
                                         handleTabKeyDown(e, 'activity')
                                     }
                                     className={cn(
-                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-brand sm:text-sm lg:w-full',
+                                        'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
                                         activeTab === 'activity'
                                             ? 'bg-surface-subtle font-semibold text-ink'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
@@ -1123,7 +1151,7 @@ export default function AccountSettings({
                                                 <div>
                                                     <Button
                                                         type="submit"
-                                                        variant="primary"
+                                                        variant="secondary"
                                                         size="sm"
                                                         disabled={
                                                             phoneForm.processing ||
@@ -1235,14 +1263,16 @@ export default function AccountSettings({
                                                             type="button"
                                                             variant="secondary"
                                                             size="sm"
-                                                            disabled={
+                                                            aria-disabled={
                                                                 profile.role ===
                                                                 'system_administrator'
+                                                                    ? 'true'
+                                                                    : undefined
                                                             }
-                                                            title={
+                                                            aria-describedby={
                                                                 profile.role ===
                                                                 'system_administrator'
-                                                                    ? 'Email verification is mandatory for System Administrators by organizational policy.'
+                                                                    ? 'admin-2fa-locked-reason'
                                                                     : undefined
                                                             }
                                                             onClick={() => {
@@ -1275,20 +1305,21 @@ export default function AccountSettings({
                                                         </Button>
                                                         {profile.role ===
                                                             'system_administrator' && (
-                                                            <span className="text-xs text-ink-soft">
-                                                                Mandatory for
+                                                            <span
+                                                                id="admin-2fa-locked-reason"
+                                                                className="text-xs text-ink-soft"
+                                                            >
                                                                 System
                                                                 Administrators
-                                                                by
-                                                                organizational
-                                                                policy.
+                                                                cannot turn this
+                                                                off.
                                                             </span>
                                                         )}
                                                     </>
                                                 ) : (
                                                     <Button
                                                         type="button"
-                                                        variant="primary"
+                                                        variant="secondary"
                                                         size="sm"
                                                         disabled={
                                                             !security.has_verified_email
@@ -1316,197 +1347,206 @@ export default function AccountSettings({
                                         </div>
                                     </div>
 
-                                    {/* Trusted Devices Card */}
-                                    <div className="rounded-xl border border-line bg-surface">
-                                        <div className="flex flex-col gap-2 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                                            <div>
-                                                <h4 className="text-sm font-semibold text-ink">
-                                                    Trusted Devices
-                                                </h4>
-                                                <p className="mt-0.5 text-xs text-ink-soft">
-                                                    Browsers and mobile devices
-                                                    you trust bypass email
-                                                    verification codes for 30
-                                                    days. Revoking trust
-                                                    requires an email code on
-                                                    your next sign-in, but
-                                                    leaves active sessions open.
-                                                    To immediately terminate
-                                                    access, use Sign-in Activity
-                                                    or report a lost device.
-                                                </p>
-                                            </div>
-                                            {trusted_devices.length > 0 && (
-                                                <Button
-                                                    type="button"
-                                                    variant="secondary"
-                                                    size="sm"
-                                                    onClick={() =>
-                                                        setRevokeAllDevicesModalOpen(
-                                                            true,
-                                                        )
-                                                    }
-                                                    className="shrink-0 self-start sm:self-auto"
-                                                >
-                                                    Revoke all trusted devices
-                                                </Button>
-                                            )}
-                                        </div>
-
-                                        <div className="divide-y divide-line">
-                                            {trusted_devices.length === 0 ? (
-                                                <div className="p-6 text-center text-xs text-ink-soft">
-                                                    No trusted devices
-                                                    registered. You will be
-                                                    prompted for an email
-                                                    verification code each time
-                                                    you sign in from a new
-                                                    browser or device.
+                                    {/* Trusted Devices Card (hidden for System Administrators per policy) */}
+                                    {profile.role !==
+                                        'system_administrator' && (
+                                        <div className="rounded-xl border border-line bg-surface">
+                                            <div className="flex flex-col gap-2 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                                                <div>
+                                                    <h4 className="text-sm font-semibold text-ink">
+                                                        Trusted Devices
+                                                    </h4>
+                                                    <p className="mt-0.5 text-xs text-ink-soft">
+                                                        Browsers and mobile
+                                                        devices you trust bypass
+                                                        email verification codes
+                                                        for 30 days. Revoking
+                                                        trust requires an email
+                                                        code on your next
+                                                        sign-in, but leaves
+                                                        active sessions open. To
+                                                        immediately terminate
+                                                        access, use Sign-in
+                                                        Activity or report a
+                                                        lost device.
+                                                    </p>
                                                 </div>
-                                            ) : (
-                                                trusted_devices.map(
-                                                    (device) => {
-                                                        const isMobilePlatform =
-                                                            device.platform
-                                                                .toLowerCase()
-                                                                .includes(
-                                                                    'ios',
-                                                                ) ||
-                                                            device.platform
-                                                                .toLowerCase()
-                                                                .includes(
-                                                                    'android',
-                                                                );
+                                                {trusted_devices.length > 0 && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        onClick={() =>
+                                                            setRevokeAllDevicesModalOpen(
+                                                                true,
+                                                            )
+                                                        }
+                                                        className="shrink-0 self-start sm:self-auto"
+                                                    >
+                                                        Revoke all trusted
+                                                        devices
+                                                    </Button>
+                                                )}
+                                            </div>
 
-                                                        return (
-                                                            <div
-                                                                key={device.id}
-                                                                className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
-                                                            >
-                                                                <div className="flex items-start gap-3.5">
-                                                                    <div className="mt-0.5 text-ink-soft">
-                                                                        {isMobilePlatform ? (
-                                                                            <Smartphone
-                                                                                className="h-5 w-5"
-                                                                                aria-hidden="true"
-                                                                            />
-                                                                        ) : (
-                                                                            <Laptop
-                                                                                className="h-5 w-5"
-                                                                                aria-hidden="true"
-                                                                            />
-                                                                        )}
-                                                                    </div>
-                                                                    <div className="space-y-1">
-                                                                        <div className="flex flex-wrap items-center gap-2">
-                                                                            <span className="text-sm font-medium text-ink">
-                                                                                {
-                                                                                    device.device_label
-                                                                                }
-                                                                            </span>
-                                                                            {device.is_current && (
-                                                                                <span className="rounded bg-surface-subtle px-1.5 py-0.5 text-[11px] font-medium text-ink-soft">
-                                                                                    This
-                                                                                    device
+                                            <div className="divide-y divide-line">
+                                                {trusted_devices.length ===
+                                                0 ? (
+                                                    <div className="p-6 text-center text-xs text-ink-soft">
+                                                        No trusted devices
+                                                        registered. You will be
+                                                        prompted for an email
+                                                        verification code each
+                                                        time you sign in from a
+                                                        new browser or device.
+                                                    </div>
+                                                ) : (
+                                                    trusted_devices.map(
+                                                        (device) => {
+                                                            const isMobilePlatform =
+                                                                device.platform
+                                                                    .toLowerCase()
+                                                                    .includes(
+                                                                        'ios',
+                                                                    ) ||
+                                                                device.platform
+                                                                    .toLowerCase()
+                                                                    .includes(
+                                                                        'android',
+                                                                    );
+
+                                                            return (
+                                                                <div
+                                                                    key={
+                                                                        device.id
+                                                                    }
+                                                                    className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+                                                                >
+                                                                    <div className="flex items-start gap-3.5">
+                                                                        <div className="mt-0.5 text-ink-soft">
+                                                                            {isMobilePlatform ? (
+                                                                                <Smartphone
+                                                                                    className="h-5 w-5"
+                                                                                    aria-hidden="true"
+                                                                                />
+                                                                            ) : (
+                                                                                <Laptop
+                                                                                    className="h-5 w-5"
+                                                                                    aria-hidden="true"
+                                                                                />
+                                                                            )}
+                                                                        </div>
+                                                                        <div className="space-y-1">
+                                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                                <span className="text-sm font-medium text-ink">
+                                                                                    {
+                                                                                        device.device_label
+                                                                                    }
                                                                                 </span>
-                                                                            )}
-                                                                        </div>
-                                                                        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-                                                                            <span className="font-mono text-xs">
-                                                                                {
-                                                                                    device.ip_address
-                                                                                }
-                                                                            </span>
-                                                                            <span>
-                                                                                ·
-                                                                            </span>
-                                                                            <LocationBadge
-                                                                                location={
-                                                                                    device.location
-                                                                                }
-                                                                                ip={
-                                                                                    device.ip_address
-                                                                                }
-                                                                            />
-                                                                            <span>
-                                                                                ·
-                                                                            </span>
-                                                                            <span>
-                                                                                Trust
-                                                                                expires{' '}
-                                                                                {
-                                                                                    device.expires_human
-                                                                                }
-                                                                            </span>
-                                                                            {device.last_used_human && (
-                                                                                <>
-                                                                                    <span>
-                                                                                        ·
+                                                                                {device.is_current && (
+                                                                                    <span className="rounded bg-surface-subtle px-1.5 py-0.5 text-[11px] font-medium text-ink-soft">
+                                                                                        This
+                                                                                        device
                                                                                     </span>
-                                                                                    <span>
-                                                                                        Last
-                                                                                        active{' '}
-                                                                                        {
-                                                                                            device.last_used_human
-                                                                                        }
-                                                                                    </span>
-                                                                                </>
-                                                                            )}
+                                                                                )}
+                                                                            </div>
+                                                                            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+                                                                                <span className="font-mono text-xs">
+                                                                                    {
+                                                                                        device.ip_address
+                                                                                    }
+                                                                                </span>
+                                                                                <span>
+                                                                                    ·
+                                                                                </span>
+                                                                                <LocationBadge
+                                                                                    location={
+                                                                                        device.location
+                                                                                    }
+                                                                                    ip={
+                                                                                        device.ip_address
+                                                                                    }
+                                                                                />
+                                                                                <span>
+                                                                                    ·
+                                                                                </span>
+                                                                                <span>
+                                                                                    Trust
+                                                                                    expires{' '}
+                                                                                    {
+                                                                                        device.expires_human
+                                                                                    }
+                                                                                </span>
+                                                                                {device.last_used_human && (
+                                                                                    <>
+                                                                                        <span>
+                                                                                            ·
+                                                                                        </span>
+                                                                                        <span>
+                                                                                            Last
+                                                                                            active{' '}
+                                                                                            {
+                                                                                                device.last_used_human
+                                                                                            }
+                                                                                        </span>
+                                                                                    </>
+                                                                                )}
+                                                                            </div>
                                                                         </div>
                                                                     </div>
-                                                                </div>
 
-                                                                <div className="flex items-center gap-2 self-end sm:self-center">
-                                                                    <Button
-                                                                        type="button"
-                                                                        variant="secondary"
-                                                                        size="sm"
-                                                                        onClick={() =>
-                                                                            setDeviceToRevoke(
-                                                                                device,
-                                                                            )
-                                                                        }
-                                                                        disabled={
-                                                                            revokingDeviceId ===
-                                                                            device.id
-                                                                        }
-                                                                    >
-                                                                        {revokingDeviceId ===
-                                                                        device.id ? (
-                                                                            <>
-                                                                                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                                                                                Revoking…
-                                                                            </>
-                                                                        ) : (
-                                                                            'Revoke trust'
-                                                                        )}
-                                                                    </Button>
-                                                                    <Button
-                                                                        type="button"
-                                                                        variant="quiet"
-                                                                        size="sm"
-                                                                        className="text-danger hover:bg-danger-soft hover:text-danger-strong"
-                                                                        onClick={() =>
-                                                                            setDeviceToReportLost(
-                                                                                device,
-                                                                            )
-                                                                        }
-                                                                        disabled={
-                                                                            reportingLostDeviceId ===
-                                                                            device.id
-                                                                        }
-                                                                    >
-                                                                        Report
-                                                                        lost
-                                                                    </Button>
+                                                                    <div className="flex items-center gap-2 self-end sm:self-center">
+                                                                        <Button
+                                                                            type="button"
+                                                                            variant="secondary"
+                                                                            size="sm"
+                                                                            onClick={() =>
+                                                                                setDeviceToRevoke(
+                                                                                    device,
+                                                                                )
+                                                                            }
+                                                                            disabled={
+                                                                                revokingDeviceId ===
+                                                                                device.id
+                                                                            }
+                                                                        >
+                                                                            {revokingDeviceId ===
+                                                                            device.id ? (
+                                                                                <>
+                                                                                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                                                                    Revoking…
+                                                                                </>
+                                                                            ) : (
+                                                                                'Revoke trust'
+                                                                            )}
+                                                                        </Button>
+                                                                        <Button
+                                                                            type="button"
+                                                                            variant="quiet"
+                                                                            size="sm"
+                                                                            className="text-danger hover:bg-danger-soft hover:text-danger-strong"
+                                                                            onClick={() =>
+                                                                                setDeviceToReportLost(
+                                                                                    device,
+                                                                                )
+                                                                            }
+                                                                            disabled={
+                                                                                reportingLostDeviceId ===
+                                                                                device.id
+                                                                            }
+                                                                        >
+                                                                            Report
+                                                                            lost
+                                                                        </Button>
+                                                                    </div>
                                                                 </div>
-                                                            </div>
-                                                        );
-                                                    },
-                                                )
-                                            )}
+                                                            );
+                                                        },
+                                                    )
+                                                )}
+                                            </div>
                                         </div>
-                                    </div>
+                                    )}
 
                                     {/* Change Password Card */}
                                     <div className="rounded-xl border border-line bg-surface">
@@ -1574,7 +1614,7 @@ export default function AccountSettings({
                                                                 (p) => !p,
                                                             )
                                                         }
-                                                        className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-brand disabled:pointer-events-none disabled:opacity-50"
+                                                        className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50"
                                                         aria-label={
                                                             showCurrentPassword
                                                                 ? 'Hide current password'
@@ -1654,7 +1694,7 @@ export default function AccountSettings({
                                                                 (p) => !p,
                                                             )
                                                         }
-                                                        className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-brand disabled:pointer-events-none disabled:opacity-50"
+                                                        className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50"
                                                         aria-label={
                                                             showNewPassword
                                                                 ? 'Hide new password'
@@ -1734,7 +1774,7 @@ export default function AccountSettings({
                                                                 (p) => !p,
                                                             )
                                                         }
-                                                        className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-brand disabled:pointer-events-none disabled:opacity-50"
+                                                        className="absolute top-1/2 right-3 -translate-y-1/2 text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50"
                                                         aria-label={
                                                             showConfirmPassword
                                                                 ? 'Hide password confirmation'
@@ -1771,7 +1811,7 @@ export default function AccountSettings({
                                             <div className="flex items-center gap-3 pt-1">
                                                 <Button
                                                     type="submit"
-                                                    variant="primary"
+                                                    variant="secondary"
                                                     size="sm"
                                                     disabled={
                                                         passwordForm.processing
@@ -2193,10 +2233,7 @@ export default function AccountSettings({
                 {/* MODAL: Email Change */}
                 <Modal
                     open={emailModalOpen}
-                    onClose={() => {
-                        setEmailModalOpen(false);
-                        setEmailStep('request');
-                    }}
+                    onClose={closeEmailModal}
                     title="Change Email Address"
                     description={
                         emailStep === 'request'
@@ -2275,7 +2312,7 @@ export default function AccountSettings({
                                 <Button
                                     type="button"
                                     variant="secondary"
-                                    onClick={() => setEmailModalOpen(false)}
+                                    onClick={closeEmailModal}
                                 >
                                     Cancel
                                 </Button>
@@ -2348,7 +2385,7 @@ export default function AccountSettings({
                                         type="button"
                                         onClick={handleResendEmailOtp}
                                         disabled={emailCooldown > 0}
-                                        className="text-xs font-semibold text-brand-strong hover:underline disabled:cursor-not-allowed disabled:text-ink-soft/50"
+                                        className="rounded-sm text-xs font-semibold text-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:text-ink-soft/50"
                                     >
                                         {emailCooldown > 0
                                             ? `Resend in ${emailCooldown}s`
@@ -2360,7 +2397,7 @@ export default function AccountSettings({
                                     <Button
                                         type="button"
                                         variant="secondary"
-                                        onClick={() => setEmailModalOpen(false)}
+                                        onClick={closeEmailModal}
                                     >
                                         Cancel
                                     </Button>
@@ -2391,10 +2428,7 @@ export default function AccountSettings({
                 {/* MODAL: OTP Enable / Disable */}
                 <Modal
                     open={otpModalOpen}
-                    onClose={() => {
-                        setOtpModalOpen(false);
-                        setOtpStep('password');
-                    }}
+                    onClose={closeOtpModal}
                     title={
                         otpAction === 'enable'
                             ? 'Enable Two-Factor Authentication (2FA)'
@@ -2450,7 +2484,7 @@ export default function AccountSettings({
                                 <Button
                                     type="button"
                                     variant="secondary"
-                                    onClick={() => setOtpModalOpen(false)}
+                                    onClick={closeOtpModal}
                                 >
                                     Cancel
                                 </Button>
@@ -2515,7 +2549,7 @@ export default function AccountSettings({
                                     type="button"
                                     onClick={handleResendOtp}
                                     disabled={otpCooldown > 0}
-                                    className="text-xs font-semibold text-brand-strong hover:underline disabled:cursor-not-allowed disabled:text-ink-soft/50"
+                                    className="rounded-sm text-xs font-semibold text-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:text-ink-soft/50"
                                 >
                                     {otpCooldown > 0
                                         ? `Resend in ${otpCooldown}s`
@@ -2526,13 +2560,17 @@ export default function AccountSettings({
                                     <Button
                                         type="button"
                                         variant="secondary"
-                                        onClick={() => setOtpModalOpen(false)}
+                                        onClick={closeOtpModal}
                                     >
                                         Cancel
                                     </Button>
                                     <Button
                                         type="submit"
-                                        variant="primary"
+                                        variant={
+                                            otpAction === 'disable'
+                                                ? 'danger'
+                                                : 'primary'
+                                        }
                                         disabled={
                                             otpCodeForm.processing ||
                                             otpCodeForm.data.code.length !== 6
@@ -2556,13 +2594,23 @@ export default function AccountSettings({
                 </Modal>
 
                 {/* MODAL: Revoke All Other Sessions */}
-                <Modal
+                <DestructiveDialog
                     open={revokeOthersModalOpen}
                     onClose={() => setRevokeOthersModalOpen(false)}
                     title="Sign Out Other Sessions"
-                    description="Sign out of all other browsers and devices. Enter your current password to confirm."
+                    consequence="Sign out of all other browsers and devices. Enter your current password to confirm."
+                    confirmLabel={
+                        revokeOthersForm.processing
+                            ? 'Signing out…'
+                            : 'Sign out other sessions'
+                    }
+                    safeLabel="Cancel"
+                    formId="revoke-other-sessions-form"
+                    busy={revokeOthersForm.processing}
+                    size="md"
                 >
                     <form
+                        id="revoke-other-sessions-form"
                         onSubmit={handleRevokeOtherSessions}
                         className="space-y-4"
                     >
@@ -2574,7 +2622,6 @@ export default function AccountSettings({
                                 id="revoke_others_password"
                                 type="password"
                                 autoComplete="current-password"
-                                autoFocus
                                 value={revokeOthersForm.data.current_password}
                                 onChange={(e) =>
                                     revokeOthersForm.setData(
@@ -2593,115 +2640,79 @@ export default function AccountSettings({
                                 </p>
                             )}
                         </div>
-
-                        <div className="flex justify-end gap-2 pt-2">
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={() => setRevokeOthersModalOpen(false)}
-                            >
-                                Cancel
-                            </Button>
-                            <Button
-                                type="submit"
-                                variant="danger"
-                                disabled={revokeOthersForm.processing}
-                            >
-                                {revokeOthersForm.processing ? (
-                                    <>
-                                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                                        Signing out…
-                                    </>
-                                ) : (
-                                    'Sign out other sessions'
-                                )}
-                            </Button>
-                        </div>
                     </form>
-                </Modal>
+                </DestructiveDialog>
 
                 {/* MODAL: Revoke Single Session Confirmation */}
-                <Modal
+                <DestructiveDialog
                     open={sessionToRevoke !== null}
                     onClose={() => setSessionToRevoke(null)}
                     title="Revoke Session"
-                    description="Sign out this session and disconnect the device."
+                    consequence="Sign out this session and disconnect the device."
+                    confirmLabel={
+                        sessionToRevoke !== null &&
+                        revokingSessionId === sessionToRevoke.id
+                            ? 'Revoking…'
+                            : 'Revoke session'
+                    }
+                    safeLabel="Cancel"
+                    onConfirm={confirmRevokeSession}
+                    busy={
+                        sessionToRevoke !== null &&
+                        revokingSessionId === sessionToRevoke.id
+                    }
+                    size="md"
                 >
                     {sessionToRevoke && (
-                        <div className="space-y-4">
-                            <div className="space-y-2.5 rounded-xl border border-line bg-surface-subtle p-4 text-xs">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-ink-soft">
-                                        Device:
-                                    </span>
-                                    <span className="font-semibold text-ink">
-                                        {sessionToRevoke.device_label}
-                                    </span>
-                                </div>
-                                <div className="flex items-center justify-between">
-                                    <span className="text-ink-soft">
-                                        IP Address:
-                                    </span>
-                                    <span className="font-mono text-ink">
-                                        {sessionToRevoke.ip_address}
-                                    </span>
-                                </div>
-                                <div className="flex items-center justify-between">
-                                    <span className="text-ink-soft">
-                                        Approximate Location:
-                                    </span>
-                                    <LocationBadge
-                                        location={sessionToRevoke.location}
-                                        ip={sessionToRevoke.ip_address}
-                                    />
-                                </div>
-                                <div className="flex items-center justify-between">
-                                    <span className="text-ink-soft">
-                                        Last Active:
-                                    </span>
-                                    <span className="text-ink">
-                                        {sessionToRevoke.last_active_human}
-                                    </span>
-                                </div>
+                        <div className="space-y-2.5 rounded-xl border border-line bg-surface-subtle p-4 text-xs">
+                            <div className="flex items-center justify-between">
+                                <span className="text-ink-soft">Device:</span>
+                                <span className="font-semibold text-ink">
+                                    {sessionToRevoke.device_label}
+                                </span>
                             </div>
-
-                            <div className="flex justify-end gap-2 pt-2">
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    onClick={() => setSessionToRevoke(null)}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="danger"
-                                    disabled={
-                                        revokingSessionId === sessionToRevoke.id
-                                    }
-                                    onClick={confirmRevokeSession}
-                                >
-                                    {revokingSessionId ===
-                                    sessionToRevoke.id ? (
-                                        <>
-                                            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                                            Revoking…
-                                        </>
-                                    ) : (
-                                        'Revoke session'
-                                    )}
-                                </Button>
+                            <div className="flex items-center justify-between">
+                                <span className="text-ink-soft">
+                                    IP Address:
+                                </span>
+                                <span className="font-mono text-ink">
+                                    {sessionToRevoke.ip_address}
+                                </span>
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <span className="text-ink-soft">
+                                    Approximate Location:
+                                </span>
+                                <LocationBadge
+                                    location={sessionToRevoke.location}
+                                    ip={sessionToRevoke.ip_address}
+                                />
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <span className="text-ink-soft">
+                                    Last Active:
+                                </span>
+                                <span className="text-ink">
+                                    {sessionToRevoke.last_active_human}
+                                </span>
                             </div>
                         </div>
                     )}
-                </Modal>
+                </DestructiveDialog>
 
                 {/* MODAL: Revoke Single Device */}
-                <Modal
+                <DestructiveDialog
                     open={deviceToRevoke !== null}
                     onClose={() => setDeviceToRevoke(null)}
                     title="Revoke Device Trust"
-                    description="Revoke trust for this browser or device. An email verification code will be required on its next sign-in."
+                    consequence="Revoke trust for this browser or device. An email verification code will be required on its next sign-in."
+                    confirmLabel={
+                        revokingDeviceId !== null ? 'Revoking…' : 'Revoke trust'
+                    }
+                    safeLabel="Cancel"
+                    onConfirm={confirmRevokeDevice}
+                    busy={revokingDeviceId !== null}
+                    size="md"
                 >
                     {deviceToRevoke && (
                         <div className="space-y-4">
@@ -2737,42 +2748,28 @@ export default function AccountSettings({
                                 you believe this device is compromised, use
                                 &quot;Report lost&quot; instead.
                             </p>
-                            <div className="flex justify-end gap-2 pt-2">
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    onClick={() => setDeviceToRevoke(null)}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="primary"
-                                    onClick={confirmRevokeDevice}
-                                    disabled={revokingDeviceId !== null}
-                                >
-                                    {revokingDeviceId !== null ? (
-                                        <>
-                                            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                                            Revoking…
-                                        </>
-                                    ) : (
-                                        'Revoke trust'
-                                    )}
-                                </Button>
-                            </div>
                         </div>
                     )}
-                </Modal>
+                </DestructiveDialog>
 
                 {/* MODAL: Revoke All Trusted Devices */}
-                <Modal
+                <DestructiveDialog
                     open={revokeAllDevicesModalOpen}
                     onClose={() => setRevokeAllDevicesModalOpen(false)}
                     title="Revoke All Trusted Devices"
-                    description="Remove trusted device status from all browsers and mobile devices. All future sign-ins will require an email verification code."
+                    consequence="Remove trusted device status from all browsers and mobile devices. All future sign-ins will require an email verification code."
+                    confirmLabel={
+                        isRevokingAllDevices
+                            ? 'Revoking all…'
+                            : 'Revoke all devices'
+                    }
+                    safeLabel="Cancel"
+                    formId="revoke-all-devices-form"
+                    busy={isRevokingAllDevices}
+                    size="md"
                 >
                     <form
+                        id="revoke-all-devices-form"
                         onSubmit={handleRevokeAllDevices}
                         className="space-y-4"
                     >
@@ -2784,40 +2781,24 @@ export default function AccountSettings({
                             until their normal expiration or until revoked from
                             Sign-in Activity.
                         </p>
-                        <div className="flex justify-end gap-2 pt-2">
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={() =>
-                                    setRevokeAllDevicesModalOpen(false)
-                                }
-                            >
-                                Cancel
-                            </Button>
-                            <Button
-                                type="submit"
-                                variant="danger"
-                                disabled={isRevokingAllDevices}
-                            >
-                                {isRevokingAllDevices ? (
-                                    <>
-                                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                                        Revoking all…
-                                    </>
-                                ) : (
-                                    'Revoke all devices'
-                                )}
-                            </Button>
-                        </div>
                     </form>
-                </Modal>
+                </DestructiveDialog>
 
                 {/* MODAL: Report Device Lost or Stolen */}
-                <Modal
+                <DestructiveDialog
                     open={deviceToReportLost !== null}
                     onClose={() => setDeviceToReportLost(null)}
                     title="Report Device Lost or Stolen"
-                    description="Immediately revoke trust and terminate all active sessions and mobile tokens for this device."
+                    consequence="Immediately revoke trust and terminate all active sessions and mobile tokens for this device."
+                    confirmLabel={
+                        reportingLostDeviceId !== null
+                            ? 'Revoking access…'
+                            : 'Confirm Report Lost'
+                    }
+                    safeLabel="Cancel"
+                    onConfirm={confirmReportLost}
+                    busy={reportingLostDeviceId !== null}
+                    size="md"
                 >
                     {deviceToReportLost && (
                         <div className="space-y-4">
@@ -2852,33 +2833,9 @@ export default function AccountSettings({
                                     </span>
                                 </div>
                             </div>
-                            <div className="flex justify-end gap-2 pt-2">
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    onClick={() => setDeviceToReportLost(null)}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="danger"
-                                    onClick={confirmReportLost}
-                                    disabled={reportingLostDeviceId !== null}
-                                >
-                                    {reportingLostDeviceId !== null ? (
-                                        <>
-                                            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                                            Revoking access…
-                                        </>
-                                    ) : (
-                                        'Confirm Report Lost'
-                                    )}
-                                </Button>
-                            </div>
                         </div>
                     )}
-                </Modal>
+                </DestructiveDialog>
             </LiveWorkspaceShell>
         </>
     );

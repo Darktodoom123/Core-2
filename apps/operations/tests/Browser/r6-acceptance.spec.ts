@@ -33,7 +33,7 @@ async function requestFreshDispatchRecommendation(
         .first();
     await expect(recommendation).toBeVisible();
     await expect(
-        recommendation.getByRole('button', { name: 'Accept & Apply Plan' }),
+        recommendation.getByRole('button', { name: 'Reject Proposal' }),
     ).toBeVisible();
 
     return recommendation;
@@ -328,65 +328,21 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             `gpt-recommendation-card-${fixtures.recommendations.pending_stale}`,
         );
         await expect(stalePendingCard).toBeVisible();
-
-        const staleAcceptResponse = page.waitForResponse(
-            (response) =>
-                new URL(response.url()).pathname ===
-                    `/operations/gpt-recommendations/${fixtures.recommendations.pending_stale}/accept` &&
-                response.request().method() === 'POST',
-        );
-        await stalePendingCard
-            .getByRole('button', {
+        await expect(
+            stalePendingCard.getByRole('button', {
                 name: 'Accept & Apply Plan',
-            })
-            .click();
-        await expect(page.getByRole('dialog')).toBeVisible();
-        await expect(
-            page.getByRole('dialog').getByRole('button', { name: 'Cancel' }),
-        ).toBeFocused();
-        await page
-            .getByRole('dialog')
-            .getByRole('button', { name: /^Confirm & Apply / })
-            .click();
-        await (await staleAcceptResponse).finished();
-        const staleDialog = page.getByRole('dialog');
-        await expect(staleDialog).toBeVisible();
-        await expect(staleDialog.getByRole('alert')).toContainText(
-            'The underlying dispatch context has changed since this recommendation was generated. Please generate a fresh recommendation.',
-        );
-        await staleDialog.getByRole('button', { name: 'Cancel' }).click();
-
-        const freshAcceptCard = await requestFreshDispatchRecommendation(
-            page,
-            fixtures.gpt_job_id,
-        );
-        const freshAcceptId = recommendationIdFromCard(
-            await freshAcceptCard.getAttribute('data-testid'),
-        );
-        const acceptResponse = page.waitForResponse(
-            (response) =>
-                new URL(response.url()).pathname ===
-                    `/operations/gpt-recommendations/${freshAcceptId}/accept` &&
-                response.request().method() === 'POST',
-        );
-        await freshAcceptCard
-            .getByRole('button', { name: 'Accept & Apply Plan' })
-            .click();
-        const acceptDialog = page.getByRole('dialog');
-        await expect(acceptDialog).toBeVisible();
-        await expect(
-            acceptDialog.getByRole('button', { name: 'Cancel' }),
-        ).toBeFocused();
-        await acceptDialog
-            .getByRole('button', { name: /^Confirm & Apply / })
-            .click();
-        await (await acceptResponse).finished();
-        await expect(acceptDialog).toBeHidden();
+            }),
+        ).toHaveCount(0);
 
         const freshRejectCard = await requestFreshDispatchRecommendation(
             page,
             fixtures.gpt_job_id,
         );
+        await expect(
+            freshRejectCard.getByRole('button', {
+                name: 'Accept & Apply Plan',
+            }),
+        ).toHaveCount(0);
         const freshRejectId = recommendationIdFromCard(
             await freshRejectCard.getAttribute('data-testid'),
         );
@@ -400,17 +356,18 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await freshRejectCard
             .getByRole('button', { name: 'Reject Proposal' })
             .click();
-        await expect(page.getByRole('dialog')).toBeVisible();
+        const rejectDialog = page.getByRole('dialog', {
+            name: 'Reject proposal',
+        });
+        await expect(rejectDialog).toBeVisible();
         await expect(
-            page.getByRole('dialog').getByRole('textbox'),
+            rejectDialog.getByRole('button', { name: 'Keep proposal' }),
         ).toBeFocused();
-        await page
-            .getByRole('dialog')
+        await rejectDialog
             .getByRole('textbox')
             .fill('Fixture rejection for browser evidence');
-        await page
-            .getByRole('dialog')
-            .getByRole('button', { name: 'Confirm Rejection' })
+        await rejectDialog
+            .getByRole('button', { name: 'Reject proposal' })
             .click();
         await (await rejectResponse).finished();
 
@@ -466,7 +423,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await expect(page.getByText(/Version \d+/)).toBeVisible();
 
         await expect(
-            page.getByRole('heading', { name: 'GPT dispatch advisory' }),
+            page.getByRole('heading', { name: 'AI suggestion' }),
         ).toBeVisible();
         await expect(
             page.getByRole('heading', { name: 'Suggested resources' }),
@@ -702,15 +659,10 @@ test.describe('R6 deterministic authenticated acceptance', () => {
                 }),
         ).toBeHidden();
 
-        await expect(page.locator('#administrative-actions')).toBeVisible();
-        await expect(
-            page.locator('#administrative-actions'),
-        ).not.toHaveAttribute('open');
-
-        await page.locator('#administrative-actions > summary').click();
-        await expect(
-            page.getByRole('button', { name: 'Cancel dispatch' }),
-        ).toBeVisible();
+        const cancelTrigger = page.getByRole('button', {
+            name: 'Cancel dispatch…',
+        });
+        await expect(cancelTrigger).toBeVisible();
         await page.evaluate(() =>
             window.scrollTo(0, document.body.scrollHeight),
         );
@@ -721,7 +673,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             const cancelButton = Array.from(
                 document.querySelectorAll('button'),
             ).find(
-                (button) => button.textContent?.trim() === 'Cancel dispatch',
+                (button) => button.textContent?.trim() === 'Cancel dispatch…',
             );
 
             if (!actionBar || !cancelButton) {
@@ -737,6 +689,22 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         expect(mobileBottomSafety?.cancelButtonBottom).toBeLessThanOrEqual(
             mobileBottomSafety?.actionBarTop ?? 0,
         );
+
+        await cancelTrigger.click();
+        const cancelDialog = page.getByRole('dialog');
+        await expect(cancelDialog).toBeVisible();
+        await expect(cancelDialog.getByText('THIS WILL')).toBeVisible();
+        await expect(
+            cancelDialog.getByRole('button', { name: 'Keep dispatch' }),
+        ).toBeFocused();
+        await cancelDialog
+            .getByRole('button', { name: 'Cancel dispatch' })
+            .click();
+        await expect(cancelDialog.getByRole('alert')).toBeVisible();
+        await cancelDialog
+            .getByRole('button', { name: 'Keep dispatch' })
+            .click();
+        await expect(cancelDialog).toBeHidden();
 
         const results = await new AxeBuilder({ page }).analyze();
         expect(results.violations).toEqual([]);

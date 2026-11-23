@@ -117,7 +117,7 @@ export function ReportsSurface({
                                     query.changeSearch(event.target.value);
                                 }}
                                 placeholder="Job, title, crew or record text"
-                                className="h-11 w-full rounded-md border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/30 focus-visible:outline-hidden lg:h-9"
+                                className="h-11 w-full rounded-md border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
                             />
                         </label>
                         {query.pending && (
@@ -131,7 +131,7 @@ export function ReportsSurface({
                         {capabilities.export_reports && (
                             <Button
                                 size="sm"
-                                variant="secondary"
+                                variant={selected ? 'secondary' : 'primary'}
                                 className="text-xs font-medium sm:ml-auto"
                                 onClick={() => setShowExport(true)}
                             >

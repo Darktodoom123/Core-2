@@ -213,7 +213,7 @@ export function DispatchResources({
                         ) && (
                             <Link
                                 href={`/operations/dispatch-jobs/${selectedJob.id}?${new URLSearchParams({ return_to: returnTo })}#assignment-summary`}
-                                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-brand-contrast shadow-xs transition-colors hover:bg-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-brand-edge bg-brand px-3 py-1.5 text-xs font-semibold text-brand-contrast shadow-xs transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                             >
                                 <Users
                                     className="h-3.5 w-3.5"
@@ -247,7 +247,7 @@ export function DispatchResources({
                                     onSelectJob(id);
                                 }
                             }}
-                            className="min-h-9 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                            className="focus-visible:border-border-focus min-h-9 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         >
                             <option value="" disabled>
                                 Choose a draft dispatch…
@@ -279,9 +279,9 @@ export function DispatchResources({
                                 aria-pressed={kind === value}
                                 onClick={() => setKind(value)}
                                 className={cn(
-                                    'inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-sm focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden',
+                                    'inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                     kind === value
-                                        ? 'bg-brand-soft font-semibold text-ink'
+                                        ? 'border border-border-control bg-surface-subtle font-semibold text-ink'
                                         : 'text-ink-soft hover:bg-surface-subtle',
                                 )}
                             >
@@ -302,7 +302,7 @@ export function DispatchResources({
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
                         placeholder="Search name, role, or asset"
-                        className="min-h-11 w-full rounded-lg border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                        className="focus-visible:border-border-focus min-h-11 w-full rounded-lg border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     />
                 </label>
                 <p className="text-xs text-ink-soft" role="status">
@@ -326,7 +326,7 @@ export function DispatchResources({
                 role="region"
                 aria-label="Resource results"
                 className={cn(
-                    'mt-3 rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden',
+                    'mt-3 rounded-lg border border-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                     !fullPage && 'max-h-96 overflow-y-auto',
                 )}
             >

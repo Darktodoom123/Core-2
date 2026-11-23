@@ -107,16 +107,25 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
             page.getByRole('heading', { name: 'Emergency Response Queue' }),
         ).toBeVisible();
 
-        // Open false alarm details section
-        const detailsSummary = page.getByText(/Record false alarm/i);
+        // Open More -> Cancel as false alarm dialog
+        const moreActionsBtn = page.getByRole('button', {
+            name: 'More emergency actions',
+        });
 
-        if (await detailsSummary.isVisible()) {
-            await detailsSummary.click();
+        if (await moreActionsBtn.isVisible()) {
+            await moreActionsBtn.click();
             await page
+                .getByRole('menuitem', { name: 'Cancel as false alarm…' })
+                .click();
+            const dialog = page.getByRole('dialog', {
+                name: 'Cancel as false alarm?',
+            });
+            await expect(dialog).toBeVisible();
+            await dialog
                 .getByLabel(/Reason/i)
                 .fill('Accidental trigger during device pocket check.');
-            await page
-                .getByRole('button', { name: 'Record false alarm' })
+            await dialog
+                .getByRole('button', { name: 'Cancel as false alarm' })
                 .click();
             await expect(page.getByText(/False alarm recorded/i)).toBeVisible();
         }
@@ -175,7 +184,7 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
             page.getByRole('menuitem', { name: 'My Account', exact: true }),
         ).toBeVisible();
         await expect(
-            page.getByRole('radiogroup', { name: 'Theme selection' }),
+            page.getByRole('group', { name: 'Theme selection' }),
         ).toBeVisible();
         await expect(
             page.getByRole('menuitem', { name: /Sign out/i }),

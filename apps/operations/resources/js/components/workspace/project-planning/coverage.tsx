@@ -1,5 +1,5 @@
 import { Search, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 import { Button, Input, Textarea } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type {
@@ -32,6 +32,38 @@ type CandidatePage = {
     last_page: number;
     total: number;
 };
+interface CoverageFetchState {
+    response: { key: string; page: CandidatePage } | null;
+    error: string;
+    loading: boolean;
+}
+
+type CoverageFetchAction =
+    | { type: 'FETCH_START' }
+    | { type: 'FETCH_SUCCESS'; key: string; page: CandidatePage }
+    | { type: 'FETCH_ERROR'; message: string }
+    | { type: 'FETCH_CANCELLED' };
+
+function coverageFetchReducer(
+    state: CoverageFetchState,
+    action: CoverageFetchAction,
+): CoverageFetchState {
+    switch (action.type) {
+        case 'FETCH_START':
+            return { ...state, loading: true, error: '' };
+        case 'FETCH_SUCCESS':
+            return {
+                response: { key: action.key, page: action.page },
+                error: '',
+                loading: false,
+            };
+        case 'FETCH_ERROR':
+            return { ...state, error: action.message, loading: false };
+        case 'FETCH_CANCELLED':
+            return state.loading ? { ...state, loading: false } : state;
+    }
+}
+
 export function CoverageForm({
     plan,
     phase,
@@ -57,24 +89,36 @@ export function CoverageForm({
     );
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(1);
-    const [response, setResponse] = useState<{
-        key: string;
-        page: CandidatePage;
-    } | null>(null);
-    const [error, setError] = useState('');
-    const [loading, setLoading] = useState(true);
+    const [fetchState, dispatchFetch] = useReducer(coverageFetchReducer, {
+        response: null,
+        error: '',
+        loading: true,
+    });
+    const { response, error, loading } = fetchState;
     const [retry, setRetry] = useState(0);
     const requestKey = `${plan.id}:${shift.id}:${role}:${search}:${page}:${retry}`;
     const result = response?.key === requestKey ? response.page : null;
     const [review, setReview] = useState(false);
     const [reason, setReason] = useState('');
     const command = usePlanningMutation();
-    const [expected] = useState({ plan: plan.version, shift: shift.version });
+    const [lockedVersions, setLockedVersions] = useState<{
+        plan: number;
+        shift: number;
+    } | null>(null);
+    const lockVersionsForEdit = () => {
+        if (lockedVersions === null) {
+            setLockedVersions({ plan: plan.version, shift: shift.version });
+        }
+    };
+    const expected = lockedVersions ?? {
+        plan: plan.version,
+        shift: shift.version,
+    };
+
     useEffect(() => {
         const controller = new AbortController();
         const timer = setTimeout(async () => {
-            setLoading(true);
-            setError('');
+            dispatchFetch({ type: 'FETCH_START' });
 
             try {
                 const query = new URLSearchParams({
@@ -88,19 +132,25 @@ export function CoverageForm({
                 );
 
                 if (!controller.signal.aborted) {
-                    setResponse({ key: requestKey, page: candidates });
+                    dispatchFetch({
+                        type: 'FETCH_SUCCESS',
+                        key: requestKey,
+                        page: candidates,
+                    });
                 }
             } catch (caught) {
                 if (!controller.signal.aborted) {
-                    setError(
-                        caught instanceof Error
-                            ? caught.message
-                            : 'Unable to check availability.',
-                    );
+                    dispatchFetch({
+                        type: 'FETCH_ERROR',
+                        message:
+                            caught instanceof Error
+                                ? caught.message
+                                : 'Unable to check availability.',
+                    });
                 }
             } finally {
-                if (!controller.signal.aborted) {
-                    setLoading(false);
+                if (controller.signal.aborted) {
+                    dispatchFetch({ type: 'FETCH_CANCELLED' });
                 }
             }
         }, 250);
@@ -108,6 +158,7 @@ export function CoverageForm({
         return () => {
             controller.abort();
             clearTimeout(timer);
+            dispatchFetch({ type: 'FETCH_CANCELLED' });
         };
     }, [plan.id, shift.id, role, search, page, requestKey]);
     const counts = Object.fromEntries(
@@ -146,7 +197,7 @@ export function CoverageForm({
                         key={r}
                         aria-pressed={role === r}
                         className={cn(
-                            'rounded-lg border p-3 text-left focus-visible:outline-2 focus-visible:outline-brand',
+                            'rounded-lg border p-3 text-left focus-visible:outline-2 focus-visible:outline-focus-ring',
                             role === r
                                 ? 'border-brand-strong bg-brand-soft'
                                 : 'border-line',
@@ -266,6 +317,7 @@ export function CoverageForm({
                                                     phase.coverage[role]
                                             }
                                             onClick={() => {
+                                                lockVersionsForEdit();
                                                 setRoster([
                                                     ...roster,
                                                     {

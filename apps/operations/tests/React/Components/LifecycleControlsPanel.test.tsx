@@ -1,0 +1,375 @@
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
+import React, { useState } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { LifecycleControlsPanel } from '@/components/dispatch-detail/lifecycle-controls-panel';
+import type { DispatchDetailPageProps } from '@/types/workspace';
+
+const inertiaMocks = vi.hoisted(() => ({
+    post: vi.fn(),
+    routerPost: vi.fn(),
+    reload: vi.fn(),
+}));
+
+vi.mock('@inertiajs/react', () => ({
+    router: {
+        post: inertiaMocks.routerPost,
+        reload: inertiaMocks.reload,
+    },
+    useForm: (initialValues: Record<string, unknown>) => {
+        const [data, setDataState] = useState(initialValues);
+        const [errors, setErrors] = useState<Record<string, string>>({});
+
+        return {
+            data,
+            errors,
+            processing: false,
+            setData: (keyOrFn: unknown, val?: unknown) => {
+                if (typeof keyOrFn === 'function') {
+                    setDataState((prev) =>
+                        (
+                            keyOrFn as (
+                                p: Record<string, unknown>,
+                            ) => Record<string, unknown>
+                        )(prev),
+                    );
+                } else if (typeof keyOrFn === 'string') {
+                    setDataState((prev) => ({ ...prev, [keyOrFn]: val }));
+                } else {
+                    setDataState(keyOrFn as Record<string, unknown>);
+                }
+            },
+            clearErrors: (...keys: string[]) => {
+                if (keys.length === 0) {
+                    setErrors({});
+                } else {
+                    setErrors((prev) => {
+                        const next = { ...prev };
+
+                        for (const k of keys) {
+                            delete next[k];
+                        }
+
+                        return next;
+                    });
+                }
+            },
+            reset: () => {
+                setDataState(initialValues);
+                setErrors({});
+            },
+            post: inertiaMocks.post,
+        };
+    },
+}));
+
+function makeJob(
+    overrides: Partial<DispatchDetailPageProps['job']> = {},
+): DispatchDetailPageProps['job'] {
+    return {
+        id: 42,
+        reference: 'DSP-0042',
+        client: 'Northwind Logistics',
+        title: 'Tower crane erection',
+        site: 'Pier 14',
+        site_notes: null,
+        source: null,
+        priority: { value: 'routine', label: 'Routine' },
+        status: { value: 'scheduled', label: 'Scheduled' },
+        scheduled_start: '2026-11-20T08:00:00Z',
+        scheduled_end: '2026-11-20T16:00:00Z',
+        requirements: [],
+        version: 3,
+        updated_at: '2026-11-19T12:00:00Z',
+        personnel_assignments: [],
+        asset_assignments: [],
+        ...overrides,
+    };
+}
+
+function makeCapabilities(
+    overrides: Partial<DispatchDetailPageProps['capabilities']> = {},
+): DispatchDetailPageProps['capabilities'] {
+    return {
+        assign_resources: true,
+        reassign_resources: true,
+        view_assignment_candidates: true,
+        activate: true,
+        update_requirements: true,
+        cancel: true,
+        reopen: false,
+        archive: false,
+        restore: false,
+        request_gpt_assistance: false,
+        ...overrides,
+    };
+}
+
+describe('LifecycleControlsPanel (F07 Cancel dispatch modal)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('renders explicit Cancel dispatch trigger without buried details and opens F07 modal with safe Keep dispatch focus', async () => {
+        render(
+            <LifecycleControlsPanel
+                job={makeJob()}
+                capabilities={makeCapabilities()}
+            />,
+        );
+
+        const trigger = screen.getByRole('button', {
+            name: 'Cancel dispatch…',
+        });
+        expect(trigger).toBeVisible();
+        expect(
+            document.querySelector('#administrative-actions'),
+        ).not.toBeInTheDocument();
+
+        fireEvent.click(trigger);
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Cancel DSP-0042?',
+        });
+        expect(dialog).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(/Tower crane erection · Scheduled/),
+        ).toBeInTheDocument();
+        expect(within(dialog).getByText('THIS WILL')).toBeInTheDocument();
+        expect(
+            within(dialog).getByText('Set the status to Cancelled'),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(
+                'End every crew and unit assignment on it',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(
+                'Record you and your reason in the audit trail',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(
+                'A cancelled job can be reopened as a Draft by a manager.',
+            ),
+        ).toBeInTheDocument();
+
+        const keepButton = within(dialog).getByRole('button', {
+            name: 'Keep dispatch',
+        });
+        expect(keepButton).toHaveAttribute('data-autofocus', '');
+        expect(document.activeElement).toBe(keepButton);
+
+        fireEvent.click(keepButton);
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('dialog', { name: 'Cancel DSP-0042?' }),
+            ).not.toBeInTheDocument(),
+        );
+        expect(inertiaMocks.post).not.toHaveBeenCalled();
+    });
+
+    it('validates required reason on submit and posts cancellation payload when valid', async () => {
+        render(
+            <LifecycleControlsPanel
+                job={makeJob()}
+                capabilities={makeCapabilities()}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Cancel dispatch…' }),
+        );
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Cancel DSP-0042?',
+        });
+        const submitButton = within(dialog).getByRole('button', {
+            name: 'Cancel dispatch',
+        });
+        expect(submitButton).toBeEnabled();
+
+        // Empty submit triggers inline alert & focuses reason textarea
+        fireEvent.click(submitButton);
+        expect(inertiaMocks.post).not.toHaveBeenCalled();
+
+        const reasonInput = within(dialog).getByLabelText(/Reason/);
+        expect(reasonInput).toHaveAttribute('aria-invalid', 'true');
+        expect(within(dialog).getByRole('alert')).toBeInTheDocument();
+        expect(document.activeElement).toBe(reasonInput);
+
+        // Typing clears validation error
+        fireEvent.change(reasonInput, {
+            target: { value: 'Customer rescheduled crane delivery' },
+        });
+        expect(reasonInput).not.toHaveAttribute('aria-invalid', 'true');
+        expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+
+        fireEvent.click(submitButton);
+
+        expect(inertiaMocks.post).toHaveBeenCalledWith(
+            '/operations/dispatch-jobs/42/cancel',
+            expect.objectContaining({ preserveScroll: true }),
+        );
+
+        const [, options] = inertiaMocks.post.mock.calls.at(-1) as [
+            string,
+            { onSuccess?: () => void },
+        ];
+        act(() => options.onSuccess?.());
+
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('dialog', { name: 'Cancel DSP-0042?' }),
+            ).not.toBeInTheDocument(),
+        );
+    });
+
+    it('hides Cancel dispatch trigger when job is completed or cancelled', () => {
+        const { rerender } = render(
+            <LifecycleControlsPanel
+                job={makeJob({
+                    status: { value: 'completed', label: 'Completed' },
+                })}
+                capabilities={makeCapabilities()}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('button', { name: 'Cancel dispatch…' }),
+        ).not.toBeInTheDocument();
+
+        rerender(
+            <LifecycleControlsPanel
+                job={makeJob({
+                    status: { value: 'cancelled', label: 'Cancelled' },
+                })}
+                capabilities={makeCapabilities({ reopen: true })}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('button', { name: 'Cancel dispatch…' }),
+        ).not.toBeInTheDocument();
+        expect(
+            document.querySelector('#administrative-actions'),
+        ).toBeInTheDocument();
+    });
+
+    it('upgrades in-field cancel to F07c with red accent, crew warning, and typed reference confirmation', () => {
+        render(
+            <LifecycleControlsPanel
+                job={makeJob({
+                    status: { value: 'working', label: 'Working' },
+                })}
+                capabilities={makeCapabilities()}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Cancel dispatch…' }),
+        );
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Cancel DSP-0042?',
+        });
+        expect(
+            within(dialog).getByText('Crew will be told now.'),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText('This is audited.'),
+        ).toBeInTheDocument();
+        expect(
+            dialog.className.includes('border-t-danger-solid') ||
+                Boolean(
+                    dialog.querySelector('[class*="border-t-danger-solid"]'),
+                ),
+        ).toBe(true);
+
+        const reasonInput = within(dialog).getByLabelText(/Reason/);
+        const refInput = within(dialog).getByLabelText(
+            /Type DSP-0042 to confirm/,
+        );
+        const submitButton = within(dialog).getByRole('button', {
+            name: 'Cancel dispatch',
+        });
+
+        fireEvent.change(reasonInput, {
+            target: { value: 'Site weather closure' },
+        });
+        fireEvent.click(submitButton);
+
+        expect(inertiaMocks.post).not.toHaveBeenCalled();
+        expect(refInput).toHaveAttribute('aria-invalid', 'true');
+        expect(document.activeElement).toBe(refInput);
+
+        fireEvent.change(refInput, { target: { value: 'DSP-0042' } });
+        fireEvent.click(submitButton);
+
+        expect(inertiaMocks.post).toHaveBeenCalledWith(
+            '/operations/dispatch-jobs/42/cancel',
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
+
+    it('exposes FA break-glass Force-abort dispatch inside Administrative actions and submits via Inertia', () => {
+        render(
+            <LifecycleControlsPanel
+                job={makeJob({
+                    status: { value: 'working', label: 'Working' },
+                })}
+                capabilities={makeCapabilities({ emergency_abort: true })}
+            />,
+        );
+
+        const details = document.querySelector('#administrative-actions');
+        expect(details).toBeInTheDocument();
+
+        const summary = details?.querySelector('summary');
+        expect(summary).toBeTruthy();
+        fireEvent.click(summary!);
+
+        expect(
+            within(details as HTMLElement).getByText('Break-glass'),
+        ).toBeInTheDocument();
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Force-abort dispatch…' }),
+        );
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Force-abort DSP-0042?',
+        });
+
+        fireEvent.change(
+            within(dialog).getByLabelText(/Emergency abort reason/),
+            {
+                target: { value: 'Severe thunderstorm warning' },
+            },
+        );
+        fireEvent.change(
+            within(dialog).getByLabelText(/Type DSP-0042 to confirm/),
+            {
+                target: { value: 'DSP-0042' },
+            },
+        );
+        fireEvent.click(
+            within(dialog).getByRole('button', {
+                name: 'Force-abort dispatch',
+            }),
+        );
+
+        expect(inertiaMocks.routerPost).toHaveBeenCalledWith(
+            '/operations/admin/dispatch-jobs/42/emergency-abort',
+            { reason: 'Severe thunderstorm warning' },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
+});

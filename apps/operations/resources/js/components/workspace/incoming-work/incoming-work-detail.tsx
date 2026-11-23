@@ -288,7 +288,7 @@ function DetailFrame({
                 Back to list
             </Button>
             <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-ink">
+                <span className="rounded-full border border-line bg-surface-subtle px-2.5 py-0.5 text-xs font-semibold text-ink">
                     {sourceLabel}
                 </span>
                 <span className="font-mono text-sm font-semibold text-ink">

@@ -28,13 +28,11 @@ export const statusTones: Record<CanonicalStatusValue, StatusTone> = {
     expired: 'neutral',
     withdrawn: 'neutral',
 
-    // Brand / Assignment (Internal dispatch staging)
-    scheduled: 'brand',
-    assigned: 'brand',
-    dispatching: 'brand',
-    forwarded: 'brand',
-
-    // Info (Active in-transit & active field operations)
+    // Info / Staging & Active transit (zero gold on status pills in v3)
+    scheduled: 'info',
+    assigned: 'info',
+    dispatching: 'info',
+    forwarded: 'info',
     dispatched: 'info',
     accepted: 'info',
     en_route: 'info',
@@ -99,7 +97,7 @@ export const statusIcons: Partial<Record<CanonicalStatusValue, LucideIcon>> = {
 };
 
 export const toneClasses: Record<StatusTone, string> = {
-    neutral: 'border border-line-strong bg-surface-subtle text-ink-soft',
+    neutral: 'border border-border-raised bg-pill-neutral text-ink-soft',
     brand: 'border border-brand-strong/25 bg-brand-soft text-brand-strong',
     info: 'border border-info/25 bg-info-soft text-info-strong',
     success: 'border border-success/25 bg-success-soft text-success-strong',
@@ -149,7 +147,7 @@ export const sizeClasses: Record<
     { badge: string; dot: string; icon: string }
 > = {
     sm: {
-        badge: 'min-h-5 gap-1 px-2 py-0.5 text-[11px]',
+        badge: 'min-h-5 gap-1 px-2 py-0.5 text-xs',
         dot: 'h-1.5 w-1.5',
         icon: 'h-3 w-3',
     },
@@ -195,13 +193,13 @@ export function CanonicalStatusBadge({
     return (
         <span
             role="status"
+            data-status-pill="true"
             aria-label={`Status: ${status.label}`}
             className={cn(
                 'inline-flex items-center font-semibold tracking-wide transition-colors select-none',
                 isInline
                     ? {
-                          'gap-1.5 text-[11px]': size === 'sm',
-                          'gap-1.5 text-xs': size === 'md',
+                          'gap-1.5 text-xs': size === 'sm' || size === 'md',
                           'gap-2 text-sm': size === 'lg',
                       }
                     : 'rounded-full',

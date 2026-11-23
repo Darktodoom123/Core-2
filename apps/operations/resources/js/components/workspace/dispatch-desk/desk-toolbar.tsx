@@ -32,7 +32,7 @@ const SOURCE_FILTERS: Array<{ value: DispatchSourceFilter; label: string }> = [
 ];
 
 const SEGMENT =
-    'h-7 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-hidden';
+    'h-7 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring';
 const SEGMENT_ON =
     'border border-line/50 bg-surface font-semibold text-ink shadow-2xs';
 const SEGMENT_OFF = 'text-ink-soft hover:bg-surface/60 hover:text-ink';
@@ -88,7 +88,7 @@ export function DateWordsInput({
     return (
         <label
             className={cn(
-                'relative inline-flex h-9 min-w-[10.5rem] cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-3 text-xs font-semibold text-ink focus-within:ring-2 focus-within:ring-brand-strong hover:bg-surface-subtle',
+                'relative inline-flex h-9 min-w-[10.5rem] cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-3 text-xs font-semibold text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus-ring hover:bg-surface-subtle',
                 className,
             )}
         >
@@ -307,7 +307,7 @@ export function DeskToolbar({
                             value={filters.query}
                             onChange={(event) => onQuery(event.target.value)}
                             placeholder="Search job, site, client"
-                            className="h-9 w-full rounded-md border border-line bg-surface pr-3 pl-8.5 text-xs text-ink transition-colors placeholder:text-ink-soft focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/30 focus-visible:outline-hidden"
+                            className="focus-visible:border-border-focus h-9 w-full rounded-md border border-line bg-surface pr-3 pl-8.5 text-xs text-ink transition-colors placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         />
                     </label>
                     {isSchedule && (
@@ -326,7 +326,7 @@ export function DeskToolbar({
                                     event.target.value as DispatchSourceFilter,
                                 )
                             }
-                            className="h-9 rounded-md border border-line bg-surface px-2.5 text-xs text-ink transition-colors focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/30 focus-visible:outline-hidden"
+                            className="focus-visible:border-border-focus h-9 rounded-md border border-line bg-surface px-2.5 text-xs text-ink transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         >
                             {SOURCE_FILTERS.map((item) => (
                                 <option key={item.value} value={item.value}>
@@ -338,12 +338,14 @@ export function DeskToolbar({
                     {view !== 'history' && (
                         <Button
                             size="sm"
-                            variant={
-                                filters.attentionOnly ? 'primary' : 'secondary'
-                            }
+                            variant="secondary"
                             aria-pressed={filters.attentionOnly}
                             onClick={() => onAttention(!filters.attentionOnly)}
-                            className="h-9 gap-1.5 text-xs font-medium"
+                            className={cn(
+                                'h-9 gap-1.5 text-xs font-medium',
+                                filters.attentionOnly &&
+                                    'border-ink bg-surface-subtle font-semibold text-ink',
+                            )}
                         >
                             <AlertTriangle
                                 className="h-3.5 w-3.5"
@@ -355,16 +357,16 @@ export function DeskToolbar({
                     {isSchedule && assignmentCount > 0 && (
                         <Button
                             size="sm"
-                            variant={
-                                filters.needsAssignmentOnly
-                                    ? 'primary'
-                                    : 'secondary'
-                            }
+                            variant="secondary"
                             aria-pressed={filters.needsAssignmentOnly}
                             onClick={() =>
                                 onNeedsAssignment(!filters.needsAssignmentOnly)
                             }
-                            className="h-9 gap-1.5 text-xs font-medium"
+                            className={cn(
+                                'h-9 gap-1.5 text-xs font-medium',
+                                filters.needsAssignmentOnly &&
+                                    'border-ink bg-surface-subtle font-semibold text-ink',
+                            )}
                         >
                             <Users className="h-3.5 w-3.5" aria-hidden="true" />
                             {`Needs assignment${scope} (${assignmentCount})`}

@@ -185,7 +185,7 @@ export function AssetTripHistorySection({
                                     setDate(event.target.value);
                                 }
                             }}
-                            className="min-h-11 rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-brand-strong lg:min-h-9"
+                            className="min-h-11 rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-focus-ring lg:min-h-9"
                         />
                     </div>
                 }

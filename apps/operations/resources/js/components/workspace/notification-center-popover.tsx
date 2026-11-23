@@ -34,9 +34,9 @@ export type NotificationPresentation = {
 };
 
 export const toneClasses: Record<NotificationTone, string> = {
-    info: 'bg-brand-soft text-brand-strong',
+    info: 'bg-info-soft text-info-strong',
     warning: 'bg-warning-soft text-warning-strong',
-    success: 'bg-success-soft text-green-800',
+    success: 'bg-success-soft text-success-strong',
     critical: 'bg-danger-soft text-danger',
 };
 
@@ -319,7 +319,7 @@ export function NotificationCenterPopover({
             aria-labelledby="notification-center-title"
             aria-modal="true"
             tabIndex={-1}
-            className="fixed inset-x-0 bottom-0 z-[80] max-h-[82vh] overflow-y-auto rounded-t-2xl border border-line bg-surface shadow-[0_18px_50px_rgba(15,23,42,0.18)] sm:inset-x-auto sm:top-[4.75rem] sm:right-4 sm:bottom-auto sm:max-h-[calc(100vh-6rem)] sm:w-[min(26rem,calc(100vw-2rem))] sm:rounded-xl"
+            className="fixed inset-x-0 bottom-0 z-[55] max-h-[calc(82vh-var(--sos-strip-offset,var(--sos-strip-h,0px)))] overflow-y-auto rounded-t-2xl border border-line bg-surface shadow-[0_18px_50px_rgba(15,23,42,0.18)] sm:inset-x-auto sm:top-[calc(var(--sos-strip-offset,var(--sos-strip-h,0px))+4.25rem)] sm:right-4 sm:bottom-auto sm:max-h-[calc(100vh-6rem)] sm:w-[min(26rem,calc(100vw-2rem))] sm:rounded-xl"
         >
             <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-3">
                 <div>
@@ -343,7 +343,7 @@ export function NotificationCenterPopover({
                     ref={closeRef}
                     type="button"
                     onClick={() => setOpen(false)}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
                     aria-label="Close notifications"
                 >
                     <X className="h-4 w-4" aria-hidden="true" />
@@ -361,10 +361,10 @@ export function NotificationCenterPopover({
                             type="button"
                             onClick={() => setFilter(option)}
                             aria-pressed={selected}
-                            className={`min-h-11 min-w-11 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none ${
+                            className={`min-h-11 min-w-11 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none ${
                                 selected
-                                    ? 'bg-brand-soft text-brand-strong'
-                                    : 'text-ink-soft hover:bg-surface-subtle hover:text-ink'
+                                    ? 'border border-ink bg-surface-subtle font-semibold text-ink'
+                                    : 'border border-transparent text-ink-soft hover:bg-surface-subtle hover:text-ink'
                             }`}
                         >
                             {label}
@@ -381,7 +381,7 @@ export function NotificationCenterPopover({
                     className="px-6 py-9 text-center"
                 >
                     <Loader2
-                        className="mx-auto h-7 w-7 animate-spin text-brand-strong"
+                        className="mx-auto h-7 w-7 animate-spin text-ink-soft"
                         aria-hidden="true"
                     />
                     <p className="mt-3 text-sm font-semibold text-ink">
@@ -416,7 +416,7 @@ export function NotificationCenterPopover({
                         return (
                             <li
                                 key={notification.id}
-                                className={`group px-4 py-3 transition-colors ${unread ? 'bg-brand-soft/25' : 'hover:bg-surface-subtle/50'}`}
+                                className={`group px-4 py-3 transition-colors ${unread ? 'bg-surface-subtle/70' : 'hover:bg-surface-subtle/50'}`}
                             >
                                 <div className="flex items-start gap-3">
                                     <span
@@ -436,11 +436,11 @@ export function NotificationCenterPopover({
                                                     notification,
                                                 )
                                             }
-                                            className="w-full cursor-pointer rounded text-left focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none disabled:cursor-wait"
+                                            className="w-full cursor-pointer rounded text-left focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none disabled:cursor-wait"
                                         >
                                             <span className="flex items-start justify-between gap-3">
                                                 <span className="block min-w-0">
-                                                    <span className="block text-sm font-semibold text-ink group-hover:text-brand-strong">
+                                                    <span className="block text-sm font-semibold text-ink group-hover:text-ink">
                                                         {presentation.title}
                                                     </span>
                                                     {notification.dispatch_job && (
@@ -454,7 +454,7 @@ export function NotificationCenterPopover({
                                                     )}
                                                 </span>
                                                 {unread && (
-                                                    <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-brand-strong" />
+                                                    <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-info" />
                                                 )}
                                             </span>
                                             <span className="mt-1 block text-sm leading-5 text-ink">
@@ -490,7 +490,7 @@ export function NotificationCenterPopover({
                                                     disabled={
                                                         processingId !== null
                                                     }
-                                                    className="inline-flex min-h-11 items-center rounded px-2 text-xs font-semibold text-brand-strong hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                                                    className="inline-flex min-h-11 items-center rounded px-2 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                                                 >
                                                     {processingId ===
                                                     notification.id
@@ -512,7 +512,7 @@ export function NotificationCenterPopover({
                     type="button"
                     onClick={handleViewAll}
                     disabled={processingId !== null}
-                    className="flex min-h-11 w-full items-center justify-center rounded-lg border border-line-strong bg-surface px-3 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex min-h-11 w-full items-center justify-center rounded-lg border border-line-strong bg-surface px-3 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 >
                     View all notifications
                 </button>
@@ -526,7 +526,7 @@ export function NotificationCenterPopover({
     const portalContent = (
         <>
             <div
-                className="fixed inset-0 z-[79] bg-ink/20 sm:hidden"
+                className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-[54] bg-ink/20 sm:hidden"
                 aria-hidden="true"
                 onPointerDown={() => setOpen(false)}
             />
@@ -540,7 +540,7 @@ export function NotificationCenterPopover({
                 ref={triggerRef}
                 type="button"
                 onClick={toggleOpen}
-                className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
                 aria-label={
                     unreadCount > 0
                         ? `Notifications, ${unreadCount} unread`
@@ -555,7 +555,7 @@ export function NotificationCenterPopover({
                     <>
                         <span
                             aria-hidden="true"
-                            className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] leading-none font-bold text-brand-contrast"
+                            className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 text-[10px] leading-none font-bold text-surface"
                         >
                             {unreadCount > 9 ? '9+' : unreadCount}
                         </span>

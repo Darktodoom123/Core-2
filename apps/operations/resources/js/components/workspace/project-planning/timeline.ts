@@ -24,3 +24,16 @@ export function timelineWindow(date: string, scale: TimelineScale) {
 
     return { start: ticks[0], end: ticks[4], ticks };
 }
+
+/** Where "now" sits in the window, as a percentage, or null when it falls outside. */
+export function timelinePosition(
+    moment: number,
+    start: number,
+    end: number,
+): number | null {
+    if (Number.isNaN(moment) || moment < start || moment > end) {
+        return null;
+    }
+
+    return ((moment - start) / (end - start)) * 100;
+}

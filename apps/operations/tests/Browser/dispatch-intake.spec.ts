@@ -215,15 +215,20 @@ test.describe('New dispatch direct-intake contract', () => {
             name: 'Incoming work',
             exact: true,
         });
-        const flowSteps = page.getByRole('list', {
-            name: 'How incoming work becomes a dispatch',
-        });
+        const duplicateNote = page.getByText(
+            /Core 2 does not check whether an order repeats/i,
+        );
         const filters = page.getByRole('group', {
             name: 'Filter incoming work',
         });
 
         await expect(queueHeading).toBeVisible();
-        await expect(flowSteps).toBeVisible();
+        await expect(
+            page.getByRole('list', {
+                name: 'How incoming work becomes a dispatch',
+            }),
+        ).toHaveCount(0);
+        await expect(duplicateNote).toBeVisible();
         await expect(filters).toBeVisible();
         await expect(
             page.getByRole('button', { name: 'Add client', exact: true }),
@@ -253,7 +258,7 @@ test.describe('New dispatch direct-intake contract', () => {
         // Parent integration contract: this is a subview replacement, not an
         // appended form below the queue/fallback rows.
         await expect(queueHeading).toBeHidden();
-        await expect(flowSteps).toBeHidden();
+        await expect(duplicateNote).toBeHidden();
         await expect(page.getByRole('dialog')).toHaveCount(0);
 
         await expect(

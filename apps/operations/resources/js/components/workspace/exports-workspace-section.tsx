@@ -21,6 +21,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
+    V3Illustration,
 } from '@/components/ui';
 import { DateTimePicker } from '@/components/ui/date-time-picker';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
@@ -116,7 +117,7 @@ export function ExportsSurface({
                         )}
                     >
                         {embedded
-                            ? 'Full CSV or PDF exports for any dataset and date range, generated in the background. Files stay downloadable for 24 hours.'
+                            ? 'Full CSV or PDF exports for any dataset and date range, generated in the background. Download links stay active for 24 hours; export files are deleted after 7 days.'
                             : 'Generate and download background CSV and PDF exports across dispatches, assets, fuel logs, maintenance, and audit trails.'}
                     </p>
                 </div>
@@ -143,7 +144,7 @@ export function ExportsSurface({
                             {stats.completed} ready
                         </span>
                         {stats.processing > 0 && (
-                            <span className="rounded-full bg-brand-soft/60 px-2.5 py-1 text-brand-strong">
+                            <span className="rounded-full bg-info-soft px-2.5 py-1 font-semibold text-info-strong">
                                 {stats.processing} processing
                             </span>
                         )}
@@ -201,8 +202,16 @@ export function ExportsSurface({
                 <Panel>
                     <EmptyState
                         icon={FileSpreadsheet}
+                        illustration={
+                            <V3Illustration
+                                name="export-doc"
+                                width={144}
+                                height={144}
+                                className="mx-auto mb-3"
+                            />
+                        }
                         title="No export history found"
-                        message="Requested background CSV and PDF data exports will appear here with live progress, file sizes, and 24-hour secure download links."
+                        message="Requested background CSV and PDF data exports will appear here with live progress, file sizes, and secure download links. Files are deleted after 7 days."
                     />
                 </Panel>
             ) : (
@@ -210,7 +219,7 @@ export function ExportsSurface({
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 font-semibold text-ink">
                         <span>Export Tasks & Downloads ({exports.length})</span>
                         {stats.processing > 0 && (
-                            <span className="inline-flex items-center gap-1.5 text-xs text-brand-strong">
+                            <span className="inline-flex items-center gap-1.5 text-xs text-info-strong">
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                 {stats.processing} processing…
                             </span>
@@ -247,7 +256,7 @@ export function ExportsSurface({
                                         <TableCell className="font-medium text-ink">
                                             <div className="flex items-center gap-2">
                                                 {exp.format === 'PDF' ? (
-                                                    <FileText className="h-4 w-4 text-brand-strong" />
+                                                    <FileText className="h-4 w-4 text-ink-soft" />
                                                 ) : (
                                                     <FileSpreadsheet className="h-4 w-4 text-success-strong" />
                                                 )}
@@ -266,7 +275,7 @@ export function ExportsSurface({
                                         <TableCell>
                                             <div className="flex items-center gap-1.5">
                                                 {isProcessing && (
-                                                    <Loader2 className="h-3 w-3 animate-spin text-brand-strong" />
+                                                    <Loader2 className="h-3 w-3 animate-spin text-info-strong" />
                                                 )}
                                                 <CanonicalStatusBadge
                                                     status={exp.status}
@@ -440,8 +449,9 @@ function RequestExportForm({ onDone }: { onDone: () => void }) {
                         New Asynchronous Data Export Request
                     </h4>
                     <p className="text-xs text-ink-soft">
-                        Exports process in background jobs. Once ready, files
-                        remain downloadable for 24 hours.
+                        Exports process in background jobs. Once ready, download
+                        links stay active for 24 hours and export files are
+                        deleted after 7 days.
                     </p>
                 </div>
                 <button
@@ -465,7 +475,7 @@ function RequestExportForm({ onDone }: { onDone: () => void }) {
                             onChange={(e) =>
                                 form.setData('export_type', e.target.value)
                             }
-                            className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm focus:border-brand-strong focus:outline-none"
+                            className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-10"
                             required
                         >
                             <option value="job_reports">
@@ -505,7 +515,7 @@ function RequestExportForm({ onDone }: { onDone: () => void }) {
                             onChange={(e) =>
                                 form.setData('format', e.target.value)
                             }
-                            className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm focus:border-brand-strong focus:outline-none"
+                            className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-10"
                             required
                         >
                             <option value="csv">

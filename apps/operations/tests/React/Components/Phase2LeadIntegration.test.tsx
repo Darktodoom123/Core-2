@@ -339,7 +339,7 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         expect(
             await screen.findByTestId('live-tracking-map'),
         ).toBeInTheDocument();
-        expect(screen.getByText('Fleet map')).toBeInTheDocument();
+        expect(screen.getByText('Live positions')).toBeInTheDocument();
         fireEvent.click(
             screen.getByRole('button', { name: 'Open CRN-701 details' }),
         );
@@ -365,7 +365,7 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         // Operate-mode title from FuelSurface
         // The title is in the shell header; the page shows its fuel views.
         expect(
-            screen.getByRole('navigation', { name: 'Fuel views' }),
+            screen.getByRole('tablist', { name: 'Fuel views' }),
         ).toBeInTheDocument();
         expect(screen.getByText('FUEL-2026-0001')).toBeInTheDocument();
         // The purpose is part of the request detail, opened from its row.
@@ -458,7 +458,7 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
 
         // The title is in the shell header; the page shows its fuel views.
         expect(
-            screen.getByRole('navigation', { name: 'Fuel views' }),
+            screen.getByRole('tablist', { name: 'Fuel views' }),
         ).toBeInTheDocument();
         expect(screen.getByText('FUEL-2026-0001')).toBeInTheDocument();
         expect(screen.queryByText('CRN-999')).not.toBeInTheDocument();

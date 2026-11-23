@@ -16,6 +16,7 @@ type DispatchWorkspaceEntryProps = ComponentProps<
     incomingTotal?: number;
     pendingViewSwitch?: DispatchDeskView | null;
     onConsumePendingViewSwitch?: () => void;
+    onDetailOpenChange?: (open: boolean) => void;
 };
 
 export function DispatchWorkspaceEntry({

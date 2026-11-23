@@ -1,7 +1,7 @@
 import { router } from '@inertiajs/react';
 import { X } from 'lucide-react';
 import React, { useState } from 'react';
-import { Button, Panel } from '@/components/ui';
+import { Button, DestructiveDialog, Panel } from '@/components/ui';
 import { humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
@@ -46,6 +46,11 @@ export function CurrentAssignments({
         job.personnel_assignments.length + job.asset_assignments.length;
 
     const [submittingId, setSubmittingId] = useState<number | null>(null);
+    const [endTarget, setEndTarget] = useState<{
+        kind: 'personnel' | 'asset';
+        id: number;
+        label: string;
+    } | null>(null);
     const [reassignmentTarget, setReassignmentTarget] = useState<{
         kind: 'personnel' | 'asset';
         id: number;
@@ -80,89 +85,120 @@ export function CurrentAssignments({
             : null);
 
     const handleEndPersonnel = (assignmentId: number) => {
-        if (
-            !window.confirm(
-                'End this active personnel assignment? The assignment history will be preserved.',
-            )
-        ) {
-            return;
-        }
-
-        setSubmittingId(assignmentId);
-        router.post(
-            `/operations/dispatch-jobs/${job.id}/reassign`,
-            {
-                end_personnel_assignment_ids: [assignmentId],
-                version: job.version,
-            },
-            {
-                preserveScroll: true,
-                onFinish: () => setSubmittingId(null),
-            },
+        const assignment = job.personnel_assignments.find(
+            (item) => item.id === assignmentId,
         );
+
+        setEndTarget({
+            kind: 'personnel',
+            id: assignmentId,
+            label: assignment?.name ?? 'this personnel assignment',
+        });
     };
 
     const handleEndAsset = (assignmentId: number) => {
-        if (
-            !window.confirm(
-                'End this active asset assignment? The assignment history will be preserved.',
-            )
-        ) {
+        const assignment = job.asset_assignments.find(
+            (item) => item.id === assignmentId,
+        );
+
+        setEndTarget({
+            kind: 'asset',
+            id: assignmentId,
+            label: assignment?.code ?? 'this asset assignment',
+        });
+    };
+
+    const confirmEndAssignment = () => {
+        if (!endTarget || submittingId !== null) {
             return;
         }
 
-        setSubmittingId(assignmentId);
+        const target = endTarget;
+        setSubmittingId(target.id);
         router.post(
             `/operations/dispatch-jobs/${job.id}/reassign`,
-            {
-                end_asset_assignment_ids: [assignmentId],
-                version: job.version,
-            },
+            target.kind === 'personnel'
+                ? {
+                      end_personnel_assignment_ids: [target.id],
+                      version: job.version,
+                  }
+                : {
+                      end_asset_assignment_ids: [target.id],
+                      version: job.version,
+                  },
             {
                 preserveScroll: true,
-                onFinish: () => setSubmittingId(null),
+                onSuccess: () => setEndTarget(null),
+                onFinish: () => {
+                    setSubmittingId(null);
+                    setEndTarget(null);
+                },
             },
         );
     };
 
-    const reassignmentModal = activeReassignmentTarget && (
-        <ReassignmentModal
-            job={job}
-            target={activeReassignmentTarget}
-            advicePrefill={advicePrefill}
-            personnelCandidates={
-                advicePrefill?.action === 'reassign' &&
-                advicePrefill.resource_kind === 'personnel' &&
-                !('code' in advicePrefill.candidate)
-                    ? [
-                          advicePrefill.candidate,
-                          ...personnelCandidates.filter(
-                              (candidate) =>
-                                  candidate.id !== advicePrefill.candidate.id,
-                          ),
-                      ]
-                    : personnelCandidates
-            }
-            assetCandidates={
-                advicePrefill?.action === 'reassign' &&
-                advicePrefill.resource_kind === 'asset' &&
-                'code' in advicePrefill.candidate
-                    ? [
-                          advicePrefill.candidate,
-                          ...assetCandidates.filter(
-                              (candidate) =>
-                                  candidate.id !== advicePrefill.candidate.id,
-                          ),
-                      ]
-                    : assetCandidates
-            }
-            personnelPage={personnelPage}
-            assetPage={assetPage}
-            onClose={() => {
-                setReassignmentTarget(null);
-                setDismissedAdvice(adviceKey);
-            }}
-        />
+    const reassignmentModal = (
+        <>
+            {activeReassignmentTarget && (
+                <ReassignmentModal
+                    job={job}
+                    target={activeReassignmentTarget}
+                    advicePrefill={advicePrefill}
+                    personnelCandidates={
+                        advicePrefill?.action === 'reassign' &&
+                        advicePrefill.resource_kind === 'personnel' &&
+                        !('code' in advicePrefill.candidate)
+                            ? [
+                                  advicePrefill.candidate,
+                                  ...personnelCandidates.filter(
+                                      (candidate) =>
+                                          candidate.id !==
+                                          advicePrefill.candidate.id,
+                                  ),
+                              ]
+                            : personnelCandidates
+                    }
+                    assetCandidates={
+                        advicePrefill?.action === 'reassign' &&
+                        advicePrefill.resource_kind === 'asset' &&
+                        'code' in advicePrefill.candidate
+                            ? [
+                                  advicePrefill.candidate,
+                                  ...assetCandidates.filter(
+                                      (candidate) =>
+                                          candidate.id !==
+                                          advicePrefill.candidate.id,
+                                  ),
+                              ]
+                            : assetCandidates
+                    }
+                    personnelPage={personnelPage}
+                    assetPage={assetPage}
+                    onClose={() => {
+                        setReassignmentTarget(null);
+                        setDismissedAdvice(adviceKey);
+                    }}
+                />
+            )}
+            <DestructiveDialog
+                open={endTarget !== null}
+                onClose={() => {
+                    if (submittingId === null) {
+                        setEndTarget(null);
+                    }
+                }}
+                title="End assignment?"
+                consequence={
+                    endTarget
+                        ? `End ${endTarget.label} on this dispatch? Assignment history is preserved.`
+                        : 'End this active assignment? Assignment history is preserved.'
+                }
+                safeLabel="Keep assignment"
+                confirmLabel="End assignment"
+                busy={submittingId !== null}
+                onConfirm={confirmEndAssignment}
+            />
+        </>
     );
 
     if (embedded !== undefined) {

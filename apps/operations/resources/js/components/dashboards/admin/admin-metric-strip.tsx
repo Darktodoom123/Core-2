@@ -206,7 +206,7 @@ function MetricCell({
                         type="button"
                         onClick={onOpen}
                         aria-label={openLabel}
-                        className="-m-2 grid size-9 place-items-center rounded-md text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                        className="-m-2 grid size-9 place-items-center rounded-md text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                     >
                         <ArrowUpRight className="size-4" aria-hidden="true" />
                     </button>

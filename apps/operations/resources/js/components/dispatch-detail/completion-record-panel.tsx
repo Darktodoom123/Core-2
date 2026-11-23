@@ -5,7 +5,7 @@ import { formatDateTime } from '@/lib/formatters';
 import type { DispatchCompletionRecordViewModel } from '@/types/workspace';
 
 const LINK_CLASS =
-    'rounded-sm font-medium text-brand-strong underline underline-offset-4 hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden';
+    'rounded-sm font-medium text-ink underline underline-offset-4 hover:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring';
 
 function meterReading(record: DispatchCompletionRecordViewModel): string {
     if (record.ending_meter_value === null) {

@@ -84,9 +84,9 @@ export function AssignWorkspace({
                         aria-controls={`assign-panel-${id}`}
                         onClick={() => changeTab(id)}
                         className={cn(
-                            'inline-flex min-h-11 items-center gap-1.5 border-b-2 px-3 text-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden focus-visible:ring-inset',
+                            'inline-flex min-h-11 items-center gap-1.5 border-b-2 px-3 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                             tab === id
-                                ? 'border-brand-strong font-semibold text-ink'
+                                ? 'border-ink font-semibold text-ink'
                                 : 'border-transparent font-medium text-ink-soft hover:text-ink',
                         )}
                     >

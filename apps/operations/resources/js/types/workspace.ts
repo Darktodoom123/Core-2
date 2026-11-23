@@ -299,6 +299,7 @@ export type FatigueStatusValue =
     'normal' | 'warning' | 'critical' | 'violation';
 
 export interface EquipmentHosViewModel {
+    operator_id?: number | null;
     duty_status: HosDutyStatusValue;
     duty_status_label: string;
     hours_elapsed: number;
@@ -316,8 +317,11 @@ export interface EquipmentHosViewModel {
     daily_operating_hours?: number | null;
     limit_counter_minutes?: number | null;
     limit_counter_label?: string | null;
+    limit_warning_minutes?: number;
+    limit_cap_minutes?: number;
     fatigue_status: FatigueStatusValue;
     dole_warning: boolean;
+    dole_limit_reached?: boolean;
     drive_remaining_minutes?: number;
     shift_window_remaining_minutes?: number;
     break_countdown_minutes?: number;
@@ -1004,8 +1008,6 @@ export interface WorkspaceCapabilities {
     verify_fuel: boolean;
     decide_approval: boolean;
     update_asset_status: boolean;
-    register_fleet_asset?: boolean;
-    register_equipment_asset?: boolean;
     safety_lockdown_asset: boolean;
     inspect_asset: boolean;
     maintain_asset: boolean;
@@ -1029,6 +1031,7 @@ export interface WorkspaceCapabilities {
     restore_dispatch: boolean;
     view_sos: boolean;
     respond_sos: boolean;
+    configure_sos?: boolean;
     manage_users?: boolean;
     view_audit?: boolean;
 }
@@ -1233,6 +1236,28 @@ export interface FuelRequestStatsViewModel {
     receipt_review?: number;
 }
 
+export interface HandledTodayItemViewModel {
+    id: number;
+    action: string;
+    label: string;
+    subject_type: string | null;
+    subject_id: number | string | null;
+    summary: string;
+    occurred_at: string | null;
+}
+
+export interface OperatorCurrentShiftResponseViewModel {
+    operator: {
+        id: number;
+        name: string;
+    };
+    shift: EquipmentHosViewModel | null;
+    dole_thresholds?: {
+        warning_minutes: number;
+        cap_minutes: number;
+    };
+}
+
 export interface WorkspacePageProps {
     jobs?: DispatchJobViewModel[];
     clients?: ClientViewModel[];
@@ -1254,6 +1279,7 @@ export interface WorkspacePageProps {
     gptRecommendations?: GptRecommendationViewModel[];
     gptRecommendationHistory_pagination?: PaginationMeta;
     gptSelectedRecommendation?: GptRecommendationViewModel | null;
+    handledToday?: HandledTodayItemViewModel[];
     jobReports?: JobReportViewModel[];
     jobReports_total?: number;
     jobReports_pagination?: PaginationMeta;
@@ -1573,6 +1599,7 @@ export interface DispatchDetailPageProps {
         reopen: boolean;
         archive: boolean;
         restore: boolean;
+        emergency_abort?: boolean;
         request_gpt_assistance?: boolean;
         blocker_resolution_enabled?: boolean;
     };

@@ -1,9 +1,11 @@
+import { router } from '@inertiajs/react';
 import {
-    ArrowLeft,
     AlertTriangle,
+    ArrowLeft,
     CalendarClock,
     CheckCircle2,
     ClipboardCheck,
+    ClipboardList,
     Clock3,
     ExternalLink,
     FileBarChart,
@@ -19,7 +21,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import React, { useEffect, useRef, useState } from 'react';
-import { Button, Panel } from '@/components/ui';
+import { BreakGlassDialog, Button, InlineNotice, Panel } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { AssetTripHistorySection } from '@/components/workspace/fleet/asset-trip-history-section';
 import { AssetUtilizationSection } from '@/components/workspace/fleet/asset-utilization-section';
@@ -32,6 +34,7 @@ import {
 } from '@/components/workspace/fleet/fleet-detail-primitives';
 import { getFleetDispatchabilityState } from '@/components/workspace/fleet/fleet-dispatchability';
 import { FleetDocumentsSection } from '@/components/workspace/fleet/fleet-documents-section';
+import { FleetDvirSection } from '@/components/workspace/fleet/fleet-dvir-section';
 import { FleetInspectionsSection } from '@/components/workspace/fleet/fleet-inspections-section';
 import {
     getFleetLocationFreshnessLabel,
@@ -39,8 +42,12 @@ import {
 } from '@/components/workspace/fleet/fleet-location-labels';
 import { FleetMaintenanceSection } from '@/components/workspace/fleet/fleet-maintenance-section';
 import { FleetQuickActionToolbar } from '@/components/workspace/fleet/fleet-quick-action-toolbar';
+import type { FleetPrimaryBlockerAction } from '@/components/workspace/fleet/fleet-quick-action-toolbar';
 import { presentFleetSpecifications } from '@/components/workspace/fleet/fleet-specifications';
-import { FleetStatusForm } from '@/components/workspace/fleet/fleet-status-form';
+import {
+    FleetStatusForm,
+    FleetStatusModal,
+} from '@/components/workspace/fleet/fleet-status-form';
 import { HosDutyBadge } from '@/components/workspace/fleet/hos-duty-badge';
 import { SafetyLockdownDialog } from '@/components/workspace/fleet/safety-lockdown-dialog';
 import { SafetyLockoutBanner } from '@/components/workspace/fleet/safety-lockout-banner';
@@ -52,6 +59,7 @@ import type {
     AssetViewModel,
     DvirInspectionViewModel,
     LocationUpdateViewModel,
+    MaintenanceWorkOrderViewModel,
     SosIncidentViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
@@ -71,6 +79,7 @@ const DETAIL_TABS = [
     'inspections',
     'maintenance',
     'documents',
+    'dvir',
     'trips',
 ] as const;
 
@@ -108,9 +117,59 @@ function inspectionResultLabel(result: string): string {
     );
 }
 
+function isWorkOrderPostRepairVerified(
+    order: MaintenanceWorkOrderViewModel,
+    asset: AssetViewModel,
+): boolean {
+    if (!order.completed_at) {
+        return false;
+    }
+
+    const completedAtMs = new Date(order.completed_at).getTime();
+    const qualifyingInspection = [...(asset.inspections ?? [])]
+        .sort(
+            (a, b) =>
+                new Date(b.completed_at ?? 0).getTime() -
+                    new Date(a.completed_at ?? 0).getTime() || b.id - a.id,
+        )
+        .find(
+            (inspection) =>
+                inspection.result === 'passed' &&
+                inspection.type === 'post_repair' &&
+                Boolean(inspection.completed_at) &&
+                new Date(inspection.completed_at!).getTime() >= completedAtMs,
+        );
+
+    if (!qualifyingInspection?.completed_at) {
+        return false;
+    }
+
+    const verifiedAt = new Date(qualifyingInspection.completed_at).getTime();
+    const hasSubsequentLegacyDefect = (asset.inspections ?? []).some(
+        (inspection) =>
+            inspection.result !== 'passed' &&
+            Boolean(inspection.completed_at) &&
+            (new Date(inspection.completed_at!).getTime() > verifiedAt ||
+                (new Date(inspection.completed_at!).getTime() === verifiedAt &&
+                    inspection.id > qualifyingInspection.id)),
+    );
+    const hasSubsequentDvirDefect = [
+        ...(asset.dvir_inspections ?? []),
+        ...(asset.latest_dvir ? [asset.latest_dvir] : []),
+    ].some(
+        (dvir) =>
+            (dvir.has_defects || dvir.critical_defects_count > 0) &&
+            Boolean(dvir.completed_at) &&
+            new Date(dvir.completed_at!).getTime() > verifiedAt,
+    );
+
+    return !hasSubsequentLegacyDefect && !hasSubsequentDvirDefect;
+}
+
 export function FleetDetailPane({
     asset,
     assetLocation,
+    activeSosIncidents,
     capabilities,
     onViewFullTracking,
     onBackToList,
@@ -124,7 +183,17 @@ export function FleetDetailPane({
         | DvirInspectionViewModel
         | null
     >(null);
+    const [showStatusModal, setShowStatusModal] = useState(false);
+    const [statusSuccessMessage, setStatusSuccessMessage] = useState<
+        string | null
+    >(null);
     const [showLockdownModal, setShowLockdownModal] = useState(false);
+    const [showOverrideReleaseModal, setShowOverrideReleaseModal] =
+        useState(false);
+    const [overrideReleaseBusy, setOverrideReleaseBusy] = useState(false);
+    const [overrideReleaseError, setOverrideReleaseError] = useState<
+        string | null
+    >(null);
     const lockdownTriggerRef = useRef<HTMLButtonElement | null>(null);
     const tabRefs = useRef<
         Partial<Record<DetailTab, HTMLButtonElement | null>>
@@ -135,17 +204,119 @@ export function FleetDetailPane({
         assetLocation &&
         hasLocationCoordinates(assetLocation) &&
         assetLocation.freshness_status === 'fresh';
+    const hasActiveSos =
+        activeSosIncidents !== undefined
+            ? activeSosIncidents.length > 0
+            : undefined;
+    const activeBlockingOrder =
+        asset.maintenance_work_orders.find(
+            (order) => order.dispatch_blocking && !order.released_at,
+        ) ?? null;
+    const blockingWorkOrderId =
+        activeBlockingOrder?.id ??
+        asset.lockout?.blocking_work_order_id ??
+        null;
+    const activeOrderVerified = activeBlockingOrder
+        ? isWorkOrderPostRepairVerified(activeBlockingOrder, asset)
+        : false;
+    const canOverrideRelease = Boolean(
+        capabilities.maintain_asset &&
+        blockingWorkOrderId !== null &&
+        (!activeBlockingOrder || !activeOrderVerified),
+    );
     const dispatchabilityState = getFleetDispatchabilityState(asset);
+
+    const primaryBlockerAction: FleetPrimaryBlockerAction | null = (() => {
+        if (asset.is_dispatchable) {
+            return null;
+        }
+
+        const blockers = asset.dispatchability?.blockers ?? [];
+        const firstBlocker =
+            blockers[0] ??
+            (asset.permit_compliance?.blocks_dispatch
+                ? {
+                      code: 'permit',
+                      label: 'Required permit is not valid',
+                      detail: '',
+                  }
+                : null);
+
+        if (!firstBlocker) {
+            return null;
+        }
+
+        switch (firstBlocker.code) {
+            case 'inspection':
+                return capabilities.inspect_asset
+                    ? {
+                          label: 'Record inspection',
+                          onClick: () => {
+                              setActiveTab('inspections');
+                              setInspectionRequest((count) => count + 1);
+                          },
+                      }
+                    : null;
+            case 'maintenance':
+                if (!capabilities.maintain_asset) {
+                    return null;
+                }
+
+                if (!activeBlockingOrder) {
+                    return {
+                        label: 'Open work order',
+                        onClick: () => setActiveTab('maintenance'),
+                    };
+                }
+
+                if (!activeBlockingOrder.completed_at) {
+                    return {
+                        label: 'Complete repair',
+                        onClick: () => setActiveTab('maintenance'),
+                    };
+                }
+
+                if (!activeOrderVerified) {
+                    return capabilities.inspect_asset
+                        ? {
+                              label: 'Record post-repair inspection',
+                              onClick: () => {
+                                  setActiveTab('inspections');
+                                  setInspectionRequest((count) => count + 1);
+                              },
+                          }
+                        : {
+                              label: 'Release to service',
+                              onClick: () => setActiveTab('maintenance'),
+                          };
+                }
+
+                return {
+                    label: 'Release to service',
+                    onClick: () => setActiveTab('maintenance'),
+                };
+            case 'permit':
+                return capabilities.update_asset_status
+                    ? {
+                          label: 'Add permit',
+                          onClick: () => setActiveTab('documents'),
+                      }
+                    : null;
+            default:
+                return capabilities.update_asset_status
+                    ? {
+                          label: 'Change status',
+                          onClick: () => setShowStatusModal(true),
+                      }
+                    : null;
+        }
+    })();
     const assetCategoryLabel = getFleetAssetCategoryLabel(asset);
     const specificationPresentation = presentFleetSpecifications(
         asset.specifications,
     );
     const inspectionCount = asset.inspections_count ?? null;
     const dvirInspectionCount = asset.dvir_inspections_count ?? null;
-    const totalInspectionsCount =
-        inspectionCount !== null && dvirInspectionCount !== null
-            ? inspectionCount + dvirInspectionCount
-            : null;
     const maintenanceWorkOrdersCount =
         asset.maintenance_work_orders_count ?? null;
     const documentsCount = asset.documents_count ?? null;
@@ -199,7 +370,7 @@ export function FleetDetailPane({
             id: 'inspections',
             icon: ClipboardCheck,
             label: 'Inspections',
-            count: totalInspectionsCount,
+            count: inspectionCount,
         },
         {
             id: 'maintenance',
@@ -218,6 +389,16 @@ export function FleetDetailPane({
             countTone: asset.permit_compliance?.blocks_dispatch
                 ? 'danger'
                 : undefined,
+        },
+        {
+            id: 'dvir',
+            icon: ClipboardList,
+            label: 'DVIR',
+            count: dvirInspectionCount,
+            countTone:
+                (asset.latest_dvir?.critical_defects_count ?? 0) > 0
+                    ? 'danger'
+                    : undefined,
         },
         // Trip history reads tracking data, so it is shown only to users who may view tracking.
         ...(capabilities.view_tracking
@@ -388,7 +569,7 @@ export function FleetDetailPane({
 
                     <p className="mt-3 flex min-w-0 items-start gap-1.5 text-sm text-ink-soft">
                         <MapPin
-                            className="mt-0.5 h-4 w-4 shrink-0 text-brand-strong"
+                            className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft"
                             aria-hidden="true"
                         />
                         {assetLocation &&
@@ -419,7 +600,7 @@ export function FleetDetailPane({
                     {capabilities.export_reports && (
                         <a
                             href={`/operations?view=reports&report=asset&asset_id=${asset.id}`}
-                            className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-brand-strong hover:underline lg:min-h-0"
+                            className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-0"
                         >
                             <FileBarChart
                                 className="h-4 w-4"
@@ -434,8 +615,15 @@ export function FleetDetailPane({
                     asset={asset}
                     assetLocation={assetLocation}
                     capabilities={capabilities}
+                    primaryBlockerAction={primaryBlockerAction}
+                    canOverrideRelease={canOverrideRelease}
                     onSelectTab={setActiveTab}
+                    onOpenStatusChange={() => setShowStatusModal(true)}
                     onOpenLockdown={() => setShowLockdownModal(true)}
+                    onOpenOverrideRelease={() => {
+                        setOverrideReleaseError(null);
+                        setShowOverrideReleaseModal(true);
+                    }}
                     onViewFullTracking={onViewFullTracking}
                     onViewDvir={() => {
                         setSelectedDvir(asset.latest_dvir ?? null);
@@ -456,10 +644,96 @@ export function FleetDetailPane({
                 }}
             />
 
+            {statusSuccessMessage && activeTab !== 'status' && (
+                <InlineNotice tone="success" title={statusSuccessMessage} />
+            )}
+
             {showLockdownModal && (
                 <SafetyLockdownDialog
                     asset={asset}
+                    hasActiveSos={hasActiveSos}
                     onClose={handleCloseLockdownModal}
+                />
+            )}
+
+            <FleetStatusModal
+                key={`status-modal-${asset.id}`}
+                asset={asset}
+                open={showStatusModal}
+                hasActiveSos={hasActiveSos}
+                onClose={() => setShowStatusModal(false)}
+                onSuccessMessage={setStatusSuccessMessage}
+            />
+
+            {showOverrideReleaseModal && blockingWorkOrderId !== null && (
+                <BreakGlassDialog
+                    open
+                    onClose={() => {
+                        if (!overrideReleaseBusy) {
+                            setShowOverrideReleaseModal(false);
+                        }
+                    }}
+                    title={`Release ${asset.code} without post-repair inspection?`}
+                    consequence="This clears the dispatch lockout without a recorded passing post-repair inspection. Your user ID and justification are written to the audit log."
+                    impactItems={[
+                        `Releases blocking work order #${blockingWorkOrderId} with managerial override.`,
+                        `Transitions ${asset.code} toward Ready for Service if no other blocking work orders remain.`,
+                        'Audit trail records managerial_override and your reason.',
+                    ]}
+                    confirmIdentifier={asset.code}
+                    identifierLabel={`Type ${asset.code} to confirm`}
+                    reasonLabel="Override justification (required)"
+                    safeLabel="Keep lockout active"
+                    confirmLabel={
+                        overrideReleaseBusy
+                            ? 'Releasing…'
+                            : `Release ${asset.code}`
+                    }
+                    auditNote="This is audited."
+                    busy={overrideReleaseBusy}
+                    serverError={overrideReleaseError}
+                    hasActiveSos={hasActiveSos}
+                    onConfirm={({ reason }) => {
+                        if (overrideReleaseBusy) {
+                            return;
+                        }
+
+                        setOverrideReleaseBusy(true);
+                        setOverrideReleaseError(null);
+                        router.post(
+                            `/operations/maintenance/${blockingWorkOrderId}/release`,
+                            {
+                                work_performed: [
+                                    'Managerial override release without post-repair inspection',
+                                ],
+                                parts: [],
+                                managerial_override: true,
+                                override_reason: reason,
+                            },
+                            {
+                                preserveScroll: true,
+                                preserveState: true,
+                                onSuccess: () =>
+                                    setShowOverrideReleaseModal(false),
+                                onError: (errors) => {
+                                    const record = errors as Record<
+                                        string,
+                                        string | undefined
+                                    >;
+                                    setOverrideReleaseError(
+                                        record.override_reason ??
+                                            record.maintenance ??
+                                            record.message ??
+                                            Object.values(record).find(
+                                                Boolean,
+                                            ) ??
+                                            'Could not override post-repair release.',
+                                    );
+                                },
+                                onFinish: () => setOverrideReleaseBusy(false),
+                            },
+                        );
+                    }}
                 />
             )}
 
@@ -481,7 +755,6 @@ export function FleetDetailPane({
                                 type="button"
                                 role="tab"
                                 id={`asset-tab-${tab.id}-${asset.id}`}
-                                aria-controls={`asset-tabpanel-${tab.id}-${asset.id}`}
                                 aria-selected={selected}
                                 tabIndex={selected ? 0 : -1}
                                 ref={(element) => {
@@ -491,19 +764,12 @@ export function FleetDetailPane({
                                 onKeyDown={(event) =>
                                     handleTabKeyDown(event, tab.id)
                                 }
-                                className={cn(
-                                    'relative flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden focus-visible:ring-inset',
-                                    selected
-                                        ? 'border-brand-strong font-semibold text-ink'
-                                        : 'border-transparent font-medium text-ink-soft hover:border-line-strong hover:text-ink',
-                                )}
+                                className="relative flex min-h-11 shrink-0 items-center gap-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap text-ink-soft transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-transparent after:content-[''] hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden focus-visible:ring-inset aria-selected:text-ink aria-selected:after:border-ink"
                             >
                                 <Icon
                                     className={cn(
                                         'h-4 w-4 shrink-0',
-                                        selected
-                                            ? 'text-brand-strong'
-                                            : 'text-ink-soft',
+                                        selected ? 'text-ink' : 'text-ink-soft',
                                     )}
                                     aria-hidden="true"
                                 />
@@ -526,7 +792,7 @@ export function FleetDetailPane({
                                             tab.countTone === 'danger'
                                                 ? 'bg-danger-soft text-danger-strong'
                                                 : tab.count > 0
-                                                  ? 'bg-brand-soft text-brand-strong'
+                                                  ? 'bg-surface-subtle text-ink'
                                                   : 'bg-surface-subtle text-ink-soft',
                                         )}
                                     >
@@ -909,7 +1175,7 @@ export function FleetDetailPane({
                                 </p>
                                 <button
                                     type="button"
-                                    className="text-xs font-semibold text-brand-strong underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-offset-2 focus-visible:outline-none"
+                                    className="text-xs font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-none"
                                     onClick={() => setActiveTab('inspections')}
                                     aria-controls={`asset-tabpanel-inspections-${asset.id}`}
                                 >
@@ -918,9 +1184,18 @@ export function FleetDetailPane({
                             </div>
                             <div className="grid gap-3 md:grid-cols-2">
                                 <div className="rounded-xl border border-line bg-surface-subtle/40 p-4">
-                                    <p className="text-xs font-semibold text-ink-soft">
-                                        Field DVIR
-                                    </p>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-xs font-semibold text-ink-soft">
+                                            Field DVIR
+                                        </p>
+                                        <button
+                                            type="button"
+                                            className="text-xs font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+                                            onClick={() => setActiveTab('dvir')}
+                                        >
+                                            View DVIR →
+                                        </button>
+                                    </div>
                                     {asset.latest_dvir ? (
                                         <>
                                             <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-ink">
@@ -1177,7 +1452,7 @@ export function FleetDetailPane({
                                                     href={source.url}
                                                     target="_blank"
                                                     rel="noreferrer"
-                                                    className="group flex min-w-0 items-start justify-between gap-3 rounded-lg border border-line bg-surface-subtle/50 px-3 py-2.5 text-sm transition-colors hover:border-brand-strong/50 hover:bg-brand-soft/40 focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                                    className="group flex min-w-0 items-start justify-between gap-3 rounded-lg border border-line bg-surface-subtle/50 px-3 py-2.5 text-sm transition-colors hover:border-line-strong hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                                 >
                                                     <span className="min-w-0">
                                                         <span className="block truncate font-semibold text-ink">
@@ -1190,7 +1465,7 @@ export function FleetDetailPane({
                                                         </span>
                                                     </span>
                                                     <ExternalLink
-                                                        className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft transition-colors group-hover:text-brand-strong"
+                                                        className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft transition-colors group-hover:text-ink"
                                                         aria-hidden="true"
                                                     />
                                                 </a>
@@ -1431,8 +1706,12 @@ export function FleetDetailPane({
                     </section>
 
                     <FleetStatusForm
+                        key={asset.id}
                         asset={asset}
                         canUpdate={capabilities.update_asset_status}
+                        onOpenStatusModal={() => setShowStatusModal(true)}
+                        statusSuccessMessage={statusSuccessMessage}
+                        hideTrigger
                     />
                 </div>
 
@@ -1447,10 +1726,6 @@ export function FleetDetailPane({
                         asset={asset}
                         canInspect={capabilities.inspect_asset}
                         openFormRequest={inspectionRequest}
-                        onViewDvir={(dvir) => {
-                            setSelectedDvir(dvir);
-                            setShowDvirModal(true);
-                        }}
                     />
                 </div>
 
@@ -1475,6 +1750,22 @@ export function FleetDetailPane({
                     <FleetDocumentsSection
                         asset={asset}
                         canManage={capabilities.update_asset_status}
+                    />
+                </div>
+
+                <div
+                    hidden={activeTab !== 'dvir'}
+                    role="tabpanel"
+                    id={`asset-tabpanel-dvir-${asset.id}`}
+                    aria-labelledby={`asset-tab-dvir-${asset.id}`}
+                >
+                    <FleetDvirSection
+                        key={asset.id}
+                        asset={asset}
+                        onViewDvir={(dvir) => {
+                            setSelectedDvir(dvir);
+                            setShowDvirModal(true);
+                        }}
                     />
                 </div>
 

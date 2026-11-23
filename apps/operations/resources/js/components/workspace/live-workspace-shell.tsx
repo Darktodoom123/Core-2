@@ -1,12 +1,13 @@
-import { usePage } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { Menu, RefreshCw } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { PropsWithChildren } from 'react';
+import type { CSSProperties, PropsWithChildren } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
-import { SosHeaderBadge } from '@/components/sos/sos-header-badge';
+import { SosTopStrip, sosStripHeight } from '@/components/sos/sos-top-strip';
 import { Button } from '@/components/ui';
+import { CommandPaletteModal } from '@/components/workspace/command-palette-modal';
 import { NotificationCenterPopover } from '@/components/workspace/notification-center-popover';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
 import type { NavigationBadge } from '@/components/workspace/workspace-sidebar';
@@ -71,14 +72,17 @@ export function LiveWorkspaceShell({
     updatedAt = null,
     pendingApprovalCount = 0,
     pendingFuelCount = 0,
+    blockingAssetCount = 0,
     blockingAssetsByScope = {},
     notifications = [],
     unreadNotificationCount,
     notificationsLoading = false,
     sosIncidents = [],
     primaryAction = null,
+    detailOpen = false,
     title: titleOverride,
     showNotifications = true,
+    allowTracking = false,
     onNavigate,
     onSectionChange,
     onRefresh,
@@ -93,6 +97,7 @@ export function LiveWorkspaceShell({
     updatedAt?: string | null;
     pendingApprovalCount?: number;
     pendingFuelCount?: number;
+    blockingAssetCount?: number;
     /** Assets with a dispatch-blocking work order, by `asset_scope`. */
     blockingAssetsByScope?: Record<string, number>;
     notifications?: NotificationViewModel[];
@@ -101,10 +106,14 @@ export function LiveWorkspaceShell({
     /** Unresolved incidents for the header badge; empty when the user may not see SOS. */
     sosIncidents?: SosIncidentViewModel[];
     primaryAction?: WorkspacePrimaryAction | null;
+    /** Demotes header primary gold to Secondary while a detail panel owns the primary slot (X1). */
+    detailOpen?: boolean;
     /** For pages outside the workspace sections, such as Account. */
     title?: string;
     /** Pages that do not load notifications leave the bell out rather than show it empty. */
     showNotifications?: boolean;
+    /** Exposes Live tracking inside Command Palette when tracking is permitted. */
+    allowTracking?: boolean;
     onNavigate: (item: WorkspaceNavigationItem) => void;
     onSectionChange: (section: WorkspaceSection) => void;
     onRefresh: () => void;
@@ -112,6 +121,7 @@ export function LiveWorkspaceShell({
 }>) {
     const page = usePage();
     const [mobileOpen, setMobileOpen] = useState(false);
+    const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
     const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
     const mobileCloseButtonRef = useRef<HTMLButtonElement>(null);
     const navigationRef = useRef<HTMLElement>(null);
@@ -148,9 +158,15 @@ export function LiveWorkspaceShell({
                     label: 'approvals waiting',
                     tone: 'neutral',
                 };
-            } else if (item.id === 'assets' && scope) {
+            } else if (item.id === 'assets') {
+                const scopedTotal =
+                    (blockingAssetsByScope.fleet ?? 0) +
+                    (blockingAssetsByScope.equipment ?? 0);
+
                 result[key] = {
-                    count: blockingAssetsByScope[scope] ?? 0,
+                    count: scope
+                        ? (blockingAssetsByScope[scope] ?? 0)
+                        : blockingAssetCount || scopedTotal,
                     label: 'blocked from dispatch',
                     tone: 'neutral',
                 };
@@ -162,6 +178,7 @@ export function LiveWorkspaceShell({
         navigation,
         pendingFuelCount,
         pendingApprovalCount,
+        blockingAssetCount,
         blockingAssetsByScope,
     ]);
 
@@ -174,6 +191,42 @@ export function LiveWorkspaceShell({
         setMobileOpen(false);
     }, []);
 
+    const openCommandPalette = useCallback(() => {
+        setMobileOpen(false);
+        setCommandPaletteOpen(true);
+    }, []);
+
+    useEffect(() => {
+        const handleGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
+            if (
+                (event.ctrlKey || event.metaKey) &&
+                !event.altKey &&
+                !event.shiftKey &&
+                event.key.toLowerCase() === 'k'
+            ) {
+                const target = event.target;
+                const isEditable =
+                    target instanceof HTMLElement &&
+                    (target.tagName === 'INPUT' ||
+                        target.tagName === 'TEXTAREA' ||
+                        target.tagName === 'SELECT' ||
+                        target.isContentEditable);
+
+                if (isEditable && !commandPaletteOpen) {
+                    return;
+                }
+
+                event.preventDefault();
+                setMobileOpen(false);
+                setCommandPaletteOpen((open) => !open);
+            }
+        };
+
+        window.addEventListener('keydown', handleGlobalKeyDown);
+
+        return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+    }, [commandPaletteOpen]);
+
     useMobileNavigationFocus(
         mobileOpen,
         navigationRef,
@@ -182,14 +235,69 @@ export function LiveWorkspaceShell({
         closeMobileNavigation,
     );
 
+    const [isShortViewport, setIsShortViewport] = useState(false);
+
+    useEffect(() => {
+        if (typeof window.matchMedia !== 'function') {
+            return;
+        }
+
+        const mediaQuery = window.matchMedia('(max-height: 519px)');
+        const update = () => setIsShortViewport(mediaQuery.matches);
+        update();
+        mediaQuery.addEventListener('change', update);
+
+        return () => mediaQuery.removeEventListener('change', update);
+    }, []);
+
     const PrimaryIcon = primaryAction?.icon;
+
+    const collapseSosToHeader = isShortViewport && sosIncidents.length > 0;
+    const stripHeight = collapseSosToHeader
+        ? '0px'
+        : sosStripHeight(sosIncidents);
+    const shellStyle = { '--sos-strip-h': stripHeight } as CSSProperties;
+    const currentUrl =
+        typeof page?.url === 'string'
+            ? page.url
+            : typeof window !== 'undefined'
+              ? window.location.pathname
+              : '';
+    const isAccountActive =
+        currentUrl === '/account' ||
+        currentUrl.startsWith('/account/') ||
+        currentUrl.startsWith('/account?');
 
     return (
         <MotionConfig reducedMotion="user">
-            <div className="min-h-screen min-w-0 bg-canvas text-ink min-[840px]:grid min-[840px]:grid-cols-[232px_minmax(0,1fr)]">
+            <div
+                data-has-sos={
+                    sosIncidents.length > 0 && !collapseSosToHeader
+                        ? 'true'
+                        : undefined
+                }
+                className="min-h-screen min-w-0 bg-canvas text-ink min-[840px]:grid min-[840px]:grid-cols-[232px_minmax(0,1fr)]"
+                style={shellStyle}
+            >
+                {sosIncidents.length > 0 && (
+                    <a
+                        href="#sos-alert-strip"
+                        className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+                    >
+                        Skip to active SOS
+                    </a>
+                )}
+
+                {!collapseSosToHeader && (
+                    <SosTopStrip
+                        incidents={sosIncidents}
+                        onOpen={() => onSectionChange('sos')}
+                    />
+                )}
+
                 <a
                     href="#workspace-content"
-                    className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+                    className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-white focus:not-sr-only focus:fixed focus:top-[calc(var(--sos-strip-offset,var(--sos-strip-h,0px))+0.5rem)] focus:left-2"
                 >
                     Skip to workspace
                 </a>
@@ -202,7 +310,7 @@ export function LiveWorkspaceShell({
                             exit={{ opacity: 0 }}
                             transition={{ duration: 0.15, ease: 'easeOut' }}
                             type="button"
-                            className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs min-[840px]:hidden"
+                            className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-40 bg-black/40 backdrop-blur-xs min-[840px]:hidden"
                             onClick={closeMobileNavigation}
                             aria-label="Close navigation"
                             tabIndex={-1}
@@ -215,18 +323,20 @@ export function LiveWorkspaceShell({
                     closeButtonRef={mobileCloseButtonRef}
                     navigation={navigation}
                     activeKey={activeItem ? navKey(activeItem) : null}
+                    isAccountActive={isAccountActive}
                     badges={badges}
                     mobileOpen={mobileOpen}
                     onNavigate={onNavigate}
                     onCloseMobile={closeMobileNavigation}
+                    onOpenCommandPalette={openCommandPalette}
                 />
 
                 <div
-                    className="min-w-0 min-[840px]:col-start-2"
+                    className="min-w-0 pt-[var(--sos-strip-offset,var(--sos-strip-h,0px))] min-[840px]:col-start-2"
                     inert={mobileOpen || undefined}
                     aria-hidden={mobileOpen ? true : undefined}
                 >
-                    <header className="sticky top-0 z-30 flex min-h-16 items-center gap-2 border-b border-line bg-surface px-3 min-[840px]:px-6 sm:gap-3 sm:px-4">
+                    <header className="sticky top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] z-30 flex min-h-16 items-center gap-2 border-b border-line bg-surface px-3 min-[840px]:px-6 sm:gap-3 sm:px-4">
                         <button
                             type="button"
                             ref={mobileMenuButtonRef}
@@ -240,7 +350,7 @@ export function LiveWorkspaceShell({
                         </button>
 
                         <div className="min-w-0 flex-1 py-2">
-                            <h1 className="text-lg leading-tight font-semibold tracking-[-0.01em] text-ink sm:text-xl">
+                            <h1 className="text-xl leading-tight font-semibold tracking-[-0.02em] text-ink sm:text-[1.75rem]">
                                 {title}
                             </h1>
                             {updated !== null && (
@@ -265,7 +375,7 @@ export function LiveWorkspaceShell({
                                         type="button"
                                         onClick={onRefresh}
                                         disabled={refreshing}
-                                        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none disabled:no-underline disabled:opacity-60 min-[840px]:min-h-0 min-[840px]:min-w-0"
+                                        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none disabled:no-underline disabled:opacity-60 min-[840px]:min-h-0 min-[840px]:min-w-0"
                                         aria-label={
                                             refreshing
                                                 ? 'Refreshing workspace'
@@ -286,10 +396,13 @@ export function LiveWorkspaceShell({
                         </div>
 
                         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-                            <SosHeaderBadge
-                                incidents={sosIncidents}
-                                onOpen={() => onSectionChange('sos')}
-                            />
+                            {collapseSosToHeader && (
+                                <SosTopStrip
+                                    incidents={sosIncidents}
+                                    onOpen={() => onSectionChange('sos')}
+                                    compact
+                                />
+                            )}
                             {showNotifications && (
                                 <NotificationCenterPopover
                                     notifications={notifications}
@@ -305,7 +418,14 @@ export function LiveWorkspaceShell({
                             {primaryAction && (
                                 <Button
                                     id={primaryAction.id}
-                                    variant={primaryAction.variant ?? 'primary'}
+                                    variant={
+                                        detailOpen &&
+                                        (primaryAction.variant === undefined ||
+                                            primaryAction.variant === 'primary')
+                                            ? 'secondary'
+                                            : (primaryAction.variant ??
+                                              'primary')
+                                    }
                                     onClick={primaryAction.onClick}
                                     aria-expanded={primaryAction.ariaExpanded}
                                     aria-controls={primaryAction.ariaControls}
@@ -335,6 +455,27 @@ export function LiveWorkspaceShell({
                         </ErrorBoundary>
                     </main>
                 </div>
+
+                <CommandPaletteModal
+                    open={commandPaletteOpen}
+                    onClose={() => setCommandPaletteOpen(false)}
+                    navigation={navigation}
+                    canViewTracking={allowTracking}
+                    onNavigate={(item) => {
+                        setCommandPaletteOpen(false);
+                        onNavigate(item);
+                    }}
+                    onNavigateUrl={(url) => {
+                        setCommandPaletteOpen(false);
+                        router.visit(url);
+                    }}
+                    onOpenNotifications={
+                        showNotifications
+                            ? () => onSectionChange('notifications')
+                            : undefined
+                    }
+                    canOpenNotifications={navigation.length > 0}
+                />
             </div>
         </MotionConfig>
     );

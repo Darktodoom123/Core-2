@@ -1,6 +1,6 @@
 import { FlaskConical, Inbox, Plus, RefreshCw, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, EmptyState } from '@/components/ui';
+import { Button, EmptyState, V3Illustration } from '@/components/ui';
 import { ServiceRequestIntakeForm } from '@/components/workspace/live-dispatch-intake';
 import { formatDate } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -14,13 +14,6 @@ import type {
 import { RentalOrderDetail, ServiceOrderDetail } from './incoming-work-detail';
 import type { IncomingFilter, IncomingWorkItem } from './incoming-work-helpers';
 import { useIncomingQueue } from './use-incoming-queue';
-
-const FLOW_STEPS = [
-    'Core 1 sends a job order or rental',
-    'Review the details',
-    'Create the dispatch',
-    'Assign crew and crane on the Schedule',
-];
 
 const FILTERS: { value: IncomingFilter; label: string }[] = [
     { value: 'all', label: 'All' },
@@ -167,25 +160,18 @@ export function IncomingWork({
                     </div>
                 </header>
 
-                <ol
-                    className="mt-4 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4"
-                    aria-label="How incoming work becomes a dispatch"
+                <div
+                    className={cn(
+                        'mt-4 grid items-start gap-4',
+                        showDetail && 'lg:grid-cols-[minmax(0,1fr)_25rem]',
+                    )}
                 >
-                    {FLOW_STEPS.map((step, index) => (
-                        <li
-                            key={step}
-                            className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-ink-soft"
-                        >
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-ink">
-                                {index + 1}
-                            </span>
-                            {step}
-                        </li>
-                    ))}
-                </ol>
-
-                <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
-                    <div className={cn(showDetail && 'hidden lg:block')}>
+                    <div
+                        className={cn(
+                            'min-w-0',
+                            showDetail && 'hidden lg:block',
+                        )}
+                    >
                         <QueueList
                             items={visibleItems}
                             counts={counts}
@@ -239,7 +225,7 @@ export function IncomingWork({
                         tabIndex={-1}
                         className={cn(
                             'min-w-0 rounded-xl border border-line bg-surface p-4 focus:outline-none md:p-6',
-                            !showDetail && 'hidden lg:block',
+                            !showDetail && 'hidden',
                         )}
                     >
                         {simulating ? (
@@ -313,9 +299,9 @@ function QueueList({
                             aria-pressed={filter === value}
                             onClick={() => onFilter(value)}
                             className={cn(
-                                'inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none lg:min-h-9',
+                                'inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-9',
                                 filter === value
-                                    ? 'bg-brand-soft text-ink'
+                                    ? 'border border-border-control bg-surface-subtle font-semibold text-ink'
                                     : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
                             )}
                         >
@@ -362,6 +348,16 @@ function QueueList({
                     <EmptyState
                         compact
                         icon={Inbox}
+                        illustration={
+                            total === 0 ? (
+                                <V3Illustration
+                                    name="empty-incoming-tray"
+                                    width={160}
+                                    height={160}
+                                    className="mx-auto mb-3"
+                                />
+                            ) : undefined
+                        }
                         title={total === 0 ? 'Nothing waiting' : 'None here'}
                         message={
                             total === 0
@@ -400,9 +396,9 @@ function QueueList({
                                     }
                                     onClick={() => onOpen(item.key)}
                                     className={cn(
-                                        'w-full border-l-4 px-3 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none focus-visible:ring-inset',
+                                        'w-full border-l-4 px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                         isSelected
-                                            ? 'border-brand bg-brand-soft/60'
+                                            ? 'elevation-2 border-l-ink bg-surface'
                                             : 'border-transparent hover:bg-surface-subtle',
                                     )}
                                 >

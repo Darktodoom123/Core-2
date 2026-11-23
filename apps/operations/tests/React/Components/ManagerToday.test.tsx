@@ -1,0 +1,388 @@
+import {
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ManagerToday } from '@/components/dashboards/today/manager-today';
+import type {
+    AssetViewModel,
+    HandledTodayItemViewModel,
+    WorkspaceCapabilities,
+    WorkspaceSection,
+} from '@/types/workspace';
+
+vi.mock('@/components/dashboards/manager/use-today-dispatches', () => ({
+    useTodayDispatches: () => ({
+        status: 'ready',
+        jobs: [],
+    }),
+}));
+
+const hosAsset: AssetViewModel = {
+    id: 9,
+    code: 'CRN-9',
+    name: 'XCMG Crawler Crane',
+    kind: 'crane',
+    status: { value: 'available', label: 'Available' },
+    blocking_work_orders_count: 0,
+    maintenance_work_orders: [],
+    active_operator: {
+        id: 8,
+        name: 'Ben Cruz',
+        duty_status: 'operating',
+        hours_elapsed: 9.2,
+    },
+    hos: {
+        duty_status: 'operating',
+        duty_status_label: 'Operating',
+        hours_elapsed: 9.2,
+        operating_minutes: 552,
+        driving_minutes: 30,
+        standby_minutes: 45,
+        break_minutes: 30,
+        limit_counter_minutes: 552,
+        fatigue_status: 'warning',
+        dole_warning: true,
+        duty_history: [
+            {
+                id: 101,
+                previous_duty_status: 'standby',
+                previous_duty_status_label: 'Standby',
+                new_duty_status: 'operating',
+                new_duty_status_label: 'Operating',
+                duration_minutes: 120,
+                occurred_at: '2026-11-19T05:30:00Z',
+            },
+        ],
+    },
+} as unknown as AssetViewModel;
+
+const capabilities = {
+    forward_fuel: true,
+    approve_fuel: true,
+    verify_fuel: false,
+} as WorkspaceCapabilities;
+
+const availableSections: WorkspaceSection[] = [
+    'overview',
+    'dispatch',
+    'assets',
+    'fuel',
+];
+
+describe('ManagerToday HoS modal', () => {
+    it('opens a read-only HoS modal when clicking View hours, supports Esc close, and navigates via Open unit', async () => {
+        const onNavigate = vi.fn();
+
+        render(
+            <ManagerToday
+                assets={[hosAsset]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                capabilities={{ ...capabilities, decide_approval: true }}
+                availableSections={[...availableSections, 'approvals']}
+                onNavigate={onNavigate}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'View hours for Ben Cruz (CRN-9)',
+            }),
+        );
+
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveAttribute('aria-labelledby');
+        expect(
+            within(dialog).getByText('Ben Cruz · Hours of Service'),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText('DOLE Caution (9h+)'),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(/9h 12m \(552 min\)/),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(
+                '540 min (9h) warning · 600 min (10h) cap',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText('Standby → Operating'),
+        ).toBeInTheDocument();
+
+        const closeButton = within(dialog).getByRole('button', {
+            name: 'Close',
+        });
+        expect(closeButton).toHaveAttribute('data-autofocus', '');
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        await waitFor(() => {
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        });
+
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'View hours for Ben Cruz (CRN-9)',
+            }),
+        );
+        fireEvent.click(
+            within(screen.getByRole('dialog')).getByRole('button', {
+                name: 'Open unit',
+            }),
+        );
+
+        expect(onNavigate).toHaveBeenCalledWith('assets', {
+            asset_scope: 'equipment',
+            asset_search: 'CRN-9',
+        });
+        await waitFor(() => {
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        });
+    });
+
+    it('hydrates live shift data from /operations/operators/{id}/current-shift when opened', async () => {
+        const fetchMock = vi.fn().mockResolvedValue({
+            ok: true,
+            json: () =>
+                Promise.resolve({
+                    operator: { id: 8, name: 'Ben Cruz' },
+                    dole_thresholds: {
+                        warning_minutes: 540,
+                        cap_minutes: 600,
+                    },
+                    shift: {
+                        duty_status: 'operating',
+                        duty_status_label: 'Operating',
+                        hours_elapsed: 10.1,
+                        operating_minutes: 560,
+                        driving_minutes: 45,
+                        standby_minutes: 20,
+                        break_minutes: 30,
+                        limit_counter_minutes: 605,
+                        limit_warning_minutes: 540,
+                        limit_cap_minutes: 600,
+                        fatigue_status: 'violation',
+                        dole_warning: true,
+                        dole_limit_reached: true,
+                        duty_history: [
+                            {
+                                id: 202,
+                                previous_duty_status: 'driving',
+                                previous_duty_status_label: 'Driving',
+                                new_duty_status: 'operating',
+                                new_duty_status_label: 'Operating',
+                                duration_minutes: 180,
+                                occurred_at: '2026-11-19T06:30:00Z',
+                            },
+                        ],
+                    },
+                }),
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        render(
+            <ManagerToday
+                assets={[hosAsset]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                capabilities={capabilities}
+                availableSections={availableSections}
+                onNavigate={vi.fn()}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'View hours for Ben Cruz (CRN-9)',
+            }),
+        );
+
+        await waitFor(() => {
+            expect(fetchMock).toHaveBeenCalledWith(
+                '/operations/operators/8/current-shift',
+                expect.objectContaining({
+                    credentials: 'same-origin',
+                    signal: expect.any(AbortSignal),
+                }),
+            );
+        });
+
+        const dialog = screen.getByRole('dialog');
+        expect(
+            await within(dialog).findByText('Driving → Operating'),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(/10h 5m \(605 min\)/),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(/10h operating limit reached/i),
+        ).toBeInTheDocument();
+    });
+
+    it('renders the Handled today list with count, collapse toggle, and record actions', () => {
+        const onNavigate = vi.fn();
+        const handledToday: HandledTodayItemViewModel[] = [
+            {
+                id: 1,
+                action: 'approval.decided',
+                label: 'Approval decided',
+                subject_type: 'App\\Models\\DispatchJob',
+                subject_id: 42,
+                summary: 'DSP-42 · Approved',
+                occurred_at: '2026-11-19T07:15:00Z',
+            },
+            {
+                id: 2,
+                action: 'fuel.approved',
+                label: 'Fuel request approved',
+                subject_type: 'App\\Models\\FuelRequest',
+                subject_id: 9,
+                summary: 'FR-9',
+                occurred_at: '2026-11-19T06:45:00Z',
+            },
+        ];
+
+        render(
+            <ManagerToday
+                assets={[]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                handledToday={handledToday}
+                capabilities={{ ...capabilities, decide_approval: true }}
+                availableSections={[...availableSections, 'approvals']}
+                onNavigate={onNavigate}
+            />,
+        );
+
+        const section = screen.getByRole('region', { name: 'Handled today' });
+        expect(within(section).getByText('2 actions')).toBeInTheDocument();
+        expect(
+            within(section).getByRole('list', { name: 'Handled today' }),
+        ).toBeInTheDocument();
+        expect(
+            within(section).getByRole('link', {
+                name: 'Open Approval decided: DSP-42 · Approved',
+            }),
+        ).toHaveAttribute(
+            'href',
+            '/operations/dispatch-jobs/42?return_to=%2F%3Fview%3Doverview',
+        );
+
+        fireEvent.click(
+            within(section).getByRole('button', {
+                name: 'Open Fuel request approved: FR-9',
+            }),
+        );
+        expect(onNavigate).toHaveBeenCalledWith('fuel', undefined);
+
+        const toggle = within(section).getByRole('button', { name: 'Hide' });
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(
+            within(section).queryByRole('list', { name: 'Handled today' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('promotes only the first Do now action to primary CTA and highlights the first available crane', () => {
+        const onNavigate = vi.fn();
+
+        render(
+            <ManagerToday
+                assets={[
+                    {
+                        id: 98,
+                        code: 'CRN-98',
+                        name: 'Blocked Maintenance Crane',
+                        kind: 'crane',
+                        status: {
+                            value: 'under_maintenance',
+                            label: 'Under maintenance',
+                        },
+                        blocking_work_orders_count: 1,
+                    } as AssetViewModel,
+                    {
+                        ...hosAsset,
+                        status: { value: 'assigned', label: 'Assigned' },
+                    } as AssetViewModel,
+                    {
+                        id: 99,
+                        code: 'CRN-99',
+                        name: '50T Tadano Crane',
+                        kind: 'crane',
+                        status: { value: 'available', label: 'Available' },
+                        blocking_work_orders_count: 0,
+                    } as AssetViewModel,
+                ]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[
+                    {
+                        id: 501,
+                        kind: 'priority_dispatch',
+                        status: { value: 'pending', label: 'Pending' },
+                        subject: {
+                            id: 42,
+                            reference: 'DSP-0042',
+                            title: 'Night lift approval',
+                            site: 'Berth 2',
+                            site_notes: null,
+                            scheduled_start: '2026-11-22T09:00:00Z',
+                            scheduled_end: '2026-11-22T12:00:00Z',
+                            priority: {
+                                value: 'priority',
+                                label: 'Priority',
+                            },
+                            status: {
+                                value: 'pending_approval',
+                                label: 'Pending approval',
+                            },
+                            version: 1,
+                        },
+                        requester: { id: 2, name: 'Dispatcher' },
+                        requested_changes: {
+                            personnel: [],
+                            assets: [],
+                            ended_personnel: [],
+                            ended_assets: [],
+                        },
+                        can_decide: true,
+                        decision_blocker: null,
+                        created_at: '2026-11-22T08:00:00Z',
+                    },
+                ]}
+                capabilities={{ ...capabilities, decide_approval: true }}
+                availableSections={[...availableSections, 'approvals']}
+                onNavigate={onNavigate}
+            />,
+        );
+
+        const doNowRegion = screen.getByRole('region', { name: 'Do now' });
+        const rows = within(doNowRegion).getAllByRole('listitem');
+
+        expect(rows.length).toBeGreaterThanOrEqual(2);
+        const firstCta = rows[0].querySelector('a, button');
+        const secondCta = rows[1].querySelector('a, button');
+
+        expect(firstCta).not.toBeNull();
+        expect(secondCta).not.toBeNull();
+        expect(firstCta?.className).toContain('bg-brand');
+        expect(secondCta?.className).not.toContain('bg-brand');
+        expect(
+            screen.getByText(
+                'Available crane ready: CRN-99 (50T Tadano Crane)',
+            ),
+        ).toBeInTheDocument();
+    });
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});

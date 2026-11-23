@@ -187,3 +187,120 @@ export function describeSosAccuracy(accuracyMetres: number | null): {
 
     return { label, quality: 'Imprecise', tone: 'danger' };
 }
+
+export const SOS_ESCALATED_COPY =
+    'Escalation recorded. Delivery to contacts is not active; contact them yourself.';
+
+export type SosEscalationPhase =
+    'arrival' | 'escalating' | 'final-30s' | 'escalated' | 'acknowledged';
+
+export interface SosEscalationState {
+    phase: SosEscalationPhase;
+    remainingSeconds: number | null;
+    countdownLabel: string | null;
+    escalatedCopy: string | null;
+}
+
+const DEFAULT_SOS_ESCALATION_MS = 180_000;
+
+function formatEscalationCountdown(totalSeconds: number): string {
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+
+    return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+export function describeSosEscalation(
+    incidents: ReadonlyArray<SosIncidentViewModel>,
+    now = Date.now(),
+): SosEscalationState {
+    if (
+        incidents.length > 0 &&
+        incidents.every((incident) => incident.status.value === 'acknowledged')
+    ) {
+        return {
+            phase: 'acknowledged',
+            remainingSeconds: null,
+            countdownLabel: null,
+            escalatedCopy: null,
+        };
+    }
+
+    const lead = [...incidents].sort(
+        (left, right) =>
+            SOS_URGENCY[left.status.value] - SOS_URGENCY[right.status.value] ||
+            new Date(left.received_at).getTime() -
+                new Date(right.received_at).getTime(),
+    )[0];
+
+    if (!lead || lead.status.value === 'escalated') {
+        return {
+            phase: 'escalated',
+            remainingSeconds: 0,
+            countdownLabel: null,
+            escalatedCopy: SOS_ESCALATED_COPY,
+        };
+    }
+
+    const receivedMs = lead.received_at
+        ? Date.parse(lead.received_at)
+        : Number.NaN;
+    const dueParsed = lead.escalation_due_at
+        ? Date.parse(lead.escalation_due_at)
+        : Number.NaN;
+    const dueMs = !Number.isNaN(dueParsed)
+        ? dueParsed
+        : !Number.isNaN(receivedMs)
+          ? receivedMs + DEFAULT_SOS_ESCALATION_MS
+          : Number.NaN;
+
+    if (Number.isNaN(dueMs)) {
+        return {
+            phase: 'arrival',
+            remainingSeconds: null,
+            countdownLabel: null,
+            escalatedCopy: null,
+        };
+    }
+
+    const remainingSeconds = Math.max(0, Math.ceil((dueMs - now) / 1000));
+
+    if (remainingSeconds === 0) {
+        return {
+            phase: 'escalated',
+            remainingSeconds: 0,
+            countdownLabel: null,
+            escalatedCopy: SOS_ESCALATED_COPY,
+        };
+    }
+
+    const elapsedSeconds = Number.isNaN(receivedMs)
+        ? 0
+        : Math.max(0, Math.floor((now - receivedMs) / 1000));
+    const countdown = formatEscalationCountdown(remainingSeconds);
+
+    if (remainingSeconds <= 30) {
+        return {
+            phase: 'final-30s',
+            remainingSeconds,
+            countdownLabel: `escalates in ${countdown}`,
+            escalatedCopy: null,
+        };
+    }
+
+    if (elapsedSeconds >= 60) {
+        return {
+            phase: 'escalating',
+            remainingSeconds,
+            countdownLabel: `escalates in ${countdown}`,
+            escalatedCopy: null,
+        };
+    }
+
+    return {
+        phase: 'arrival',
+        remainingSeconds,
+        countdownLabel: null,
+        escalatedCopy: null,
+    };
+}

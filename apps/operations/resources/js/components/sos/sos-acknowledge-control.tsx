@@ -17,6 +17,7 @@ export function SosAcknowledgeControl({
     className,
 }: SosAcknowledgeControlProps) {
     const [submitting, setSubmitting] = useState(false);
+    const [acknowledgedNotice, setAcknowledgedNotice] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     if (!incident.can_acknowledge) {
@@ -29,12 +30,14 @@ export function SosAcknowledgeControl({
         }
 
         setSubmitting(true);
+        setAcknowledgedNotice(false);
         setError(null);
         router.post(
             `/operations/sos-incidents/${incident.id}/acknowledge`,
             {},
             {
                 preserveScroll: true,
+                onSuccess: () => setAcknowledgedNotice(true),
                 onError: () =>
                     setError(
                         'The server could not record your acknowledgement. Refresh the queue before trying again.',
@@ -65,6 +68,15 @@ export function SosAcknowledgeControl({
                     ? 'Recording acknowledgement…'
                     : 'Acknowledge emergency'}
             </Button>
+            {acknowledgedNotice && (
+                <p
+                    className="text-sm font-medium text-success-strong"
+                    role="status"
+                    aria-live="assertive"
+                >
+                    Emergency acknowledged.
+                </p>
+            )}
             {error && (
                 <p className="text-sm text-danger" role="alert">
                     {error}

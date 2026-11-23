@@ -47,7 +47,9 @@ describe('CVA UI Components & Design System', () => {
                 name: 'Confirm Order',
             });
             expect(button).toHaveClass('bg-brand');
+            expect(button).toHaveClass('border-brand-edge');
             expect(button).toHaveClass('text-brand-contrast');
+            expect(button).toHaveClass('focus-visible:outline-focus-ring');
         });
 
         it('renders danger variant', () => {
@@ -56,6 +58,22 @@ describe('CVA UI Components & Design System', () => {
                 name: 'Delete Dispatch',
             });
             expect(button).toHaveClass('bg-danger');
+        });
+
+        it('keeps locked buttons focusable with aria-disabled and blocks clicks', () => {
+            const onClick = vi.fn();
+            render(
+                <Button locked onClick={onClick}>
+                    Activate dispatch
+                </Button>,
+            );
+            const button = screen.getByRole('button', {
+                name: 'Activate dispatch',
+            });
+            expect(button).toHaveAttribute('aria-disabled', 'true');
+            expect(button).not.toBeDisabled();
+            fireEvent.click(button);
+            expect(onClick).not.toHaveBeenCalled();
         });
 
         it('disables interactions when disabled', () => {
@@ -108,10 +126,15 @@ describe('CVA UI Components & Design System', () => {
             expect(badge).toHaveClass('bg-brand-soft');
         });
 
-        it('renders StatusBadge with dot indicator and status styling', () => {
+        it('renders StatusBadge with dot indicator and non-gold status styling', () => {
             const { container } = render(<StatusBadge status="Scheduled" />);
             expect(screen.getByText('Scheduled')).toBeInTheDocument();
-            expect(container.firstChild).toHaveClass('bg-brand-soft');
+            expect(container.firstChild).toHaveClass('bg-info-soft');
+            expect(container.firstChild).not.toHaveClass('bg-brand-soft');
+            expect(container.firstChild).toHaveAttribute(
+                'data-status-pill',
+                'true',
+            );
             expect(
                 container.querySelector('.h-1\\.5.w-1\\.5'),
             ).toBeInTheDocument();
@@ -198,7 +221,10 @@ describe('CVA UI Components & Design System', () => {
 
             const row = screen.getByText('Active Crane').closest('tr');
             expect(row).toHaveAttribute('data-state', 'selected');
-            expect(row).toHaveClass('bg-brand-soft/40');
+            expect(row).toHaveAttribute('data-selected-row', 'true');
+            expect(row).toHaveAttribute('aria-selected', 'true');
+            expect(row).toHaveClass('elevation-2');
+            expect(row).not.toHaveClass('bg-brand-soft/40');
 
             const container = row?.closest('div');
             expect(container).toHaveClass('border-0');
@@ -321,9 +347,9 @@ describe('CVA UI Components & Design System', () => {
             ).toBeInTheDocument();
         });
 
-        it('keeps the default table unchanged and offers compact, stackable rows', () => {
+        it('uses sentence-case headers in default and compact tables and supports sticky stacked rows', () => {
             const view = render(
-                <Table>
+                <Table stickyHeader>
                     <TableHeader>
                         <TableRow>
                             <TableHead>Job</TableHead>
@@ -336,9 +362,11 @@ describe('CVA UI Components & Design System', () => {
                     </TableBody>
                 </Table>,
             );
-            expect(
-                screen.getByRole('columnheader', { name: 'Job' }),
-            ).toHaveClass('h-11', 'uppercase');
+            const defaultHead = screen.getByRole('columnheader', {
+                name: 'Job',
+            });
+            expect(defaultHead).toHaveClass('h-11', 'normal-case');
+            expect(defaultHead.className).not.toMatch(/\buppercase\b/);
             expect(screen.getByRole('cell', { name: 'R6-1' })).toHaveClass(
                 'p-4',
             );

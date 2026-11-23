@@ -1,5 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { router } from '@inertiajs/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CurrentAssignments } from '@/components/dispatch-detail/current-assignments';
 import { DispatchContext } from '@/components/dispatch-detail/dispatch-context';
 import { DispatchDetailHeader } from '@/components/dispatch-detail/dispatch-detail-header';
 import { getSafeReturnTo } from '@/components/dispatch-detail/dispatch-detail-helpers';
@@ -146,5 +148,86 @@ describe('dispatch-detail narrow viewport & touch target sizing', () => {
         const fixLink = screen.getByRole('link', { name: 'Assign crew' });
         expect(fixLink.className).toContain('min-h-11');
         expect(fixLink.className).toContain('min-w-11');
+    });
+});
+
+describe('CurrentAssignments Class B DestructiveDialog', () => {
+    it('confirms ending an assignment via Class B DestructiveDialog without window.confirm', async () => {
+        const confirmSpy = vi.spyOn(window, 'confirm');
+        const postSpy = vi.mocked(router.post);
+        postSpy.mockClear();
+
+        const job = sampleJob({
+            id: 42,
+            version: 7,
+            personnel_assignments: [
+                {
+                    id: 19,
+                    user_id: 5,
+                    name: 'Rico Mendoza',
+                    type: 'crane_operator',
+                    response_status: { value: 'accepted', label: 'Accepted' },
+                    response_reason: null,
+                    responded_at: '2026-09-05T07:35:00Z',
+                    credential: null,
+                },
+            ],
+            asset_assignments: [],
+        });
+
+        render(
+            <CurrentAssignments
+                job={job}
+                capabilities={{
+                    assign_resources: false,
+                    reassign_resources: true,
+                    view_assignment_candidates: false,
+                    activate: false,
+                    cancel: false,
+                    reopen: false,
+                    archive: false,
+                    restore: false,
+                    request_gpt_assistance: false,
+                }}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+                embedded="personnel"
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'End Rico Mendoza' }),
+        );
+        expect(confirmSpy).not.toHaveBeenCalled();
+
+        const dialog = screen.getByRole('dialog', { name: 'End assignment?' });
+        expect(dialog).toBeInTheDocument();
+
+        const safeButton = screen.getByRole('button', {
+            name: 'Keep assignment',
+        });
+        expect(safeButton).toHaveFocus();
+        fireEvent.click(safeButton);
+        expect(postSpy).not.toHaveBeenCalled();
+
+        await waitFor(() => {
+            expect(
+                screen.queryByRole('dialog', { name: 'End assignment?' }),
+            ).not.toBeInTheDocument();
+        });
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'End Rico Mendoza' }),
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'End assignment' }));
+
+        expect(postSpy).toHaveBeenCalledWith(
+            '/operations/dispatch-jobs/42/reassign',
+            {
+                end_personnel_assignment_ids: [19],
+                version: 7,
+            },
+            expect.objectContaining({ preserveScroll: true }),
+        );
     });
 });

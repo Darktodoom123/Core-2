@@ -18,7 +18,7 @@ import {
     useSyncExternalStore,
 } from 'react';
 import type { ReactNode } from 'react';
-import { Button, EmptyState } from '@/components/ui';
+import { Button, DestructiveDialog, EmptyState } from '@/components/ui';
 import { DIRECT_DISPATCH_DISCARD_EVENT } from '@/components/workspace/direct-dispatch';
 import { IncomingWork } from '@/components/workspace/incoming-work/incoming-work';
 import { LiveDispatchIntake } from '@/components/workspace/live-dispatch-intake';
@@ -171,6 +171,7 @@ export function DispatchDesk({
     initialServiceRequestId,
     pendingViewSwitch,
     onConsumePendingViewSwitch,
+    onDetailOpenChange,
     resourceCoverage,
 }: DispatchDeskProps) {
     const { url: currentWorkspaceUrl } = usePage();
@@ -317,6 +318,12 @@ export function DispatchDesk({
         [filteredJobs, state.selectedJobId],
     );
     const panelOpen = state.selectedJobId !== null;
+
+    useEffect(() => {
+        onDetailOpenChange?.(panelOpen);
+
+        return () => onDetailOpenChange?.(false);
+    }, [onDetailOpenChange, panelOpen]);
     const selectedConflicts = useMemo(
         () =>
             selectedJob
@@ -326,19 +333,15 @@ export function DispatchDesk({
                 : [],
         [conflicts, selectedJob],
     );
+    const pendingDeskPatchRef = useRef<(() => void) | null>(null);
+    const [discardDraftDialogOpen, setDiscardDraftDialogOpen] = useState(false);
 
     const changeDesk = (patch: () => void) => {
         if (directIntakeDirty) {
-            const shouldDiscard = window.confirm(
-                'Discard this direct dispatch draft? Unsaved details will be lost.',
-            );
+            pendingDeskPatchRef.current = patch;
+            setDiscardDraftDialogOpen(true);
 
-            if (!shouldDiscard) {
-                return false;
-            }
-
-            window.dispatchEvent(new Event(DIRECT_DISPATCH_DISCARD_EVENT));
-            setDirectIntakeDirty(false);
+            return false;
         }
 
         patch();
@@ -478,7 +481,8 @@ export function DispatchDesk({
           : state.view === 'history'
             ? 'history'
             : 'day';
-    const hideForReview = panelOpen && mobileReview && 'hidden lg:block';
+    const isMobileReviewOpen = panelOpen && mobileReview && !showResources;
+    const hideForReview = isMobileReviewOpen && 'hidden lg:block';
 
     const review = (
         <div
@@ -486,7 +490,7 @@ export function DispatchDesk({
             tabIndex={-1}
             className={cn(
                 'min-w-0 scroll-mt-20 outline-none',
-                !mobileReview && 'hidden lg:block',
+                !isMobileReviewOpen && 'hidden lg:block',
             )}
         >
             <Button
@@ -521,9 +525,10 @@ export function DispatchDesk({
                         variant="secondary"
                         className="min-h-11 min-w-11 px-2.5 sm:px-4"
                         onClick={() => {
-                            setShowResources((open) => !open);
+                            const nextOpen = !showResources;
+                            setShowResources(nextOpen);
 
-                            if (!showResources) {
+                            if (nextOpen) {
                                 requestAnimationFrame(() =>
                                     resourceRef.current?.focus({
                                         preventScroll:
@@ -592,9 +597,9 @@ export function DispatchDesk({
                                 key={value}
                                 type="button"
                                 className={cn(
-                                    'inline-flex min-h-11 min-w-0 flex-auto items-center justify-center gap-1.5 border-b-2 px-1.5 text-center text-[13px] leading-tight whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden focus-visible:ring-inset sm:px-3 sm:text-sm lg:flex-none lg:justify-start',
+                                    'inline-flex min-h-11 min-w-0 flex-auto items-center justify-center gap-1.5 border-b-2 px-1.5 text-center text-[13px] leading-tight whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring sm:px-3 sm:text-sm lg:flex-none lg:justify-start',
                                     state.view === value
-                                        ? 'border-brand-strong font-semibold text-ink'
+                                        ? 'border-ink font-semibold text-ink'
                                         : 'border-transparent font-medium text-ink-soft hover:text-ink',
                                 )}
                                 aria-current={
@@ -922,6 +927,27 @@ export function DispatchDesk({
                     </div>
                 )}
             </div>
+            <DestructiveDialog
+                open={discardDraftDialogOpen}
+                onClose={() => {
+                    pendingDeskPatchRef.current = null;
+                    setDiscardDraftDialogOpen(false);
+                }}
+                title="Discard direct dispatch draft?"
+                consequence="Discard this direct dispatch draft? Unsaved details will be lost."
+                safeLabel="Keep editing"
+                confirmLabel="Discard draft"
+                onConfirm={() => {
+                    const patch = pendingDeskPatchRef.current;
+                    pendingDeskPatchRef.current = null;
+                    setDiscardDraftDialogOpen(false);
+                    window.dispatchEvent(
+                        new Event(DIRECT_DISPATCH_DISCARD_EVENT),
+                    );
+                    setDirectIntakeDirty(false);
+                    patch?.();
+                }}
+            />
         </div>
     );
 }

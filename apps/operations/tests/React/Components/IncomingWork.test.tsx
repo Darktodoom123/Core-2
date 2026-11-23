@@ -256,4 +256,26 @@ describe('IncomingWork', () => {
             'MOB-CRN-401 · XCMG XCT25L5_S1 Truck Crane',
         );
     });
+
+    it('uses the v2 master-detail grid without the flow steps banner while keeping the duplicate-check note', async () => {
+        const { container } = renderIncoming();
+
+        expect(await screen.findByText('JO-2026-0201')).toBeInTheDocument();
+        expect(
+            screen.queryByRole('list', {
+                name: 'How incoming work becomes a dispatch',
+            }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByText(/Core 2 does not check whether an order repeats/i),
+        ).toBeInTheDocument();
+
+        fireEvent.click(screen.getByText('JO-2026-0201'));
+
+        const grid = container.querySelector(
+            '.lg\\:grid-cols-\\[minmax\\(0\\,1fr\\)_25rem\\]',
+        );
+        expect(grid).not.toBeNull();
+        expect(grid?.firstElementChild?.className).toContain('min-w-0');
+    });
 });

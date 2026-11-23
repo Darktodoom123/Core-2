@@ -38,6 +38,14 @@ export function ReassignmentModal({
     const handleSelection = (
         candidate: PersonnelCandidateViewModel | AssetCandidateViewModel,
     ) => {
+        if (
+            !candidate.eligible ||
+            candidate.already_assigned ||
+            !isCompatibleCandidate(candidate, target.type)
+        ) {
+            return;
+        }
+
         setSelectedCandidate(candidate);
     };
 
@@ -132,6 +140,7 @@ export function ReassignmentModal({
             assetPage={assetPage}
             selectedPersonnelIds={selectedPersonnelIds}
             selectedAssetIds={selectedAssetIds}
+            selectedCandidate={selectedCandidate}
             canSelect
             onTogglePersonnel={handleSelection}
             onToggleAsset={handleSelection}

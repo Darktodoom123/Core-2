@@ -13,11 +13,16 @@ import {
     ShieldCheck,
     Trash2,
     User as UserIcon,
-    X,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import React, { useMemo, useState } from 'react';
-import { Button, EmptyState } from '@/components/ui';
+import {
+    Button,
+    DestructiveDialog,
+    EmptyState,
+    Modal,
+    buttonVariants,
+} from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
 import { formatDate } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -78,6 +83,9 @@ export function PersonnelWorkspaceSection({
         useState<PersonnelCredentialViewModel | null>(null);
     const [replacingCred, setReplacingCred] =
         useState<PersonnelCredentialViewModel | null>(null);
+    const [credToDelete, setCredToDelete] =
+        useState<PersonnelCredentialViewModel | null>(null);
+    const [deletingCred, setDeletingCred] = useState(false);
 
     const filteredUsers = useMemo(() => {
         const query = searchQuery.trim().toLowerCase();
@@ -237,23 +245,20 @@ export function PersonnelWorkspaceSection({
         );
     };
 
-    const handleDelete = (credId: number) => {
-        if (!selectedUser) {
+    const confirmDelete = () => {
+        if (!selectedUser || !credToDelete) {
             return;
         }
 
-        if (
-            !confirm(
-                'Are you sure you want to remove this credential? This action is recorded in audit logs.',
-            )
-        ) {
-            return;
-        }
-
+        setDeletingCred(true);
         router.delete(
-            `/operations/users/${selectedUser.id}/credentials/${credId}`,
+            `/operations/users/${selectedUser.id}/credentials/${credToDelete.id}`,
             {
                 preserveScroll: true,
+                onFinish: () => {
+                    setDeletingCred(false);
+                    setCredToDelete(null);
+                },
             },
         );
     };
@@ -434,15 +439,16 @@ export function PersonnelWorkspaceSection({
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="Search personnel..."
-                                className="min-h-11 w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-10 text-sm text-ink placeholder:text-ink-soft focus:border-brand-strong focus:ring-2 focus:ring-brand-strong/30 focus:outline-none"
+                                className="min-h-11 w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-10 text-sm text-ink placeholder:text-ink-soft focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 aria-label="Search personnel"
                             />
                         </div>
                     </div>
                     <div
-                        className="max-h-[min(52vh,28rem)] divide-y divide-line overflow-y-auto lg:max-h-[min(65vh,42rem)]"
+                        className="max-h-[min(52vh,28rem)] divide-y divide-line overflow-y-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring lg:max-h-[min(65vh,42rem)]"
                         role="list"
                         aria-labelledby="personnel-directory-heading"
+                        tabIndex={0}
                     >
                         {filteredUsers.length === 0 ? (
                             <div className="space-y-3 p-4 text-center">
@@ -489,10 +495,10 @@ export function PersonnelWorkspaceSection({
                                             aria-pressed={isSelected}
                                             aria-label={`${u.name}, ${u.role_label ?? u.role}, ${u.is_active ? 'active' : 'suspended'}, ${creds.length} ${creds.length === 1 ? 'credential' : 'credentials'}`}
                                             className={cn(
-                                                'w-full min-w-0 p-3 text-left transition hover:bg-surface-subtle focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-strong',
+                                                'w-full min-w-0 p-3 text-left transition hover:bg-surface-subtle focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring',
                                                 'border-l-2 border-transparent',
                                                 isSelected &&
-                                                    'border-l-brand-strong bg-surface-subtle',
+                                                    'border-l-ink bg-surface-subtle',
                                             )}
                                         >
                                             <div className="flex min-w-0 items-start justify-between gap-2">
@@ -665,6 +671,11 @@ export function PersonnelWorkspaceSection({
                                             Licenses, certifications, and
                                             supporting documents.
                                         </p>
+                                        <p className="mt-0.5 text-xs text-ink-soft">
+                                            Core 4 is meant to own these
+                                            records. They are maintained in
+                                            Core-2 for now.
+                                        </p>
                                     </div>
                                     {canManage && (
                                         <Button
@@ -777,7 +788,10 @@ export function PersonnelWorkspaceSection({
                                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-3">
                                                     {cred.attachment ? (
                                                         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft">
-                                                            <FileText className="h-4 w-4 shrink-0 text-brand-strong" />
+                                                            <FileText
+                                                                className="h-4 w-4 shrink-0 text-ink-soft"
+                                                                aria-hidden="true"
+                                                            />
                                                             <span className="min-w-0 font-medium break-all text-ink">
                                                                 {
                                                                     cred
@@ -801,7 +815,7 @@ export function PersonnelWorkspaceSection({
                                                                         .attachment
                                                                         .download_url
                                                                 }
-                                                                className="inline-flex items-center gap-1 font-semibold text-brand-strong hover:underline"
+                                                                className="inline-flex items-center gap-1 rounded-sm font-semibold text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring"
                                                                 target="_blank"
                                                                 rel="noopener noreferrer"
                                                                 data-testid={`download-credential-${cred.id}`}
@@ -816,7 +830,7 @@ export function PersonnelWorkspaceSection({
                                                                         cred,
                                                                     )
                                                                 }
-                                                                className="inline-flex items-center gap-1 font-semibold text-ink hover:text-brand-strong"
+                                                                className="inline-flex items-center gap-1 rounded-sm font-semibold text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring"
                                                                 data-testid={`preview-credential-${cred.id}`}
                                                             >
                                                                 <Eye className="h-3.5 w-3.5" />
@@ -862,8 +876,8 @@ export function PersonnelWorkspaceSection({
                                                                 size="sm"
                                                                 variant="danger"
                                                                 onClick={() =>
-                                                                    handleDelete(
-                                                                        cred.id,
+                                                                    setCredToDelete(
+                                                                        cred,
                                                                     )
                                                                 }
                                                                 data-testid={`delete-credential-${cred.id}`}
@@ -903,857 +917,798 @@ export function PersonnelWorkspaceSection({
 
             {/* Upload Modal */}
             {showUploadModal && selectedUser && (
-                <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="add-credential-title"
-                >
-                    <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-xl sm:p-6">
-                        <div className="flex items-center justify-between border-b border-line pb-3">
-                            <h3
-                                id="add-credential-title"
-                                className="font-bold text-ink"
-                            >
-                                Add Credential for {selectedUser.name}
-                            </h3>
-                            <button
+                <Modal
+                    open
+                    onClose={() => {
+                        if (!uploadForm.processing) {
+                            setShowUploadModal(false);
+                        }
+                    }}
+                    title={`Add Credential for ${selectedUser.name}`}
+                    size="md"
+                    footer={
+                        <div className="flex justify-end gap-2">
+                            <Button
                                 type="button"
+                                variant="secondary"
+                                disabled={uploadForm.processing}
                                 onClick={() => setShowUploadModal(false)}
-                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                                aria-label="Close modal"
                             >
-                                <X className="h-5 w-5" />
-                            </button>
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                form="add-credential-form"
+                                variant="primary"
+                                disabled={uploadForm.processing}
+                            >
+                                {uploadForm.processing
+                                    ? 'Saving...'
+                                    : 'Save Credential'}
+                            </Button>
                         </div>
-                        <form
-                            onSubmit={handleUploadSubmit}
-                            className="mt-4 space-y-4"
-                        >
+                    }
+                >
+                    <form
+                        id="add-credential-form"
+                        onSubmit={handleUploadSubmit}
+                        className="space-y-4"
+                    >
+                        <div>
+                            <label
+                                htmlFor="credential-kind"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Credential Kind
+                            </label>
+                            <select
+                                id="credential-kind"
+                                aria-invalid={Boolean(uploadForm.errors.kind)}
+                                aria-describedby={
+                                    uploadForm.errors.kind
+                                        ? 'credential-kind-error'
+                                        : undefined
+                                }
+                                value={uploadForm.data.kind}
+                                onChange={(e) =>
+                                    uploadForm.setData('kind', e.target.value)
+                                }
+                                className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            >
+                                {CREDENTIAL_KINDS.map((k) => (
+                                    <option key={k.value} value={k.value}>
+                                        {k.label}
+                                    </option>
+                                ))}
+                            </select>
+                            <FieldError
+                                id="credential-kind-error"
+                                message={uploadForm.errors.kind}
+                            />
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="credential-type"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Credential Type / Title
+                            </label>
+                            <input
+                                id="credential-type"
+                                aria-invalid={Boolean(
+                                    uploadForm.errors.credential_type,
+                                )}
+                                aria-describedby={
+                                    uploadForm.errors.credential_type
+                                        ? 'credential-type-error'
+                                        : undefined
+                                }
+                                type="text"
+                                required
+                                value={uploadForm.data.credential_type}
+                                onChange={(e) =>
+                                    uploadForm.setData(
+                                        'credential_type',
+                                        e.target.value,
+                                    )
+                                }
+                                placeholder="e.g. Heavy Mobile Crane NC-III"
+                                className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="credential-type-error"
+                                message={uploadForm.errors.credential_type}
+                            />
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="credential-number"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Credential / License Number
+                            </label>
+                            <input
+                                id="credential-number"
+                                aria-invalid={Boolean(
+                                    uploadForm.errors.credential_number,
+                                )}
+                                aria-describedby={
+                                    uploadForm.errors.credential_number
+                                        ? 'credential-number-error'
+                                        : undefined
+                                }
+                                type="text"
+                                required
+                                value={uploadForm.data.credential_number}
+                                onChange={(e) =>
+                                    uploadForm.setData(
+                                        'credential_number',
+                                        e.target.value,
+                                    )
+                                }
+                                placeholder="e.g. TESDA-NC3-99120"
+                                className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="credential-number-error"
+                                message={uploadForm.errors.credential_number}
+                            />
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2">
                             <div>
                                 <label
-                                    htmlFor="credential-kind"
+                                    htmlFor="credential-authority"
                                     className="block text-xs font-semibold text-ink"
                                 >
-                                    Credential Kind
-                                </label>
-                                <select
-                                    id="credential-kind"
-                                    aria-invalid={Boolean(
-                                        uploadForm.errors.kind,
-                                    )}
-                                    aria-describedby={
-                                        uploadForm.errors.kind
-                                            ? 'credential-kind-error'
-                                            : undefined
-                                    }
-                                    value={uploadForm.data.kind}
-                                    onChange={(e) =>
-                                        uploadForm.setData(
-                                            'kind',
-                                            e.target.value,
-                                        )
-                                    }
-                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                >
-                                    {CREDENTIAL_KINDS.map((k) => (
-                                        <option key={k.value} value={k.value}>
-                                            {k.label}
-                                        </option>
-                                    ))}
-                                </select>
-                                <FieldError
-                                    id="credential-kind-error"
-                                    message={uploadForm.errors.kind}
-                                />
-                            </div>
-                            <div>
-                                <label
-                                    htmlFor="credential-type"
-                                    className="block text-xs font-semibold text-ink"
-                                >
-                                    Credential Type / Title
+                                    Issuing Authority
                                 </label>
                                 <input
-                                    id="credential-type"
+                                    id="credential-authority"
                                     aria-invalid={Boolean(
-                                        uploadForm.errors.credential_type,
+                                        uploadForm.errors.issuing_authority,
                                     )}
                                     aria-describedby={
-                                        uploadForm.errors.credential_type
-                                            ? 'credential-type-error'
+                                        uploadForm.errors.issuing_authority
+                                            ? 'credential-authority-error'
                                             : undefined
                                     }
                                     type="text"
-                                    required
-                                    value={uploadForm.data.credential_type}
+                                    value={uploadForm.data.issuing_authority}
                                     onChange={(e) =>
                                         uploadForm.setData(
-                                            'credential_type',
+                                            'issuing_authority',
                                             e.target.value,
                                         )
                                     }
-                                    placeholder="e.g. Heavy Mobile Crane NC-III"
-                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
+                                    placeholder="e.g. TESDA Central Office"
+                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 />
                                 <FieldError
-                                    id="credential-type-error"
-                                    message={uploadForm.errors.credential_type}
-                                />
-                            </div>
-                            <div>
-                                <label
-                                    htmlFor="credential-number"
-                                    className="block text-xs font-semibold text-ink"
-                                >
-                                    Credential / License Number
-                                </label>
-                                <input
-                                    id="credential-number"
-                                    aria-invalid={Boolean(
-                                        uploadForm.errors.credential_number,
-                                    )}
-                                    aria-describedby={
-                                        uploadForm.errors.credential_number
-                                            ? 'credential-number-error'
-                                            : undefined
-                                    }
-                                    type="text"
-                                    required
-                                    value={uploadForm.data.credential_number}
-                                    onChange={(e) =>
-                                        uploadForm.setData(
-                                            'credential_number',
-                                            e.target.value,
-                                        )
-                                    }
-                                    placeholder="e.g. TESDA-NC3-99120"
-                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                />
-                                <FieldError
-                                    id="credential-number-error"
+                                    id="credential-authority-error"
                                     message={
-                                        uploadForm.errors.credential_number
+                                        uploadForm.errors.issuing_authority
                                     }
                                 />
                             </div>
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                <div>
-                                    <label
-                                        htmlFor="credential-authority"
-                                        className="block text-xs font-semibold text-ink"
-                                    >
-                                        Issuing Authority
-                                    </label>
-                                    <input
-                                        id="credential-authority"
-                                        aria-invalid={Boolean(
-                                            uploadForm.errors.issuing_authority,
-                                        )}
-                                        aria-describedby={
-                                            uploadForm.errors.issuing_authority
-                                                ? 'credential-authority-error'
-                                                : undefined
-                                        }
-                                        type="text"
-                                        value={
-                                            uploadForm.data.issuing_authority
-                                        }
-                                        onChange={(e) =>
-                                            uploadForm.setData(
-                                                'issuing_authority',
-                                                e.target.value,
-                                            )
-                                        }
-                                        placeholder="e.g. TESDA Central Office"
-                                        className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                    />
-                                    <FieldError
-                                        id="credential-authority-error"
-                                        message={
-                                            uploadForm.errors.issuing_authority
-                                        }
-                                    />
-                                </div>
-                                <div>
-                                    <label
-                                        htmlFor="credential-issued-at"
-                                        className="block text-xs font-semibold text-ink"
-                                    >
-                                        Issued Date
-                                    </label>
-                                    <input
-                                        id="credential-issued-at"
-                                        aria-invalid={Boolean(
-                                            uploadForm.errors.issued_at,
-                                        )}
-                                        aria-describedby={
-                                            uploadForm.errors.issued_at
-                                                ? 'credential-issued-at-error'
-                                                : undefined
-                                        }
-                                        type="date"
-                                        value={uploadForm.data.issued_at}
-                                        onChange={(e) =>
-                                            uploadForm.setData(
-                                                'issued_at',
-                                                e.target.value,
-                                            )
-                                        }
-                                        className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                    />
-                                    <FieldError
-                                        id="credential-issued-at-error"
-                                        message={uploadForm.errors.issued_at}
-                                    />
-                                </div>
-                            </div>
                             <div>
                                 <label
-                                    htmlFor="credential-expires-at"
+                                    htmlFor="credential-issued-at"
                                     className="block text-xs font-semibold text-ink"
                                 >
-                                    Expiration Date
+                                    Issued Date
                                 </label>
                                 <input
-                                    id="credential-expires-at"
+                                    id="credential-issued-at"
                                     aria-invalid={Boolean(
-                                        uploadForm.errors.expires_at,
+                                        uploadForm.errors.issued_at,
                                     )}
                                     aria-describedby={
-                                        uploadForm.errors.expires_at
-                                            ? 'credential-expires-at-error'
+                                        uploadForm.errors.issued_at
+                                            ? 'credential-issued-at-error'
                                             : undefined
                                     }
                                     type="date"
-                                    value={uploadForm.data.expires_at}
+                                    value={uploadForm.data.issued_at}
                                     onChange={(e) =>
                                         uploadForm.setData(
-                                            'expires_at',
+                                            'issued_at',
                                             e.target.value,
                                         )
                                     }
-                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
+                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 />
                                 <FieldError
-                                    id="credential-expires-at-error"
-                                    message={uploadForm.errors.expires_at}
-                                />
-                                <span className="mt-0.5 block text-[11px] text-ink-soft">
-                                    Leave blank if no expiration date is
-                                    specified.
-                                </span>
-                            </div>
-                            <div>
-                                <label
-                                    htmlFor="credential-file"
-                                    className="block text-xs font-semibold text-ink"
-                                >
-                                    Attachment File (PDF, PNG, JPEG &le; 10MB)
-                                </label>
-                                <input
-                                    id="credential-file"
-                                    aria-invalid={Boolean(
-                                        uploadForm.errors.file,
-                                    )}
-                                    aria-describedby={
-                                        uploadForm.errors.file
-                                            ? 'credential-file-error'
-                                            : undefined
-                                    }
-                                    type="file"
-                                    accept="application/pdf,image/png,image/jpeg"
-                                    onChange={(e) =>
-                                        uploadForm.setData(
-                                            'file',
-                                            e.target.files?.[0] ?? null,
-                                        )
-                                    }
-                                    className="mt-1 min-h-11 w-full text-xs text-ink-soft focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
-                                />
-                                <FieldError
-                                    id="credential-file-error"
-                                    message={uploadForm.errors.file}
+                                    id="credential-issued-at-error"
+                                    message={uploadForm.errors.issued_at}
                                 />
                             </div>
-                            <div>
-                                <label
-                                    htmlFor="credential-notes"
-                                    className="block text-xs font-semibold text-ink"
-                                >
-                                    Operational Notes / Conditions
-                                </label>
-                                <textarea
-                                    id="credential-notes"
-                                    aria-invalid={Boolean(
-                                        uploadForm.errors.notes,
-                                    )}
-                                    aria-describedby={
-                                        uploadForm.errors.notes
-                                            ? 'credential-notes-error'
-                                            : undefined
-                                    }
-                                    value={uploadForm.data.notes}
-                                    onChange={(e) =>
-                                        uploadForm.setData(
-                                            'notes',
-                                            e.target.value,
-                                        )
-                                    }
-                                    rows={2}
-                                    placeholder="Optional restrictions or endorsement details..."
-                                    className="mt-1 min-h-20 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                />
-                                <FieldError
-                                    id="credential-notes-error"
-                                    message={uploadForm.errors.notes}
-                                />
-                            </div>
-                            <div className="flex justify-end gap-2 border-t border-line pt-3">
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    onClick={() => setShowUploadModal(false)}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    type="submit"
-                                    variant="primary"
-                                    disabled={uploadForm.processing}
-                                >
-                                    {uploadForm.processing
-                                        ? 'Saving...'
-                                        : 'Save Credential'}
-                                </Button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="credential-expires-at"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Expiration Date
+                            </label>
+                            <input
+                                id="credential-expires-at"
+                                aria-invalid={Boolean(
+                                    uploadForm.errors.expires_at,
+                                )}
+                                aria-describedby={
+                                    uploadForm.errors.expires_at
+                                        ? 'credential-expires-at-error'
+                                        : undefined
+                                }
+                                type="date"
+                                value={uploadForm.data.expires_at}
+                                onChange={(e) =>
+                                    uploadForm.setData(
+                                        'expires_at',
+                                        e.target.value,
+                                    )
+                                }
+                                className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="credential-expires-at-error"
+                                message={uploadForm.errors.expires_at}
+                            />
+                            <span className="mt-0.5 block text-[11px] text-ink-soft">
+                                Leave blank if no expiration date is specified.
+                            </span>
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="credential-file"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Attachment File (PDF, PNG, JPEG &le; 10MB)
+                            </label>
+                            <input
+                                id="credential-file"
+                                aria-invalid={Boolean(uploadForm.errors.file)}
+                                aria-describedby={
+                                    uploadForm.errors.file
+                                        ? 'credential-file-error'
+                                        : undefined
+                                }
+                                type="file"
+                                accept="application/pdf,image/png,image/jpeg"
+                                onChange={(e) =>
+                                    uploadForm.setData(
+                                        'file',
+                                        e.target.files?.[0] ?? null,
+                                    )
+                                }
+                                className="mt-1 min-h-11 w-full text-xs text-ink-soft focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="credential-file-error"
+                                message={uploadForm.errors.file}
+                            />
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="credential-notes"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Operational Notes / Conditions
+                            </label>
+                            <textarea
+                                id="credential-notes"
+                                aria-invalid={Boolean(uploadForm.errors.notes)}
+                                aria-describedby={
+                                    uploadForm.errors.notes
+                                        ? 'credential-notes-error'
+                                        : undefined
+                                }
+                                value={uploadForm.data.notes}
+                                onChange={(e) =>
+                                    uploadForm.setData('notes', e.target.value)
+                                }
+                                rows={2}
+                                placeholder="Optional restrictions or endorsement details..."
+                                className="mt-1 min-h-20 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="credential-notes-error"
+                                message={uploadForm.errors.notes}
+                            />
+                        </div>
+                    </form>
+                </Modal>
             )}
 
             {/* Edit Metadata & Status Modal */}
             {editingCred && selectedUser && (
-                <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="edit-credential-title"
-                >
-                    <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-xl sm:p-6">
-                        <div className="flex items-center justify-between border-b border-line pb-3">
-                            <h3
-                                id="edit-credential-title"
-                                className="font-bold text-ink"
-                            >
-                                Edit Credential Metadata
-                            </h3>
-                            <button
+                <Modal
+                    open
+                    onClose={() => {
+                        if (!editForm.processing) {
+                            setEditingCred(null);
+                        }
+                    }}
+                    title="Edit Credential Metadata"
+                    size="md"
+                    footer={
+                        <div className="flex justify-end gap-2">
+                            <Button
                                 type="button"
+                                variant="secondary"
+                                disabled={editForm.processing}
                                 onClick={() => setEditingCred(null)}
-                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                                aria-label="Close modal"
                             >
-                                <X className="h-5 w-5" />
-                            </button>
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                form="edit-credential-form"
+                                variant="primary"
+                                disabled={editForm.processing}
+                            >
+                                {editForm.processing
+                                    ? 'Saving...'
+                                    : 'Update Credential'}
+                            </Button>
                         </div>
-                        <form
-                            onSubmit={handleEditSubmit}
-                            className="mt-4 space-y-4"
-                        >
+                    }
+                >
+                    <form
+                        id="edit-credential-form"
+                        onSubmit={handleEditSubmit}
+                        className="space-y-4"
+                    >
+                        <div>
+                            <label
+                                htmlFor="edit-credential-status"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Credential Status
+                            </label>
+                            <select
+                                id="edit-credential-status"
+                                aria-invalid={Boolean(editForm.errors.status)}
+                                aria-describedby={
+                                    editForm.errors.status
+                                        ? 'edit-credential-status-error'
+                                        : undefined
+                                }
+                                value={editForm.data.status}
+                                onChange={(e) =>
+                                    editForm.setData('status', e.target.value)
+                                }
+                                className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            >
+                                <option value="active">Active</option>
+                                <option value="revoked">Revoked</option>
+                                <option value="superseded">Superseded</option>
+                            </select>
+                            <FieldError
+                                id="edit-credential-status-error"
+                                message={editForm.errors.status}
+                            />
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="edit-credential-type"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Credential Type / Title
+                            </label>
+                            <input
+                                id="edit-credential-type"
+                                aria-invalid={Boolean(
+                                    editForm.errors.credential_type,
+                                )}
+                                aria-describedby={
+                                    editForm.errors.credential_type
+                                        ? 'edit-credential-type-error'
+                                        : undefined
+                                }
+                                type="text"
+                                required
+                                value={editForm.data.credential_type}
+                                onChange={(e) =>
+                                    editForm.setData(
+                                        'credential_type',
+                                        e.target.value,
+                                    )
+                                }
+                                className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="edit-credential-type-error"
+                                message={editForm.errors.credential_type}
+                            />
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="edit-credential-number"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Credential / License Number
+                            </label>
+                            <input
+                                id="edit-credential-number"
+                                aria-invalid={Boolean(
+                                    editForm.errors.credential_number,
+                                )}
+                                aria-describedby={
+                                    editForm.errors.credential_number
+                                        ? 'edit-credential-number-error'
+                                        : undefined
+                                }
+                                type="text"
+                                required
+                                value={editForm.data.credential_number}
+                                onChange={(e) =>
+                                    editForm.setData(
+                                        'credential_number',
+                                        e.target.value,
+                                    )
+                                }
+                                className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="edit-credential-number-error"
+                                message={editForm.errors.credential_number}
+                            />
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2">
                             <div>
                                 <label
-                                    htmlFor="edit-credential-status"
+                                    htmlFor="edit-credential-authority"
                                     className="block text-xs font-semibold text-ink"
                                 >
-                                    Credential Status
-                                </label>
-                                <select
-                                    id="edit-credential-status"
-                                    aria-invalid={Boolean(
-                                        editForm.errors.status,
-                                    )}
-                                    aria-describedby={
-                                        editForm.errors.status
-                                            ? 'edit-credential-status-error'
-                                            : undefined
-                                    }
-                                    value={editForm.data.status}
-                                    onChange={(e) =>
-                                        editForm.setData(
-                                            'status',
-                                            e.target.value,
-                                        )
-                                    }
-                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                >
-                                    <option value="active">Active</option>
-                                    <option value="revoked">Revoked</option>
-                                    <option value="superseded">
-                                        Superseded
-                                    </option>
-                                </select>
-                                <FieldError
-                                    id="edit-credential-status-error"
-                                    message={editForm.errors.status}
-                                />
-                            </div>
-                            <div>
-                                <label
-                                    htmlFor="edit-credential-type"
-                                    className="block text-xs font-semibold text-ink"
-                                >
-                                    Credential Type / Title
+                                    Issuing Authority
                                 </label>
                                 <input
-                                    id="edit-credential-type"
+                                    id="edit-credential-authority"
                                     aria-invalid={Boolean(
-                                        editForm.errors.credential_type,
+                                        editForm.errors.issuing_authority,
                                     )}
                                     aria-describedby={
-                                        editForm.errors.credential_type
-                                            ? 'edit-credential-type-error'
+                                        editForm.errors.issuing_authority
+                                            ? 'edit-credential-authority-error'
                                             : undefined
                                     }
                                     type="text"
-                                    required
-                                    value={editForm.data.credential_type}
+                                    value={editForm.data.issuing_authority}
                                     onChange={(e) =>
                                         editForm.setData(
-                                            'credential_type',
+                                            'issuing_authority',
                                             e.target.value,
                                         )
                                     }
-                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
+                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 />
                                 <FieldError
-                                    id="edit-credential-type-error"
-                                    message={editForm.errors.credential_type}
+                                    id="edit-credential-authority-error"
+                                    message={editForm.errors.issuing_authority}
                                 />
                             </div>
                             <div>
                                 <label
-                                    htmlFor="edit-credential-number"
+                                    htmlFor="edit-credential-issued-at"
                                     className="block text-xs font-semibold text-ink"
                                 >
-                                    Credential / License Number
+                                    Issued Date
                                 </label>
                                 <input
-                                    id="edit-credential-number"
+                                    id="edit-credential-issued-at"
                                     aria-invalid={Boolean(
-                                        editForm.errors.credential_number,
+                                        editForm.errors.issued_at,
                                     )}
                                     aria-describedby={
-                                        editForm.errors.credential_number
-                                            ? 'edit-credential-number-error'
-                                            : undefined
-                                    }
-                                    type="text"
-                                    required
-                                    value={editForm.data.credential_number}
-                                    onChange={(e) =>
-                                        editForm.setData(
-                                            'credential_number',
-                                            e.target.value,
-                                        )
-                                    }
-                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                />
-                                <FieldError
-                                    id="edit-credential-number-error"
-                                    message={editForm.errors.credential_number}
-                                />
-                            </div>
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                <div>
-                                    <label
-                                        htmlFor="edit-credential-authority"
-                                        className="block text-xs font-semibold text-ink"
-                                    >
-                                        Issuing Authority
-                                    </label>
-                                    <input
-                                        id="edit-credential-authority"
-                                        aria-invalid={Boolean(
-                                            editForm.errors.issuing_authority,
-                                        )}
-                                        aria-describedby={
-                                            editForm.errors.issuing_authority
-                                                ? 'edit-credential-authority-error'
-                                                : undefined
-                                        }
-                                        type="text"
-                                        value={editForm.data.issuing_authority}
-                                        onChange={(e) =>
-                                            editForm.setData(
-                                                'issuing_authority',
-                                                e.target.value,
-                                            )
-                                        }
-                                        className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                    />
-                                    <FieldError
-                                        id="edit-credential-authority-error"
-                                        message={
-                                            editForm.errors.issuing_authority
-                                        }
-                                    />
-                                </div>
-                                <div>
-                                    <label
-                                        htmlFor="edit-credential-issued-at"
-                                        className="block text-xs font-semibold text-ink"
-                                    >
-                                        Issued Date
-                                    </label>
-                                    <input
-                                        id="edit-credential-issued-at"
-                                        aria-invalid={Boolean(
-                                            editForm.errors.issued_at,
-                                        )}
-                                        aria-describedby={
-                                            editForm.errors.issued_at
-                                                ? 'edit-credential-issued-at-error'
-                                                : undefined
-                                        }
-                                        type="date"
-                                        value={editForm.data.issued_at}
-                                        onChange={(e) =>
-                                            editForm.setData(
-                                                'issued_at',
-                                                e.target.value,
-                                            )
-                                        }
-                                        className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                    />
-                                    <FieldError
-                                        id="edit-credential-issued-at-error"
-                                        message={editForm.errors.issued_at}
-                                    />
-                                </div>
-                            </div>
-                            <div>
-                                <label
-                                    htmlFor="edit-credential-expires-at"
-                                    className="block text-xs font-semibold text-ink"
-                                >
-                                    Expiration Date
-                                </label>
-                                <input
-                                    id="edit-credential-expires-at"
-                                    aria-invalid={Boolean(
-                                        editForm.errors.expires_at,
-                                    )}
-                                    aria-describedby={
-                                        editForm.errors.expires_at
-                                            ? 'edit-credential-expires-at-error'
+                                        editForm.errors.issued_at
+                                            ? 'edit-credential-issued-at-error'
                                             : undefined
                                     }
                                     type="date"
-                                    value={editForm.data.expires_at}
+                                    value={editForm.data.issued_at}
                                     onChange={(e) =>
                                         editForm.setData(
-                                            'expires_at',
+                                            'issued_at',
                                             e.target.value,
                                         )
                                     }
-                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
+                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 />
                                 <FieldError
-                                    id="edit-credential-expires-at-error"
-                                    message={editForm.errors.expires_at}
-                                />
-                                <span className="mt-0.5 block text-[11px] text-ink-soft">
-                                    Leave blank if no expiration date is
-                                    specified.
-                                </span>
-                            </div>
-                            <div>
-                                <label
-                                    htmlFor="edit-credential-notes"
-                                    className="block text-xs font-semibold text-ink"
-                                >
-                                    Operational Notes / Conditions
-                                </label>
-                                <textarea
-                                    id="edit-credential-notes"
-                                    aria-invalid={Boolean(
-                                        editForm.errors.notes,
-                                    )}
-                                    aria-describedby={
-                                        editForm.errors.notes
-                                            ? 'edit-credential-notes-error'
-                                            : undefined
-                                    }
-                                    value={editForm.data.notes}
-                                    onChange={(e) =>
-                                        editForm.setData(
-                                            'notes',
-                                            e.target.value,
-                                        )
-                                    }
-                                    rows={2}
-                                    className="mt-1 min-h-20 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                />
-                                <FieldError
-                                    id="edit-credential-notes-error"
-                                    message={editForm.errors.notes}
+                                    id="edit-credential-issued-at-error"
+                                    message={editForm.errors.issued_at}
                                 />
                             </div>
-                            <div className="flex justify-end gap-2 border-t border-line pt-3">
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    onClick={() => setEditingCred(null)}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    type="submit"
-                                    variant="primary"
-                                    disabled={editForm.processing}
-                                >
-                                    {editForm.processing
-                                        ? 'Saving...'
-                                        : 'Update Credential'}
-                                </Button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="edit-credential-expires-at"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Expiration Date
+                            </label>
+                            <input
+                                id="edit-credential-expires-at"
+                                aria-invalid={Boolean(
+                                    editForm.errors.expires_at,
+                                )}
+                                aria-describedby={
+                                    editForm.errors.expires_at
+                                        ? 'edit-credential-expires-at-error'
+                                        : undefined
+                                }
+                                type="date"
+                                value={editForm.data.expires_at}
+                                onChange={(e) =>
+                                    editForm.setData(
+                                        'expires_at',
+                                        e.target.value,
+                                    )
+                                }
+                                className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="edit-credential-expires-at-error"
+                                message={editForm.errors.expires_at}
+                            />
+                            <span className="mt-0.5 block text-[11px] text-ink-soft">
+                                Leave blank if no expiration date is specified.
+                            </span>
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="edit-credential-notes"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Operational Notes / Conditions
+                            </label>
+                            <textarea
+                                id="edit-credential-notes"
+                                aria-invalid={Boolean(editForm.errors.notes)}
+                                aria-describedby={
+                                    editForm.errors.notes
+                                        ? 'edit-credential-notes-error'
+                                        : undefined
+                                }
+                                value={editForm.data.notes}
+                                onChange={(e) =>
+                                    editForm.setData('notes', e.target.value)
+                                }
+                                rows={2}
+                                className="mt-1 min-h-20 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="edit-credential-notes-error"
+                                message={editForm.errors.notes}
+                            />
+                        </div>
+                    </form>
+                </Modal>
             )}
 
             {/* Replace File Modal */}
             {replacingCred && selectedUser && (
-                <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="replace-credential-title"
-                >
-                    <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-xl sm:p-6">
-                        <div className="flex items-center justify-between border-b border-line pb-3">
-                            <h3
-                                id="replace-credential-title"
-                                className="font-bold text-ink"
-                            >
-                                Replace File Attachment
-                            </h3>
-                            <button
+                <Modal
+                    open
+                    onClose={() => {
+                        if (!replaceForm.processing) {
+                            setReplacingCred(null);
+                        }
+                    }}
+                    title="Replace File Attachment"
+                    size="md"
+                    footer={
+                        <div className="flex justify-end gap-2">
+                            <Button
                                 type="button"
+                                variant="secondary"
+                                disabled={replaceForm.processing}
                                 onClick={() => setReplacingCred(null)}
-                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                                aria-label="Close modal"
                             >
-                                <X className="h-5 w-5" />
-                            </button>
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                form="replace-credential-form"
+                                variant="primary"
+                                disabled={replaceForm.processing}
+                            >
+                                {replaceForm.processing
+                                    ? 'Uploading...'
+                                    : 'Replace File'}
+                            </Button>
                         </div>
-                        <form
-                            onSubmit={handleReplaceSubmit}
-                            className="mt-4 space-y-4"
-                        >
-                            <p className="text-xs text-ink-soft">
-                                Replacing this file will archive the previous
-                                version and attach the new file to credential{' '}
-                                <span className="font-semibold text-ink">
-                                    {replacingCred.credential_number}
-                                </span>
-                                .
-                            </p>
-                            <div>
-                                <label
-                                    htmlFor="replace-credential-file"
-                                    className="block text-xs font-semibold text-ink"
-                                >
-                                    New File (PDF, PNG, JPEG &le; 10MB)
-                                </label>
-                                <input
-                                    id="replace-credential-file"
-                                    aria-invalid={Boolean(
-                                        replaceForm.errors.file,
-                                    )}
-                                    aria-describedby={
-                                        replaceForm.errors.file
-                                            ? 'replace-credential-file-error'
-                                            : undefined
-                                    }
-                                    type="file"
-                                    required
-                                    accept="application/pdf,image/png,image/jpeg"
-                                    onChange={(e) =>
-                                        replaceForm.setData(
-                                            'file',
-                                            e.target.files?.[0] ?? null,
-                                        )
-                                    }
-                                    className="mt-1 min-h-11 w-full text-xs text-ink-soft focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
-                                />
-                                <FieldError
-                                    id="replace-credential-file-error"
-                                    message={replaceForm.errors.file}
-                                />
-                            </div>
-                            <div>
-                                <label
-                                    htmlFor="replace-credential-expires-at"
-                                    className="block text-xs font-semibold text-ink"
-                                >
-                                    New Expiration Date (if renewed)
-                                </label>
-                                <input
-                                    id="replace-credential-expires-at"
-                                    aria-invalid={Boolean(
-                                        replaceForm.errors.expires_at,
-                                    )}
-                                    aria-describedby={
-                                        replaceForm.errors.expires_at
-                                            ? 'replace-credential-expires-at-error'
-                                            : undefined
-                                    }
-                                    type="date"
-                                    value={replaceForm.data.expires_at}
-                                    onChange={(e) =>
-                                        replaceForm.setData(
-                                            'expires_at',
-                                            e.target.value,
-                                        )
-                                    }
-                                    className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                />
-                                <FieldError
-                                    id="replace-credential-expires-at-error"
-                                    message={replaceForm.errors.expires_at}
-                                />
-                            </div>
-                            <div>
-                                <label
-                                    htmlFor="replace-credential-notes"
-                                    className="block text-xs font-semibold text-ink"
-                                >
-                                    Replacement Reason / Notes
-                                </label>
-                                <textarea
-                                    id="replace-credential-notes"
-                                    aria-invalid={Boolean(
-                                        replaceForm.errors.notes,
-                                    )}
-                                    aria-describedby={
-                                        replaceForm.errors.notes
-                                            ? 'replace-credential-notes-error'
-                                            : undefined
-                                    }
-                                    value={replaceForm.data.notes}
-                                    onChange={(e) =>
-                                        replaceForm.setData(
-                                            'notes',
-                                            e.target.value,
-                                        )
-                                    }
-                                    rows={2}
-                                    placeholder="e.g. Renewed license for 2026-2029 cycle."
-                                    className="mt-1 min-h-20 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
-                                />
-                                <FieldError
-                                    id="replace-credential-notes-error"
-                                    message={replaceForm.errors.notes}
-                                />
-                            </div>
-                            <div className="flex justify-end gap-2 border-t border-line pt-3">
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    onClick={() => setReplacingCred(null)}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    type="submit"
-                                    variant="primary"
-                                    disabled={replaceForm.processing}
-                                >
-                                    {replaceForm.processing
-                                        ? 'Uploading...'
-                                        : 'Replace File'}
-                                </Button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+                    }
+                >
+                    <form
+                        id="replace-credential-form"
+                        onSubmit={handleReplaceSubmit}
+                        className="space-y-4"
+                    >
+                        <p className="text-xs text-ink-soft">
+                            Replacing this file will archive the previous
+                            version and attach the new file to credential{' '}
+                            <span className="font-semibold text-ink">
+                                {replacingCred.credential_number}
+                            </span>
+                            .
+                        </p>
+                        <div>
+                            <label
+                                htmlFor="replace-credential-file"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                New File (PDF, PNG, JPEG &le; 10MB)
+                            </label>
+                            <input
+                                id="replace-credential-file"
+                                aria-invalid={Boolean(replaceForm.errors.file)}
+                                aria-describedby={
+                                    replaceForm.errors.file
+                                        ? 'replace-credential-file-error'
+                                        : undefined
+                                }
+                                type="file"
+                                required
+                                accept="application/pdf,image/png,image/jpeg"
+                                onChange={(e) =>
+                                    replaceForm.setData(
+                                        'file',
+                                        e.target.files?.[0] ?? null,
+                                    )
+                                }
+                                className="mt-1 min-h-11 w-full text-xs text-ink-soft focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="replace-credential-file-error"
+                                message={replaceForm.errors.file}
+                            />
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="replace-credential-expires-at"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                New Expiration Date (if renewed)
+                            </label>
+                            <input
+                                id="replace-credential-expires-at"
+                                aria-invalid={Boolean(
+                                    replaceForm.errors.expires_at,
+                                )}
+                                aria-describedby={
+                                    replaceForm.errors.expires_at
+                                        ? 'replace-credential-expires-at-error'
+                                        : undefined
+                                }
+                                type="date"
+                                value={replaceForm.data.expires_at}
+                                onChange={(e) =>
+                                    replaceForm.setData(
+                                        'expires_at',
+                                        e.target.value,
+                                    )
+                                }
+                                className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="replace-credential-expires-at-error"
+                                message={replaceForm.errors.expires_at}
+                            />
+                        </div>
+                        <div>
+                            <label
+                                htmlFor="replace-credential-notes"
+                                className="block text-xs font-semibold text-ink"
+                            >
+                                Replacement Reason / Notes
+                            </label>
+                            <textarea
+                                id="replace-credential-notes"
+                                aria-invalid={Boolean(replaceForm.errors.notes)}
+                                aria-describedby={
+                                    replaceForm.errors.notes
+                                        ? 'replace-credential-notes-error'
+                                        : undefined
+                                }
+                                value={replaceForm.data.notes}
+                                onChange={(e) =>
+                                    replaceForm.setData('notes', e.target.value)
+                                }
+                                rows={2}
+                                placeholder="e.g. Renewed license for 2026-2029 cycle."
+                                className="mt-1 min-h-20 w-full rounded-md border border-line bg-surface p-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <FieldError
+                                id="replace-credential-notes-error"
+                                message={replaceForm.errors.notes}
+                            />
+                        </div>
+                    </form>
+                </Modal>
             )}
 
             {/* Document Preview Modal */}
             {previewCred && previewCred.attachment && (
-                <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="credential-preview-title"
+                <Modal
+                    open
+                    onClose={() => setPreviewCred(null)}
+                    title={previewCred.credential_type}
+                    description={previewCred.attachment.original_filename}
+                    size="xl"
                 >
-                    <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col rounded-xl border border-line bg-surface shadow-2xl">
-                        <div className="flex items-center justify-between border-b border-line p-4">
-                            <div className="min-w-0">
-                                <h4
-                                    id="credential-preview-title"
-                                    className="font-bold break-words text-ink"
-                                >
-                                    {previewCred.credential_type}
-                                </h4>
-                                <p className="text-xs break-all text-ink-soft">
-                                    {previewCred.attachment.original_filename}
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setPreviewCred(null)}
-                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                                aria-label="Close preview"
+                    {previewCred.attachment.mime_type.startsWith('image/') ? (
+                        <img
+                            src={previewCred.attachment.download_url}
+                            alt={previewCred.credential_type}
+                            className="max-h-[60vh] w-full rounded-md object-contain"
+                        />
+                    ) : (
+                        <div className="flex flex-col items-center justify-center py-10 text-center">
+                            <FileText
+                                className="h-14 w-14 text-ink-soft"
+                                aria-hidden="true"
+                            />
+                            <p className="mt-3 text-sm font-semibold text-ink">
+                                {previewCred.attachment.original_filename}
+                            </p>
+                            <p className="text-xs text-ink-soft">
+                                PDF Document &bull;{' '}
+                                {Math.round(
+                                    previewCred.attachment.size_bytes / 1024,
+                                )}{' '}
+                                KB
+                            </p>
+                            <a
+                                href={previewCred.attachment.download_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={cn(
+                                    'mt-4',
+                                    buttonVariants({
+                                        variant: 'secondary',
+                                        size: 'sm',
+                                    }),
+                                )}
                             >
-                                <X className="h-5 w-5" />
-                            </button>
-                        </div>
-                        <div className="flex-1 overflow-auto p-4">
-                            {previewCred.attachment.mime_type.startsWith(
-                                'image/',
-                            ) ? (
-                                <img
-                                    src={previewCred.attachment.download_url}
-                                    alt={previewCred.credential_type}
-                                    className="max-h-[60vh] w-full rounded-md object-contain"
+                                <Download
+                                    className="h-4 w-4"
+                                    aria-hidden="true"
                                 />
-                            ) : (
-                                <div className="flex flex-col items-center justify-center py-12 text-center">
-                                    <FileText className="h-16 w-16 text-brand-strong" />
-                                    <p className="mt-3 text-sm font-semibold text-ink">
-                                        {
-                                            previewCred.attachment
-                                                .original_filename
-                                        }
-                                    </p>
-                                    <p className="text-xs text-ink-soft">
-                                        PDF Document &bull;{' '}
-                                        {Math.round(
-                                            previewCred.attachment.size_bytes /
-                                                1024,
-                                        )}{' '}
-                                        KB
-                                    </p>
-                                    <a
-                                        href={
-                                            previewCred.attachment.download_url
-                                        }
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-brand-contrast shadow hover:bg-brand-strong hover:text-white dark:hover:text-brand-contrast"
-                                    >
-                                        <Download className="h-4 w-4" />
-                                        Download PDF Document
-                                    </a>
-                                </div>
-                            )}
+                                Download PDF Document
+                            </a>
                         </div>
-                    </div>
-                </div>
+                    )}
+                </Modal>
             )}
+
+            <DestructiveDialog
+                open={credToDelete !== null && selectedUser !== null}
+                onClose={() => {
+                    if (!deletingCred) {
+                        setCredToDelete(null);
+                    }
+                }}
+                title="Remove credential?"
+                consequence="This removes the credential from this person's active record and records an audit event."
+                confirmLabel={deletingCred ? 'Removing…' : 'Remove credential'}
+                safeLabel="Keep credential"
+                busy={deletingCred}
+                onConfirm={confirmDelete}
+                size="md"
+            >
+                {credToDelete && (
+                    <div className="rounded-xl border border-line bg-surface-subtle p-3.5 text-xs">
+                        <p className="font-semibold text-ink">
+                            {credToDelete.credential_type}
+                        </p>
+                        <p className="mt-0.5 font-mono text-ink-soft">
+                            {credToDelete.credential_number}
+                        </p>
+                    </div>
+                )}
+            </DestructiveDialog>
         </div>
     );
 }

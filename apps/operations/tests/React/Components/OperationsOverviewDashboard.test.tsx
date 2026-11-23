@@ -45,18 +45,6 @@ vi.mock('@inertiajs/react', () => ({
     }),
 }));
 
-vi.mock('@/components/dashboards/live-tracking-preview', () => ({
-    LiveTrackingPreview: ({
-        onOpenTracking,
-    }: {
-        onOpenTracking?: () => void;
-    }) => (
-        <div data-testid="live-tracking-preview">
-            <button onClick={onOpenTracking}>Mock Live Tracking</button>
-        </div>
-    ),
-}));
-
 describe('OperationsOverviewDashboard', () => {
     const mockOnSectionChange = vi.fn();
 
@@ -273,12 +261,9 @@ describe('OperationsOverviewDashboard', () => {
             await screen.findByText('No dispatches are scheduled for today.'),
         ).toBeInTheDocument();
 
-        // The old dashboard pieces and the map are gone from Today.
+        // The old dashboard pieces are gone from Today.
         expect(
             screen.queryByRole('heading', { name: /operation dashboard/i }),
-        ).not.toBeInTheDocument();
-        expect(
-            screen.queryByTestId('live-tracking-preview'),
         ).not.toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: /Users & Credentials/i }),

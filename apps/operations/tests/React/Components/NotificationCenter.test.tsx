@@ -203,4 +203,38 @@ describe('NotificationsSurface search accessibility', () => {
         fireEvent.click(clearButton);
         expect(searchInput).toHaveValue('');
     });
+
+    it('uses neutral non-gold tokens for unread bell count and notification category chips', () => {
+        render(
+            <>
+                <NotificationCenterPopover
+                    notifications={[]}
+                    unreadCount={4}
+                    onViewAll={vi.fn()}
+                />
+                <NotificationsSurface
+                    notifications={[makeNotification('n-1')]}
+                    unreadCount={1}
+                />
+            </>,
+        );
+
+        const trigger = screen.getByRole('button', {
+            name: 'Notifications, 4 unread',
+        });
+        expect(trigger.innerHTML).not.toContain('bg-brand');
+
+        for (const chipName of [
+            /^All Activity\s*\d+$/,
+            /^Dispatch\s*\d+$/,
+            /^Safety\s*\d+$/,
+            /^Fuel\s*\d+$/,
+            /^System\s*\d+$/,
+            /^All$/,
+            /^Unread \(\d+\)$/,
+        ]) {
+            const chip = screen.getByRole('button', { name: chipName });
+            expect(chip.className).not.toMatch(/\bbg-brand/);
+        }
+    });
 });

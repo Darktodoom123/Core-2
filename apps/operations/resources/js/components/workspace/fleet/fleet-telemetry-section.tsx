@@ -30,7 +30,7 @@ export function AssetMapLoadingFallback({
     return (
         <div
             className={cn(
-                'flex items-center justify-center rounded-2xl border border-line bg-surface-subtle p-6 text-center',
+                'flex items-center justify-center rounded-xl border border-line bg-surface-subtle p-6 text-center',
                 compact ? 'h-[520px] md:h-[640px]' : 'h-[560px] lg:h-[620px]',
             )}
             role="status"
@@ -62,7 +62,7 @@ export function FleetTelemetrySection({
         return (
             <div className="space-y-4">
                 <div className="rounded-xl border border-line bg-surface-subtle/70 p-6 text-center">
-                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-surface text-brand-strong">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-surface text-ink">
                         <MapPin className="h-6 w-6" aria-hidden="true" />
                     </div>
                     <h3 className="mt-3 text-base font-semibold text-ink">
@@ -73,7 +73,7 @@ export function FleetTelemetrySection({
                         yard or depot location is:
                     </p>
                     <div className="mt-3 inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink">
-                        <Navigation className="h-4 w-4 text-brand-strong" />
+                        <Navigation className="h-4 w-4 text-ink-soft" />
                         <span>
                             {asset.location ??
                                 'Depot yard location not specified'}
@@ -123,7 +123,7 @@ export function FleetTelemetrySection({
                     <dd className="mt-1 text-sm font-semibold text-ink">
                         {location.speed !== null ? (
                             location.speed > 0 ? (
-                                <span className="font-bold text-brand-strong tabular-nums">
+                                <span className="font-bold text-ink tabular-nums">
                                     {location.speed} km/h
                                 </span>
                             ) : (
@@ -177,7 +177,7 @@ export function FleetTelemetrySection({
                         {location.job ? (
                             <a
                                 href={`/operations/dispatch-jobs/${location.job.id}`}
-                                className="inline-flex items-center gap-1 rounded text-brand-strong hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                className="inline-flex items-center gap-1 rounded text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             >
                                 <span>{location.job.reference}</span>
                                 <span className="max-w-[120px] truncate text-xs font-normal text-ink-soft">

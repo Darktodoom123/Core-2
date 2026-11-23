@@ -3,18 +3,19 @@ import {
     Check,
     ChevronLeft,
     ChevronRight,
-    Copy,
     KeyRound,
+    PhoneCall,
     Plus,
     RefreshCw,
     Search,
     ShieldCheck,
     UserRound,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import {
     Button,
+    DestructiveDialog,
     EmptyState,
     FormField,
     Input,
@@ -28,6 +29,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
+    TempPasswordDialog,
 } from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
@@ -36,6 +38,7 @@ import type {
     WorkspaceUserViewModel,
 } from '@/types/workspace';
 import { PersonnelWorkspaceSection } from './personnel-workspace-section';
+import { SosContactsSection } from './sos-contacts-section';
 
 type AccountRole =
     'system_administrator' | 'operations_manager' | 'crane_operator';
@@ -119,6 +122,66 @@ const EMPTY_CREATE_FORM: CreateAccountForm = {
 };
 
 const EMPTY_ACCOUNT_LIST: AccountUser[] = [];
+const CREATE_ACCOUNT_DRAFT_KEY = 'core2:draft:create-account';
+
+function readCreateAccountDraft(): CreateAccountForm | null {
+    if (typeof window === 'undefined') {
+        return null;
+    }
+
+    try {
+        const raw = window.sessionStorage.getItem(CREATE_ACCOUNT_DRAFT_KEY);
+
+        if (!raw) {
+            return null;
+        }
+
+        const parsed = JSON.parse(raw) as Partial<CreateAccountForm>;
+
+        return {
+            name: typeof parsed.name === 'string' ? parsed.name : '',
+            username:
+                typeof parsed.username === 'string' ? parsed.username : '',
+            email: typeof parsed.email === 'string' ? parsed.email : '',
+            phone: typeof parsed.phone === 'string' ? parsed.phone : '',
+            role:
+                parsed.role === 'system_administrator' ||
+                parsed.role === 'operations_manager' ||
+                parsed.role === 'crane_operator'
+                    ? parsed.role
+                    : 'operations_manager',
+        };
+    } catch {
+        return null;
+    }
+}
+
+function writeCreateAccountDraft(form: CreateAccountForm): void {
+    if (typeof window === 'undefined') {
+        return;
+    }
+
+    try {
+        window.sessionStorage.setItem(
+            CREATE_ACCOUNT_DRAFT_KEY,
+            JSON.stringify(form),
+        );
+    } catch {
+        // Ignore storage errors.
+    }
+}
+
+function clearCreateAccountDraft(): void {
+    if (typeof window === 'undefined') {
+        return;
+    }
+
+    try {
+        window.sessionStorage.removeItem(CREATE_ACCOUNT_DRAFT_KEY);
+    } catch {
+        // Ignore storage errors.
+    }
+}
 
 function roleFor(account: AccountUser): string {
     return account.roles[0]?.name ?? '';
@@ -316,34 +379,85 @@ function useAccountList(search: string, role: string, status: string) {
     };
 }
 
+interface SignInActivityState {
+    result: {
+        accountId: number;
+        data: SignInActivityResponse;
+    } | null;
+    loading: boolean;
+    error: string | null;
+    reloadKey: number;
+}
+
+type SignInActivityAction =
+    | { type: 'FETCH_START' }
+    | { type: 'FETCH_SUCCESS'; accountId: number; data: SignInActivityResponse }
+    | { type: 'FETCH_ERROR'; message: string }
+    | { type: 'RESET_LOADING' }
+    | { type: 'RELOAD' };
+
+function signInActivityReducer(
+    state: SignInActivityState,
+    action: SignInActivityAction,
+): SignInActivityState {
+    switch (action.type) {
+        case 'FETCH_START':
+            return { ...state, loading: true, error: null };
+        case 'FETCH_SUCCESS':
+            return {
+                ...state,
+                loading: false,
+                error: null,
+                result: { accountId: action.accountId, data: action.data },
+            };
+        case 'FETCH_ERROR':
+            return { ...state, loading: false, error: action.message };
+        case 'RESET_LOADING':
+            return state.loading ? { ...state, loading: false } : state;
+        case 'RELOAD':
+            return {
+                ...state,
+                loading: true,
+                error: null,
+                reloadKey: state.reloadKey + 1,
+            };
+    }
+}
+
 function useSignInActivity(accountId: number, enabled: boolean) {
     const [pageState, setPageState] = useState({ accountId, page: 1 });
     const page = pageState.accountId === accountId ? pageState.page : 1;
-    const [result, setResult] = useState<{
-        accountId: number;
-        data: SignInActivityResponse;
-    } | null>(null);
-    const [loading, setLoading] = useState(enabled);
-    const [error, setError] = useState<string | null>(null);
-    const [reloadKey, setReloadKey] = useState(0);
+    const [state, dispatch] = useReducer(signInActivityReducer, {
+        result: null,
+        loading: enabled,
+        error: null,
+        reloadKey: 0,
+    });
+    const { result, loading, error, reloadKey } = state;
 
     const refresh = useCallback(() => {
-        setLoading(true);
-        setError(null);
-        setReloadKey((current) => current + 1);
-    }, []);
+        if (!enabled) {
+            return;
+        }
+
+        dispatch({ type: 'RELOAD' });
+    }, [enabled]);
 
     const setPage = useCallback(
         (nextPage: number) => {
-            setLoading(true);
-            setError(null);
+            if (enabled) {
+                dispatch({ type: 'FETCH_START' });
+            }
+
             setPageState({ accountId, page: nextPage });
         },
-        [accountId],
+        [accountId, enabled],
     );
 
     useEffect(() => {
         if (!enabled) {
+            dispatch({ type: 'RESET_LOADING' });
+
             return;
         }
 
@@ -358,7 +472,11 @@ function useSignInActivity(accountId: number, enabled: boolean) {
         )
             .then((response) => {
                 if (active) {
-                    setResult({ accountId, data: response });
+                    dispatch({
+                        type: 'FETCH_SUCCESS',
+                        accountId,
+                        data: response,
+                    });
                 }
             })
             .catch((requestError: unknown) => {
@@ -366,15 +484,17 @@ function useSignInActivity(accountId: number, enabled: boolean) {
                     return;
                 }
 
-                setError(
-                    requestError instanceof Error
-                        ? requestError.message
-                        : 'Sign-in activity could not be loaded.',
-                );
+                dispatch({
+                    type: 'FETCH_ERROR',
+                    message:
+                        requestError instanceof Error
+                            ? requestError.message
+                            : 'Sign-in activity could not be loaded.',
+                });
             })
             .finally(() => {
                 if (active) {
-                    setLoading(false);
+                    dispatch({ type: 'RESET_LOADING' });
                 }
             });
 
@@ -650,7 +770,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
         role: string;
     } | null>(null);
     const [pendingAction, setPendingAction] = useState<
-        'suspend' | 'reset-password' | null
+        'suspend' | 'reset-password' | 'change-role' | null
     >(null);
     const [actionPending, setActionPending] = useState(false);
     const [actionError, setActionError] = useState<string | null>(null);
@@ -658,8 +778,9 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
     const [revealedPassword, setRevealedPassword] = useState<{
         name: string;
         value: string;
+        mode: 'create' | 'reset';
     } | null>(null);
-    const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+    const [createDraftRestored, setCreateDraftRestored] = useState(false);
     const currentUserId = usePage<{
         auth?: { user?: { id?: number } | null };
     }>().props.auth?.user?.id;
@@ -716,6 +837,8 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                 },
             );
 
+            clearCreateAccountDraft();
+            setCreateDraftRestored(false);
             setShowCreate(false);
             setCreateForm(EMPTY_CREATE_FORM);
             setRoleFilter('');
@@ -729,10 +852,12 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                 setRevealedPassword({
                     name: response.data?.name ?? createForm.name,
                     value: response.temporary_password,
+                    mode: 'create',
                 });
+                setFeedback('Account created. Recorded in the audit trail.');
             } else {
                 setFeedback(
-                    'Account created. The server did not return a temporary password.',
+                    'Account created. Recorded in the audit trail. The server did not return a temporary password.',
                 );
             }
 
@@ -788,6 +913,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
 
             refreshAccountList();
         } catch (requestError: unknown) {
+            setPendingAction(null);
             setActionError(
                 accountErrorMessage(
                     requestError,
@@ -808,7 +934,6 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
         setActionError(null);
         setFeedback(null);
         setRevealedPassword(null);
-        setCopyFeedback(null);
 
         try {
             const response = await requestJson<AccountMutationResponse>(
@@ -821,16 +946,16 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                 setRevealedPassword({
                     name: selectedAccount.name,
                     value: response.temporary_password,
+                    mode: 'reset',
                 });
-            } else {
-                setFeedback('The password was reset.');
             }
 
             setFeedback(
-                'Password reset. The previous sessions and trusted devices were revoked.',
+                'Password reset. The previous sessions and trusted devices were revoked. Recorded in the audit trail.',
             );
             refreshAccountList();
         } catch (requestError: unknown) {
+            setPendingAction(null);
             setActionError(
                 accountErrorMessage(
                     requestError,
@@ -842,26 +967,13 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
         }
     };
 
-    const handleCopyPassword = async () => {
-        if (!revealedPassword) {
-            return;
-        }
-
-        try {
-            await navigator.clipboard.writeText(revealedPassword.value);
-            setCopyFeedback('Temporary password copied.');
-        } catch {
-            setCopyFeedback(
-                'Copy is unavailable in this browser. Select the password and copy it manually.',
-            );
-        }
-    };
-
     const updateCreateField = (
         field: keyof CreateAccountForm,
         value: string,
     ) => {
-        setCreateForm((current) => ({ ...current, [field]: value }));
+        const nextForm = { ...createForm, [field]: value };
+        setCreateForm(nextForm);
+        writeCreateAccountDraft(nextForm);
         setCreateErrors((current) => ({ ...current, [field]: '' }));
     };
 
@@ -888,9 +1000,9 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                     selectAccount(account);
                 }}
                 className={cn(
-                    'w-full rounded-lg text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                    'w-full rounded-lg text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                     isSelected
-                        ? 'bg-brand-soft/60 text-ink'
+                        ? 'bg-surface-subtle text-ink ring-1 ring-line-strong ring-inset'
                         : 'hover:bg-surface-subtle',
                     mobile ? 'p-3' : 'min-h-12 px-2 py-1',
                 )}
@@ -949,7 +1061,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                                 ref={directoryHeadingRef}
                                 id="account-directory-heading"
                                 tabIndex={-1}
-                                className="text-base font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                className="text-base font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                             >
                                 Account management
                             </h2>
@@ -958,13 +1070,21 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                             </p>
                         </div>
                         <Button
-                            variant="primary"
-                            className="hover:text-white"
+                            variant={showCreate ? 'secondary' : 'primary'}
                             onClick={(event) => {
+                                const savedDraft = readCreateAccountDraft();
+                                const hasDraft = Boolean(
+                                    savedDraft &&
+                                    (savedDraft.name.trim() !== '' ||
+                                        savedDraft.username.trim() !== '' ||
+                                        savedDraft.email.trim() !== '' ||
+                                        savedDraft.phone.trim() !== ''),
+                                );
                                 setCreateFocusReturnTarget(event.currentTarget);
                                 setCreateError(null);
                                 setCreateErrors({});
-                                setCreateForm(EMPTY_CREATE_FORM);
+                                setCreateDraftRestored(hasDraft);
+                                setCreateForm(savedDraft ?? EMPTY_CREATE_FORM);
                                 setShowCreate(true);
                             }}
                         >
@@ -1308,64 +1428,11 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                             </div>
                         )}
 
-                        {revealedPassword && (
-                            <InlineNotice
-                                tone="info"
-                                title={
-                                    'Temporary password for ' +
-                                    revealedPassword.name
-                                }
-                            >
-                                <p>
-                                    Copy this password now. It will disappear
-                                    when you dismiss this message.
-                                </p>
-                                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                                    <code
-                                        className="min-h-11 flex-1 overflow-x-auto rounded-md border border-line bg-surface px-3 py-2 font-mono text-sm text-ink select-all"
-                                        aria-label="Temporary password"
-                                    >
-                                        {revealedPassword.value}
-                                    </code>
-                                    <Button
-                                        variant="secondary"
-                                        onClick={() =>
-                                            void handleCopyPassword()
-                                        }
-                                    >
-                                        <Copy
-                                            className="h-4 w-4"
-                                            aria-hidden="true"
-                                        />
-                                        Copy password
-                                    </Button>
-                                    <Button
-                                        variant="quiet"
-                                        onClick={() => {
-                                            setRevealedPassword(null);
-                                            setCopyFeedback(null);
-                                        }}
-                                    >
-                                        Done
-                                    </Button>
-                                </div>
-                                {copyFeedback && (
-                                    <p
-                                        className="mt-2 text-xs"
-                                        role="status"
-                                        aria-live="polite"
-                                    >
-                                        {copyFeedback}
-                                    </p>
-                                )}
-                            </InlineNotice>
-                        )}
-
                         <div className="grid gap-4 2xl:grid-cols-2">
                             <div className="space-y-3">
                                 <div className="flex items-center gap-2">
                                     <ShieldCheck
-                                        className="h-4 w-4 text-brand-strong"
+                                        className="h-4 w-4 text-ink-soft"
                                         aria-hidden="true"
                                     />
                                     <h3 className="font-semibold text-ink">
@@ -1424,12 +1491,10 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                                         !selectedRole ||
                                         selectedRole === currentRole
                                     }
-                                    onClick={() =>
-                                        void performAccessUpdate(
-                                            { role: selectedRole },
-                                            'Account role updated.',
-                                        )
-                                    }
+                                    onClick={() => {
+                                        setActionError(null);
+                                        setPendingAction('change-role');
+                                    }}
                                 >
                                     Save role
                                 </Button>
@@ -1438,7 +1503,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                             <div className="space-y-3">
                                 <div className="flex items-center gap-2">
                                     <KeyRound
-                                        className="h-4 w-4 text-brand-strong"
+                                        className="h-4 w-4 text-ink-soft"
                                         aria-hidden="true"
                                     />
                                     <h3 className="font-semibold text-ink">
@@ -1474,11 +1539,10 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                                     {statusFor(selectedAccount) === 'Active' ? (
                                         <Button
                                             variant="danger"
-                                            disabled={
-                                                Boolean(
-                                                    suspensionProtectionMessage,
-                                                ) || actionPending
-                                            }
+                                            locked={Boolean(
+                                                suspensionProtectionMessage,
+                                            )}
+                                            disabled={actionPending}
                                             aria-describedby={
                                                 suspensionProtectionMessage
                                                     ? 'account-suspension-protection'
@@ -1498,7 +1562,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                                             onClick={() =>
                                                 void performAccessUpdate(
                                                     { is_active: true },
-                                                    'Account reactivated.',
+                                                    'Account reactivated. Recorded in the audit trail.',
                                                 )
                                             }
                                         >
@@ -1516,84 +1580,6 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                                         Reset password
                                     </Button>
                                 </div>
-
-                                {pendingAction === 'suspend' && (
-                                    <InlineNotice
-                                        tone="warning"
-                                        title="Suspend this account?"
-                                        role="alert"
-                                    >
-                                        <p>
-                                            {selectedAccount.name} will lose
-                                            sign-in access. Current sessions,
-                                            trusted devices, and authentication
-                                            codes will be revoked. You can
-                                            reactivate the account later.
-                                        </p>
-                                        <div className="mt-3 flex gap-2">
-                                            <Button
-                                                variant="danger"
-                                                disabled={actionPending}
-                                                onClick={() =>
-                                                    void performAccessUpdate(
-                                                        { is_active: false },
-                                                        'Account suspended and existing access revoked.',
-                                                    )
-                                                }
-                                            >
-                                                {actionPending
-                                                    ? 'Suspending…'
-                                                    : 'Confirm suspension'}
-                                            </Button>
-                                            <Button
-                                                variant="secondary"
-                                                disabled={actionPending}
-                                                onClick={() =>
-                                                    setPendingAction(null)
-                                                }
-                                            >
-                                                Cancel
-                                            </Button>
-                                        </div>
-                                    </InlineNotice>
-                                )}
-
-                                {pendingAction === 'reset-password' && (
-                                    <InlineNotice
-                                        tone="warning"
-                                        title="Reset this password?"
-                                        role="alert"
-                                    >
-                                        <p>
-                                            Existing sessions and trusted
-                                            devices will be revoked. The new
-                                            temporary password will be shown
-                                            once here.
-                                        </p>
-                                        <div className="mt-3 flex gap-2">
-                                            <Button
-                                                variant="danger"
-                                                disabled={actionPending}
-                                                onClick={() =>
-                                                    void performPasswordReset()
-                                                }
-                                            >
-                                                {actionPending
-                                                    ? 'Resetting…'
-                                                    : 'Confirm password reset'}
-                                            </Button>
-                                            <Button
-                                                variant="secondary"
-                                                disabled={actionPending}
-                                                onClick={() =>
-                                                    setPendingAction(null)
-                                                }
-                                            >
-                                                Cancel
-                                            </Button>
-                                        </div>
-                                    </InlineNotice>
-                                )}
 
                                 {actionError && (
                                     <InlineNotice
@@ -1633,6 +1619,11 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                     className="space-y-4"
                     onSubmit={(event) => void handleCreate(event)}
                 >
+                    {createDraftRestored && (
+                        <p className="text-xs font-medium text-ink-soft">
+                            Draft restored
+                        </p>
+                    )}
                     {createError && (
                         <InlineNotice
                             tone="warning"
@@ -1671,6 +1662,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                         <FormField
                             label="Username"
                             required
+                            description="3–50 ASCII characters."
                             error={createErrors.username}
                         >
                             <Label
@@ -1792,7 +1784,6 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                         </Button>
                         <Button
                             variant="primary"
-                            className="hover:text-white"
                             type="submit"
                             form="create-account-form"
                             disabled={createPending}
@@ -1804,20 +1795,146 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                     </div>
                 </form>
             </Modal>
+
+            {/* AF16: Change Role (Class B DestructiveDialog) */}
+            <DestructiveDialog
+                open={
+                    pendingAction === 'change-role' && selectedAccount !== null
+                }
+                onClose={() => {
+                    if (!actionPending) {
+                        setPendingAction(null);
+                    }
+                }}
+                title="Change account role?"
+                consequence="Applies at next sign-in; sessions are revoked on role change."
+                confirmLabel={actionPending ? 'Saving role…' : 'Change role'}
+                safeLabel="Keep current role"
+                busy={actionPending}
+                onConfirm={() =>
+                    void performAccessUpdate(
+                        { role: selectedRole },
+                        'Account role updated. Recorded in the audit trail.',
+                    )
+                }
+                size="md"
+            >
+                {selectedAccount && (
+                    <div className="rounded-xl border border-line bg-surface-subtle p-3.5 text-xs">
+                        <p className="font-semibold text-ink">
+                            {selectedAccount.name}
+                        </p>
+                        <p className="mt-1 text-ink-soft">
+                            {roleLabel(currentRole)} &rarr;{' '}
+                            <span className="font-semibold text-ink">
+                                {roleLabel(selectedRole)}
+                            </span>
+                        </p>
+                    </div>
+                )}
+            </DestructiveDialog>
+
+            {/* AF11: Suspend Account (Class B DestructiveDialog) */}
+            <DestructiveDialog
+                open={pendingAction === 'suspend' && selectedAccount !== null}
+                onClose={() => {
+                    if (!actionPending) {
+                        setPendingAction(null);
+                    }
+                }}
+                title="Suspend this account?"
+                consequence="Sessions and tokens end; records stay. You can reactivate the account later."
+                confirmLabel={actionPending ? 'Suspending…' : 'Suspend account'}
+                safeLabel="Keep account active"
+                busy={actionPending}
+                onConfirm={() =>
+                    void performAccessUpdate(
+                        { is_active: false },
+                        'Account suspended and existing access revoked. Recorded in the audit trail.',
+                    )
+                }
+                size="md"
+            >
+                {selectedAccount && (
+                    <div className="rounded-xl border border-line bg-surface-subtle p-3.5 text-xs">
+                        <p className="font-semibold text-ink">
+                            {selectedAccount.name}
+                        </p>
+                        <p className="mt-0.5 text-ink-soft">
+                            @{selectedAccount.username} ·{' '}
+                            {selectedAccount.email}
+                        </p>
+                    </div>
+                )}
+            </DestructiveDialog>
+
+            {/* AF12: Reset Password (Class B DestructiveDialog) */}
+            <DestructiveDialog
+                open={
+                    pendingAction === 'reset-password' &&
+                    selectedAccount !== null
+                }
+                onClose={() => {
+                    if (!actionPending) {
+                        setPendingAction(null);
+                    }
+                }}
+                title="Reset this password?"
+                consequence="Revokes all trusted devices and sessions. The new temporary password will be shown once."
+                confirmLabel={actionPending ? 'Resetting…' : 'Reset password'}
+                safeLabel="Cancel"
+                busy={actionPending}
+                onConfirm={() => void performPasswordReset()}
+                size="md"
+            >
+                {selectedAccount && (
+                    <div className="rounded-xl border border-line bg-surface-subtle p-3.5 text-xs">
+                        <p className="font-semibold text-ink">
+                            {selectedAccount.name}
+                        </p>
+                        <p className="mt-0.5 text-ink-soft">
+                            @{selectedAccount.username} ·{' '}
+                            {selectedAccount.email}
+                        </p>
+                    </div>
+                )}
+            </DestructiveDialog>
+
+            {/* AF01c / AF12b: Non-dismissable temporary password display */}
+            <TempPasswordDialog
+                open={revealedPassword !== null}
+                title={
+                    revealedPassword?.mode === 'reset'
+                        ? 'Temporary password reset'
+                        : 'Temporary password created'
+                }
+                accountLabel={revealedPassword?.name}
+                password={revealedPassword?.value ?? ''}
+                onDone={() => setRevealedPassword(null)}
+            />
         </>
     );
 }
 
-/** The dashboard links straight to credentials with `?tab=credentials`. */
-function initialUsersView(): 'accounts' | 'credentials' {
+type UserAdminView = 'accounts' | 'credentials' | 'sos-contacts';
+
+/** The dashboard links straight to credentials or SOS contacts via `?tab=`. */
+function initialUsersView(canConfigureSos: boolean): UserAdminView {
     if (typeof window === 'undefined') {
         return 'accounts';
     }
 
-    return new URLSearchParams(window.location.search).get('tab') ===
-        'credentials'
-        ? 'credentials'
-        : 'accounts';
+    const tab = new URLSearchParams(window.location.search).get('tab');
+
+    if (tab === 'credentials') {
+        return 'credentials';
+    }
+
+    if (tab === 'sos-contacts' && canConfigureSos) {
+        return 'sos-contacts';
+    }
+
+    return 'accounts';
 }
 
 export function UserManagementWorkspaceSection({
@@ -1827,33 +1944,46 @@ export function UserManagementWorkspaceSection({
     users: WorkspaceUserViewModel[];
     capabilities: WorkspaceCapabilities;
 }) {
-    const [activeView, setView] = useState<'accounts' | 'credentials'>(
-        initialUsersView,
+    const canManage = capabilities.manage_users ?? false;
+    const canConfigureSos = capabilities.configure_sos ?? false;
+    const canViewAudit = capabilities.view_audit ?? false;
+    const [activeView, setView] = useState<UserAdminView>(() =>
+        initialUsersView(canConfigureSos),
     );
+    const visibleViews: UserAdminView[] = canConfigureSos
+        ? ['accounts', 'credentials', 'sos-contacts']
+        : ['accounts', 'credentials'];
+
     // Keep the address in step so a reload or shared link opens the same tab.
-    const setActiveView = (view: 'accounts' | 'credentials') => {
+    const setActiveView = (view: UserAdminView) => {
         setView(view);
         const url = new URL(window.location.href);
 
-        if (view === 'credentials') {
-            url.searchParams.set('tab', 'credentials');
-        } else {
+        if (view === 'accounts') {
             url.searchParams.delete('tab');
+        } else {
+            url.searchParams.set('tab', view);
         }
 
         window.history.replaceState(window.history.state, '', url);
     };
-    const canManage = capabilities.manage_users ?? false;
-    const canViewAudit = capabilities.view_audit ?? false;
-    const handleViewKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-        let nextView: 'accounts' | 'credentials' | null = null;
 
-        if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-            nextView = activeView === 'accounts' ? 'credentials' : 'accounts';
+    const handleViewKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+        const currentIndex = visibleViews.indexOf(activeView);
+        let nextView: UserAdminView | null = null;
+
+        if (event.key === 'ArrowRight') {
+            nextView = visibleViews[(currentIndex + 1) % visibleViews.length];
+        } else if (event.key === 'ArrowLeft') {
+            nextView =
+                visibleViews[
+                    (currentIndex - 1 + visibleViews.length) %
+                        visibleViews.length
+                ];
         } else if (event.key === 'Home') {
-            nextView = 'accounts';
+            nextView = visibleViews[0];
         } else if (event.key === 'End') {
-            nextView = 'credentials';
+            nextView = visibleViews[visibleViews.length - 1];
         }
 
         if (nextView) {
@@ -1882,9 +2012,9 @@ export function UserManagementWorkspaceSection({
                             onClick={() => setActiveView('accounts')}
                             onKeyDown={handleViewKeyDown}
                             className={cn(
-                                'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                                'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                 activeView === 'accounts'
-                                    ? 'border-brand-strong font-semibold text-ink'
+                                    ? 'border-ink font-semibold text-ink'
                                     : 'border-transparent font-medium text-ink-soft hover:text-ink',
                             )}
                         >
@@ -1901,9 +2031,9 @@ export function UserManagementWorkspaceSection({
                             onClick={() => setActiveView('credentials')}
                             onKeyDown={handleViewKeyDown}
                             className={cn(
-                                'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                                'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                 activeView === 'credentials'
-                                    ? 'border-brand-strong font-semibold text-ink'
+                                    ? 'border-ink font-semibold text-ink'
                                     : 'border-transparent font-medium text-ink-soft hover:text-ink',
                             )}
                         >
@@ -1913,6 +2043,32 @@ export function UserManagementWorkspaceSection({
                             />
                             Personnel credentials
                         </button>
+                        {canConfigureSos && (
+                            <button
+                                id="users-sos-contacts-tab"
+                                type="button"
+                                role="tab"
+                                aria-selected={activeView === 'sos-contacts'}
+                                aria-controls="users-sos-contacts-panel"
+                                tabIndex={
+                                    activeView === 'sos-contacts' ? 0 : -1
+                                }
+                                onClick={() => setActiveView('sos-contacts')}
+                                onKeyDown={handleViewKeyDown}
+                                className={cn(
+                                    'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                                    activeView === 'sos-contacts'
+                                        ? 'border-ink font-semibold text-ink'
+                                        : 'border-transparent font-medium text-ink-soft hover:text-ink',
+                                )}
+                            >
+                                <PhoneCall
+                                    className="h-4 w-4"
+                                    aria-hidden="true"
+                                />
+                                SOS contacts
+                            </button>
+                        )}
                     </div>
                 </div>
             )}
@@ -1939,7 +2095,7 @@ export function UserManagementWorkspaceSection({
                                     canViewAudit={canViewAudit}
                                 />
                             </div>
-                        ) : (
+                        ) : activeView === 'credentials' ? (
                             <div
                                 id="users-credentials-panel"
                                 role="tabpanel"
@@ -1952,7 +2108,16 @@ export function UserManagementWorkspaceSection({
                                     embedded
                                 />
                             </div>
-                        )}
+                        ) : canConfigureSos ? (
+                            <div
+                                id="users-sos-contacts-panel"
+                                role="tabpanel"
+                                aria-labelledby="users-sos-contacts-tab"
+                                tabIndex={0}
+                            >
+                                <SosContactsSection />
+                            </div>
+                        ) : null}
                     </>
                 )}
             </div>

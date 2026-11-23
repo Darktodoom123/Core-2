@@ -8,6 +8,7 @@ import type {
     DispatchJobViewModel,
     FuelRequestViewModel,
     GptRecommendationViewModel,
+    HandledTodayItemViewModel,
     LocationUpdateViewModel,
     ScopeRefreshState,
     ServiceRequestViewModel,
@@ -28,6 +29,7 @@ export interface OperationsOverviewDashboardProps {
     approvals: ApprovalViewModel[];
     users?: WorkspaceUserViewModel[];
     gptRecommendations?: GptRecommendationViewModel[];
+    handledToday?: HandledTodayItemViewModel[];
     capabilities: WorkspaceCapabilities;
     availableSections: WorkspaceSection[];
     /** Full count of visible assets; `assets` may be a bounded sample. */
@@ -87,6 +89,7 @@ export function OperationsOverviewDashboard(
             activeSosIncidents={props.activeSosIncidents}
             approvals={props.approvals}
             gptRecommendations={props.gptRecommendations}
+            handledToday={props.handledToday}
             capabilities={props.capabilities}
             availableSections={props.availableSections}
             workspaceRefresh={props.workspaceRefresh}

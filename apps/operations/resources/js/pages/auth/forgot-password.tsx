@@ -1,23 +1,30 @@
 import { Head, Link, useForm } from '@inertiajs/react';
+import { useId } from 'react';
+import { Button, FormField, Input } from '@/components/ui';
 import { AuthShell } from './auth-shell';
 
 export default function ForgotPassword({ status }: { status?: string }) {
     const form = useForm({ email: '' });
+    const emailId = useId();
+    const emailErrorId = `${emailId}-error`;
 
     return (
-        <AuthShell>
+        <AuthShell illustration="key-reset">
             <Head title="Reset password" />
-            <h1 id="auth-title" className="text-2xl font-semibold text-ink">
+            <h1
+                id="auth-title"
+                className="text-2xl font-semibold tracking-[-0.02em] text-ink"
+            >
                 Reset your password
             </h1>
             <p className="mt-2 text-sm leading-6 text-ink-soft">
-                Enter your company email and we’ll send a time-limited reset
-                link.
+                Enter your company email and we&apos;ll send a time-limited
+                reset link.
             </p>
             {status && (
                 <p
                     role="status"
-                    className="mt-4 rounded-lg bg-success-soft px-3 py-2 text-sm text-green-800"
+                    className="mt-4 rounded-lg border border-success-strong/20 bg-success-soft px-3.5 py-2.5 text-sm font-medium text-success-strong"
                 >
                     {status}
                 </p>
@@ -29,32 +36,45 @@ export default function ForgotPassword({ status }: { status?: string }) {
                 }}
                 className="mt-6 space-y-4"
             >
-                <label className="block text-sm font-medium text-ink">
-                    Email
-                    <input
+                <FormField
+                    label="Email"
+                    htmlFor={emailId}
+                    error={form.errors.email}
+                    errorId={form.errors.email ? emailErrorId : undefined}
+                >
+                    <Input
+                        id={emailId}
+                        name="email"
                         type="email"
+                        required
                         value={form.data.email}
                         onChange={(e) => form.setData('email', e.target.value)}
                         autoComplete="email"
+                        spellCheck={false}
+                        enterKeyHint="send"
                         autoFocus
-                        className="mt-1 h-11 w-full rounded-lg border border-line px-3"
+                        error={form.errors.email}
+                        aria-describedby={
+                            form.errors.email ? emailErrorId : undefined
+                        }
                     />
-                    {form.errors.email && (
-                        <span className="mt-1 block text-sm text-red-700">
-                            {form.errors.email}
-                        </span>
-                    )}
-                </label>
-                <button
+                </FormField>
+
+                <Button
+                    type="submit"
+                    variant="primary"
                     disabled={form.processing}
-                    className="h-11 w-full rounded-lg bg-brand px-4 text-sm font-semibold text-ink disabled:opacity-60"
+                    aria-busy={form.processing}
+                    className="w-full"
                 >
-                    Send reset link
-                </button>
+                    {form.processing
+                        ? 'Sending reset link…'
+                        : 'Send reset link'}
+                </Button>
             </form>
             <Link
                 href="/login"
-                className="mt-5 inline-flex min-h-11 items-center text-sm font-medium text-ink-soft underline underline-offset-4 hover:text-ink"
+                className="mt-5 inline-flex min-h-11 items-center rounded-md px-1 text-sm font-medium text-ink-soft underline underline-offset-4 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             >
                 Return to sign in
             </Link>

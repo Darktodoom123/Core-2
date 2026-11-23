@@ -1,5 +1,5 @@
-import { AlertTriangle, CheckCircle2, FileCheck, SearchX } from 'lucide-react';
-import { Button, EmptyState, Skeleton } from '@/components/ui';
+import { CheckCircle2, FileCheck, SearchX } from 'lucide-react';
+import { Button, EmptyState, Skeleton, V3Illustration } from '@/components/ui';
 import {
     Table,
     TableBody,
@@ -70,7 +70,7 @@ export function JobReportTable({
                                         event.stopPropagation();
                                         onSelect(report.id);
                                     }}
-                                    className="block min-h-11 w-full min-w-0 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                    className="block min-h-11 w-full min-w-0 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 >
                                     <span className="block font-mono text-sm font-semibold text-ink">
                                         {reportReference(report)}
@@ -114,11 +114,7 @@ export function JobReportTable({
                                         </span>
                                     </span>
                                 ) : (
-                                    <span className="flex items-center gap-1 text-xs font-medium text-warning-strong dark:text-warning-on-dark">
-                                        <AlertTriangle
-                                            className="h-3 w-3 shrink-0"
-                                            aria-hidden="true"
-                                        />
+                                    <span className="text-xs text-ink-soft">
                                         No client sign-off
                                     </span>
                                 )}
@@ -157,6 +153,14 @@ export function JobReportEmptyState({
             compact
             announce
             icon={FileCheck}
+            illustration={
+                <V3Illustration
+                    name="checklist-done"
+                    width={144}
+                    height={144}
+                    className="mx-auto mb-3"
+                />
+            }
             title="No completion records yet"
             message="Crews save one from the field app when they complete a job."
         />

@@ -59,7 +59,7 @@ export function FuelRequestProgress({
             />
             <span
                 aria-hidden="true"
-                className="absolute top-3 left-[10%] h-0.5 bg-brand"
+                className="absolute top-3 left-[10%] h-0.5 bg-ink"
                 style={{ width: `${Math.max(lastCompleted, 0) * 20}%` }}
             />
             <ol className="relative grid grid-cols-5">
@@ -92,9 +92,11 @@ export function FuelRequestProgress({
                                     declined
                                         ? 'border-danger bg-danger text-danger-contrast'
                                         : index === current
-                                          ? 'border-brand bg-brand text-brand-contrast'
+                                          ? status === 'logged'
+                                              ? 'border-success-strong bg-success-strong text-white'
+                                              : 'border-ink bg-ink text-white'
                                           : completed
-                                            ? 'border-brand bg-brand-soft text-brand-strong'
+                                            ? 'border-success-strong bg-success-soft text-success-strong'
                                             : 'border-line-strong text-ink-soft',
                                 )}
                             >

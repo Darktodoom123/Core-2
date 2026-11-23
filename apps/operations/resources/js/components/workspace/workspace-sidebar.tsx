@@ -18,16 +18,11 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
-import { forwardRef, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
 import { ApplicationLogo } from '@/components/application-logo';
 import { UserAccountMenu } from '@/components/workspace/user-account-menu';
 import { cn } from '@/lib/utils';
-import {
-    filterNavigation,
-    groupNavigation,
-    navKey,
-} from '@/lib/workspace-navigation';
+import { groupNavigation, navKey } from '@/lib/workspace-navigation';
 import type { WorkspaceNavigationItem } from '@/types/workspace';
 
 const ITEM_ICONS: Record<string, LucideIcon> = {
@@ -56,15 +51,18 @@ export interface NavigationBadge {
 interface WorkspaceSidebarProps {
     navigation: WorkspaceNavigationItem[];
     activeKey: string | null;
+    isAccountActive?: boolean;
     badges: Record<string, NavigationBadge | undefined>;
     mobileOpen: boolean;
     onNavigate: (item: WorkspaceNavigationItem) => void;
     onCloseMobile: () => void;
+    onOpenCommandPalette?: () => void;
 }
 
 /**
- * The v2 sidebar: 232px, a search field at the top, the module groups from
- * the server's navigation, and the signed-in account at the bottom.
+ * Unified v3 sidebar: 232px rail on --color-rail (#EDF0F4), 56px Alibaton brand
+ * header, single sunken Ctrl K search trigger, grouped navigation with
+ * zero-gold raised active pills, and pinned 44px Account footer.
  */
 export const WorkspaceSidebar = forwardRef<
     HTMLElement,
@@ -73,143 +71,188 @@ export const WorkspaceSidebar = forwardRef<
     {
         navigation,
         activeKey,
+        isAccountActive = false,
         badges,
         mobileOpen,
         onNavigate,
         onCloseMobile,
+        onOpenCommandPalette,
         closeButtonRef,
     },
     ref,
 ) {
-    const { auth } = usePage().props;
-    const [query, setQuery] = useState('');
-    const groups = useMemo(
-        () => groupNavigation(filterNavigation(navigation, query)),
-        [navigation, query],
-    );
-    const matches = groups.flatMap((group) => group.items);
+    const auth = usePage().props.auth;
+    const [isDesktop, setIsDesktop] = useState(false);
+
+    // Sync dialog landmark role with the 840px sidebar/drawer breakpoint so
+    // desktop sidebars never expose modal dialog semantics to AT.
+    useEffect(() => {
+        if (typeof window.matchMedia !== 'function') {
+            return;
+        }
+
+        const mediaQuery = window.matchMedia('(min-width: 840px)');
+        const update = () => setIsDesktop(mediaQuery.matches);
+        update();
+        mediaQuery.addEventListener('change', update);
+
+        return () => mediaQuery.removeEventListener('change', update);
+    }, []);
+
+    const groups = useMemo(() => groupNavigation(navigation), [navigation]);
+    const roleSubtitle = (auth?.role_label ?? '')
+        .toLowerCase()
+        .includes('admin')
+        ? 'Core-2 · Admin'
+        : 'Core-2 · Operations';
 
     const open = (item: WorkspaceNavigationItem) => {
-        setQuery('');
         onNavigate(item);
         onCloseMobile();
     };
 
-    const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-        if (event.key === 'Enter' && matches.length > 0) {
-            event.preventDefault();
-            open(matches[0]);
-        } else if (event.key === 'Escape' && query !== '') {
-            event.preventDefault();
-            event.stopPropagation();
-            setQuery('');
-        }
-    };
+    const isDrawerDialog = !isDesktop && mobileOpen;
 
     return (
         <aside
             id="workspace-navigation"
             ref={ref}
-            role={mobileOpen ? 'dialog' : undefined}
-            aria-modal={mobileOpen ? true : undefined}
-            aria-label="Workspace navigation"
-            tabIndex={mobileOpen ? -1 : undefined}
+            role={isDrawerDialog ? 'dialog' : undefined}
+            aria-modal={isDrawerDialog ? true : undefined}
+            aria-label={isDrawerDialog ? 'Operations menu' : undefined}
+            tabIndex={isDrawerDialog ? -1 : undefined}
             className={cn(
-                'fixed inset-y-0 left-0 z-50 flex h-dvh w-[232px] flex-col border-r border-line bg-surface text-ink transition-transform duration-200 ease-out min-[840px]:visible min-[840px]:translate-x-0',
+                'fixed top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 left-0 z-50 flex h-[calc(100dvh-var(--sos-strip-offset,var(--sos-strip-h,0px)))] w-[232px] flex-col border-r border-line bg-rail text-ink transition-transform duration-200 ease-out min-[840px]:visible min-[840px]:translate-x-0',
                 mobileOpen
-                    ? 'visible translate-x-0'
+                    ? 'visible translate-x-0 shadow-xl'
                     : 'invisible -translate-x-full',
             )}
         >
-            <div className="flex h-16 shrink-0 items-center gap-2.5 px-4">
-                <ApplicationLogo variant="badge" />
-                <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
-                    Core Transaction 2
-                </p>
+            <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
+                <ApplicationLogo
+                    variant="badge"
+                    badgeClassName="h-7 w-7 shrink-0 rounded-md"
+                />
+                <div className="min-w-0 flex-1 leading-tight">
+                    <p className="truncate text-sm font-semibold text-ink">
+                        Alibaton
+                    </p>
+                    <p className="truncate text-xs text-ink-soft">
+                        {roleSubtitle}
+                    </p>
+                </div>
                 <button
                     type="button"
                     ref={closeButtonRef}
                     onClick={onCloseMobile}
-                    className="flex h-11 w-11 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink min-[840px]:hidden"
+                    className="flex h-11 min-h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-surface/70 hover:text-ink min-[840px]:hidden"
                     aria-label="Close navigation"
                 >
                     <X className="h-5 w-5" aria-hidden="true" />
                 </button>
             </div>
 
-            <div className="shrink-0 px-3 pb-2">
-                <label className="relative block">
-                    <span className="sr-only">Search pages</span>
-                    <Search
-                        className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-ink-soft"
-                        aria-hidden="true"
-                    />
-                    <input
-                        type="search"
-                        value={query}
-                        onChange={(event) => setQuery(event.target.value)}
-                        onKeyDown={handleSearchKeyDown}
-                        placeholder="Search"
-                        autoComplete="off"
-                        aria-controls="workspace-navigation-list"
-                        className="h-9 w-full rounded-lg border border-line bg-surface-subtle pr-2.5 pl-8 text-sm text-ink placeholder:text-ink-soft focus:border-brand-strong focus:bg-surface focus:ring-2 focus:ring-brand/40 focus:outline-none"
-                    />
-                </label>
+            <div className="px-3 pb-3">
+                <button
+                    type="button"
+                    onClick={() => onOpenCommandPalette?.()}
+                    aria-label="Search or jump (Ctrl K)"
+                    className="flex h-9 w-full items-center justify-between gap-1.5 rounded-lg border border-border-control bg-surface-subtle px-2 text-left text-xs text-ink-soft transition-colors hover:bg-surface hover:text-ink [@media(pointer:coarse)]:h-11"
+                >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                        <Search
+                            className="h-3.5 w-3.5 shrink-0 text-ink-soft"
+                            aria-hidden="true"
+                        />
+                        <span className="truncate font-medium">
+                            Search or jump
+                        </span>
+                    </span>
+                    <kbd className="shrink-0 rounded border border-line bg-surface px-1 py-0.5 font-sans text-xs font-semibold text-ink-soft">
+                        Ctrl K
+                    </kbd>
+                </button>
             </div>
 
             <nav
                 id="workspace-navigation-list"
-                className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
+                className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-3"
                 aria-label="Available operations modules"
             >
-                {groups.length === 0 && query.trim() !== '' ? (
-                    <p
-                        className="px-2.5 py-2 text-sm text-ink-soft"
-                        role="status"
-                    >
-                        No page matches “{query.trim()}”.
-                    </p>
-                ) : (
-                    groups.map((group) => (
-                        <div
-                            key={group.id}
-                            className={group.label ? 'pt-4' : ''}
-                        >
-                            {group.label && (
-                                <p
-                                    id={`nav-group-${group.id}`}
-                                    className="px-2.5 pb-1 text-xs font-semibold text-ink-soft"
-                                >
-                                    {group.label}
-                                </p>
-                            )}
+                {groups.map((group) => {
+                    const groupKey = group.id;
+                    const headingId = group.label
+                        ? `workspace-nav-group-${groupKey}`
+                        : undefined;
+
+                    if (group.label === null) {
+                        return (
                             <ul
+                                key={groupKey}
+                                aria-label="Operations"
                                 className="space-y-0.5"
-                                aria-labelledby={
-                                    group.label
-                                        ? `nav-group-${group.id}`
-                                        : undefined
-                                }
                             >
-                                {group.items.map((item) => (
-                                    <li key={navKey(item)}>
-                                        <SidebarItem
-                                            item={item}
-                                            active={navKey(item) === activeKey}
-                                            badge={badges[navKey(item)]}
-                                            onOpen={() => open(item)}
-                                        />
-                                    </li>
-                                ))}
+                                {group.items.map((item) => {
+                                    const key = navKey(item);
+
+                                    return (
+                                        <li key={key}>
+                                            <SidebarItem
+                                                item={item}
+                                                active={
+                                                    !isAccountActive &&
+                                                    activeKey === key
+                                                }
+                                                badge={badges[key]}
+                                                onOpen={() => open(item)}
+                                            />
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        );
+                    }
+
+                    return (
+                        <div
+                            key={groupKey}
+                            role="group"
+                            aria-labelledby={headingId}
+                        >
+                            <p
+                                id={headingId}
+                                className="px-2.5 pb-1 text-xs font-semibold text-ink-soft"
+                            >
+                                {group.label}
+                            </p>
+                            <ul className="space-y-0.5">
+                                {group.items.map((item) => {
+                                    const key = navKey(item);
+
+                                    return (
+                                        <li key={key}>
+                                            <SidebarItem
+                                                item={item}
+                                                active={
+                                                    !isAccountActive &&
+                                                    activeKey === key
+                                                }
+                                                badge={badges[key]}
+                                                onOpen={() => open(item)}
+                                            />
+                                        </li>
+                                    );
+                                })}
                             </ul>
                         </div>
-                    ))
-                )}
+                    );
+                })}
             </nav>
 
             <SidebarAccount
-                name={auth.user?.name ?? 'User'}
-                roleLabel={auth.role_label ?? null}
+                name={auth?.user?.name ?? 'User'}
+                roleLabel={auth?.role_label ?? null}
+                isAccountActive={isAccountActive}
             />
         </aside>
     );
@@ -233,24 +276,25 @@ function SidebarItem({
         <button
             type="button"
             onClick={onOpen}
+            data-sidebar-active={active ? 'true' : undefined}
             className={cn(
-                'relative flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
+                'group relative flex h-9 w-full items-center gap-2.5 rounded-lg border px-2.5 text-left text-sm transition-colors [@media(pointer:coarse)]:h-11',
                 active
-                    ? 'bg-brand-soft font-semibold text-ink'
-                    : 'font-medium text-ink-soft hover:bg-surface-subtle hover:text-ink',
+                    ? 'border-border-raised bg-surface font-semibold text-ink shadow-xs'
+                    : 'border-transparent font-medium text-ink-soft hover:bg-surface/70 hover:text-ink',
             )}
             aria-current={active ? 'page' : undefined}
         >
             {active && (
                 <span
-                    className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-brand"
+                    className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-ink"
                     aria-hidden="true"
                 />
             )}
             <Icon
                 className={cn(
-                    'h-4 w-4 shrink-0',
-                    active ? 'text-brand-strong' : 'text-ink-soft',
+                    'h-4 w-4 shrink-0 transition-colors',
+                    active ? 'text-ink' : 'text-ink-soft group-hover:text-ink',
                 )}
                 aria-hidden="true"
             />
@@ -259,14 +303,17 @@ function SidebarItem({
                 <>
                     <span
                         className={cn(
-                            'flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums',
+                            'inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums',
                             badge.tone === 'warning'
-                                ? 'bg-warning-soft text-warning-strong'
-                                : 'bg-surface-subtle text-ink-soft',
+                                ? 'gap-1 border border-warning/40 bg-warning-soft text-warning-strong'
+                                : 'bg-pill-neutral text-ink-soft',
                         )}
                         aria-hidden="true"
                     >
-                        {badge.count > 99 ? '99+' : badge.count}
+                        {badge.tone === 'warning' && (
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+                        )}
+                        <span>{badge.count > 99 ? '99+' : badge.count}</span>
                     </span>
                     <span className="sr-only">
                         , {badge.count} {badge.label}
@@ -280,11 +327,13 @@ function SidebarItem({
 function SidebarAccount({
     name,
     roleLabel,
+    isAccountActive,
 }: {
     name: string;
     roleLabel: string | null;
+    isAccountActive: boolean;
 }) {
-    const { auth } = usePage().props;
+    const auth = usePage().props.auth;
     const [open, setOpen] = useState(false);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const initials = useMemo(() => {
@@ -304,16 +353,28 @@ function SidebarAccount({
                 type="button"
                 id="user-menu-trigger"
                 onClick={() => setOpen((value) => !value)}
+                data-sidebar-active={isAccountActive ? 'true' : undefined}
+                aria-current={isAccountActive ? 'page' : undefined}
                 className={cn(
-                    'flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
-                    open && 'bg-surface-subtle',
+                    'relative flex min-h-11 w-full items-center gap-2.5 rounded-lg border px-2 py-1.5 text-left transition-colors',
+                    isAccountActive
+                        ? 'border-border-raised bg-surface text-ink shadow-xs'
+                        : open
+                          ? 'border-border-raised bg-surface/70'
+                          : 'border-transparent hover:bg-surface/70',
                 )}
                 aria-expanded={open}
                 aria-haspopup="menu"
                 aria-controls="user-account-menu"
             >
+                {isAccountActive && (
+                    <span
+                        className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-ink"
+                        aria-hidden="true"
+                    />
+                )}
                 <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-xs font-bold text-brand-strong ring-1 ring-brand-strong/20"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-pill-neutral text-xs font-bold text-ink-soft dark:text-ink"
                     aria-hidden="true"
                 >
                     {initials}
@@ -337,7 +398,7 @@ function SidebarAccount({
             <AnimatePresence>
                 {open && (
                     <UserAccountMenu
-                        user={auth.user}
+                        user={auth?.user ?? null}
                         roleLabel={roleLabel}
                         userInitials={initials}
                         isOpen={open}

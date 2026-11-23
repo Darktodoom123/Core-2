@@ -4,12 +4,12 @@ import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 export const buttonVariants = cva(
-    'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 select-none',
+    'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:active:scale-100 select-none',
     {
         variants: {
             variant: {
                 primary:
-                    'bg-brand text-brand-contrast font-semibold hover:bg-brand-strong active:bg-brand-strong shadow-xs',
+                    'border border-brand-edge bg-brand text-brand-contrast font-semibold hover:bg-brand-hover active:bg-brand-active shadow-xs',
                 secondary:
                     'border border-line-strong bg-surface text-ink hover:bg-surface-subtle active:bg-surface-subtle shadow-2xs',
                 quiet: 'text-ink-soft hover:bg-surface-subtle hover:text-ink active:bg-surface-subtle',
@@ -35,19 +35,45 @@ export const buttonVariants = cva(
 
 export interface ButtonProps
     extends ButtonHTMLAttributes<HTMLButtonElement>,
-        VariantProps<typeof buttonVariants> {}
+        VariantProps<typeof buttonVariants> {
+    /** Keeps the button focusable with `aria-disabled="true"` so keyboard users can reach adjacent reasons. */
+    locked?: boolean;
+}
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     (
-        { className, variant, size, type = 'button', autoFocus, ...props },
+        {
+            className,
+            variant,
+            size,
+            type = 'button',
+            autoFocus,
+            locked = false,
+            onClick,
+            'aria-disabled': ariaDisabledProp,
+            ...props
+        },
         ref,
     ) => {
+        const isAriaDisabled =
+            locked || ariaDisabledProp === true || ariaDisabledProp === 'true';
+
         return (
             <button
                 ref={ref}
                 type={type}
                 autoFocus={autoFocus}
                 data-autofocus={autoFocus ? '' : undefined}
+                aria-disabled={isAriaDisabled ? 'true' : ariaDisabledProp}
+                onClick={(event) => {
+                    if (isAriaDisabled) {
+                        event.preventDefault();
+
+                        return;
+                    }
+
+                    onClick?.(event);
+                }}
                 className={cn(buttonVariants({ variant, size, className }))}
                 {...props}
             />

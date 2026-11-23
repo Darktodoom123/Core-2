@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Inbox, Info } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Check, Inbox, Info } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import type { HTMLMotionProps } from 'motion/react';
@@ -13,6 +13,13 @@ export * from './ui/stat';
 export * from './ui/table';
 export * from './ui/modal';
 export * from './ui/form';
+export * from './ui/form-error-summary';
+export * from './ui/dialog-classes';
+export * from './ui/detail-panel';
+export * from './ui/export-dialog';
+export * from './ui/otp-code-input';
+export * from './ui/utilization-meter';
+export * from './ui/v3-illustration';
 
 export function PageHeading({
     title,
@@ -65,23 +72,30 @@ export function InlineNotice({
     role = 'status',
     className,
 }: PropsWithChildren<{
-    tone: 'info' | 'warning' | 'success';
+    tone: 'info' | 'warning' | 'success' | 'danger';
     title: string;
     action?: ReactNode;
     role?: string;
     className?: string;
 }>) {
     const Icon =
-        tone === 'warning' ? AlertTriangle : tone === 'success' ? Check : Info;
+        tone === 'warning'
+            ? AlertTriangle
+            : tone === 'danger'
+              ? AlertCircle
+              : tone === 'success'
+                ? Check
+                : Info;
 
     return (
         <div
             role={role}
             className={cn(
-                'flex items-start gap-3 rounded-lg p-3 text-sm',
-                tone === 'info' && 'bg-brand-soft text-brand-strong',
+                'flex items-start gap-3 rounded-lg border border-current/20 p-3 text-sm',
+                tone === 'info' && 'bg-info-soft text-info-strong',
                 tone === 'warning' && 'bg-warning-soft text-warning-strong',
                 tone === 'success' && 'bg-success-soft text-success-strong',
+                tone === 'danger' && 'bg-danger-soft text-danger-strong',
                 className,
             )}
         >
@@ -99,6 +113,7 @@ export function EmptyState({
     title,
     message,
     icon: Icon = Inbox,
+    illustration,
     primaryAction,
     secondaryAction,
     compact = false,
@@ -108,6 +123,7 @@ export function EmptyState({
     title: string;
     message: string;
     icon?: LucideIcon;
+    illustration?: ReactNode;
     primaryAction?: ReactNode;
     secondaryAction?: ReactNode;
     compact?: boolean;
@@ -125,9 +141,11 @@ export function EmptyState({
             aria-live={announce ? 'polite' : undefined}
             aria-atomic={announce ? 'true' : undefined}
         >
-            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-surface-subtle text-ink-soft">
-                <Icon className="h-5 w-5" aria-hidden="true" />
-            </div>
+            {illustration ?? (
+                <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-surface-subtle text-ink-soft">
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                </div>
+            )}
             <p className="font-semibold text-ink">{title}</p>
             <p className="mt-1 max-w-sm text-sm leading-6 text-ink-soft">
                 {message}

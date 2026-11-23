@@ -1,6 +1,6 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ChevronDown } from 'lucide-react';
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AssetCandidates } from '@/components/dispatch-detail/asset-candidates';
 import { MobileAssignmentActionBar } from '@/components/dispatch-detail/assignment-action-bars';
 import { AssignmentSummary } from '@/components/dispatch-detail/assignment-summary';
@@ -20,7 +20,12 @@ import { PersonnelCandidates } from '@/components/dispatch-detail/personnel-cand
 import { ReadinessChecks } from '@/components/dispatch-detail/readiness-checks';
 import { useActivation } from '@/components/dispatch-detail/use-activation';
 import { useDispatchAssignment } from '@/components/dispatch-detail/use-dispatch-assignment';
-import { Button, SectionCard, SectionCardHeader } from '@/components/ui';
+import {
+    Button,
+    DestructiveDialog,
+    SectionCard,
+    SectionCardHeader,
+} from '@/components/ui';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { cn } from '@/lib/utils';
 import { navigationUrl } from '@/lib/workspace-navigation';
@@ -104,6 +109,7 @@ export default function DispatchDetail({
 
     const {
         form,
+        hasPendingSelections,
         selectedPersonnelCandidates,
         selectedAssetCandidates,
         personnelCandidatesForConsumers,
@@ -113,7 +119,7 @@ export default function DispatchDetail({
         togglePersonnel,
         toggleAsset,
         submit,
-        confirmLeave,
+        confirmAndLeave,
     } = useDispatchAssignment(
         job.id,
         {
@@ -124,6 +130,7 @@ export default function DispatchDetail({
         job.version,
         advice_prefill,
     );
+    const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
     const activationRequest = useActivation(job);
 
     const contextKey = `dispatch-project-return:${job.id}`;
@@ -245,7 +252,26 @@ export default function DispatchDetail({
                     job={job}
                     capabilities={capabilities}
                     returnTo={backToOrigin}
-                    onConfirmLeave={confirmLeave}
+                    onConfirmLeave={(event) => {
+                        if (!hasPendingSelections) {
+                            return;
+                        }
+
+                        event.preventDefault();
+                        setLeaveConfirmOpen(true);
+                    }}
+                />
+                <DestructiveDialog
+                    open={leaveConfirmOpen}
+                    onClose={() => setLeaveConfirmOpen(false)}
+                    title="Leave without assigning?"
+                    consequence="You have unsaved resource selections. Leave without assigning them?"
+                    safeLabel="Stay on dispatch"
+                    confirmLabel="Leave dispatch"
+                    onConfirm={() => {
+                        setLeaveConfirmOpen(false);
+                        confirmAndLeave(backToOrigin);
+                    }}
                 />
 
                 <div
@@ -291,7 +317,7 @@ export default function DispatchDetail({
                             </div>
                             <Link
                                 href={coverageReturnTo}
-                                className="inline-flex min-h-9 items-center rounded-md bg-brand px-3 text-xs font-semibold text-brand-contrast transition-colors hover:bg-brand/90 focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                className="inline-flex min-h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                             >
                                 Return to resource coverage
                             </Link>
@@ -426,7 +452,7 @@ export default function DispatchDetail({
                                         id="dispatch-details"
                                         className="group rounded-xl border border-line bg-surface"
                                     >
-                                        <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden [&::-webkit-details-marker]:hidden">
+                                        <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden">
                                             Schedule and requirements
                                             <ChevronDown
                                                 className="size-4 text-ink-soft transition-transform group-open:rotate-180"

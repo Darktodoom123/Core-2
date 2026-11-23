@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
     DvirWalkaroundModal,
@@ -89,5 +89,46 @@ describe('DvirWalkaroundModal URL allowlist', () => {
         expect(
             screen.getByText(/unverified source blocked/i),
         ).toBeInTheDocument();
+        expect(
+            screen.getByText(/optional 4-angle exterior photo verification/i),
+        ).toBeInTheDocument();
+    });
+
+    it('uses shared Modal semantics, closes on Escape, and returns focus to its trigger', async () => {
+        const onClose = vi.fn();
+        const trigger = document.createElement('button');
+        trigger.textContent = 'Inspect photos';
+        document.body.appendChild(trigger);
+        trigger.focus();
+
+        const { rerender } = render(
+            <DvirWalkaroundModal
+                isOpen
+                onClose={onClose}
+                assetCode="CRN-101"
+                assetName="Tadano Crane"
+                dvir={buildDvir([])}
+            />,
+        );
+
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveAttribute('aria-modal', 'true');
+        expect(dialog.className).toContain('top-[var(--sos-strip-offset');
+
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(onClose).toHaveBeenCalledTimes(1);
+
+        rerender(
+            <DvirWalkaroundModal
+                isOpen={false}
+                onClose={onClose}
+                assetCode="CRN-101"
+                assetName="Tadano Crane"
+                dvir={buildDvir([])}
+            />,
+        );
+
+        await waitFor(() => expect(trigger).toHaveFocus());
+        trigger.remove();
     });
 });

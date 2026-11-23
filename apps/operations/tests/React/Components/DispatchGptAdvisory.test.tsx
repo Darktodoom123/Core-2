@@ -457,7 +457,7 @@ describe('dispatch GPT advisory', () => {
         );
 
         expect(
-            screen.getByRole('heading', { name: 'AI assistance' }),
+            screen.getByRole('heading', { name: 'AI suggestion' }),
         ).toBeInTheDocument();
         expect(screen.getByText('Selected job operator')).toBeInTheDocument();
         expect(

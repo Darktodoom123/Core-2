@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Copy, X } from 'lucide-react';
+import { Check, Copy, X } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { LocationLabel } from '@/components/location/location-label';
@@ -20,7 +20,7 @@ import {
 import { hasSignOff, reportReference } from './report-helpers';
 
 const LINK_CLASS =
-    'rounded-sm font-medium text-brand-strong underline underline-offset-4 hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden';
+    'rounded-sm font-medium text-ink underline underline-offset-4 hover:text-ink-soft focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden';
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
     return (
@@ -54,17 +54,11 @@ function elapsedLabel(report: JobReportViewModel): string {
 function SignOff({ report }: { report: JobReportViewModel }) {
     if (!hasSignOff(report)) {
         return (
-            <p className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-soft/40 p-3 text-xs text-ink">
-                <AlertTriangle
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-strong dark:text-warning-on-dark"
-                    aria-hidden="true"
-                />
-                <span>
-                    <strong className="font-semibold">
-                        No client sign-off recorded.
-                    </strong>{' '}
-                    Check the paper ticket or delivery slip.
-                </span>
+            <p className="rounded-md border border-line bg-surface-subtle/60 p-3 text-xs text-ink">
+                <strong className="font-semibold">
+                    No client sign-off recorded.
+                </strong>{' '}
+                Check the paper ticket or delivery slip.
             </p>
         );
     }
@@ -127,7 +121,7 @@ function Files({ report }: { report: JobReportViewModel }) {
                                         copy(file.id, file.checksum_sha256)
                                     }
                                     title="Copy the full SHA-256 checksum"
-                                    className="inline-flex min-h-8 items-center gap-1 rounded-sm font-mono hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                    className="inline-flex min-h-11 items-center gap-1 rounded-sm font-mono hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-8"
                                 >
                                     {copiedId === file.id ? (
                                         <>

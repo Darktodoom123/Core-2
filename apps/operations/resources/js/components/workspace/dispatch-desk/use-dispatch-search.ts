@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef } from 'react';
 import { dateFromLocalKey, startOfWeekLocalDate } from '@/lib/date-utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
 import type { DispatchDeskUrlState } from './types';
@@ -11,6 +11,47 @@ interface DispatchSearchPage {
     per_page: number;
     attention_total: number;
     needs_assignment_total: number;
+}
+
+interface DispatchSearchState {
+    result: { key: string; page: DispatchSearchPage } | null;
+    error: { key: string; message: string } | null;
+    pending: boolean;
+    retry: number;
+}
+
+type DispatchSearchAction =
+    | { type: 'FETCH_START' }
+    | { type: 'FETCH_SUCCESS'; key: string; page: DispatchSearchPage }
+    | { type: 'FETCH_ERROR'; key: string; message: string }
+    | { type: 'FETCH_CANCELLED' }
+    | { type: 'RETRY' };
+
+function dispatchSearchReducer(
+    state: DispatchSearchState,
+    action: DispatchSearchAction,
+): DispatchSearchState {
+    switch (action.type) {
+        case 'FETCH_START':
+            return { ...state, pending: true, error: null };
+        case 'FETCH_SUCCESS':
+            return {
+                ...state,
+                pending: false,
+                error: null,
+                result: { key: action.key, page: action.page },
+            };
+        case 'FETCH_ERROR':
+            return {
+                ...state,
+                pending: false,
+                error: { key: action.key, message: action.message },
+            };
+        case 'FETCH_CANCELLED':
+            return state.pending ? { ...state, pending: false } : state;
+        case 'RETRY':
+            return { ...state, error: null, retry: state.retry + 1 };
+    }
 }
 
 export function dispatchSearchParams(state: DispatchDeskUrlState): string {
@@ -63,26 +104,25 @@ export function useDispatchSearch(
     const enabled =
         state.view !== 'incoming' &&
         !(state.view === 'schedule' && state.mode === 'resources');
-    const [result, setResult] = useState<{
-        key: string;
-        page: DispatchSearchPage;
-    } | null>(null);
-    const [error, setError] = useState<{ key: string; message: string } | null>(
-        null,
-    );
-    const [pending, setPending] = useState(false);
-    const [retry, setRetry] = useState(0);
+    const [searchState, dispatch] = useReducer(dispatchSearchReducer, {
+        result: null,
+        error: null,
+        pending: false,
+        retry: 0,
+    });
+    const { result, error, pending, retry } = searchState;
     const lastLoadedKey = useRef<string | null>(null);
 
     useEffect(() => {
         if (!enabled || refreshing) {
+            dispatch({ type: 'FETCH_CANCELLED' });
+
             return;
         }
 
         const controller = new AbortController();
         const timer = window.setTimeout(async () => {
-            setPending(true);
-            setError(null);
+            dispatch({ type: 'FETCH_START' });
 
             try {
                 const response = await fetch(
@@ -111,11 +151,12 @@ export function useDispatchSearch(
 
                 if (!controller.signal.aborted) {
                     lastLoadedKey.current = key;
-                    setResult({ key, page });
+                    dispatch({ type: 'FETCH_SUCCESS', key, page });
                 }
             } catch {
                 if (!controller.signal.aborted) {
-                    setError({
+                    dispatch({
+                        type: 'FETCH_ERROR',
                         key,
                         message:
                             lastLoadedKey.current === key
@@ -124,8 +165,8 @@ export function useDispatchSearch(
                     });
                 }
             } finally {
-                if (!controller.signal.aborted) {
-                    setPending(false);
+                if (controller.signal.aborted) {
+                    dispatch({ type: 'FETCH_CANCELLED' });
                 }
             }
         }, 250);
@@ -133,6 +174,7 @@ export function useDispatchSearch(
         return () => {
             window.clearTimeout(timer);
             controller.abort();
+            dispatch({ type: 'FETCH_CANCELLED' });
         };
     }, [enabled, key, refreshing, retry]);
 
@@ -155,11 +197,11 @@ export function useDispatchSearch(
         jobs,
         contextJobs,
         page,
-        pending: enabled && (pending || (!page && !matchingError)),
+        pending:
+            enabled && !refreshing && (pending || (!page && !matchingError)),
         error: enabled ? matchingError : null,
         retry: () => {
-            setError(null);
-            setRetry((value) => value + 1);
+            dispatch({ type: 'RETRY' });
         },
     };
 }

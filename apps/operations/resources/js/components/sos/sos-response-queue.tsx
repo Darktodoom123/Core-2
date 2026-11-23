@@ -143,7 +143,7 @@ export function SosResponseQueue({
                                         <li key={incident.id}>
                                             <button
                                                 type="button"
-                                                className={`min-h-11 w-full border-l-4 px-4 py-3 text-left transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none focus-visible:ring-inset ${awaitingAck ? 'border-danger' : 'border-success'} ${selected ? 'bg-danger-soft/60' : ''}`}
+                                                className={`min-h-11 w-full border-l-4 px-4 py-3 text-left transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none focus-visible:ring-inset ${awaitingAck ? 'border-l-danger-solid' : 'border-l-success-strong'} ${selected ? 'bg-surface-subtle' : ''}`}
                                                 onClick={() =>
                                                     setSelectedId(incident.id)
                                                 }

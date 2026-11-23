@@ -22,7 +22,7 @@ const TELEMETRY_STYLES: Record<
         badgeClass: 'bg-success-soft text-success-strong border-success/30',
     },
     delayed: {
-        label: 'Delayed (<15m)',
+        label: 'Late ping (<15m)',
         dotClass: 'bg-warning-strong',
         badgeClass: 'bg-warning-soft text-warning-strong border-warning/30',
     },
@@ -85,7 +85,7 @@ export function OperatorBindingChip({
                 )}
                 title={`Operator: ${activeOperator.name} (${activeOperator.hours_elapsed.toFixed(1)}h shift, telemetry: ${telemetry.label})`}
             >
-                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[9px] font-bold text-brand-strong">
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-line bg-surface-subtle text-[9px] font-bold text-ink">
                     {initials}
                 </span>
                 <span className="max-w-[100px] truncate font-medium">
@@ -111,7 +111,7 @@ export function OperatorBindingChip({
             )}
         >
             <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[10px] font-bold text-brand-strong">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line bg-surface-subtle text-[10px] font-bold text-ink">
                     {initials}
                 </span>
                 <div>

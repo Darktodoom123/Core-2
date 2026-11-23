@@ -38,6 +38,7 @@ export interface DispatchDeskProps {
     initialServiceRequestId?: number | null;
     pendingViewSwitch?: DispatchDeskView | null;
     onConsumePendingViewSwitch?: () => void;
+    onDetailOpenChange?: (open: boolean) => void;
     resourceCoverage?: ReactNode;
 }
 

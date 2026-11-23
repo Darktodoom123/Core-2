@@ -104,7 +104,7 @@ export function ApprovalMetricsBar({
                         aria-selected={isActive}
                         onClick={() => onFilterChange(metric.id)}
                         className={cn(
-                            'group relative flex flex-col justify-between rounded-xl border border-line bg-surface p-3.5 text-left transition-all duration-150 ease-out hover:border-line-strong hover:shadow-xs focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
+                            'group relative flex flex-col justify-between rounded-xl border border-line bg-surface p-3.5 text-left transition-all duration-150 ease-out hover:border-line-strong hover:shadow-xs focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                             isActive
                                 ? metric.activeClass
                                 : 'hover:bg-surface-subtle/30',

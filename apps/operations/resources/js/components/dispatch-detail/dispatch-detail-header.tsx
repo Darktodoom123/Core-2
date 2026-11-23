@@ -38,7 +38,7 @@ export function DispatchDetailHeader({
                 <Link
                     href={returnTo}
                     onClick={onConfirmLeave}
-                    className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-semibold text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden lg:min-h-9"
+                    className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-semibold text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-9"
                 >
                     <ChevronLeft className="size-4" aria-hidden="true" />
                     Dispatch desk

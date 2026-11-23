@@ -77,6 +77,15 @@ describe('activeNavigationItem', () => {
                 activeNavigationItem(
                     manager,
                     'assets',
+                    '?view=assets&asset_scope=fleet',
+                ),
+            ),
+        ).toBe('fleet');
+        expect(
+            keyOf(
+                activeNavigationItem(
+                    manager,
+                    'assets',
                     '?view=assets&asset_scope=equipment',
                 ),
             ),
@@ -89,7 +98,7 @@ describe('activeNavigationItem', () => {
         );
     });
 
-    it('marks nothing for an old link that shows every asset', () => {
+    it('leaves both scoped asset items inactive for unscoped all-assets URLs and returns null with no section', () => {
         expect(activeNavigationItem(manager, 'assets', '?view=assets')).toBe(
             null,
         );
@@ -138,9 +147,15 @@ describe('groupNavigation', () => {
 });
 
 describe('filterNavigation', () => {
-    it('matches labels and group names, ignoring case', () => {
+    it('matches labels, group names, and search aliases, ignoring case', () => {
         expect(filterNavigation(manager, 'CRANE').map(navKey)).toEqual([
             'equipment',
+        ]);
+        expect(filterNavigation(manager, 'truck').map(navKey)).toEqual([
+            'fleet',
+        ]);
+        expect(filterNavigation(manager, 'weekly').map(navKey)).toEqual([
+            'asset-reports',
         ]);
         expect(filterNavigation(manager, 'records').map(navKey)).toEqual([
             'reports',
@@ -152,18 +167,27 @@ describe('filterNavigation', () => {
 });
 
 describe('navigationUrl', () => {
-    it('swaps a sibling view and drops the section filters', () => {
-        const url = navigationUrl(
+    it('sets asset_scope and drops prior asset filters when opening Fleet or Cranes & equipment', () => {
+        const fleetUrl = navigationUrl(
             manager,
-            manager[4],
-            'https://ops.test/?view=assets&asset_scope=fleet&asset_search=TRK&asset_page=3&dispatch_date=2026-11-13',
+            manager[3],
+            'https://ops.test/?view=assets&asset_scope=equipment&asset_search=TRK&asset_page=3&dispatch_date=2026-11-13',
         );
 
-        expect(url.searchParams.get('view')).toBe('assets');
-        expect(url.searchParams.get('asset_scope')).toBe('equipment');
-        expect(url.searchParams.has('asset_search')).toBe(false);
-        expect(url.searchParams.has('asset_page')).toBe(false);
-        expect(url.searchParams.get('dispatch_date')).toBe('2026-11-13');
+        expect(fleetUrl.searchParams.get('view')).toBe('assets');
+        expect(fleetUrl.searchParams.get('asset_scope')).toBe('fleet');
+        expect(fleetUrl.searchParams.has('asset_search')).toBe(false);
+        expect(fleetUrl.searchParams.has('asset_page')).toBe(false);
+        expect(fleetUrl.searchParams.get('dispatch_date')).toBe('2026-11-13');
+
+        const equipmentUrl = navigationUrl(
+            manager,
+            manager[4],
+            fleetUrl.toString(),
+        );
+
+        expect(equipmentUrl.searchParams.get('view')).toBe('assets');
+        expect(equipmentUrl.searchParams.get('asset_scope')).toBe('equipment');
     });
 
     it('drops another section’s view params, keeping its filters', () => {

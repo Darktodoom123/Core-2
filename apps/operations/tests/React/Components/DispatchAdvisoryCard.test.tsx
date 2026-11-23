@@ -775,4 +775,16 @@ describe('dispatch advisory', () => {
             screen.getByRole('link', { name: 'Assign resources manually' }),
         ).toHaveAttribute('href', '/operations/dispatch-jobs/10');
     });
+
+    it('renders a single AI suggestion heading without legacy duplicate titles', () => {
+        show({ recommendation: proposal });
+
+        expect(
+            screen.getByRole('heading', { name: 'AI suggestion' }),
+        ).toBeInTheDocument();
+        expect(screen.queryByText('AI assistance')).not.toBeInTheDocument();
+        expect(
+            screen.queryByText('GPT dispatch advisory'),
+        ).not.toBeInTheDocument();
+    });
 });

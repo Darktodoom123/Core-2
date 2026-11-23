@@ -562,4 +562,31 @@ describe('Completion records workbench', () => {
         expect(list).toHaveTextContent('Time not recorded');
         expect(list.textContent).not.toMatch(/\d{1,2}\/\d{1,2}\//);
     });
+
+    it('renders the checklist-done illustration on empty state and demotes Export records when detail is open', () => {
+        const { container: emptyContainer, unmount } = render(
+            <ReportsSurface
+                reports={[]}
+                exports={[]}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        expect(
+            emptyContainer.querySelector(
+                'img[src="/images/illustrations/checklist-done.svg"]',
+            ),
+        ).not.toBeNull();
+        unmount();
+
+        renderReports(SAMPLE);
+
+        const exportBtn = within(
+            screen.getByRole('group', { name: 'Report filters' }),
+        ).getByRole('button', { name: 'Export records' });
+        expect(exportBtn.className).toMatch(/\bbg-brand\b/);
+
+        openReport('JOB-1001');
+        expect(exportBtn.className).not.toMatch(/\bbg-brand\b/);
+    });
 });

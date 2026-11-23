@@ -2,13 +2,14 @@ import {
     AlarmClock,
     Clock3,
     MapPin,
+    MoreHorizontal,
     Phone,
     ShieldCheck,
     Siren,
     UserRound,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { StatusBadge } from '@/components/ui';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button, InlineNotice, StatusBadge } from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import type { PlaceViewModel, SosIncidentViewModel } from '@/types/workspace';
@@ -17,9 +18,10 @@ import {
     formatSosAge,
     formatSosTimestamp,
     humanizeSosValue,
+    SOS_ESCALATED_COPY,
 } from './sos-helpers';
 import { SosLocationSummary } from './sos-location-summary';
-import { SosResolutionForm } from './sos-resolution-form';
+import { SosFalseAlarmDialog, SosResolutionForm } from './sos-resolution-form';
 import { useSosPlaceName } from './use-sos-place-name';
 
 interface SosIncidentDetailProps {
@@ -27,6 +29,42 @@ interface SosIncidentDetailProps {
 }
 
 export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
+    const [moreOpen, setMoreOpen] = useState(false);
+    const [falseAlarmOpen, setFalseAlarmOpen] = useState(false);
+    const moreContainerRef = useRef<HTMLDivElement>(null);
+    const moreTriggerRef = useRef<HTMLButtonElement>(null);
+    const moreMenuId = `sos-more-menu-${useId().replace(/:/g, '')}`;
+
+    useEffect(() => {
+        if (!moreOpen) {
+            return;
+        }
+
+        const handlePointerDown = (event: PointerEvent) => {
+            if (
+                event.target instanceof Node &&
+                !moreContainerRef.current?.contains(event.target)
+            ) {
+                setMoreOpen(false);
+            }
+        };
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setMoreOpen(false);
+                moreTriggerRef.current?.focus();
+            }
+        };
+
+        document.addEventListener('pointerdown', handlePointerDown);
+        document.addEventListener('keydown', handleKeyDown);
+
+        return () => {
+            document.removeEventListener('pointerdown', handlePointerDown);
+            document.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [moreOpen]);
+
     if (!incident) {
         return (
             <SectionCard className="flex min-h-80 items-center justify-center p-6">
@@ -48,11 +86,17 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
     }
 
     const awaitingAcknowledgement = !incident.acknowledged_at;
+    const isEscalated =
+        incident.status.value === 'escalated' || Boolean(incident.escalated_at);
+    const isAdminViewOnly =
+        !incident.can_acknowledge &&
+        !incident.can_resolve &&
+        !incident.can_cancel;
 
     return (
         <div className="min-w-0 space-y-4">
             <SectionCard className="overflow-hidden">
-                <div className="border-b border-danger/20 bg-danger-soft/60 px-4 py-4 md:px-5">
+                <div className="border-b border-l-4 border-line border-l-danger-solid bg-surface px-4 py-4 md:px-5">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
@@ -84,10 +128,10 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                             </p>
                         </div>
                         <div className="flex w-full flex-wrap items-start gap-2 sm:w-auto">
-                            {incident.worker.phone && (
+                            {incident.worker.phone ? (
                                 <a
                                     href={`tel:${incident.worker.phone}`}
-                                    className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-surface-subtle sm:flex-none"
+                                    className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden sm:flex-none"
                                 >
                                     <Phone
                                         className="h-4 w-4 text-danger"
@@ -95,19 +139,77 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                                     />
                                     Call {firstName(incident.worker.name)}
                                 </a>
+                            ) : (
+                                <span className="rounded-lg border border-line bg-surface-subtle px-3 py-2 text-xs text-ink-soft">
+                                    No phone number is held here. Contact the
+                                    operator through your usual company channel.
+                                </span>
                             )}
                             <SosAcknowledgeControl
                                 incident={incident}
                                 className="flex-1 sm:flex-none"
                             />
+                            {incident.can_cancel && (
+                                <div
+                                    ref={moreContainerRef}
+                                    className="relative shrink-0"
+                                >
+                                    <Button
+                                        ref={moreTriggerRef}
+                                        type="button"
+                                        variant="secondary"
+                                        aria-label="More emergency actions"
+                                        aria-haspopup="menu"
+                                        aria-expanded={moreOpen}
+                                        aria-controls={moreMenuId}
+                                        onClick={() =>
+                                            setMoreOpen((open) => !open)
+                                        }
+                                    >
+                                        <MoreHorizontal
+                                            className="h-4 w-4"
+                                            aria-hidden="true"
+                                        />
+                                        <span>More</span>
+                                    </Button>
+
+                                    {moreOpen && (
+                                        <div
+                                            id={moreMenuId}
+                                            role="menu"
+                                            aria-label="More emergency actions"
+                                            className="elevation-4 absolute top-full right-0 z-30 mt-2 w-56 rounded-lg border border-border-raised bg-surface p-1.5"
+                                        >
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                    setMoreOpen(false);
+                                                    setFalseAlarmOpen(true);
+                                                }}
+                                                className="flex min-h-11 w-full items-center rounded-md px-2.5 py-2 text-left text-xs font-semibold text-danger-strong transition-colors hover:bg-danger-soft/50 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
+                                            >
+                                                Cancel as false alarm…
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
 
                     {awaitingAcknowledgement ? (
-                        <AcknowledgementCountdown
-                            dueAt={incident.escalation_due_at}
-                            escalatedAt={incident.escalated_at}
-                        />
+                        <div className="mt-3 space-y-2">
+                            <AcknowledgementCountdown
+                                dueAt={incident.escalation_due_at}
+                                escalatedAt={incident.escalated_at}
+                            />
+                            {isEscalated && (
+                                <InlineNotice tone="warning" title="Escalated">
+                                    {SOS_ESCALATED_COPY}
+                                </InlineNotice>
+                            )}
+                        </div>
                     ) : (
                         incident.acknowledged_by && (
                             <p
@@ -241,21 +343,30 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                 )}
             </SectionCard>
 
-            {incident.can_resolve || incident.can_cancel ? (
+            {incident.can_resolve ? (
                 <SectionCard className="p-4 md:p-5">
                     <SosResolutionForm incident={incident} />
                 </SectionCard>
-            ) : (
-                <SectionCard className="p-4 md:p-5">
-                    <h3 className="text-base font-semibold text-ink">
-                        Response (view only)
-                    </h3>
-                    <p className="mt-1 text-sm leading-5 text-ink-soft">
-                        System Administrators can monitor SOS telemetry and
-                        delivery status. Only Operations Managers can
-                        acknowledge or resolve active incidents.
-                    </p>
-                </SectionCard>
+            ) : isAdminViewOnly ? (
+                <InlineNotice
+                    tone="info"
+                    title="View only for System Administrators"
+                >
+                    System Administrators can monitor SOS telemetry and delivery
+                    status. Only Operations Managers can acknowledge, resolve,
+                    or cancel active incidents.
+                </InlineNotice>
+            ) : null}
+
+            {incident.can_cancel && (
+                <SosFalseAlarmDialog
+                    incident={incident}
+                    open={falseAlarmOpen}
+                    onClose={() => {
+                        setFalseAlarmOpen(false);
+                        moreTriggerRef.current?.focus();
+                    }}
+                />
             )}
         </div>
     );

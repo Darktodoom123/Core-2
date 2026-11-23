@@ -30,7 +30,7 @@ export const FRESHNESS_META = {
         textClassName: 'text-success-strong',
     },
     delayed: {
-        label: 'Delayed',
+        label: 'Late ping',
         Icon: Clock3,
         textClassName: 'text-warning-strong',
     },
@@ -73,8 +73,10 @@ export function TrackingUnitRow({
                 aria-pressed={selected}
                 onClick={onSelect}
                 className={cn(
-                    'flex min-h-24 w-full gap-3 px-4 py-3 text-left transition-colors duration-150 focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand',
-                    selected ? 'bg-brand-soft' : 'hover:bg-surface-subtle',
+                    'flex min-h-24 w-full gap-3 px-4 py-3 text-left transition-colors duration-150 focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring',
+                    selected
+                        ? 'border-l-[3px] border-l-ink bg-surface-subtle'
+                        : 'hover:bg-surface-subtle',
                 )}
             >
                 <span

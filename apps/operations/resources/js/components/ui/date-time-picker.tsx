@@ -221,39 +221,61 @@ export function DateTimePicker({
 
     // Recalculate screen bounds so popover is ALWAYS 100% inside visible screen
     const updatePosition = () => {
-        if (!triggerRef.current) return;
+        if (!triggerRef.current) {
+            return;
+        }
+
         const rect = triggerRef.current.getBoundingClientRect();
         const popoverHeight = popoverRef.current?.offsetHeight || 460;
         const viewportHeight = window.innerHeight;
         const viewportWidth = window.innerWidth;
         const popoverWidth = Math.min(330, Math.max(0, viewportWidth - 24));
+        const sosHost =
+            typeof document !== 'undefined'
+                ? document.querySelector<HTMLElement>('[data-has-sos="true"]')
+                : null;
+        const sosOffset = sosHost
+            ? Number.parseFloat(
+                  getComputedStyle(sosHost).getPropertyValue('--sos-strip-h'),
+              ) || 0
+            : 0;
+        const minTop = sosOffset + 12;
 
         const spaceBelow = viewportHeight - rect.bottom - 12;
-        const spaceAbove = rect.top - 12;
+        const spaceAbove = rect.top - minTop;
 
         let placeTop = false;
+
         if (spaceBelow < popoverHeight && spaceAbove > spaceBelow) {
             placeTop = true;
         }
 
         let computedTop: number;
+
         if (placeTop) {
-            computedTop = Math.max(12, rect.top - popoverHeight - 8);
+            computedTop = Math.max(minTop, rect.top - popoverHeight - 8);
         } else {
-            computedTop = Math.min(rect.bottom + 8, viewportHeight - popoverHeight - 12);
+            computedTop = Math.min(
+                rect.bottom + 8,
+                viewportHeight - popoverHeight - 12,
+            );
         }
 
         let computedLeft = rect.left;
+
         if (computedLeft + popoverWidth > viewportWidth - 12) {
             computedLeft = viewportWidth - popoverWidth - 12;
         }
-        if (computedLeft < 12) computedLeft = 12;
+
+        if (computedLeft < 12) {
+            computedLeft = 12;
+        }
 
         setCoords({
-            top: Math.max(12, computedTop),
+            top: Math.max(minTop, computedTop),
             left: computedLeft,
             width: popoverWidth,
-            maxHeight: Math.min(popoverHeight, viewportHeight - 24),
+            maxHeight: Math.min(popoverHeight, viewportHeight - minTop - 12),
         });
     };
 
@@ -507,7 +529,7 @@ export function DateTimePicker({
                         left: `${coords.left}px`,
                         width: `${coords.width}px`,
                         maxHeight: `${coords.maxHeight}px`,
-                        zIndex: 99999,
+                        zIndex: 55,
                     }}
                     role="dialog"
                     aria-modal="true"
@@ -635,7 +657,7 @@ export function DateTimePicker({
                                     value={manualTimeInput}
                                     onChange={(e) => handleManualTimeInputChange(e.target.value)}
                                     placeholder="Type time e.g. 2:30 PM or 14:30"
-                                    className="h-8 w-full rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink placeholder:text-ink-soft/60 focus:border-brand-strong focus:outline-none focus:ring-1 focus:ring-brand-strong/30"
+                                    className="h-8 w-full rounded-lg border border-line-strong bg-surface px-2.5 text-xs text-ink placeholder:text-ink-soft/60 focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 />
                             </div>
 
@@ -655,7 +677,7 @@ export function DateTimePicker({
                                                 ampm
                                             )
                                         }
-                                        className="h-8 w-full rounded-lg border border-line-strong bg-surface px-2 text-center text-xs font-medium text-ink focus:border-brand-strong focus:outline-none focus:ring-1 focus:ring-brand-strong/30"
+                                        className="h-8 w-full rounded-lg border border-line-strong bg-surface px-2 text-center text-xs font-medium text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                     />
                                     <span className="absolute right-1 text-[10px] text-ink-soft/50 pointer-events-none">
                                         Hr
@@ -677,7 +699,7 @@ export function DateTimePicker({
                                                 ampm
                                             )
                                         }
-                                        className="h-8 w-full rounded-lg border border-line-strong bg-surface px-2 text-center text-xs font-medium text-ink focus:border-brand-strong focus:outline-none focus:ring-1 focus:ring-brand-strong/30"
+                                        className="h-8 w-full rounded-lg border border-line-strong bg-surface px-2 text-center text-xs font-medium text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                     />
                                     <span className="absolute right-1 text-[10px] text-ink-soft/50 pointer-events-none">
                                         Min
@@ -733,7 +755,7 @@ export function DateTimePicker({
                 <div className="flex items-center justify-between">
                     <label
                         htmlFor={id}
-                        className="text-xs font-semibold uppercase tracking-wider text-ink-soft"
+                        className="text-xs font-semibold text-ink-soft"
                     >
                         {label.replace(/\s*\((optional)\)/i, '').trim()}
                         {required && (
@@ -763,11 +785,11 @@ export function DateTimePicker({
                     aria-invalid={error ? 'true' : undefined}
                     aria-describedby={errorId}
                     className={cn(
-                        'flex h-11 w-full items-center justify-between rounded-lg border bg-surface px-3.5 text-left text-sm font-normal transition-all focus:outline-none focus:ring-2 focus:ring-brand-strong/30',
+                        'flex h-11 w-full items-center justify-between rounded-lg border bg-surface px-3.5 text-left text-sm font-normal transition-all focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                         error
                             ? 'border-danger focus:border-danger'
                             : isOpen
-                            ? 'border-brand-strong ring-2 ring-brand-strong/20'
+                            ? 'border-line-strong ring-2 ring-focus-ring/20'
                             : 'border-line-strong hover:border-ink-soft/50',
                         disabled && 'cursor-not-allowed opacity-50 bg-surface-subtle'
                     )}

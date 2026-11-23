@@ -385,6 +385,43 @@ describe('Compliance Document Management & RBAC Gating', () => {
                 within(userList).getByText('Maria Santos'),
             ).toBeInTheDocument();
         });
+
+        it('displays the Core 4 ownership note and removes credentials via Class B DestructiveDialog without window.confirm', () => {
+            render(
+                <PersonnelWorkspaceSection
+                    users={[sampleUser]}
+                    capabilities={{
+                        ...defaultCapabilities,
+                        manage_users: true,
+                    }}
+                />,
+            );
+
+            expect(
+                screen.getByText(
+                    'Core 4 is meant to own these records. They are maintained in Core-2 for now.',
+                ),
+            ).toBeInTheDocument();
+
+            fireEvent.click(screen.getByTestId('delete-credential-10'));
+
+            const dialog = screen.getByRole('dialog', {
+                name: 'Remove credential?',
+            });
+            expect(
+                within(dialog).getByRole('button', { name: 'Keep credential' }),
+            ).toHaveFocus();
+
+            fireEvent.click(
+                within(dialog).getByRole('button', {
+                    name: 'Remove credential',
+                }),
+            );
+            expect(mockRouterDelete).toHaveBeenCalledWith(
+                '/operations/users/101/credentials/10',
+                expect.objectContaining({ preserveScroll: true }),
+            );
+        });
     });
 
     describe('FleetDocumentsSection', () => {

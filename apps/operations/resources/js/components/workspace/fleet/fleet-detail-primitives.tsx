@@ -10,7 +10,7 @@ const pillToneClasses: Record<FleetPillTone, string> = {
     success: 'bg-success-soft text-success-strong',
     warning: 'bg-warning-soft text-warning-strong',
     danger: 'bg-danger-soft text-danger-strong',
-    brand: 'bg-brand-soft text-brand-strong',
+    brand: 'bg-info-soft text-info-strong',
     neutral: 'bg-surface-subtle text-ink-soft',
 };
 

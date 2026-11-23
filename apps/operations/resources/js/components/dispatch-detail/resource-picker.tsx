@@ -73,6 +73,7 @@ type ResourcePickerProps = {
     assetPage?: CandidatePageViewModel<AssetCandidateViewModel>;
     selectedPersonnelIds: number[];
     selectedAssetIds: number[];
+    selectedCandidate?: Candidate | null;
     canSelect: boolean;
     onTogglePersonnel: (candidate: PersonnelCandidateViewModel) => void;
     onToggleAsset: (candidate: AssetCandidateViewModel) => void;
@@ -195,6 +196,7 @@ export function ResourcePicker({
     assetPage,
     selectedPersonnelIds,
     selectedAssetIds,
+    selectedCandidate,
     canSelect,
     onTogglePersonnel,
     onToggleAsset,
@@ -212,8 +214,6 @@ export function ResourcePicker({
     const [eligibleOnly, setEligibleOnly] = useState(false);
     const [currentPage, setCurrentPage] = useState(1);
     const [loading, setLoading] = useState(false);
-    const [replacementCandidate, setReplacementCandidate] =
-        useState<Candidate | null>(initialReplacementCandidate);
     const filterInitialized = useRef(false);
     const initialFetchRequested = useRef(false);
     const requestSequence = useRef(0);
@@ -304,6 +304,7 @@ export function ResourcePicker({
     useEffect(() => {
         if (!open) {
             initialFetchRequested.current = false;
+            filterInitialized.current = false;
 
             return;
         }
@@ -336,7 +337,22 @@ export function ResourcePicker({
     const hasActiveResults = displayedCandidates.length > 0;
     const resultCount =
         activePage?.pagination.total ?? displayedCandidates.length;
-    const selectedReplacementId = replacementCandidate?.id ?? null;
+    const selectedReplacementId =
+        resourceTab === 'personnel'
+            ? (selectedPersonnelIds[0] ?? null)
+            : (selectedAssetIds[0] ?? null);
+    const replacementCandidate: Candidate | null =
+        selectedCandidate !== undefined
+            ? selectedCandidate
+            : selectedReplacementId === null
+              ? null
+              : ((resourceTab === 'personnel'
+                    ? personnelCandidates
+                    : assetCandidates
+                ).find((candidate) => candidate.id === selectedReplacementId) ??
+                (initialReplacementCandidate?.id === selectedReplacementId
+                    ? initialReplacementCandidate
+                    : null));
     const replacementIsValid =
         replacementCandidate !== null &&
         replacementCandidate.eligible &&
@@ -367,7 +383,11 @@ export function ResourcePicker({
             return;
         }
 
-        setReplacementCandidate(candidate);
+        if (resourceTab === 'personnel') {
+            onTogglePersonnel(candidate as PersonnelCandidateViewModel);
+        } else {
+            onToggleAsset(candidate as AssetCandidateViewModel);
+        }
     };
 
     const title = replacementTitle(target);
@@ -469,7 +489,7 @@ export function ResourcePicker({
                                             ? 'Search employee name'
                                             : 'Search asset code or name'
                                     }
-                                    className="min-h-11 w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-10 text-sm text-ink placeholder:text-ink-soft/70 focus:border-brand-strong focus:ring-2 focus:ring-brand-strong/30 focus:outline-none"
+                                    className="focus-visible:border-border-focus min-h-11 w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-10 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                     aria-label={`Search ${resourceTab === 'personnel' ? 'employees' : 'assets'}`}
                                 />
                             </label>
@@ -481,7 +501,7 @@ export function ResourcePicker({
                                         setEligibleOnly(event.target.checked);
                                         setCurrentPage(1);
                                     }}
-                                    className="h-4 w-4 accent-[var(--color-brand)]"
+                                    className="h-4 w-4 accent-[var(--color-ink)]"
                                 />
                                 Eligible only
                             </label>
@@ -651,15 +671,11 @@ export function ResourcePicker({
                                                               selectedReplacementId ===
                                                               candidate.id
                                                           }
-                                                          onToggle={() => {
+                                                          onToggle={() =>
                                                               handleReplacementSelection(
                                                                   candidate,
-                                                              );
-
-                                                              onTogglePersonnel(
-                                                                  candidate,
-                                                              );
-                                                          }}
+                                                              )
+                                                          }
                                                       />
                                                   ))
                                             : assetCandidates
@@ -691,15 +707,11 @@ export function ResourcePicker({
                                                               selectedReplacementId ===
                                                               candidate.id
                                                           }
-                                                          onToggle={() => {
+                                                          onToggle={() =>
                                                               handleReplacementSelection(
                                                                   candidate,
-                                                              );
-
-                                                              onToggleAsset(
-                                                                  candidate,
-                                                              );
-                                                          }}
+                                                              )
+                                                          }
                                                       />
                                                   ))}
                                     </ul>
@@ -838,7 +850,7 @@ function CandidateRowShell({
         <li
             className={cn(
                 'p-3 transition-colors sm:p-3.5',
-                selected && 'bg-brand-soft/60',
+                selected && 'border-l-2 border-l-ink bg-surface-subtle',
                 !eligible && 'bg-danger-soft/20',
                 assigned && 'bg-surface-subtle/70',
             )}
@@ -904,7 +916,7 @@ function ChoiceControl({
                 checked={selected}
                 disabled={disabled}
                 onChange={onChange}
-                className="h-5 w-5 accent-[var(--color-brand)] disabled:cursor-not-allowed"
+                className="h-5 w-5 accent-[var(--color-ink)] disabled:cursor-not-allowed"
                 aria-label={label}
                 aria-describedby={describedBy}
             />
@@ -969,7 +981,7 @@ function PersonnelPickerRow({
             />
             <div className="flex min-w-0 flex-1 gap-3">
                 <div
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-xs font-bold text-brand-strong"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-subtle text-xs font-bold text-ink"
                     aria-hidden="true"
                 >
                     {getInitials(candidate.name)}
@@ -1152,7 +1164,7 @@ function CandidateDetails({ children }: { children: React.ReactNode }) {
             className="group mt-1"
             onClick={(event) => event.stopPropagation()}
         >
-            <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-1 text-xs font-semibold text-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-1 text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden">
                 <ChevronDown
                     className="h-3.5 w-3.5 transition-transform group-open:rotate-180"
                     aria-hidden="true"
@@ -1219,7 +1231,7 @@ function ReviewAside({
                 {content}
             </div>
             <details className="overflow-hidden rounded-xl border border-line bg-surface-subtle/40 lg:hidden">
-                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden">
                     <span>Review replacement</span>
                     <ChevronDown
                         className="h-4 w-4 shrink-0 text-ink-soft"
@@ -1265,7 +1277,7 @@ function ReplacementReview({
                     Chosen replacement
                 </p>
                 {candidate ? (
-                    <div className="mt-2 rounded-lg border border-brand-strong/25 bg-brand-soft/60 p-2.5">
+                    <div className="mt-2 rounded-lg border border-line-strong bg-surface-subtle p-2.5">
                         <p className="text-xs font-semibold break-words text-ink">
                             {candidateLabel(candidate)}
                         </p>
@@ -1299,7 +1311,7 @@ function ReplacementReview({
                         value={reason}
                         onChange={(event) => onReasonChange(event.target.value)}
                         placeholder="Add context for the reassignment…"
-                        className="mt-2 block w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-soft/70 focus:border-brand-strong focus:ring-2 focus:ring-brand-strong/30 focus:outline-none"
+                        className="focus-visible:border-border-focus mt-2 block w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     />
                 </div>
             )}

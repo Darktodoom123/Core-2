@@ -1,0 +1,116 @@
+import { useForm } from '@inertiajs/react';
+import { ExportDialog } from '@/components/ui/export-dialog';
+import type {
+    ExportDatasetOption,
+    ExportFormatOption,
+} from '@/components/ui/export-dialog';
+
+export type FuelExportDataset = 'fuel_logs' | 'weekly_fuel_consumption';
+export type FuelExportFormat = 'csv' | 'pdf';
+
+export interface FuelExportModalProps {
+    open: boolean;
+    initialDataset?: FuelExportDataset;
+    activeFilterSummary?: string | null;
+    onClose: () => void;
+    onQueued?: (dataset: FuelExportDataset, format: FuelExportFormat) => void;
+}
+
+const DATASET_OPTIONS: ExportDatasetOption[] = [
+    {
+        value: 'fuel_logs',
+        label: 'Fuel logs & receipts',
+        detail: 'Requests, dispensed litres, receipts & exceptions',
+    },
+    {
+        value: 'weekly_fuel_consumption',
+        label: 'Weekly consumption summary',
+        detail: 'Unit burn rates, baselines & flagged anomalies',
+    },
+];
+
+const FORMAT_OPTIONS: ExportFormatOption[] = [
+    { value: 'csv', label: 'CSV (UTF-8)' },
+    { value: 'pdf', label: 'PDF summary' },
+];
+
+export function FuelExportModal({
+    open,
+    initialDataset = 'fuel_logs',
+    activeFilterSummary,
+    onClose,
+    onQueued,
+}: FuelExportModalProps) {
+    const form = useForm<{
+        export_type: FuelExportDataset;
+        format: FuelExportFormat;
+        date_from: string;
+        date_to: string;
+    }>({
+        export_type: initialDataset,
+        format: 'csv',
+        date_from: '',
+        date_to: '',
+    });
+    const { setData } = form;
+
+    const summaryItems = [
+        `Include ${
+            form.data.export_type === 'weekly_fuel_consumption'
+                ? 'weekly consumption & burn-rate variance'
+                : 'fuel logs, receipts & anomalies'
+        }${activeFilterSummary ? ` (${activeFilterSummary})` : ''}`,
+        `Generate a ${
+            form.data.format === 'csv'
+                ? 'UTF-8 CSV spreadsheet'
+                : 'PDF summary document'
+        }`,
+        'Build in the background on the reports queue and record in the audit trail',
+    ];
+
+    const submit = () => {
+        form.post('/operations/reports/exports', {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                onQueued?.(form.data.export_type, form.data.format);
+                onClose();
+            },
+        });
+    };
+
+    return (
+        <ExportDialog
+            open={open}
+            onClose={onClose}
+            title="Export fuel records"
+            description="Requests, logs & anomalies · CSV or PDF"
+            datasets={DATASET_OPTIONS}
+            selectedDataset={form.data.export_type}
+            onDatasetChange={(dataset) =>
+                setData('export_type', dataset as FuelExportDataset)
+            }
+            formats={FORMAT_OPTIONS}
+            selectedFormat={form.data.format}
+            onFormatChange={(format) => setData('format', format)}
+            dateFrom={form.data.date_from}
+            dateTo={form.data.date_to}
+            onDateFromChange={(value) => setData('date_from', value)}
+            onDateToChange={(value) => setData('date_to', value)}
+            dateFromLabel="From (optional)"
+            dateToLabel="To (optional)"
+            prefilledFilters={
+                activeFilterSummary ? [activeFilterSummary] : undefined
+            }
+            summaryTitle="This will"
+            summaryItems={summaryItems}
+            retentionNote="Files are deleted after 7 days."
+            submitLabel="Start export"
+            busyLabel="Starting export…"
+            cancelAutoFocus
+            processing={form.processing}
+            errors={form.errors}
+            onSubmit={submit}
+        />
+    );
+}

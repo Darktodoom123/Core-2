@@ -125,7 +125,7 @@ test('in-progress and terminal desk actions match what the Operations Manager ca
         history.locator('dt', { hasText: /^Completed$/ }),
     ).toBeVisible();
     await expect(
-        page.getByRole('button', { name: 'AI assistance' }),
+        page.getByRole('button', { name: 'AI suggestion' }),
     ).toHaveCount(0);
     await expect(page.getByText('Waiting for a suggestion')).toHaveCount(0);
     await expect(

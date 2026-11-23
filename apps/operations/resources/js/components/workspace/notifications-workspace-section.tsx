@@ -298,7 +298,6 @@ export function NotificationsSurface({
                         title="Total Alerts"
                         value={stats.total}
                         icon={Bell}
-                        tone="brand"
                     />
 
                     <Stat
@@ -369,14 +368,15 @@ export function NotificationsSurface({
                                     <button
                                         key={cat.id}
                                         type="button"
+                                        aria-pressed={categoryFilter === cat.id}
                                         onClick={() =>
                                             setCategoryFilter(cat.id)
                                         }
                                         className={cn(
-                                            'inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+                                            'inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                                             categoryFilter === cat.id
-                                                ? 'bg-brand-strong text-white shadow-sm dark:text-brand-contrast'
-                                                : 'bg-surface-subtle text-ink-soft hover:bg-surface-subtle/80 hover:text-ink',
+                                                ? 'border-ink bg-ink text-surface'
+                                                : 'border-line bg-surface-subtle text-ink-soft hover:text-ink',
                                         )}
                                     >
                                         <span>{cat.label}</span>
@@ -384,7 +384,7 @@ export function NotificationsSurface({
                                             className={cn(
                                                 'py-0.2 rounded-full px-1.5 text-[10px] font-semibold',
                                                 categoryFilter === cat.id
-                                                    ? 'bg-white/20 text-white'
+                                                    ? 'bg-surface/20 text-surface'
                                                     : 'bg-surface text-ink-soft',
                                             )}
                                         >
@@ -399,11 +399,12 @@ export function NotificationsSurface({
                                 <div className="inline-flex flex-wrap rounded-lg border border-line p-0.5">
                                     <button
                                         type="button"
+                                        aria-pressed={readFilter === 'all'}
                                         onClick={() => setReadFilter('all')}
                                         className={cn(
-                                            'min-h-11 min-w-11 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                            'min-h-11 min-w-11 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                                             readFilter === 'all'
-                                                ? 'bg-brand-soft text-brand-strong'
+                                                ? 'bg-surface-subtle font-semibold text-ink'
                                                 : 'text-ink-soft hover:text-ink',
                                         )}
                                     >
@@ -411,11 +412,12 @@ export function NotificationsSurface({
                                     </button>
                                     <button
                                         type="button"
+                                        aria-pressed={readFilter === 'unread'}
                                         onClick={() => setReadFilter('unread')}
                                         className={cn(
-                                            'min-h-11 min-w-11 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                            'min-h-11 min-w-11 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                                             readFilter === 'unread'
-                                                ? 'bg-brand-soft text-brand-strong'
+                                                ? 'bg-surface-subtle font-semibold text-ink'
                                                 : 'text-ink-soft hover:text-ink',
                                         )}
                                     >
@@ -457,14 +459,14 @@ export function NotificationsSurface({
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="Search notifications by keyword or reference…"
-                                className="h-11 w-full rounded-lg border border-line bg-surface pr-12 pl-8 text-xs text-ink placeholder:text-ink-soft focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                                className="h-11 w-full rounded-lg border border-line bg-surface pr-12 pl-8 text-xs text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             />
                             {searchQuery !== '' && (
                                 <button
                                     type="button"
                                     onClick={() => setSearchQuery('')}
                                     aria-label="Clear search"
-                                    className="absolute top-1/2 right-0 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                                    className="absolute top-1/2 right-0 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 >
                                     <X
                                         className="h-3.5 w-3.5"
@@ -506,7 +508,7 @@ export function NotificationsSurface({
                                             className={cn(
                                                 'group flex flex-wrap items-start justify-between gap-4 p-4 transition-colors',
                                                 unread
-                                                    ? 'bg-brand-soft/25'
+                                                    ? 'bg-surface-subtle/70'
                                                     : 'hover:bg-surface-subtle/40',
                                             )}
                                         >
@@ -539,10 +541,10 @@ export function NotificationsSurface({
                                                                 n,
                                                             )
                                                         }
-                                                        className="block w-full cursor-pointer rounded text-left focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none disabled:cursor-wait"
+                                                        className="block w-full cursor-pointer rounded text-left focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden disabled:cursor-wait"
                                                     >
                                                         <span className="flex flex-wrap items-center gap-2">
-                                                            <span className="font-semibold text-ink group-hover:text-brand-strong">
+                                                            <span className="font-semibold text-ink group-hover:text-ink">
                                                                 {
                                                                     presentation.title
                                                                 }
@@ -556,7 +558,7 @@ export function NotificationsSurface({
                                                             </span>
 
                                                             {n.dispatch_job && (
-                                                                <span className="rounded bg-brand-soft/60 px-2 py-0.5 font-mono text-xs font-semibold text-brand-strong">
+                                                                <span className="rounded border border-line bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-ink">
                                                                     {
                                                                         n
                                                                             .dispatch_job
@@ -566,7 +568,7 @@ export function NotificationsSurface({
                                                             )}
 
                                                             {unread && (
-                                                                <span className="h-2 w-2 rounded-full bg-brand-strong" />
+                                                                <span className="h-2 w-2 rounded-full bg-info" />
                                                             )}
                                                         </span>
 

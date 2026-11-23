@@ -22,8 +22,8 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
 import {
+    BreakGlassDialog,
     Button,
     DataPair,
     EmptyState,
@@ -3370,7 +3370,6 @@ function DispatchDetails({
 
     const [showEmergencyAbortModal, setShowEmergencyAbortModal] =
         useState(false);
-    const [abortReason, setAbortReason] = useState('');
     const [aborting, setAborting] = useState(false);
     const [abortError, setAbortError] = useState<string | null>(null);
 
@@ -3387,8 +3386,7 @@ function DispatchDetails({
     const approvalConflicts = conflicts.filter((c) => c.type === 'approval');
     const unassignedPrereq = conflicts.find((c) => c.type === 'unassigned');
 
-    const handleEmergencyAbort = async (e: FormEvent) => {
-        e.preventDefault();
+    const handleEmergencyAbort = async (reason: string) => {
         setAborting(true);
         setAbortError(null);
 
@@ -3407,7 +3405,7 @@ function DispatchDetails({
                         Accept: 'application/json',
                         'X-CSRF-TOKEN': csrfToken,
                     },
-                    body: JSON.stringify({ reason: abortReason }),
+                    body: JSON.stringify({ reason }),
                 },
             );
 
@@ -3423,7 +3421,6 @@ function DispatchDetails({
             }
 
             setShowEmergencyAbortModal(false);
-            setAbortReason('');
             setAborting(false);
             router.reload();
         } catch {
@@ -3498,82 +3495,37 @@ function DispatchDetails({
                 hasApprovals={approvalConflicts.length > 0}
             />
 
-            {/* Emergency Abort Confirmation Modal */}
-            {showEmergencyAbortModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-                    <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-2xl">
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger-strong">
-                                <AlertTriangle className="h-6 w-6" />
-                            </div>
-                            <div>
-                                <h3 className="text-lg font-bold text-ink">
-                                    Emergency Force-Abort
-                                </h3>
-                                <p className="text-xs text-ink-soft">
-                                    Job: {job.reference} ({job.title})
-                                </p>
-                            </div>
-                        </div>
-
-                        {abortError && (
-                            <div className="mt-3 rounded-lg bg-danger-soft p-3 text-xs font-medium text-danger-strong">
-                                {abortError}
-                            </div>
-                        )}
-
-                        <p className="mt-3 text-xs leading-5 text-ink-soft">
-                            Force-aborting immediately cancels this dispatch
-                            job, releases all assigned personnel, and returns
-                            all assigned crane & fleet assets to{' '}
-                            <strong>Available</strong> status.
-                        </p>
-
-                        <form
-                            onSubmit={handleEmergencyAbort}
-                            className="mt-4 space-y-4"
-                        >
-                            <div>
-                                <label className="block text-xs font-semibold text-ink">
-                                    Mandatory Operational Justification *
-                                </label>
-                                <textarea
-                                    required
-                                    rows={3}
-                                    minLength={6}
-                                    value={abortReason}
-                                    onChange={(e) =>
-                                        setAbortReason(e.target.value)
-                                    }
-                                    placeholder="Explain why this dispatch is being force-aborted (e.g. Hazardous weather, mechanical breakdown, site closure)…"
-                                    className="mt-1 w-full rounded-lg border border-line bg-surface p-2.5 text-xs text-ink placeholder:text-ink-soft focus:border-danger focus:outline-none"
-                                />
-                            </div>
-
-                            <div className="flex justify-end gap-2 border-t border-line pt-2">
-                                <Button
-                                    variant="quiet"
-                                    onClick={() =>
-                                        setShowEmergencyAbortModal(false)
-                                    }
-                                    disabled={aborting}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    variant="danger"
-                                    type="submit"
-                                    disabled={aborting}
-                                >
-                                    {aborting
-                                        ? 'Aborting…'
-                                        : 'Confirm Force-Abort'}
-                                </Button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+            {/* Emergency Abort Confirmation Modal (Class C BreakGlassDialog) */}
+            <BreakGlassDialog
+                open={showEmergencyAbortModal}
+                onClose={() => {
+                    if (!aborting) {
+                        setShowEmergencyAbortModal(false);
+                        setAbortError(null);
+                    }
+                }}
+                title="Emergency force-abort"
+                consequence={`Force-aborting immediately cancels ${job.reference}, releases assigned crew, and returns assigned equipment to Available.`}
+                impactItems={[
+                    `${job.reference} is ${job.status.label.toLowerCase()}`,
+                    ...job.personnel_assignments.map(
+                        (person) => `${person.name} is assigned on this job`,
+                    ),
+                    ...job.asset_assignments.map(
+                        (asset) =>
+                            `${asset.code} · ${asset.name} will return to Available`,
+                    ),
+                    'Writes a permanent emergency override entry to the audit trail',
+                ]}
+                confirmIdentifier={job.reference}
+                identifierLabel={`Type ${job.reference} to confirm`}
+                confirmLabel={aborting ? 'Force aborting…' : 'Force abort'}
+                safeLabel="Keep running"
+                auditNote="This is audited."
+                busy={aborting}
+                serverError={abortError}
+                onConfirm={({ reason }) => void handleEmergencyAbort(reason)}
+            />
 
             {/* Operational Conflict Alert Banner (Hard Blocking Conflicts) */}
             {blockingConflicts.length > 0 && (

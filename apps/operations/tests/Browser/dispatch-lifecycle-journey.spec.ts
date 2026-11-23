@@ -13,33 +13,32 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
             `/operations/dispatch-jobs/${fixtures.lifecycle_job_id ?? fixtures.job_id}`,
         );
 
-        // 1. Open administrative lifecycle panel
-        const adminSummary = page.locator('#administrative-actions > summary');
-        await expect(adminSummary).toBeVisible();
-        await adminSummary.click();
-        await expect(page.locator('#administrative-actions')).toHaveAttribute(
-            'open',
-            '',
-        );
-
-        // 2. Click cancel dispatch
-        const cancelBtn = page.getByRole('button', { name: 'Cancel dispatch' });
-        await expect(cancelBtn).toBeVisible();
-        await cancelBtn.click();
-
-        // 3. Cancellation requires reason
-        const cancelReason = page.getByLabel('Cancellation reason (required)');
-        await expect(cancelReason).toBeVisible();
-
-        // Confirm button is disabled when reason is empty
-        const confirmCancel = page.getByRole('button', {
-            name: 'Confirm cancellation',
+        // 1. Click explicit Cancel dispatch trigger to open F07 consequence modal
+        const cancelTrigger = page.getByRole('button', {
+            name: 'Cancel dispatch…',
         });
-        await expect(confirmCancel).toBeDisabled();
+        await expect(cancelTrigger).toBeVisible();
+        await cancelTrigger.click();
 
-        // Fill reason
-        await cancelReason.fill('Customer requested job schedule change');
+        const cancelDialog = page.getByRole('dialog');
+        await expect(cancelDialog).toBeVisible();
+        await expect(cancelDialog.getByText('THIS WILL')).toBeVisible();
+        await expect(
+            cancelDialog.getByRole('button', { name: 'Keep dispatch' }),
+        ).toBeFocused();
+
+        // 2. Submitting without a reason shows inline validation alert
+        const confirmCancel = cancelDialog.getByRole('button', {
+            name: 'Cancel dispatch',
+        });
         await expect(confirmCancel).toBeEnabled();
+        await confirmCancel.click();
+        await expect(cancelDialog.getByRole('alert')).toBeVisible();
+
+        // 3. Fill required reason and submit cancellation
+        const cancelReason = cancelDialog.getByLabel(/Reason/);
+        await expect(cancelReason).toBeVisible();
+        await cancelReason.fill('Customer requested job schedule change');
         await confirmCancel.click();
 
         // 4. Verify job status transitions to cancelled

@@ -2,6 +2,7 @@ import { router, useForm } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { emptyResourceRequirements } from '@/components/dispatch-resource-requirements/requirement-fields';
+import { isSosNavigationUrl } from '@/lib/workspace-navigation';
 import {
     deriveDirectDispatchIntakeData,
     getRecommendedRequirements,
@@ -354,11 +355,19 @@ export function useDirectDispatchForm({
                 return;
             }
 
-            // The inline Add Client flow intentionally keeps this draft mounted
-            // and must not treat its own client-record submission as a discard.
-            const visitUrl = event.detail.visit.url.toString();
+            const visit = event.detail.visit;
+            const visitUrl = visit.url.toString();
 
-            if (/\/operations\/clients(?:\?|$)/.test(visitUrl)) {
+            // Ignore background partial reloads (e.g. workspace polling/Reverb),
+            // SOS emergency navigation, and the inline Add Client flow.
+            if (
+                isSosNavigationUrl(visit.url) ||
+                visit.preserveUrl ||
+                (visit.method === 'get' &&
+                    visit.only.length > 0 &&
+                    visit.url.pathname === window.location.pathname) ||
+                /\/operations\/clients(?:\?|$)/.test(visitUrl)
+            ) {
                 return;
             }
 

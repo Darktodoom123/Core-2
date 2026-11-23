@@ -7,7 +7,7 @@ import {
     Wrench,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
-import React, { useState } from 'react';
+import React, { useEffect, useReducer, useState } from 'react';
 import { Button, InlineNotice, Modal } from '@/components/ui';
 import {
     FleetEmptyState,
@@ -24,17 +24,47 @@ export interface FleetMaintenanceSectionProps {
     canMaintain: boolean;
 }
 
+type OrderActionState =
+    | { mode: 'complete'; orderId: number }
+    | { mode: 'release'; orderId: number }
+    | null;
+
+type OrderActionEvent =
+    | { type: 'OPEN_COMPLETE'; orderId: number }
+    | { type: 'OPEN_RELEASE'; orderId: number }
+    | { type: 'CLOSE' };
+
+function orderActionReducer(
+    _state: OrderActionState,
+    action: OrderActionEvent,
+): OrderActionState {
+    switch (action.type) {
+        case 'OPEN_COMPLETE':
+            return { mode: 'complete', orderId: action.orderId };
+        case 'OPEN_RELEASE':
+            return { mode: 'release', orderId: action.orderId };
+        case 'CLOSE':
+            return null;
+    }
+}
+
 export function FleetMaintenanceSection({
     asset,
     canMaintain,
 }: FleetMaintenanceSectionProps) {
     const [showOpenForm, setShowOpenForm] = useState(false);
-    const [completingOrderId, setCompletingOrderId] = useState<number | null>(
+    const [activeOrderAction, dispatchOrderAction] = useReducer(
+        orderActionReducer,
         null,
     );
-    const [releasingOrderId, setReleasingOrderId] = useState<number | null>(
-        null,
-    );
+    const completingOrderId =
+        activeOrderAction?.mode === 'complete'
+            ? activeOrderAction.orderId
+            : null;
+    const releasingOrderId =
+        activeOrderAction?.mode === 'release'
+            ? activeOrderAction.orderId
+            : null;
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
     const openForm = useForm({
@@ -55,6 +85,24 @@ export function FleetMaintenanceSection({
         parts: '',
         remarks: '',
     });
+
+    const resetCompleteForm = () => {
+        completeForm.reset();
+        completeForm.clearErrors();
+    };
+
+    const resetReleaseForm = () => {
+        releaseForm.reset();
+        releaseForm.clearErrors();
+    };
+
+    useEffect(() => {
+        dispatchOrderAction({ type: 'CLOSE' });
+        completeForm.reset();
+        completeForm.clearErrors();
+        releaseForm.reset();
+        releaseForm.clearErrors();
+    }, [asset.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const submitOpen = (e: FormEvent) => {
         e.preventDefault();
@@ -87,8 +135,8 @@ export function FleetMaintenanceSection({
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
-                setCompletingOrderId(null);
-                completeForm.reset();
+                dispatchOrderAction({ type: 'CLOSE' });
+                resetCompleteForm();
                 setSuccessMessage('Repair completion recorded.');
             },
         });
@@ -111,8 +159,8 @@ export function FleetMaintenanceSection({
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
-                setReleasingOrderId(null);
-                releaseForm.reset();
+                dispatchOrderAction({ type: 'CLOSE' });
+                resetReleaseForm();
                 setSuccessMessage('Work order released after verification.');
             },
         });
@@ -165,7 +213,7 @@ export function FleetMaintenanceSection({
                 action={
                     canMaintain && (
                         <Button
-                            variant="primary"
+                            variant="secondary"
                             size="sm"
                             onClick={openWorkOrderDialog}
                         >
@@ -287,7 +335,7 @@ export function FleetMaintenanceSection({
                                     e.target.checked,
                                 )
                             }
-                            className="h-5 w-5 shrink-0 rounded border-line-strong text-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                            className="h-5 w-5 shrink-0 rounded border-line-strong text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                         <span>
                             Dispatch blocking
@@ -553,11 +601,14 @@ export function FleetMaintenanceSection({
                                                             variant="secondary"
                                                             size="sm"
                                                             onClick={() => {
-                                                                setCompletingOrderId(
-                                                                    order.id,
-                                                                );
-                                                                setReleasingOrderId(
-                                                                    null,
+                                                                resetCompleteForm();
+                                                                resetReleaseForm();
+                                                                dispatchOrderAction(
+                                                                    {
+                                                                        type: 'OPEN_COMPLETE',
+                                                                        orderId:
+                                                                            order.id,
+                                                                    },
                                                                 );
                                                             }}
                                                         >
@@ -570,11 +621,14 @@ export function FleetMaintenanceSection({
                                                             variant="secondary"
                                                             size="sm"
                                                             onClick={() => {
-                                                                setReleasingOrderId(
-                                                                    order.id,
-                                                                );
-                                                                setCompletingOrderId(
-                                                                    null,
+                                                                resetCompleteForm();
+                                                                resetReleaseForm();
+                                                                dispatchOrderAction(
+                                                                    {
+                                                                        type: 'OPEN_RELEASE',
+                                                                        orderId:
+                                                                            order.id,
+                                                                    },
                                                                 );
                                                             }}
                                                         >
@@ -592,7 +646,7 @@ export function FleetMaintenanceSection({
                                                 className="space-y-3"
                                                 noValidate
                                             >
-                                                <p className="rounded-lg bg-brand-soft/60 px-3 py-2 text-xs leading-5 text-brand-strong">
+                                                <p className="rounded-lg bg-info-soft/60 px-3 py-2 text-xs leading-5 text-info-strong">
                                                     Record the physical repair
                                                     first. Post-repair
                                                     verification happens next,
@@ -613,7 +667,7 @@ export function FleetMaintenanceSection({
                                                                 e.target.value,
                                                             )
                                                         }
-                                                        className="mt-1 w-full rounded-lg border border-line-strong bg-surface p-2 text-sm text-ink transition-colors focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                                        className="mt-1 w-full rounded-lg border border-line-strong bg-surface p-2 text-sm text-ink transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                                     />
                                                 </label>
                                                 <FleetInput
@@ -693,11 +747,14 @@ export function FleetMaintenanceSection({
                                                     <Button
                                                         type="button"
                                                         variant="secondary"
-                                                        onClick={() =>
-                                                            setCompletingOrderId(
-                                                                null,
-                                                            )
-                                                        }
+                                                        onClick={() => {
+                                                            dispatchOrderAction(
+                                                                {
+                                                                    type: 'CLOSE',
+                                                                },
+                                                            );
+                                                            resetCompleteForm();
+                                                        }}
                                                     >
                                                         Cancel
                                                     </Button>
@@ -749,7 +806,7 @@ export function FleetMaintenanceSection({
                                                                 e.target.value,
                                                             )
                                                         }
-                                                        className="mt-1 w-full rounded-lg border border-line-strong bg-surface p-2 text-sm text-ink transition-colors focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                                        className="mt-1 w-full rounded-lg border border-line-strong bg-surface p-2 text-sm text-ink transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                                     />
                                                 </label>
                                                 <FleetInput
@@ -802,11 +859,14 @@ export function FleetMaintenanceSection({
                                                     <Button
                                                         type="button"
                                                         variant="secondary"
-                                                        onClick={() =>
-                                                            setReleasingOrderId(
-                                                                null,
-                                                            )
-                                                        }
+                                                        onClick={() => {
+                                                            dispatchOrderAction(
+                                                                {
+                                                                    type: 'CLOSE',
+                                                                },
+                                                            );
+                                                            resetReleaseForm();
+                                                        }}
                                                     >
                                                         Cancel
                                                     </Button>

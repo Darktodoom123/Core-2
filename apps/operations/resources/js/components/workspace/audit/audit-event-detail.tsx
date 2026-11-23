@@ -61,7 +61,7 @@ export function AuditEventDetail({
                             Show everything from this request
                         </Button>
                     )}
-                    <Button variant="primary" onClick={onClose}>
+                    <Button variant="secondary" onClick={onClose}>
                         Done
                     </Button>
                 </div>
@@ -93,7 +93,7 @@ export function AuditEventDetail({
                                 type="button"
                                 onClick={copyRequestId}
                                 aria-label="Copy request ID"
-                                className="grid size-8 shrink-0 place-items-center rounded-md text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                className="grid size-8 shrink-0 place-items-center rounded-md text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             >
                                 {copied ? (
                                     <Check
@@ -196,6 +196,9 @@ export function AuditEventDetail({
                     </div>
                 )}
             </div>
+            <p className="mt-4 border-t border-line pt-3 text-xs text-ink-soft">
+                Events cannot be edited or deleted.
+            </p>
         </Modal>
     );
 }

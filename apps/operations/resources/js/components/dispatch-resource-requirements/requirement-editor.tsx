@@ -63,7 +63,7 @@ export function ResourceRequirementEditor({
                     <button
                         type="button"
                         onClick={() => setEditing(true)}
-                        className="min-h-11 rounded-lg border border-line px-3 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong"
+                        className="min-h-11 rounded-lg border border-line px-3 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                     >
                         {recorded ? 'Edit requirements' : 'Record requirements'}
                     </button>

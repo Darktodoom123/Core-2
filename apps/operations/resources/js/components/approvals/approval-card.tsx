@@ -213,7 +213,7 @@ export function ApprovalCard({ approval, canDecide }: ApprovalCardProps) {
 
                     <a
                         href={`/operations/dispatch-jobs/${approval.subject.id}`}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink shadow-2xs transition-colors hover:border-brand-strong hover:bg-brand-soft hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink shadow-2xs transition-colors hover:border-brand-strong hover:bg-brand-soft hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         aria-label={`Open dispatch ${approval.subject.reference}`}
                     >
                         Open dispatch
@@ -350,7 +350,7 @@ export function ApprovalCard({ approval, canDecide }: ApprovalCardProps) {
                                 form.errors.reason ? errorId : undefined
                             }
                             className={cn(
-                                'mt-2 w-full resize-y rounded-lg border bg-surface p-2.5 text-xs text-ink placeholder:text-ink-soft focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none',
+                                'mt-2 w-full resize-y rounded-lg border bg-surface p-2.5 text-xs text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                                 form.errors.reason
                                     ? 'border-danger ring-1 ring-danger'
                                     : 'border-line-strong',

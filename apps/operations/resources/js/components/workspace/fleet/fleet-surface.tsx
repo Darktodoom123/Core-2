@@ -1,5 +1,5 @@
-import { usePage } from '@inertiajs/react';
-import { List, Map as MapIcon, Plus, Truck } from 'lucide-react';
+import { router, usePage } from '@inertiajs/react';
+import { CalendarClock, List, Map as MapIcon, Truck } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { Button, EmptyState, InlineNotice, Panel } from '@/components/ui';
 import { FilterBar } from '@/components/ui/surface';
@@ -7,8 +7,6 @@ import {
     classifyFleetAsset,
     isFleetAssetCategory,
 } from '@/components/workspace/fleet/fleet-asset-classification';
-import type { FleetAssetRegisterScope } from '@/components/workspace/fleet/fleet-asset-register-dialog';
-import { FleetAssetRegisterDialog } from '@/components/workspace/fleet/fleet-asset-register-dialog';
 import { FleetDetailPane } from '@/components/workspace/fleet/fleet-detail-pane';
 import { FleetMapView } from '@/components/workspace/fleet/fleet-map-view';
 import type { FleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
@@ -44,6 +42,11 @@ const LIST_TITLES: Record<string, string> = {
     equipment: 'Cranes and equipment',
 };
 
+const QUEUE_TITLES: Record<string, string> = {
+    fleet: 'Trucks & vehicles',
+    equipment: 'Cranes & lifting equipment',
+};
+
 const FLEET_FILTER_VALUES: readonly FleetCategoryFilter[] = [
     'all',
     'tower_cranes',
@@ -72,6 +75,8 @@ interface FleetFilterUrlState {
     search: string;
     category: FleetCategoryFilter;
     view: FleetViewMode | null;
+    freeFrom: string;
+    freeUntil: string;
 }
 
 function hasDvirDefect(asset: AssetViewModel): boolean {
@@ -104,7 +109,13 @@ function needsAttention(asset: AssetViewModel, isStale: boolean): boolean {
 
 function readFleetFilterFromUrl(url: string | undefined): FleetFilterUrlState {
     if (!url) {
-        return { search: '', category: 'all', view: null };
+        return {
+            search: '',
+            category: 'all',
+            view: null,
+            freeFrom: '',
+            freeUntil: '',
+        };
     }
 
     try {
@@ -125,9 +136,17 @@ function readFleetFilterFromUrl(url: string | undefined): FleetFilterUrlState {
             )
                 ? (category as FleetCategoryFilter)
                 : 'all',
+            freeFrom: parsed.searchParams.get('asset_free_from') ?? '',
+            freeUntil: parsed.searchParams.get('asset_free_until') ?? '',
         };
     } catch {
-        return { search: '', category: 'all', view: null };
+        return {
+            search: '',
+            category: 'all',
+            view: null,
+            freeFrom: '',
+            freeUntil: '',
+        };
     }
 }
 
@@ -151,20 +170,8 @@ export function FleetSurface({
                 : window.location.href
             ).split('?')[1] ?? '',
         ).get('asset_scope') ?? '';
-    const assetScope: FleetAssetRegisterScope =
-        scopeParam === 'fleet' || scopeParam === 'equipment'
-            ? scopeParam
-            : null;
     // The page title is in the shell header; this names the list on it.
     const listTitle = LIST_TITLES[scopeParam] ?? 'All assets';
-    const canRegister =
-        assetScope === 'fleet'
-            ? capabilities.register_fleet_asset === true
-            : assetScope === 'equipment'
-              ? capabilities.register_equipment_asset === true
-              : capabilities.register_fleet_asset === true ||
-                capabilities.register_equipment_asset === true;
-    const [isRegisterOpen, setIsRegisterOpen] = useState(false);
     const [viewMode, setViewMode] = useState<FleetViewMode>(
         initialFleetFilter.view ?? initialViewMode,
     );
@@ -172,6 +179,22 @@ export function FleetSurface({
     const [categoryFilter, setCategoryFilter] = useState<FleetCategoryFilter>(
         initialFleetFilter.category,
     );
+    const [windowOpen, setWindowOpen] = useState(
+        Boolean(initialFleetFilter.freeFrom && initialFleetFilter.freeUntil),
+    );
+    const [freeFromDraft, setFreeFromDraft] = useState(
+        initialFleetFilter.freeFrom,
+    );
+    const [freeUntilDraft, setFreeUntilDraft] = useState(
+        initialFleetFilter.freeUntil,
+    );
+    const [appliedFreeFrom, setAppliedFreeFrom] = useState(
+        initialFleetFilter.freeFrom,
+    );
+    const [appliedFreeUntil, setAppliedFreeUntil] = useState(
+        initialFleetFilter.freeUntil,
+    );
+    const [windowError, setWindowError] = useState<string | null>(null);
     const mapCategoryFilter = isFleetAssetCategory(categoryFilter)
         ? categoryFilter
         : null;
@@ -183,13 +206,15 @@ export function FleetSurface({
     );
     const [isMobileDetailOpen, setIsMobileDetailOpen] = useState(false);
 
-    const syncFleetFilterUrl = (
+    const buildFleetFilterUrl = (
         nextSearch: string,
         nextCategory: FleetCategoryFilter,
         nextView: FleetViewMode = viewMode,
-    ) => {
+        nextFreeFrom: string = appliedFreeFrom,
+        nextFreeUntil: string = appliedFreeUntil,
+    ): string | null => {
         if (typeof window === 'undefined') {
-            return;
+            return null;
         }
 
         const url = new URL(window.location.href);
@@ -206,6 +231,14 @@ export function FleetSurface({
             url.searchParams.delete('asset_category');
         }
 
+        if (nextFreeFrom.trim() !== '' && nextFreeUntil.trim() !== '') {
+            url.searchParams.set('asset_free_from', nextFreeFrom);
+            url.searchParams.set('asset_free_until', nextFreeUntil);
+        } else {
+            url.searchParams.delete('asset_free_from');
+            url.searchParams.delete('asset_free_until');
+        }
+
         // The tracking section opens on the map, so its list view is explicit.
         if (nextView !== initialViewMode) {
             url.searchParams.set('asset_view', nextView);
@@ -213,11 +246,87 @@ export function FleetSurface({
             url.searchParams.delete('asset_view');
         }
 
-        window.history.replaceState(
-            window.history.state,
-            '',
-            `${url.pathname}${url.search}${url.hash}`,
+        const nextRelative = `${url.pathname}${url.search}${url.hash}`;
+
+        window.history.replaceState(window.history.state, '', nextRelative);
+
+        return nextRelative;
+    };
+
+    const syncFleetFilterUrl = (
+        nextSearch: string,
+        nextCategory: FleetCategoryFilter,
+        nextView: FleetViewMode = viewMode,
+        nextFreeFrom: string = appliedFreeFrom,
+        nextFreeUntil: string = appliedFreeUntil,
+    ) => {
+        buildFleetFilterUrl(
+            nextSearch,
+            nextCategory,
+            nextView,
+            nextFreeFrom,
+            nextFreeUntil,
         );
+    };
+
+    const reloadAssetsWithWindow = (nextFrom: string, nextUntil: string) => {
+        setAppliedFreeFrom(nextFrom);
+        setAppliedFreeUntil(nextUntil);
+
+        const nextUrl = buildFleetFilterUrl(
+            searchQuery,
+            categoryFilter,
+            viewMode,
+            nextFrom,
+            nextUntil,
+        );
+
+        if (nextUrl) {
+            router.get(
+                nextUrl,
+                {},
+                {
+                    only: ['assets', 'assets_total', 'assets_pagination'],
+                    preserveState: true,
+                    preserveScroll: true,
+                    replace: true,
+                },
+            );
+        }
+    };
+
+    const handleApplyWindow = () => {
+        const trimmedFrom = freeFromDraft.trim();
+        const trimmedUntil = freeUntilDraft.trim();
+
+        if (!trimmedFrom || !trimmedUntil) {
+            setWindowError('Choose both a start and end time.');
+
+            return;
+        }
+
+        const startMs = Date.parse(trimmedFrom);
+        const endMs = Date.parse(trimmedUntil);
+
+        if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+            setWindowError('End time must be after start time.');
+
+            return;
+        }
+
+        setWindowError(null);
+        reloadAssetsWithWindow(trimmedFrom, trimmedUntil);
+    };
+
+    const handleClearWindow = () => {
+        setWindowError(null);
+        setFreeFromDraft('');
+        setFreeUntilDraft('');
+        setWindowOpen(false);
+
+        if (appliedFreeFrom || appliedFreeUntil) {
+            reloadAssetsWithWindow('', '');
+        }
     };
 
     const handleSearchChange = (query: string) => {
@@ -499,9 +608,37 @@ export function FleetSurface({
         setSearchQuery('');
         setCategoryFilter('all');
         setTriageFilter(null);
-        syncFleetFilterUrl('', 'all');
+        setWindowError(null);
+        setFreeFromDraft('');
+        setFreeUntilDraft('');
+        setWindowOpen(false);
+
+        if (appliedFreeFrom || appliedFreeUntil) {
+            setAppliedFreeFrom('');
+            setAppliedFreeUntil('');
+
+            const nextUrl = buildFleetFilterUrl('', 'all', viewMode, '', '');
+
+            if (nextUrl) {
+                router.get(
+                    nextUrl,
+                    {},
+                    {
+                        only: ['assets', 'assets_total', 'assets_pagination'],
+                        preserveState: true,
+                        preserveScroll: true,
+                        replace: true,
+                    },
+                );
+            }
+
+            return;
+        }
+
+        syncFleetFilterUrl('', 'all', viewMode, '', '');
     };
 
+    const hasActiveWindow = Boolean(appliedFreeFrom && appliedFreeUntil);
     const chips: Array<{
         label: string;
         value: FleetAttentionFilter | null;
@@ -527,16 +664,6 @@ export function FleetSurface({
                     {listTitle}
                 </h2>
                 <div className="flex flex-wrap gap-2">
-                    {canRegister && (
-                        <Button
-                            variant="primary"
-                            className="min-h-11 lg:min-h-9"
-                            onClick={() => setIsRegisterOpen(true)}
-                        >
-                            <Plus className="h-4 w-4" aria-hidden="true" />
-                            Add asset
-                        </Button>
-                    )}
                     <Button
                         variant="secondary"
                         className="min-h-11 lg:min-h-9"
@@ -553,46 +680,119 @@ export function FleetSurface({
                     </Button>
                 </div>
             </div>
-            {canRegister && (
-                <FleetAssetRegisterDialog
-                    key={assetScope ?? 'all'}
-                    open={isRegisterOpen}
-                    onClose={() => setIsRegisterOpen(false)}
-                    scope={assetScope}
-                />
-            )}
-            {viewMode === 'list' && assets.length > 0 && (
-                <FilterBar
-                    label="Fleet filters"
-                    className="px-4 sm:px-5 lg:px-7"
-                >
-                    {chips.map((chip) => (
+            {viewMode === 'list' && (assets.length > 0 || hasActiveWindow) && (
+                <>
+                    <FilterBar
+                        label="Fleet filters"
+                        className="px-4 sm:px-5 lg:px-7"
+                    >
+                        {chips.map((chip) => {
+                            const selected = triageFilter === chip.value;
+
+                            return (
+                                <Button
+                                    key={chip.label}
+                                    size="sm"
+                                    variant="secondary"
+                                    aria-pressed={selected}
+                                    className={cn(
+                                        'h-9 text-xs font-medium',
+                                        selected &&
+                                            'border-ink bg-surface-subtle font-semibold text-ink',
+                                    )}
+                                    onClick={() => setTriageFilter(chip.value)}
+                                >
+                                    {`${chip.label} (${chip.count})`}
+                                </Button>
+                            );
+                        })}
                         <Button
-                            key={chip.label}
                             size="sm"
-                            variant={
-                                triageFilter === chip.value
-                                    ? 'primary'
-                                    : 'secondary'
-                            }
-                            aria-pressed={triageFilter === chip.value}
-                            className="h-9 text-xs font-medium"
-                            onClick={() => setTriageFilter(chip.value)}
+                            variant="secondary"
+                            aria-expanded={windowOpen}
+                            aria-pressed={hasActiveWindow}
+                            className={cn(
+                                'h-9 text-xs font-medium',
+                                hasActiveWindow &&
+                                    'border-ink bg-surface-subtle font-semibold text-ink',
+                            )}
+                            onClick={() => setWindowOpen((open) => !open)}
                         >
-                            {`${chip.label} (${chip.count})`}
+                            <CalendarClock
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                            />
+                            Free in window
                         </Button>
-                    ))}
-                    <FleetTriageBar
-                        activeFilter={
-                            triageFilter === 'needs_attention' ||
-                            triageFilter === 'permit_missing'
-                                ? null
-                                : triageFilter
-                        }
-                        onFilterChange={setTriageFilter}
-                        counts={triageCounts}
-                    />
-                </FilterBar>
+                        <FleetTriageBar
+                            activeFilter={
+                                triageFilter === 'needs_attention' ||
+                                triageFilter === 'permit_missing'
+                                    ? null
+                                    : triageFilter
+                            }
+                            onFilterChange={setTriageFilter}
+                            counts={triageCounts}
+                        />
+                    </FilterBar>
+
+                    {windowOpen && (
+                        <div
+                            role="group"
+                            aria-label="Availability window filter"
+                            className="flex flex-wrap items-end gap-3 border-b border-line bg-surface-subtle/50 px-4 py-2.5 sm:px-5 lg:px-7"
+                        >
+                            <label className="flex flex-col gap-1 text-xs font-medium text-ink-soft">
+                                <span>Window start</span>
+                                <input
+                                    type="datetime-local"
+                                    value={freeFromDraft}
+                                    onChange={(event) => {
+                                        setWindowError(null);
+                                        setFreeFromDraft(event.target.value);
+                                    }}
+                                    className="min-h-11 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:min-h-9"
+                                />
+                            </label>
+                            <label className="flex flex-col gap-1 text-xs font-medium text-ink-soft">
+                                <span>Window end</span>
+                                <input
+                                    type="datetime-local"
+                                    value={freeUntilDraft}
+                                    onChange={(event) => {
+                                        setWindowError(null);
+                                        setFreeUntilDraft(event.target.value);
+                                    }}
+                                    className="min-h-11 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:min-h-9"
+                                />
+                            </label>
+                            <div className="flex items-center gap-2">
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={handleApplyWindow}
+                                >
+                                    Apply window
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    variant="quiet"
+                                    onClick={handleClearWindow}
+                                >
+                                    Clear window
+                                </Button>
+                            </div>
+                            {windowError && (
+                                <p
+                                    role="alert"
+                                    className="w-full text-xs font-medium text-danger"
+                                >
+                                    {windowError}
+                                </p>
+                            )}
+                        </div>
+                    )}
+                </>
             )}
             <div className="space-y-4 p-4 md:p-6">
                 {viewMode === 'map' && (
@@ -647,7 +847,7 @@ export function FleetSurface({
                         <EmptyState
                             icon={Truck}
                             title="No assets available"
-                            message="Registered assets, or assets assigned to your role, will appear here."
+                            message="Assets from the Core 3 register, or assets assigned to your role, will appear here."
                         />
                     </Panel>
                 ) : (
@@ -660,6 +860,9 @@ export function FleetSurface({
                             )}
                         >
                             <FleetQueue
+                                title={
+                                    QUEUE_TITLES[scopeParam] ?? 'Fleet registry'
+                                }
                                 assets={filteredAssets}
                                 selectedAssetId={selectedAsset?.id ?? null}
                                 onSelectAsset={handleSelectAsset}

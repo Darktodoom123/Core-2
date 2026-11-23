@@ -119,10 +119,10 @@ test('office users inspect people and assets and cannot review stale AI advice',
     ).toBeGreaterThanOrEqual(44);
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page
-        .getByRole('button', { name: 'AI assistance', exact: true })
+        .getByRole('button', { name: 'AI suggestion', exact: true })
         .click();
     const advisory = page.getByRole('region', {
-        name: 'AI assistance',
+        name: 'AI suggestion',
         exact: true,
     });
     await expect(advisory).toBeVisible();

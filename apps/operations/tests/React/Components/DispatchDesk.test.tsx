@@ -274,7 +274,7 @@ describe('dispatch resources', () => {
         expect(document.getElementById('dispatch-ai-assistance')).toBeNull();
 
         const assistance = screen.getByRole('button', {
-            name: 'AI assistance',
+            name: 'AI suggestion',
         });
         fireEvent.click(assistance);
 

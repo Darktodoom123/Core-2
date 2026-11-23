@@ -314,7 +314,7 @@ export function AssignmentSummary({
                     {action.fix && (
                         <Link
                             href={action.fix.href}
-                            className="inline-flex text-xs font-semibold text-brand-strong underline underline-offset-2 hover:no-underline"
+                            className="inline-flex text-xs font-semibold text-ink underline underline-offset-2 hover:no-underline"
                         >
                             {action.fix.label}
                         </Link>

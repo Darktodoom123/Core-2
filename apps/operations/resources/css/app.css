@@ -14,15 +14,24 @@
     --color-canvas: var(--color-canvas);
     --color-surface: var(--color-surface);
     --color-surface-subtle: var(--color-surface-subtle);
+    --color-rail: var(--color-rail);
     --color-ink: var(--color-ink);
     --color-ink-soft: var(--color-ink-soft);
     --color-muted: var(--color-muted);
     --color-line: var(--color-line);
     --color-line-strong: var(--color-line-strong);
+    --color-border-raised: var(--color-border-raised);
+    --color-border-control: var(--color-border-control);
+    --color-focus-ring: var(--color-focus-ring);
     --color-brand: var(--color-brand);
+    --color-brand-hover: var(--color-brand-hover);
+    --color-brand-active: var(--color-brand-active);
+    --color-brand-edge: var(--color-brand-edge);
+    --color-brand-link: var(--color-brand-link);
     --color-brand-strong: var(--color-brand-strong);
     --color-brand-soft: var(--color-brand-soft);
     --color-brand-contrast: var(--color-brand-contrast);
+    --color-pill-neutral: var(--color-pill-neutral);
     --color-accent: var(--color-accent);
     --color-accent-strong: var(--color-accent-strong);
     --color-accent-soft: var(--color-accent-soft);
@@ -37,6 +46,7 @@
     --color-danger-soft: var(--color-danger-soft);
     --color-danger-contrast: var(--color-danger-contrast);
     --color-danger-solid: var(--color-danger-solid);
+    --color-sos-final: var(--color-sos-final);
     --color-info: var(--color-info);
     --color-info-strong: var(--color-info-strong);
     --color-info-soft: var(--color-info-soft);
@@ -86,19 +96,31 @@
 }
 
 :root {
-    scroll-padding-top: 5rem;
-    --color-canvas: #f8fafc;
+    color-scheme: light;
+    scroll-padding-top: calc(
+        var(--sos-strip-offset, var(--sos-strip-h, 0px)) + 4.5rem
+    );
+    --color-canvas: #edf0f4;
     --color-surface: #ffffff;
-    --color-surface-subtle: oklch(0.95 0.009 255);
+    --color-surface-subtle: #f5f7fa;
+    --color-rail: #edf0f4;
     --color-ink: #0f172a;
     --color-ink-soft: #475569;
     --color-muted: #64748b;
     --color-line: oklch(0.88 0.01 255);
     --color-line-strong: oklch(0.78 0.01 255);
+    --color-border-raised: #dce2e9;
+    --color-border-control: #7a8494;
+    --color-focus-ring: #0f172a;
     --color-brand: #ffbf00;
+    --color-brand-hover: #f0b400;
+    --color-brand-active: #e0a800;
+    --color-brand-edge: #9a7200;
+    --color-brand-link: #6b4e00;
     --color-brand-strong: #806000;
     --color-brand-soft: #fff3c4;
-    --color-brand-contrast: #0f172a;
+    --color-brand-contrast: #1a1300;
+    --color-pill-neutral: #e4e7ec;
     --color-accent: #2563eb;
     --color-accent-strong: #1d4ed8;
     --color-accent-soft: #eff6ff;
@@ -113,7 +135,8 @@
     --color-danger-soft: oklch(0.96 0.035 27);
     --color-danger-contrast: oklch(0.99 0.005 80);
     /* A red fill that carries danger-contrast text (emergency strips). */
-    --color-danger-solid: oklch(0.5 0.2 27);
+    --color-danger-solid: #b42318;
+    --color-sos-final: #912018;
     --color-info: oklch(0.55 0.14 250);
     --color-info-strong: oklch(0.38 0.105 250);
     --color-info-soft: oklch(0.95 0.035 250);
@@ -127,18 +150,28 @@
 
 .dark,
 [data-theme='dark'] {
+    color-scheme: dark;
     --color-canvas: #0f0f11;
     --color-surface: #1c1c1e;
     --color-surface-subtle: #27272a;
+    --color-rail: #141416;
     --color-ink: #ffffff;
     --color-ink-soft: #a1a1aa;
     --color-muted: #71717a;
     --color-line: #2e2e32;
     --color-line-strong: #3f3f46;
+    --color-border-raised: #2e2e32;
+    --color-border-control: #52525b;
+    --color-focus-ring: #f8fafc;
     --color-brand: #ffbf00;
+    --color-brand-hover: #f0b400;
+    --color-brand-active: #e0a800;
+    --color-brand-edge: #d99b00;
+    --color-brand-link: #ffbf00;
     --color-brand-strong: #ffbf00;
     --color-brand-soft: rgba(255, 191, 0, 0.15);
-    --color-brand-contrast: #0f172a;
+    --color-brand-contrast: #1a1300;
+    --color-pill-neutral: #27272a;
     --color-accent: #3b82f6;
     --color-accent-strong: #60a5fa;
     --color-accent-soft: rgba(59, 130, 246, 0.15);
@@ -154,7 +187,8 @@
     --color-danger-contrast: #ffffff;
     /* The dark danger is light enough for red text on dark surfaces, so
        white text on it falls below 4.5:1; fills use the deep red instead. */
-    --color-danger-solid: oklch(0.5 0.2 27);
+    --color-danger-solid: #b42318;
+    --color-sos-final: #912018;
     --color-info: oklch(0.65 0.14 250);
     --color-info-strong: oklch(0.75 0.12 250);
     --color-info-soft: rgba(59, 130, 246, 0.15);
@@ -202,12 +236,10 @@ input:is(
 [role='button']:focus-visible,
 [role='checkbox']:focus-visible,
 [role='tab']:focus-visible {
-    outline: 2px solid var(--color-brand-strong);
+    outline: 2px solid var(--color-focus-ring);
     outline-offset: 2px;
 }
 
-/* Text fields show focus with their border and a soft halo instead of an offset
-   outline. The transparent outline stays visible in Windows forced-colors mode. */
 input:not(
         [type='checkbox'],
         [type='radio'],
@@ -216,11 +248,10 @@ input:not(
     ):focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-    outline: 2px solid transparent;
+    outline: 2px solid var(--color-focus-ring);
     outline-offset: 2px;
-    border-color: var(--color-brand-strong);
-    box-shadow: 0 0 0 3px
-        color-mix(in oklab, var(--color-brand) 30%, transparent);
+    border-color: var(--color-focus-ring);
+    box-shadow: none;
 }
 
 button,
@@ -288,8 +319,129 @@ textarea {
 
 .workspace-scroll-region:focus-visible,
 .table-responsive-container:focus-visible {
-    outline: 2px solid var(--color-brand);
+    outline: 2px solid var(--color-focus-ring);
     outline-offset: 2px;
+}
+
+.elevation-1 {
+    box-shadow:
+        0 1px 2px rgb(15 23 42 / 0.05),
+        0 1px 1px rgb(15 23 42 / 0.03);
+}
+
+.elevation-2 {
+    box-shadow:
+        0 2px 6px rgb(15 23 42 / 0.08),
+        0 1px 2px rgb(15 23 42 / 0.04);
+}
+
+.elevation-3 {
+    box-shadow:
+        0 8px 20px rgb(15 23 42 / 0.12),
+        0 2px 6px rgb(15 23 42 / 0.06);
+}
+
+.elevation-4 {
+    box-shadow:
+        0 16px 36px rgb(15 23 42 / 0.18),
+        0 4px 12px rgb(15 23 42 / 0.08);
+}
+
+:is(.dark, [data-theme='dark']) .elevation-1 {
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+}
+
+:is(.dark, [data-theme='dark']) .elevation-2 {
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+}
+
+:is(.dark, [data-theme='dark']) .elevation-3 {
+    box-shadow: 0 8px 22px rgb(0 0 0 / 0.45);
+}
+
+:is(.dark, [data-theme='dark']) .elevation-4 {
+    box-shadow: 0 16px 38px rgb(0 0 0 / 0.55);
+}
+
+.ui-table-container {
+    container-type: inline-size;
+}
+
+.ui-table-sticky-head {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    container-type: scroll-state;
+    container-name: core2-table-header;
+}
+
+@container core2-table-header scroll-state(stuck: top) {
+    .ui-table-sticky-head > tr {
+        box-shadow: 0 2px 6px rgb(15 23 42 / 0.1);
+    }
+}
+
+@keyframes sos-escalating-pulse {
+    0%,
+    100% {
+        transform: scale(1);
+        opacity: 1;
+    }
+    12% {
+        transform: scale(1.16);
+        opacity: 0.85;
+    }
+    24% {
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+
+.sos-escalating-icon {
+    animation: sos-escalating-pulse 5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sos-escalating-icon {
+        animation: none !important;
+        outline: 2px solid currentColor;
+        outline-offset: 2px;
+        border-radius: 4px;
+    }
+}
+
+@media (forced-colors: active) {
+    [data-sidebar-active='true'],
+    aside [aria-current='page'] {
+        border: 2px solid Highlight;
+        outline: 1px solid Highlight;
+    }
+
+    .elevation-1,
+    .elevation-2,
+    .elevation-3,
+    .elevation-4 {
+        border: 1px solid CanvasText;
+        box-shadow: none;
+    }
+
+    [data-selected-row='true'] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    [data-status-pill='true'] {
+        border: 1px solid CanvasText;
+    }
+
+    #sos-alert-strip {
+        border: 2px solid CanvasText;
+    }
+
+    button[aria-disabled='true'] {
+        border: 1px solid GrayText;
+        color: GrayText;
+    }
 }
 
 .content-readable {
@@ -476,9 +628,13 @@ textarea {
     color: var(--color-danger-strong);
 }
 
-.maplibre-marker-group[data-selected='true'],
-.maplibre-marker-group:focus-visible {
+.maplibre-marker-group[data-selected='true'] {
     outline: 3px solid var(--color-brand-strong);
+    outline-offset: 3px;
+}
+
+.maplibre-marker-group:focus-visible {
+    outline: 3px solid var(--color-focus-ring);
     outline-offset: 3px;
 }
 
@@ -524,7 +680,7 @@ textarea {
 }
 
 .maplibre-tracking-group__unit:focus-visible {
-    outline: 2px solid var(--color-brand-strong);
+    outline: 2px solid var(--color-focus-ring);
     outline-offset: -2px;
 }
 
@@ -540,7 +696,7 @@ textarea {
 }
 
 .maplibre-asset-marker:focus-visible {
-    outline: 3px solid var(--color-brand-strong);
+    outline: 3px solid var(--color-focus-ring);
     outline-offset: 3px;
 }
 
@@ -612,7 +768,7 @@ textarea {
 }
 
 .maplibre-warehouse-marker:focus-visible {
-    outline: 3px solid var(--color-brand-strong);
+    outline: 3px solid var(--color-focus-ring);
     outline-offset: 3px;
 }
 
@@ -1159,5 +1315,50 @@ textarea {
         font-size: 0.75rem;
         font-weight: 600;
         text-align: start;
+    }
+}
+
+@container (width < 37.5rem) {
+    .ui-table-container .ui-table-stack thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .ui-table-container .ui-table-stack,
+    .ui-table-container .ui-table-stack tbody,
+    .ui-table-container .ui-table-stack tr {
+        display: block;
+    }
+
+    .ui-table-container .ui-table-stack tr {
+        padding-block: 0.5rem;
+    }
+
+    .ui-table-container .ui-table-stack td {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 1rem;
+        padding-block: 0.25rem;
+        text-align: end;
+    }
+
+    .ui-table-container .ui-table-stack td[data-label]::before {
+        content: attr(data-label);
+        flex-shrink: 0;
+        color: var(--color-ink-soft);
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-align: start;
+    }
+}
+
+@media (max-width: 839px) {
+    [data-has-sos='true'] {
+        --sos-strip-offset: 44px;
     }
 }

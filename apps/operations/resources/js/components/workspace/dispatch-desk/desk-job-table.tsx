@@ -195,6 +195,7 @@ export function DeskJobTable({
                 <Table
                     density="compact"
                     stack
+                    stickyHeader
                     containerClassName="rounded-none border-0"
                 >
                     <TableHeader>
@@ -219,7 +220,7 @@ export function DeskJobTable({
                                     className={cn(
                                         'cursor-pointer align-top',
                                         selected &&
-                                            'shadow-[inset_3px_0_0_var(--color-brand)]',
+                                            'border-l-[3px] border-l-ink bg-surface-subtle',
                                     )}
                                     onClick={() => onSelectJob(job.id)}
                                 >
@@ -243,12 +244,9 @@ export function DeskJobTable({
                                                 event.stopPropagation();
                                                 onSelectJob(job.id);
                                             }}
-                                            className="block min-h-11 w-full min-w-0 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                            className="block min-h-11 w-full min-w-0 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                         >
                                             <span className="flex flex-wrap items-center gap-x-2 text-xs text-ink-soft">
-                                                <span className="font-mono font-medium tracking-tight">
-                                                    {job.reference}
-                                                </span>
                                                 <CanonicalStatusBadge
                                                     status={job.status}
                                                 />
@@ -267,6 +265,9 @@ export function DeskJobTable({
                                                         {job.priority.label}
                                                     </span>
                                                 )}
+                                                <span className="font-mono font-medium tracking-tight">
+                                                    {job.reference}
+                                                </span>
                                             </span>
                                             <span className="block truncate text-sm font-semibold text-ink">
                                                 {job.title}
@@ -309,7 +310,7 @@ export function DeskJobTable({
                                                 onClick={(event) =>
                                                     event.stopPropagation()
                                                 }
-                                                className="mt-1 flex w-fit items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning-strong hover:bg-warning-soft/80 focus-visible:ring-2 focus-visible:ring-warning-strong focus-visible:outline-none"
+                                                className="mt-1 flex w-fit items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning-strong hover:bg-warning-soft/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                             >
                                                 <AlertTriangle
                                                     className="size-3"

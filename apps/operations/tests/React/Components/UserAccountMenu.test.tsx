@@ -178,15 +178,19 @@ describe('UserAccountMenu Component', () => {
             />,
         );
 
-        const radiogroup = screen.getByRole('radiogroup', {
+        const themeGroup = screen.getByRole('group', {
             name: /Theme selection/i,
         });
 
-        expect(radiogroup).toBeInTheDocument();
+        expect(themeGroup).toBeInTheDocument();
 
-        const lightRadio = screen.getByRole('radio', { name: /Light/i });
-        const darkRadio = screen.getByRole('radio', { name: /Dark/i });
-        const systemRadio = screen.getByRole('radio', { name: /System/i });
+        const lightRadio = screen.getByRole('menuitemradio', {
+            name: /Light/i,
+        });
+        const darkRadio = screen.getByRole('menuitemradio', { name: /Dark/i });
+        const systemRadio = screen.getByRole('menuitemradio', {
+            name: /System/i,
+        });
 
         expect(lightRadio).toBeInTheDocument();
         expect(darkRadio).toBeInTheDocument();
@@ -369,9 +373,13 @@ describe('UserAccountMenu Component', () => {
         const myAccountLink = screen.getByRole('menuitem', {
             name: /My Account/i,
         });
-        const lightRadio = screen.getByRole('radio', { name: /Light/i });
-        const darkRadio = screen.getByRole('radio', { name: /Dark/i });
-        const systemRadio = screen.getByRole('radio', { name: /System/i });
+        const lightRadio = screen.getByRole('menuitemradio', {
+            name: /Light/i,
+        });
+        const darkRadio = screen.getByRole('menuitemradio', { name: /Dark/i });
+        const systemRadio = screen.getByRole('menuitemradio', {
+            name: /System/i,
+        });
         const signOutBtn = screen.getByRole('menuitem', {
             name: /Sign out/i,
         });
@@ -481,20 +489,22 @@ describe('UserAccountMenu Component', () => {
             />,
         );
 
-        // Active radio button should contain an aria-hidden motion indicator span
-        const activeRadio = screen.getByRole('radio', { name: /Light/i });
+        // Active menuitemradio button should contain an aria-hidden motion indicator span
+        const activeRadio = screen.getByRole('menuitemradio', {
+            name: /Light/i,
+        });
         const pill = activeRadio.querySelector('[aria-hidden="true"]');
         expect(pill).toBeInTheDocument();
 
-        // Active radio icon has brand-strong color class
+        // Active menuitemradio icon uses zero-gold ink color class
         const activeIcon = activeRadio.querySelector('svg');
-        expect(activeIcon).toHaveClass('text-brand-strong');
+        expect(activeIcon).toHaveClass('text-ink');
 
         // Switch to Dark
-        const darkRadio = screen.getByRole('radio', { name: /Dark/i });
+        const darkRadio = screen.getByRole('menuitemradio', { name: /Dark/i });
         fireEvent.click(darkRadio);
 
         const darkIcon = darkRadio.querySelector('svg');
-        expect(darkIcon).toHaveClass('text-brand-strong');
+        expect(darkIcon).toHaveClass('text-ink');
     });
 });

@@ -59,13 +59,17 @@ const TONE_ICON: Record<DoNowTone, string> = {
 export function DoNowList({
     items,
     loadingNote,
+    promoteTopAction = false,
     onNavigate,
+    onOpenHos,
     className,
 }: {
     items: DoNowItem[];
     /** Shown under the list while part of its data is still loading or failed. */
     loadingNote?: ReactNode;
+    promoteTopAction?: boolean;
     onNavigate: DoNowNavigate;
+    onOpenHos?: (assetId: number) => void;
     className?: string;
 }) {
     return (
@@ -96,11 +100,13 @@ export function DoNowList({
                     className="min-h-0 flex-1 overflow-y-auto"
                 >
                     <ol aria-label="Do now">
-                        {items.map((item) => (
+                        {items.map((item, index) => (
                             <DoNowRow
                                 key={item.key}
                                 item={item}
+                                promote={promoteTopAction && index === 0}
                                 onNavigate={onNavigate}
+                                onOpenHos={onOpenHos}
                             />
                         ))}
                     </ol>
@@ -117,10 +123,14 @@ export function DoNowList({
 
 function DoNowRow({
     item,
+    promote = false,
     onNavigate,
+    onOpenHos,
 }: {
     item: DoNowItem;
+    promote?: boolean;
     onNavigate: DoNowNavigate;
+    onOpenHos?: (assetId: number) => void;
 }) {
     const Icon = ICONS[item.icon];
 
@@ -159,7 +169,12 @@ function DoNowRow({
                         {item.when}
                     </span>
                 )}
-                <DoNowAction item={item} onNavigate={onNavigate} />
+                <DoNowAction
+                    item={item}
+                    promote={promote}
+                    onNavigate={onNavigate}
+                    onOpenHos={onOpenHos}
+                />
             </div>
         </li>
     );
@@ -167,16 +182,22 @@ function DoNowRow({
 
 function DoNowAction({
     item,
+    promote = false,
     onNavigate,
+    onOpenHos,
 }: {
     item: DoNowItem;
+    promote?: boolean;
     onNavigate: DoNowNavigate;
+    onOpenHos?: (assetId: number) => void;
 }) {
     const action = item.action;
 
     if (action === null) {
         return null;
     }
+
+    const buttonVariant = promote ? 'primary' : 'secondary';
 
     if (action.kind === 'sos') {
         // Responders acknowledge in place; everyone else opens the incident.
@@ -194,12 +215,28 @@ function DoNowAction({
         );
     }
 
+    if (action.kind === 'hos') {
+        return (
+            <Button
+                size="sm"
+                variant={buttonVariant}
+                onClick={() => onOpenHos?.(action.assetId)}
+                aria-label={item.actionLabel}
+            >
+                {action.label}
+            </Button>
+        );
+    }
+
     if (action.kind === 'link') {
         return (
             <Link
                 href={action.href}
                 aria-label={item.actionLabel}
-                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                className={buttonVariants({
+                    variant: buttonVariant,
+                    size: 'sm',
+                })}
             >
                 {action.label}
             </Link>
@@ -209,7 +246,7 @@ function DoNowAction({
     return (
         <Button
             size="sm"
-            variant="secondary"
+            variant={buttonVariant}
             onClick={() => onNavigate(action.section, action.params)}
             aria-label={item.actionLabel}
         >

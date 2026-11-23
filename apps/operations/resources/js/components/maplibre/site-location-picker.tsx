@@ -1143,7 +1143,7 @@ export function SiteLocationPicker({
                                     }
                                 }}
                                 placeholder="Search project site, client lot, or address…"
-                                className="text-content placeholder:text-content-muted w-full rounded-md border border-line bg-surface py-1.5 pr-3 pl-8 text-xs focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none"
+                                className="text-content placeholder:text-content-muted w-full rounded-md border border-line bg-surface py-1.5 pr-3 pl-8 text-xs focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             />
                             <Search className="text-content-muted pointer-events-none absolute top-2 left-2.5 size-3.5" />
                         </div>
@@ -1272,7 +1272,7 @@ export function SiteLocationPicker({
                                 updateSlotField('name', e.target.value)
                             }
                             placeholder="e.g. North Core Tower Crane"
-                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none"
+                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                     </div>
                     <div>
@@ -1291,7 +1291,7 @@ export function SiteLocationPicker({
                                 updateSlotField('lat', e.target.value)
                             }
                             placeholder="e.g. 14.5547"
-                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none"
+                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                     </div>
                     <div>
@@ -1310,7 +1310,7 @@ export function SiteLocationPicker({
                                 updateSlotField('lon', e.target.value)
                             }
                             placeholder="e.g. 121.0509"
-                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none"
+                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                     </div>
                     <div>
@@ -1333,7 +1333,7 @@ export function SiteLocationPicker({
                                     parseInt(e.target.value, 10) || 60,
                                 )
                             }
-                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none"
+                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                     </div>
                 </div>

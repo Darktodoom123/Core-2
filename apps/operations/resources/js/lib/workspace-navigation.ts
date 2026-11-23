@@ -29,7 +29,13 @@ const GROUP_ORDER: Array<WorkspaceNavigationGroup | null> = [
  * not applied to the next.
  */
 const SECTION_FILTER_PARAMS: Partial<Record<WorkspaceSection, string[]>> = {
-    assets: ['asset_search', 'asset_category', 'asset_page', 'asset_view'],
+    assets: [
+        'asset_scope',
+        'asset_search',
+        'asset_category',
+        'asset_page',
+        'asset_view',
+    ],
     assign: ['assign_tab'],
     dispatch: [
         'dispatch_workspace',
@@ -109,7 +115,22 @@ export function groupNavigation(
     })).filter((group) => group.items.length > 0);
 }
 
-/** Items whose label or group contains the query, ignoring case. */
+const NAV_SEARCH_ALIASES: Partial<Record<string, string>> = {
+    overview: 'today home dashboard kpis',
+    dispatch: 'jobs bookings trips schedule',
+    assign: 'assignments coverage drivers operators crew',
+    fleet: 'trucks vehicles vans trailers transport fleet assets maintenance lockout',
+    equipment: 'cranes tower mobile heavy equipment machinery rigging lockout',
+    fuel: 'refuel approvals receipts',
+    reports: 'completion records logs',
+    'asset-reports': 'weekly report utilization exports analytics',
+    archive: 'archived dispatches history',
+    users: 'roles permissions accounts staff',
+    'gpt-recommendations': 'ai advice suggestions',
+    audit: 'audit trail history events',
+};
+
+/** Items whose label, group, or search aliases contain the query, ignoring case. */
 export function filterNavigation(
     navigation: ReadonlyArray<WorkspaceNavigationItem>,
     query: string,
@@ -121,7 +142,11 @@ export function filterNavigation(
     }
 
     return navigation.filter((item) =>
-        [item.label, item.group ? NAV_GROUP_LABELS[item.group] : '']
+        [
+            item.label,
+            item.group ? NAV_GROUP_LABELS[item.group] : '',
+            NAV_SEARCH_ALIASES[navKey(item)] ?? '',
+        ]
             .join(' ')
             .toLowerCase()
             .includes(needle),
@@ -188,4 +213,15 @@ export function clearOtherSectionParams(
     [...otherViewParams, ...otherFilterParams]
         .filter((name) => !ownParams.has(name))
         .forEach((name) => url.searchParams.delete(name));
+}
+
+/**
+ * Exempts emergency SOS navigation from unsaved-draft prompts so incident
+ * response is never blocked behind a confirmation dialog.
+ */
+export function isSosNavigationUrl(url: URL): boolean {
+    const targetSection =
+        url.searchParams.get('view') || url.searchParams.get('section');
+
+    return targetSection === 'sos';
 }

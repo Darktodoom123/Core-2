@@ -102,7 +102,7 @@ export function AuditExportsPanel({
                             {item.can_download && item.download_url && (
                                 <a
                                     href={item.download_url}
-                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line-strong px-3 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden md:min-h-9"
+                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line-strong px-3 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden md:min-h-9"
                                 >
                                     <Download
                                         className="size-3.5"

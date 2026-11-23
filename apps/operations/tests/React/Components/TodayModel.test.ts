@@ -4,12 +4,15 @@ import {
     buildAdminDoNow,
     buildManagerDoNow,
     dayHint,
+    handledTodayTarget,
+    operatorIdForHosAsset,
 } from '@/components/dashboards/today/today-model';
 import type {
     AssetViewModel,
     DispatchJobViewModel,
     FuelRequestViewModel,
     GptRecommendationViewModel,
+    HandledTodayItemViewModel,
     SosIncidentViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
@@ -193,10 +196,10 @@ describe('manager Do now', () => {
         expect(items[1].when).toMatch(/^starts /);
         expect(items[2].facts).toContain('Ben Cruz');
         expect(items[5].title).toBe('Ben Cruz is past the 9 h warning');
-        expect(items[5].action).toMatchObject({
-            kind: 'section',
-            section: 'assets',
-            params: { asset_scope: 'equipment', asset_search: 'CRN-9' },
+        expect(items[5].action).toEqual({
+            kind: 'hos',
+            label: 'View hours',
+            assetId: 9,
         });
     });
 
@@ -368,5 +371,65 @@ describe('agenda rows', () => {
             'DSP-1',
         ]);
         expect(nowIndex).toBe(2);
+    });
+});
+
+describe('operatorIdForHosAsset', () => {
+    it('prefers hos.operator_id and falls back to active_operator.id', () => {
+        expect(operatorIdForHosAsset(null)).toBeNull();
+        expect(
+            operatorIdForHosAsset(
+                asset({
+                    active_operator: { id: 8, name: 'Ben Cruz' },
+                    hos: {
+                        operator_id: 14,
+                        dole_warning: true,
+                        fatigue_status: 'warning',
+                        hours_elapsed: 9.1,
+                        duty_status_label: 'Operating',
+                    },
+                } as unknown as Partial<AssetViewModel>),
+            ),
+        ).toBe(14);
+        expect(
+            operatorIdForHosAsset(
+                asset({
+                    active_operator: { id: 8, name: 'Ben Cruz' },
+                } as unknown as Partial<AssetViewModel>),
+            ),
+        ).toBe(8);
+    });
+});
+
+describe('handledTodayTarget', () => {
+    it('resolves dispatch detail links and respects available sections', () => {
+        const dispatchItem: HandledTodayItemViewModel = {
+            id: 1,
+            action: 'approval.decided',
+            label: 'Approval decided',
+            subject_type: 'App\\Models\\DispatchJob',
+            subject_id: 42,
+            summary: 'DSP-42 · Approved',
+            occurred_at: '2026-11-19T08:00:00Z',
+        };
+        expect(handledTodayTarget(dispatchItem, ['overview'])).toEqual({
+            kind: 'link',
+            href: '/operations/dispatch-jobs/42?return_to=%2F%3Fview%3Doverview',
+        });
+
+        const fuelItem: HandledTodayItemViewModel = {
+            id: 2,
+            action: 'fuel.approved',
+            label: 'Fuel request approved',
+            subject_type: 'App\\Models\\FuelRequest',
+            subject_id: 7,
+            summary: 'FR-7',
+            occurred_at: '2026-11-19T08:05:00Z',
+        };
+        expect(handledTodayTarget(fuelItem, ['overview', 'fuel'])).toEqual({
+            kind: 'section',
+            section: 'fuel',
+        });
+        expect(handledTodayTarget(fuelItem, ['overview'])).toBeNull();
     });
 });

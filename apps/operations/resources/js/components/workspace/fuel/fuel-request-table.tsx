@@ -1,5 +1,5 @@
 import { AlertTriangle, Fuel, ReceiptText, SearchX } from 'lucide-react';
-import { Button, EmptyState, Skeleton } from '@/components/ui';
+import { Button, EmptyState, Skeleton, V3Illustration } from '@/components/ui';
 import {
     Table,
     TableBody,
@@ -35,7 +35,7 @@ function RowFlags({ request }: { request: FuelRequestViewModel }) {
             {open && urgency !== 'normal' && (
                 <span
                     className={cn(
-                        'font-semibold',
+                        'font-semibold whitespace-nowrap',
                         urgency === 'critical'
                             ? 'text-danger'
                             : 'text-warning-strong',
@@ -45,18 +45,18 @@ function RowFlags({ request }: { request: FuelRequestViewModel }) {
                 </span>
             )}
             {open && request.needed_by && (
-                <span className="text-ink-soft tabular-nums">
+                <span className="whitespace-nowrap text-ink-soft tabular-nums">
                     Needed by {formatWhen(request.needed_by)}
                 </span>
             )}
             {anomaly && (
-                <span className="inline-flex items-center gap-1 font-medium text-danger">
+                <span className="inline-flex items-center gap-1 font-medium whitespace-nowrap text-danger">
                     <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                     Burn-rate anomaly
                 </span>
             )}
             {receipt && (
-                <span className="inline-flex items-center gap-1 font-medium text-warning-strong">
+                <span className="inline-flex items-center gap-1 font-medium whitespace-nowrap text-warning-strong">
                     <ReceiptText className="h-3 w-3" aria-hidden="true" />
                     Receipt review
                 </span>
@@ -82,6 +82,7 @@ export function FuelRequestTable({
     return (
         <Table
             density="compact"
+            stickyHeader
             stack
             containerClassName="rounded-none border-0"
         >
@@ -119,7 +120,7 @@ export function FuelRequestTable({
                                         event.stopPropagation();
                                         onSelect(request.id);
                                     }}
-                                    className="block min-h-11 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                    className="block min-h-11 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 >
                                     <span className="block font-mono text-sm font-semibold text-ink">
                                         {request.reference}
@@ -130,6 +131,11 @@ export function FuelRequestTable({
                                                 request.submitted_at,
                                         )}
                                     </span>
+                                    {request.purpose && (
+                                        <span className="mt-0.5 line-clamp-2 block text-xs text-ink-soft">
+                                            {request.purpose}
+                                        </span>
+                                    )}
                                 </button>
                             </TableCell>
                             <TableCell label="Unit" className="min-w-0">
@@ -208,6 +214,14 @@ export function FuelEmptyState({
                 compact
                 announce
                 icon={Fuel}
+                illustration={
+                    <V3Illustration
+                        name="fuel-bowser"
+                        width={160}
+                        height={160}
+                        className="mx-auto mb-3"
+                    />
+                }
                 title="No fuel logs yet"
                 message="A log appears once an operator records the fuel received against a verified request."
                 primaryAction={
@@ -226,6 +240,14 @@ export function FuelEmptyState({
             compact
             announce
             icon={Fuel}
+            illustration={
+                <V3Illustration
+                    name="fuel-bowser"
+                    width={160}
+                    height={160}
+                    className="mx-auto mb-3"
+                />
+            }
             title="No fuel requests yet"
             message="Operators request fuel from the field app. Requests appear here for review."
         />

@@ -1,0 +1,111 @@
+import { router } from '@inertiajs/react';
+import {
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ArchiveSurface } from '@/components/workspace/archive-workspace-section';
+import type {
+    ArchivedJobViewModel,
+    WorkspaceCapabilities,
+} from '@/types/workspace';
+
+const baseCapabilities = {
+    create_dispatch: false,
+    create_client: false,
+    create_service_request: false,
+    convert_service_request: false,
+    create_rental_dispatch: false,
+    view_tracking: false,
+    forward_fuel: false,
+    approve_fuel: false,
+    verify_fuel: false,
+    decide_approval: false,
+    update_asset_status: false,
+    safety_lockdown_asset: false,
+    inspect_asset: false,
+    maintain_asset: false,
+    request_gpt_assistance: false,
+    decide_gpt_recommendation: false,
+    retry_gpt_recommendation: false,
+    attachment_policy: {
+        owner_type: 'job_report',
+        max_bytes: 1,
+        max_count: 1,
+        accepted_mime_types: [],
+    },
+    view_asset_reports: false,
+    export_reports: false,
+    manage_notifications: false,
+    view_archive: true,
+    restore_dispatch: true,
+    view_sos: false,
+    respond_sos: false,
+} satisfies WorkspaceCapabilities;
+
+const archivedJob: ArchivedJobViewModel = {
+    id: 91,
+    reference: 'DSP-2026-0891',
+    title: 'North Harbor Girder Erection Shift A with Long Title Truncated Safely',
+    client: 'Metro Infrastructure Corp',
+    site: 'North Harbor Pier 2',
+    priority: { value: 'routine', label: 'Routine' },
+    status: { value: 'cancelled', label: 'Cancelled' },
+    cancellation_reason: 'Client rescheduled concrete pour',
+    version: 1,
+    deleted_at: '2026-10-12T04:00:00Z',
+};
+
+describe('ArchiveSurface (A06, AF03)', () => {
+    beforeEach(() => {
+        vi.mocked(router.post).mockReset();
+    });
+
+    it('renders the Nothing archived yet illustration state when empty', () => {
+        render(<ArchiveSurface jobs={[]} capabilities={baseCapabilities} />);
+
+        expect(screen.getByText('Nothing archived yet.')).toBeInTheDocument();
+    });
+
+    it('keeps Restore out of table rows, opens DetailPanel with gold Restore dispatch, and autofocuses Cancel in AF03', async () => {
+        render(
+            <ArchiveSurface
+                jobs={[archivedJob]}
+                capabilities={baseCapabilities}
+            />,
+        );
+
+        const row = screen.getByRole('row', { name: /DSP-2026-0891/ });
+        expect(
+            within(row).queryByRole('button', { name: /Restore/i }),
+        ).not.toBeInTheDocument();
+        expect(within(row).getByText(archivedJob.title)).toBeInTheDocument();
+        expect(
+            screen.getByText('Searches the loaded 100 only.'),
+        ).toBeInTheDocument();
+
+        fireEvent.click(
+            within(row).getByRole('button', { name: 'DSP-2026-0891' }),
+        );
+
+        const restoreBtn = screen.getByRole('button', {
+            name: 'Restore dispatch',
+        });
+        expect(restoreBtn).toBeInTheDocument();
+        expect(restoreBtn.className).toContain('bg-brand');
+
+        fireEvent.click(restoreBtn);
+
+        const dialog = screen.getByRole('dialog', {
+            name: /Restore Dispatch DSP-2026-0891/i,
+        });
+        await waitFor(() => {
+            expect(
+                within(dialog).getByRole('button', { name: 'Cancel' }),
+            ).toHaveFocus();
+        });
+    });
+});

@@ -43,6 +43,10 @@ export {
     type FleetStatusFormProps,
 } from './fleet-status-form';
 export {
+    FleetDvirSection,
+    type FleetDvirSectionProps,
+} from './fleet-dvir-section';
+export {
     FleetInspectionsSection,
     type FleetInspectionsSectionProps,
 } from './fleet-inspections-section';
@@ -55,7 +59,3 @@ export {
     type FleetDocumentsSectionProps,
 } from './fleet-documents-section';
 export { FleetInput, type FleetInputProps } from './fleet-input';
-export {
-    FleetAssetRegisterDialog,
-    type FleetAssetRegisterDialogProps,
-} from './fleet-asset-register-dialog';

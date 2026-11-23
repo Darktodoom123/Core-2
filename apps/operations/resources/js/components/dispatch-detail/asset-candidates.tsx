@@ -186,7 +186,7 @@ export function AssetCandidates({
                             setCurrentPage(1);
                             setSearchQuery(e.target.value);
                         }}
-                        className="min-h-9 w-full rounded-md border border-line bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                        className="focus-visible:border-border-focus min-h-9 w-full rounded-md border border-line bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         aria-label="Search asset candidates"
                     />
                 </div>
@@ -214,7 +214,7 @@ export function AssetCandidates({
                         type="checkbox"
                         checked={showEligibleOnly}
                         onChange={(e) => setShowEligibleOnly(e.target.checked)}
-                        className="h-4 w-4 rounded accent-brand"
+                        className="h-4 w-4 rounded accent-[var(--color-ink)]"
                     />
                     <span>
                         Show eligible only ({eligibleCount}/{candidates.length}{' '}
@@ -244,7 +244,7 @@ export function AssetCandidates({
                                     catalog.access ? (
                                         <Link
                                             href={catalog.href}
-                                            className="text-xs font-medium text-brand-strong hover:underline"
+                                            className="text-xs font-medium text-ink underline underline-offset-2"
                                         >
                                             {catalog.label}
                                         </Link>
@@ -347,7 +347,7 @@ export function AssetCandidate({
             }
             className={cn(
                 'flex min-h-row items-start gap-2 px-4 py-2 max-lg:min-h-row-touch',
-                selected && 'bg-brand-soft/40',
+                selected && 'border-l-2 border-l-ink bg-surface-subtle',
             )}
         >
             {canAssign && (
@@ -359,7 +359,7 @@ export function AssetCandidate({
                         disabled={!candidate.eligible}
                         onChange={() => onToggle(candidate)}
                         aria-describedby={detailsId}
-                        className="h-5 w-5 cursor-pointer accent-[var(--color-brand)] disabled:cursor-not-allowed"
+                        className="h-5 w-5 cursor-pointer accent-[var(--color-ink)] disabled:cursor-not-allowed"
                     />
                 </span>
             )}

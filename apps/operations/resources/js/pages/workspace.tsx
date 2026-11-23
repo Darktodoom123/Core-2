@@ -6,6 +6,7 @@ import {
     lazy,
     useCallback,
     useEffect,
+    useReducer,
     useRef,
     useState,
 } from 'react';
@@ -13,6 +14,10 @@ import type { ReactNode } from 'react';
 import { Button, EmptyState, Panel } from '@/components/ui';
 import type { DispatchDeskView } from '@/components/workspace/dispatch-desk/types';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
+import {
+    SuccessToast,
+    successToastKey,
+} from '@/components/workspace/success-toast';
 import { TrackingStrip } from '@/components/workspace/tracking-strip';
 import { getEcho, reconnectEcho } from '@/echo';
 
@@ -116,6 +121,7 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'approvals',
         'users',
         'gptRecommendations',
+        'handledToday',
     ],
     dispatch: [
         'projectPlanning',
@@ -185,16 +191,146 @@ function hasSectionProps(
     return SECTION_PROPS[section].every((prop) => prop in props);
 }
 
+interface WorkspaceCoordinatorState {
+    wsState: ConnectionStatus;
+    refreshState: WorkspaceRefreshState;
+    notificationsLoading: boolean;
+}
+
+type WorkspaceCoordinatorAction =
+    | { type: 'WS_STATE_CHANGED'; status: ConnectionStatus }
+    | { type: 'CHANNEL_ERROR' }
+    | {
+          type: 'REFRESH_BEGIN';
+          scope: RefreshScope;
+          mode: RefreshMode;
+          attemptedAt: string;
+      }
+    | {
+          type: 'REFRESH_SUCCESS';
+          scope: RefreshScope;
+          mode: RefreshMode;
+          freshness: WorkspaceFreshness;
+          now: string;
+      }
+    | { type: 'REFRESH_FAILURE'; scope: RefreshScope; message: string }
+    | { type: 'SERVER_REFRESH_SYNC'; workspace: WorkspaceFreshness }
+    | { type: 'NOTIFICATIONS_START' }
+    | { type: 'NOTIFICATIONS_END' };
+
+function workspaceCoordinatorReducer(
+    state: WorkspaceCoordinatorState,
+    action: WorkspaceCoordinatorAction,
+): WorkspaceCoordinatorState {
+    switch (action.type) {
+        case 'WS_STATE_CHANGED':
+            return state.wsState === action.status
+                ? state
+                : { ...state, wsState: action.status };
+        case 'CHANNEL_ERROR':
+            return state.wsState === 'failed'
+                ? state
+                : { ...state, wsState: 'failed' };
+        case 'REFRESH_BEGIN':
+            return {
+                ...state,
+                refreshState: {
+                    ...state.refreshState,
+                    [action.scope]: {
+                        ...state.refreshState[action.scope],
+                        status: 'refreshing',
+                        mode: action.mode,
+                        last_attempt_at: action.attemptedAt,
+                        error: null,
+                    },
+                },
+            };
+        case 'REFRESH_SUCCESS': {
+            const refreshedScope = scopeFreshness(
+                action.freshness,
+                action.scope,
+            );
+            const updatedScope = successfulRefreshState(
+                state.refreshState[action.scope],
+                refreshedScope,
+                action.mode,
+                action.now,
+            );
+
+            if (action.scope === 'workspace') {
+                return {
+                    ...state,
+                    refreshState: {
+                        workspace: updatedScope,
+                        tracking: successfulRefreshState(
+                            state.refreshState.tracking,
+                            scopeFreshness(action.freshness, 'tracking'),
+                            action.mode,
+                            action.now,
+                        ),
+                    },
+                };
+            }
+
+            return {
+                ...state,
+                refreshState: {
+                    ...state.refreshState,
+                    tracking: updatedScope,
+                },
+            };
+        }
+        case 'REFRESH_FAILURE':
+            return {
+                ...state,
+                refreshState: {
+                    ...state.refreshState,
+                    [action.scope]: {
+                        ...state.refreshState[action.scope],
+                        status: 'failed',
+                        error: action.message,
+                    },
+                },
+            };
+        case 'SERVER_REFRESH_SYNC':
+            return {
+                ...state,
+                refreshState: applyFullRefreshFreshness(
+                    state.refreshState,
+                    action.workspace,
+                ),
+            };
+        case 'NOTIFICATIONS_START':
+            return state.notificationsLoading
+                ? state
+                : { ...state, notificationsLoading: true };
+        case 'NOTIFICATIONS_END':
+            return !state.notificationsLoading
+                ? state
+                : { ...state, notificationsLoading: false };
+    }
+}
+
 export default function Workspace(props: WorkspacePageProps) {
     const page = usePage();
     const { flash } = page.props;
     const [section, setSection] = useState<WorkspaceSection | null>(
         props.initial_section,
     );
-    const [wsState, setWsState] = useState<ConnectionStatus>(getInitialWsState);
-    const [refreshState, setRefreshState] = useState<WorkspaceRefreshState>(
-        () => createInitialRefreshState(props.workspace),
+    const [coordinator, dispatchCoordinator] = useReducer(
+        workspaceCoordinatorReducer,
+        props.workspace,
+        (workspace): WorkspaceCoordinatorState => ({
+            wsState: getInitialWsState(),
+            refreshState: createInitialRefreshState(workspace),
+            notificationsLoading: false,
+        }),
     );
+    const { wsState, refreshState, notificationsLoading } = coordinator;
+    const wsStateRef = useRef<ConnectionStatus>(wsState);
+    useEffect(() => {
+        wsStateRef.current = wsState;
+    }, [wsState]);
     const activeRefreshes = useRef(
         new Map<RefreshScope, { mode: RefreshMode; completed: boolean }>(),
     );
@@ -202,6 +338,8 @@ export default function Workspace(props: WorkspacePageProps) {
     const navigationSequence = useRef(0);
     const handledServerRefresh = useRef<string | null>(null);
     const observedServerRefresh = useRef(props.workspace.refreshed_at);
+    const notificationsAbortRef = useRef<AbortController | null>(null);
+    const notificationsSequenceRef = useRef(0);
     const [dismissedRefreshedAt, setDismissedRefreshedAt] = useState<
         string | null
     >(null);
@@ -229,16 +367,12 @@ export default function Workspace(props: WorkspacePageProps) {
                 mode,
                 completed: false,
             });
-            setRefreshState((current) => ({
-                ...current,
-                [scope]: {
-                    ...current[scope],
-                    status: 'refreshing',
-                    mode,
-                    last_attempt_at: attemptedAt,
-                    error: null,
-                },
-            }));
+            dispatchCoordinator({
+                type: 'REFRESH_BEGIN',
+                scope,
+                mode,
+                attemptedAt,
+            });
 
             return true;
         },
@@ -258,28 +392,12 @@ export default function Workspace(props: WorkspacePageProps) {
             const now = new Date().toISOString();
             handledServerRefresh.current = freshness.refreshed_at;
 
-            setRefreshState((current) => {
-                const refreshedScope = scopeFreshness(freshness, scope);
-                const updatedScope = successfulRefreshState(
-                    current[scope],
-                    refreshedScope,
-                    active.mode,
-                    now,
-                );
-
-                if (scope === 'workspace') {
-                    return {
-                        workspace: updatedScope,
-                        tracking: successfulRefreshState(
-                            current.tracking,
-                            scopeFreshness(freshness, 'tracking'),
-                            active.mode,
-                            now,
-                        ),
-                    };
-                }
-
-                return { ...current, tracking: updatedScope };
+            dispatchCoordinator({
+                type: 'REFRESH_SUCCESS',
+                scope,
+                mode: active.mode,
+                freshness,
+                now,
             });
         },
         [props.workspace],
@@ -294,14 +412,11 @@ export default function Workspace(props: WorkspacePageProps) {
             }
 
             active.completed = true;
-            setRefreshState((current) => ({
-                ...current,
-                [scope]: {
-                    ...current[scope],
-                    status: 'failed',
-                    error: message,
-                },
-            }));
+            dispatchCoordinator({
+                type: 'REFRESH_FAILURE',
+                scope,
+                message,
+            });
         },
         [],
     );
@@ -380,10 +495,12 @@ export default function Workspace(props: WorkspacePageProps) {
         ],
     );
     const refreshWorkspace = useCallback(() => refresh('workspace'), [refresh]);
-    const [notificationsLoading, setNotificationsLoading] = useState(false);
-
     const refreshNotifications = useCallback(() => {
-        setNotificationsLoading(true);
+        notificationsAbortRef.current?.abort();
+        const controller = new AbortController();
+        notificationsAbortRef.current = controller;
+        const sequence = ++notificationsSequenceRef.current;
+        dispatchCoordinator({ type: 'NOTIFICATIONS_START' });
 
         return fetch('/operations/notifications?per_page=100', {
             credentials: 'same-origin',
@@ -391,6 +508,7 @@ export default function Workspace(props: WorkspacePageProps) {
                 Accept: 'application/json',
                 'X-Requested-With': 'XMLHttpRequest',
             },
+            signal: controller.signal,
         })
             .then((response) => {
                 if (!response.ok) {
@@ -405,7 +523,11 @@ export default function Workspace(props: WorkspacePageProps) {
                 }>;
             })
             .then((payload) => {
-                if (!payload) {
+                if (
+                    !payload ||
+                    controller.signal.aborted ||
+                    sequence !== notificationsSequenceRef.current
+                ) {
                     return;
                 }
 
@@ -419,9 +541,18 @@ export default function Workspace(props: WorkspacePageProps) {
             })
             .catch(() => undefined)
             .finally(() => {
-                setNotificationsLoading(false);
+                if (sequence === notificationsSequenceRef.current) {
+                    dispatchCoordinator({ type: 'NOTIFICATIONS_END' });
+                }
             });
     }, []);
+
+    useEffect(
+        () => () => {
+            notificationsAbortRef.current?.abort();
+        },
+        [],
+    );
     const refreshRef = useRef(refresh);
 
     useEffect(() => {
@@ -459,6 +590,10 @@ export default function Workspace(props: WorkspacePageProps) {
         },
     );
     const fallbackPollControls = useRef(fallbackPoll);
+
+    useEffect(() => {
+        fallbackPollControls.current = fallbackPoll;
+    }, [fallbackPoll]);
     const refreshing = refreshState.workspace.status === 'refreshing';
     const usingPollingFallback = wsState !== 'connected';
     const timeStale = isStale(
@@ -500,11 +635,18 @@ export default function Workspace(props: WorkspacePageProps) {
 
         let previousState = echo.connectionStatus();
         const initialStateSync = window.setTimeout(
-            () => setWsState(echo.connectionStatus()),
+            () =>
+                dispatchCoordinator({
+                    type: 'WS_STATE_CHANGED',
+                    status: echo.connectionStatus(),
+                }),
             0,
         );
         const handleStateChange = (current: ConnectionStatus) => {
-            setWsState(current);
+            dispatchCoordinator({
+                type: 'WS_STATE_CHANGED',
+                status: current,
+            });
 
             if (previousState !== 'connected' && current === 'connected') {
                 refreshRef.current('workspace', 'realtime');
@@ -516,8 +658,13 @@ export default function Workspace(props: WorkspacePageProps) {
             echo.connector.onConnectionChange(handleStateChange);
 
         echo.private('operations.workspace')
-            .subscribed(() => setWsState(echo.connectionStatus()))
-            .error(() => setWsState('failed'))
+            .subscribed(() =>
+                dispatchCoordinator({
+                    type: 'WS_STATE_CHANGED',
+                    status: echo.connectionStatus(),
+                }),
+            )
+            .error(() => dispatchCoordinator({ type: 'CHANNEL_ERROR' }))
             .listen(
                 '.WorkspaceUpdated',
                 (event: { resource_type?: string }) => {
@@ -529,9 +676,17 @@ export default function Workspace(props: WorkspacePageProps) {
                 },
             );
 
-        echo.private('operations.sos').listen('.SosIncidentChanged', () => {
-            refreshRef.current('workspace', 'realtime');
-        });
+        echo.private('operations.sos')
+            .subscribed(() =>
+                dispatchCoordinator({
+                    type: 'WS_STATE_CHANGED',
+                    status: echo.connectionStatus(),
+                }),
+            )
+            .error(() => dispatchCoordinator({ type: 'CHANNEL_ERROR' }))
+            .listen('.SosIncidentChanged', () => {
+                refreshRef.current('workspace', 'realtime');
+            });
 
         return () => {
             window.clearTimeout(initialStateSync);
@@ -571,9 +726,10 @@ export default function Workspace(props: WorkspacePageProps) {
             return;
         }
 
-        setRefreshState((current) =>
-            applyFullRefreshFreshness(current, props.workspace),
-        );
+        dispatchCoordinator({
+            type: 'SERVER_REFRESH_SYNC',
+            workspace: props.workspace,
+        });
     }, [props.workspace]);
 
     const [selectedServiceRequestId, setSelectedServiceRequestId] = useState<
@@ -581,6 +737,9 @@ export default function Workspace(props: WorkspacePageProps) {
     >(null);
     const [pendingDispatchView, setPendingDispatchView] =
         useState<DispatchDeskView | null>(null);
+    const [dispatchDetailOpen, setDispatchDetailOpen] = useState(() =>
+        new URLSearchParams(urlSearchOf(page.url)).has('dispatch_job'),
+    );
     const consumePendingDispatchView = useCallback(
         () => setPendingDispatchView(null),
         [],
@@ -629,6 +788,7 @@ export default function Workspace(props: WorkspacePageProps) {
         setSection(nextSection);
         setSelectedServiceRequestId(serviceRequestId);
         setPendingDispatchView(null);
+        setDispatchDetailOpen(url.searchParams.has('dispatch_job'));
 
         const navigationId = ++navigationSequence.current;
         navigationPending.current = true;
@@ -651,7 +811,7 @@ export default function Workspace(props: WorkspacePageProps) {
 
                 navigationPending.current = false;
 
-                if (wsState !== 'connected') {
+                if (wsStateRef.current !== 'connected') {
                     fallbackPollControls.current.start();
                 }
             },
@@ -688,7 +848,7 @@ export default function Workspace(props: WorkspacePageProps) {
     }, [props.navigation]);
 
     const reconnectAndRefresh = () => {
-        reconnectEcho();
+        reconnectEcho(wsStateRef.current === 'failed');
         refreshWorkspace();
     };
 
@@ -778,6 +938,12 @@ export default function Workspace(props: WorkspacePageProps) {
               : null;
     const inlineFlash = flash?.tone === 'success' ? null : flash;
     const hasInlineNotices = Boolean(inlineFlash || showStaleNotice);
+    const liveTrackingTitle =
+        availableSection === 'tracking' ||
+        (availableSection === 'assets' &&
+            pageParams.get('asset_view') === 'map')
+            ? 'Live tracking'
+            : undefined;
 
     return (
         <>
@@ -785,11 +951,14 @@ export default function Workspace(props: WorkspacePageProps) {
             <LiveWorkspaceShell
                 navigation={props.navigation}
                 section={availableSection}
+                title={liveTrackingTitle}
+                allowTracking={props.capabilities.view_tracking}
                 stale={showStaleNotice}
                 refreshing={refreshing}
                 updatedAt={refreshState.workspace.refreshed_at}
                 pendingApprovalCount={pendingApprovalCount}
                 pendingFuelCount={pendingFuelCount}
+                blockingAssetCount={props.badges?.blocking_assets ?? 0}
                 blockingAssetsByScope={props.badges?.blocking_assets_by_scope}
                 notifications={props.notifications ?? []}
                 unreadNotificationCount={unreadNotificationCount}
@@ -798,6 +967,11 @@ export default function Workspace(props: WorkspacePageProps) {
                     props.capabilities.view_sos ? props.activeSosIncidents : []
                 }
                 primaryAction={primaryAction}
+                detailOpen={
+                    availableSection === 'dispatch' &&
+                    !dispatchClassic &&
+                    (dispatchDetailOpen || pageParams.has('dispatch_job'))
+                }
                 onNavigate={openNavigationItem}
                 onSectionChange={changeSection}
                 onRefresh={refreshWorkspace}
@@ -889,6 +1063,7 @@ export default function Workspace(props: WorkspacePageProps) {
                                 gptRecommendations={
                                     props.gptRecommendations ?? []
                                 }
+                                handledToday={props.handledToday}
                                 capabilities={props.capabilities}
                                 availableSections={props.navigation.map(
                                     (item) => item.id,
@@ -930,6 +1105,7 @@ export default function Workspace(props: WorkspacePageProps) {
                                 onConsumePendingViewSwitch={
                                     consumePendingDispatchView
                                 }
+                                onDetailOpenChange={setDispatchDetailOpen}
                             />
                         ) : availableSection === 'assets' ||
                           availableSection === 'tracking' ? (
@@ -1043,51 +1219,10 @@ function WorkspaceSectionLoading({ section }: { section: WorkspaceSection }) {
 
 function FlashNotice({ flash }: { flash: WorkspaceFlash }) {
     if (flash.tone === 'success') {
-        return (
-            <SuccessToast
-                key={`${flash.tone}:${flash.message}`}
-                flash={flash}
-            />
-        );
+        return <SuccessToast key={successToastKey(flash)} flash={flash} />;
     }
 
     return <StateNotice tone={flash.tone} message={flash.message} />;
-}
-
-function SuccessToast({ flash }: { flash: WorkspaceFlash }) {
-    const [dismissed, setDismissed] = useState(false);
-
-    useEffect(() => {
-        const timeout = window.setTimeout(() => setDismissed(true), 4000);
-
-        return () => window.clearTimeout(timeout);
-    }, []);
-
-    if (dismissed) {
-        return null;
-    }
-
-    return (
-        <div className="pointer-events-none fixed top-20 right-4 left-4 z-[60] flex justify-center sm:right-6 sm:left-auto sm:w-[min(32rem,calc(100vw-3rem))] sm:justify-end">
-            <div
-                className="pointer-events-auto flex w-full items-start gap-3 rounded-lg bg-success-soft px-4 py-3 text-sm text-success-strong shadow-lg"
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-            >
-                <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <p className="min-w-0 flex-1 leading-5">{flash.message}</p>
-                <button
-                    type="button"
-                    onClick={() => setDismissed(true)}
-                    className="-m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                    aria-label="Dismiss success message"
-                >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-            </div>
-        </div>
-    );
 }
 
 function StateNotice({

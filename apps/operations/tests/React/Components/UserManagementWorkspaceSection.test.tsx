@@ -415,8 +415,12 @@ describe('UserManagementWorkspaceSection', () => {
         );
 
         expect(
-            await screen.findByText('Only-once-Password-24!'),
+            await screen.findByDisplayValue('Only-once-Password-24!'),
         ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Done' })).toHaveAttribute(
+            'aria-disabled',
+            'true',
+        );
         const createCall = mockFetch.mock.calls.find(
             ([url, init]) =>
                 url === '/operations/users' && init?.method === 'POST',
@@ -431,15 +435,18 @@ describe('UserManagementWorkspaceSection', () => {
         });
 
         mockClipboardWrite.mockResolvedValue(undefined);
-        fireEvent.click(screen.getByRole('button', { name: 'Copy password' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
         await waitFor(() =>
             expect(mockClipboardWrite).toHaveBeenCalledWith(
                 'Only-once-Password-24!',
             ),
         );
         expect(
-            await screen.findByText('Temporary password copied.'),
+            await screen.findByRole('button', { name: 'Copied' }),
         ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Done' }),
+        ).not.toHaveAttribute('aria-disabled', 'true');
     });
 
     it('shows server field errors without discarding the create form', async () => {
@@ -518,6 +525,20 @@ describe('UserManagementWorkspaceSection', () => {
         );
         fireEvent.click(screen.getByRole('button', { name: 'Save role' }));
 
+        const roleDialog = await screen.findByRole('dialog', {
+            name: 'Change account role?',
+        });
+        await waitFor(() =>
+            expect(
+                within(roleDialog).getByRole('button', {
+                    name: 'Keep current role',
+                }),
+            ).toHaveFocus(),
+        );
+        fireEvent.click(
+            within(roleDialog).getByRole('button', { name: 'Change role' }),
+        );
+
         expect(await screen.findByRole('alert')).toHaveTextContent(
             protectionMessage,
         );
@@ -565,9 +586,20 @@ describe('UserManagementWorkspaceSection', () => {
         fireEvent.click(
             screen.getByRole('button', { name: 'Suspend account' }),
         );
-        expect(screen.getByText('Suspend this account?')).toBeInTheDocument();
+        const suspendDialog = await screen.findByRole('dialog', {
+            name: 'Suspend this account?',
+        });
+        await waitFor(() =>
+            expect(
+                within(suspendDialog).getByRole('button', {
+                    name: 'Keep account active',
+                }),
+            ).toHaveFocus(),
+        );
         fireEvent.click(
-            screen.getByRole('button', { name: 'Confirm suspension' }),
+            within(suspendDialog).getByRole('button', {
+                name: 'Suspend account',
+            }),
         );
         await waitFor(() =>
             expect(mockFetch).toHaveBeenCalledWith(
@@ -577,12 +609,21 @@ describe('UserManagementWorkspaceSection', () => {
         );
 
         fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
-        expect(screen.getByText('Reset this password?')).toBeInTheDocument();
+        const resetDialog = await screen.findByRole('dialog', {
+            name: 'Reset this password?',
+        });
+        await waitFor(() =>
+            expect(
+                within(resetDialog).getByRole('button', { name: 'Cancel' }),
+            ).toHaveFocus(),
+        );
         fireEvent.click(
-            screen.getByRole('button', { name: 'Confirm password reset' }),
+            within(resetDialog).getByRole('button', {
+                name: 'Reset password',
+            }),
         );
         expect(
-            await screen.findByText('Reset-once-Password-31!'),
+            await screen.findByDisplayValue('Reset-once-Password-31!'),
         ).toBeInTheDocument();
         expect(mockFetch).toHaveBeenCalledWith(
             '/operations/users/1/reset-password',
@@ -720,6 +761,48 @@ describe('UserManagementWorkspaceSection', () => {
         renderSection();
 
         expect(await screen.findByText('Disabled')).toBeInTheDocument();
+    });
+
+    it('shows the SOS contacts tab only with configure_sos and supports ArrowRight navigation', async () => {
+        const { unmount } = renderSection();
+        await screen.findByRole('heading', { name: 'Alex Admin' });
+        expect(
+            screen.queryByRole('tab', { name: /SOS contacts/ }),
+        ).not.toBeInTheDocument();
+        unmount();
+
+        mockFetch.mockImplementation(async (url: string) => {
+            if (url.startsWith('/operations/sos-configuration/contacts')) {
+                return jsonResponse({ data: [] });
+            }
+
+            return jsonResponse(paginated([account]));
+        });
+
+        renderSection({ configure_sos: true });
+        await screen.findByRole('heading', { name: 'Alex Admin' });
+
+        const accountsTab = screen.getByRole('tab', { name: /Accounts/ });
+        const credentialsTab = screen.getByRole('tab', {
+            name: /Personnel credentials/,
+        });
+        const sosTab = screen.getByRole('tab', { name: /SOS contacts/ });
+
+        accountsTab.focus();
+        fireEvent.keyDown(accountsTab, { key: 'ArrowRight' });
+        expect(credentialsTab).toHaveAttribute('aria-selected', 'true');
+        expect(credentialsTab).toHaveFocus();
+
+        fireEvent.keyDown(credentialsTab, { key: 'ArrowRight' });
+        expect(sosTab).toHaveAttribute('aria-selected', 'true');
+        expect(sosTab).toHaveFocus();
+
+        expect(
+            await screen.findByText('SOS emergency contacts'),
+        ).toBeInTheDocument();
+        expect(
+            await screen.findByText('No active emergency contacts'),
+        ).toBeInTheDocument();
     });
 
     it('does not expose account controls without the user-management capability', () => {

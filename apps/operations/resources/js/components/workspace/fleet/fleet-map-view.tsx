@@ -35,7 +35,7 @@ export function AssetMapLoadingFallback({
     return (
         <div
             className={cn(
-                'flex items-center justify-center rounded-2xl border border-line bg-surface-subtle p-6 text-center',
+                'flex items-center justify-center rounded-xl border border-line bg-surface-subtle p-6 text-center',
                 compact ? 'h-[520px] md:h-[640px]' : 'h-[560px] lg:h-[620px]',
             )}
             role="status"
@@ -113,7 +113,7 @@ export function FleetMapFailureFallback({
         <div
             data-testid="live-tracking-map"
             className={cn(
-                'grid min-h-0 grid-cols-1 grid-rows-[minmax(13rem,auto)_minmax(0,1fr)] overflow-hidden rounded-2xl border border-warning/40 bg-warning-soft/10 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-1',
+                'grid min-h-0 grid-cols-1 grid-rows-[minmax(13rem,auto)_minmax(0,1fr)] overflow-hidden rounded-xl border border-warning/40 bg-warning-soft/10 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-1',
                 compact ? 'h-[520px] md:h-[640px]' : 'h-[560px] lg:h-[620px]',
             )}
         >
@@ -187,7 +187,7 @@ export function FleetMapFailureFallback({
                             }
                             placeholder="Search asset or operator…"
                             aria-label="Search mapped locations"
-                            className="min-h-10 w-full rounded-lg border border-line bg-surface-subtle px-3 text-sm text-ink placeholder:text-ink-soft focus:border-brand-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/30"
+                            className="min-h-10 w-full rounded-lg border border-line bg-surface-subtle px-3 text-sm text-ink placeholder:text-ink-soft focus:border-focus-ring focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/30"
                         />
                     </label>
                 </div>
@@ -220,9 +220,9 @@ export function FleetMapFailureFallback({
                                         onSelectedLocationChange?.(location.id)
                                     }
                                     className={cn(
-                                        'min-h-16 w-full px-3.5 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-inset',
+                                        'min-h-16 w-full px-3.5 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset',
                                         isSelected
-                                            ? 'bg-brand-soft/80 text-ink'
+                                            ? 'border-l-[3px] border-l-ink bg-surface-subtle text-ink'
                                             : 'text-ink-soft hover:bg-surface-subtle',
                                     )}
                                 >
@@ -308,13 +308,13 @@ export function FleetMapView({
         >
             <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
                 <div className="flex items-center gap-2.5">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-soft text-brand-strong">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface-subtle text-ink-soft">
                         <MapPin className="h-4 w-4" aria-hidden="true" />
                     </div>
                     <div>
                         <div className="flex items-center gap-2">
                             <h3 className="text-base font-semibold text-ink">
-                                Fleet map
+                                Live positions
                             </h3>
                             <span className="text-xs text-ink-soft tabular-nums">
                                 {mappedLocationCount} mapped

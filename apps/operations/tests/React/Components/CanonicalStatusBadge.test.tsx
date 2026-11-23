@@ -5,7 +5,7 @@ import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-ba
 import type { CanonicalStatusValue, StatusViewModel } from '@/types/workspace';
 
 describe('CanonicalStatusBadge', () => {
-    it('renders the status label correctly', () => {
+    it('renders the status label without gold fill on scheduled state', () => {
         const status: StatusViewModel<CanonicalStatusValue> = {
             value: 'scheduled',
             label: 'Scheduled',
@@ -13,8 +13,13 @@ describe('CanonicalStatusBadge', () => {
 
         const { container } = render(<CanonicalStatusBadge status={status} />);
         expect(screen.getByText('Scheduled')).toBeInTheDocument();
-        expect(container.firstChild).toHaveClass('text-brand-strong');
-        expect(container.firstChild).toHaveClass('bg-brand-soft');
+        expect(container.firstChild).toHaveClass('text-info-strong');
+        expect(container.firstChild).toHaveClass('bg-info-soft');
+        expect(container.firstChild).not.toHaveClass('bg-brand-soft');
+        expect(container.firstChild).toHaveAttribute(
+            'data-status-pill',
+            'true',
+        );
     });
 
     it('renders different status tones', () => {
@@ -51,7 +56,7 @@ describe('CanonicalStatusBadge', () => {
         const { container } = render(
             <CanonicalStatusBadge status={status} variant="soft" />,
         );
-        expect(container.firstChild).toHaveClass('bg-brand-soft');
+        expect(container.firstChild).toHaveClass('bg-info-soft');
     });
 
     it('renders outline variant with transparent background', () => {
@@ -64,7 +69,7 @@ describe('CanonicalStatusBadge', () => {
             <CanonicalStatusBadge status={status} variant="outline" />,
         );
         expect(container.firstChild).toHaveClass('bg-transparent');
-        expect(container.firstChild).toHaveClass('border-brand-strong/40');
+        expect(container.firstChild).toHaveClass('border-info-strong/40');
     });
 
     it('renders minimal variant for high-density tables', () => {
@@ -97,10 +102,10 @@ describe('CanonicalStatusBadge', () => {
 
         expect(container.firstChild).not.toHaveClass('rounded-full');
         expect(container.firstChild).toHaveClass('bg-transparent');
-        expect(container.firstChild).toHaveClass('text-[11px]');
+        expect(container.firstChild).toHaveClass('text-xs');
     });
 
-    it('renders different size scales (sm, md, lg)', () => {
+    it('renders different size scales (sm, md, lg) with 12px minimum', () => {
         const status: StatusViewModel<CanonicalStatusValue> = {
             value: 'scheduled',
             label: 'Scheduled',
@@ -110,7 +115,7 @@ describe('CanonicalStatusBadge', () => {
             <CanonicalStatusBadge status={status} size="sm" />,
         );
         expect(smContainer.firstChild).toHaveClass('min-h-5');
-        expect(smContainer.firstChild).toHaveClass('text-[11px]');
+        expect(smContainer.firstChild).toHaveClass('text-xs');
 
         const { container: mdContainer } = render(
             <CanonicalStatusBadge status={status} size="md" />,

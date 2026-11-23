@@ -18,7 +18,12 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { PauseAiDialog } from '@/components/dashboards/admin/pause-ai-dialog';
-import { Button, Modal } from '@/components/ui';
+import {
+    Button,
+    DestructiveDialog,
+    Modal,
+    V3Illustration,
+} from '@/components/ui';
 import { ContextBand, SectionCard } from '@/components/ui/surface';
 import {
     formatDateTime,
@@ -526,10 +531,13 @@ export function GptRecommendationsSurface({
                 )}
 
                 {/* Informational Guidance Banner */}
-                <div className="flex items-start gap-3 rounded-xl border border-brand-strong/30 bg-brand-soft/40 p-4">
-                    <Bot className="mt-0.5 h-5 w-5 shrink-0 text-brand-strong" />
+                <div className="flex items-start gap-3 rounded-xl border border-line bg-surface-subtle p-4">
+                    <Bot
+                        className="mt-0.5 h-5 w-5 shrink-0 text-ink-soft"
+                        aria-hidden="true"
+                    />
                     <div className="text-xs text-ink">
-                        <span className="font-semibold text-brand-strong">
+                        <span className="font-semibold text-ink">
                             How AI advice works:
                         </span>{' '}
                         it suggests crews and equipment from credentials,
@@ -543,7 +551,10 @@ export function GptRecommendationsSurface({
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
                         <h3 className="flex items-center gap-2 text-base font-semibold text-ink">
-                            <Cpu className="h-5 w-5 text-brand-strong" />
+                            <Cpu
+                                className="h-5 w-5 text-ink-soft"
+                                aria-hidden="true"
+                            />
                             Pending Human Review ({pending.length})
                         </h3>
                     </div>
@@ -551,9 +562,10 @@ export function GptRecommendationsSurface({
                     {pending.length === 0 ? (
                         <SectionCard className="overflow-hidden">
                             <div className="p-6 text-center md:p-8">
-                                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-brand-soft text-brand-strong">
-                                    <Cpu className="h-6 w-6" />
-                                </div>
+                                <V3Illustration
+                                    name="empty-incoming-tray"
+                                    className="mx-auto"
+                                />
                                 <h4 className="mt-3 text-base font-bold text-ink">
                                     No pending AI advisory proposals
                                 </h4>
@@ -604,13 +616,16 @@ export function GptRecommendationsSurface({
                                 {onSectionChange && (
                                     <div className="mt-6">
                                         <Button
-                                            variant="primary"
+                                            variant="secondary"
                                             size="sm"
                                             onClick={() =>
                                                 onSectionChange('dispatch')
                                             }
                                         >
-                                            <Layers className="mr-1.5 h-4 w-4" />
+                                            <Layers
+                                                className="mr-1.5 h-4 w-4"
+                                                aria-hidden="true"
+                                            />
                                             Open Dispatch Workspace
                                         </Button>
                                     </div>
@@ -652,7 +667,10 @@ export function GptRecommendationsSurface({
                 {processing.length > 0 && (
                     <div className="space-y-3" aria-live="polite">
                         <h3 className="flex items-center gap-2 text-base font-semibold text-ink">
-                            <Clock className="h-5 w-5 text-brand-strong" />
+                            <Clock
+                                className="h-5 w-5 text-ink-soft"
+                                aria-hidden="true"
+                            />
                             Processing Proposals ({processing.length})
                         </h3>
                         <SectionCard className="space-y-2">
@@ -672,7 +690,7 @@ export function GptRecommendationsSurface({
                                                 : 'Evaluating personnel availability, credentials, and asset maintenance…'}
                                         </p>
                                     </div>
-                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand-strong">
+                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-info-soft px-3 py-1 text-xs font-semibold text-info-strong">
                                         <RefreshCw
                                             className="h-3.5 w-3.5 animate-spin"
                                             aria-hidden="true"
@@ -1177,14 +1195,17 @@ function PendingRecommendationCard({
     return (
         <SectionCard
             data-testid={`gpt-recommendation-card-${rec.id}`}
-            className="space-y-4 border-brand-strong/30 bg-surface p-5 shadow-sm"
+            className="space-y-4 border-line bg-surface p-5 shadow-sm"
         >
             {/* Header / Purpose & 15-Minute Expiry Countdown */}
             <div className="flex items-start justify-between border-b border-line pb-3">
                 <div>
-                    <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand-strong">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-semibold text-ink">
                             {rec.purpose.replace('_', ' ').toUpperCase()}
+                        </span>
+                        <span className="text-xs text-ink-soft">
+                            Suggested · advisory only
                         </span>
                         {isAdmin && (
                             <span className="font-mono text-xs text-ink-soft">
@@ -1233,7 +1254,10 @@ function PendingRecommendationCard({
                     rec.proposed_personnel.length > 0 && (
                         <div className="space-y-1 rounded-lg border border-line bg-surface p-2.5">
                             <div className="flex items-center gap-1.5 font-semibold text-ink">
-                                <User className="h-3.5 w-3.5 text-brand-strong" />
+                                <User
+                                    className="h-3.5 w-3.5 text-ink-soft"
+                                    aria-hidden="true"
+                                />
                                 <span>
                                     Personnel ({rec.proposed_personnel.length}):
                                 </span>
@@ -1262,7 +1286,10 @@ function PendingRecommendationCard({
                 {rec.proposed_assets && rec.proposed_assets.length > 0 && (
                     <div className="space-y-1 rounded-lg border border-line bg-surface p-2.5">
                         <div className="flex items-center gap-1.5 font-semibold text-ink">
-                            <Truck className="h-3.5 w-3.5 text-brand-strong" />
+                            <Truck
+                                className="h-3.5 w-3.5 text-ink-soft"
+                                aria-hidden="true"
+                            />
                             <span>Assets ({rec.proposed_assets.length}):</span>
                         </div>
                         <ul className="grid gap-1 pl-4 sm:grid-cols-2">
@@ -1345,13 +1372,25 @@ function PendingRecommendationCard({
                             variant="secondary"
                             onClick={onReject}
                         >
-                            <XCircle className="mr-1.5 h-3.5 w-3.5 text-danger-strong" />
+                            <XCircle
+                                className="mr-1.5 h-3.5 w-3.5 text-danger-strong"
+                                aria-hidden="true"
+                            />
                             Reject Proposal
                         </Button>
-                        <Button size="sm" variant="primary" onClick={onAccept}>
-                            <CheckCircle className="mr-1.5 h-3.5 w-3.5 text-success-strong" />
-                            Accept & Apply Plan
-                        </Button>
+                        {!isAdmin && (
+                            <Button
+                                size="sm"
+                                variant="primary"
+                                onClick={onAccept}
+                            >
+                                <CheckCircle
+                                    className="mr-1.5 h-3.5 w-3.5 text-success-strong"
+                                    aria-hidden="true"
+                                />
+                                Accept & Apply Plan
+                            </Button>
+                        )}
                     </div>
                 )}
             </div>
@@ -1396,7 +1435,7 @@ export function RecommendationDetails({
                             !rec.is_stale && (
                                 <Link
                                     href={`/operations/dispatch-jobs/${rec.subject_id}?${new URLSearchParams({ advice_id: String(rec.id), option_id: String(option.id) })}`}
-                                    className="font-medium text-brand-strong underline"
+                                    className="rounded-sm font-medium text-ink underline focus-visible:outline-2 focus-visible:outline-focus-ring"
                                 >
                                     Review in assignment workflow
                                 </Link>
@@ -1480,7 +1519,7 @@ export function RecommendationDetails({
                                 <span>· {rec.latency_ms} ms</span>
                             )}
                             {rec.cost_usd !== null && (
-                                <span className="font-semibold text-brand-strong">
+                                <span className="font-semibold text-ink">
                                     · ${rec.cost_usd.toFixed(4)}
                                 </span>
                             )}
@@ -1530,7 +1569,7 @@ export function RecommendationDetails({
                             <span className="font-semibold text-ink">
                                 Cost / Budget Ceiling:
                             </span>{' '}
-                            <span className="font-semibold text-brand-strong">
+                            <span className="font-semibold text-ink">
                                 {rec.cost_usd !== null
                                     ? `$${rec.cost_usd.toFixed(4)}`
                                     : 'N/A'}
@@ -1809,7 +1848,7 @@ export function AcceptGptModal({
                         {manualAssignmentUrl && (
                             <Link
                                 href={manualAssignmentUrl}
-                                className="mt-2 inline-flex min-h-11 items-center font-medium text-brand-strong underline"
+                                className="mt-2 inline-flex min-h-11 items-center rounded-sm font-medium text-ink underline focus-visible:outline-2 focus-visible:outline-focus-ring"
                             >
                                 Find remaining resources manually
                             </Link>
@@ -1872,7 +1911,7 @@ export function AcceptGptModal({
                                                 togglePersonnel(person.user_id)
                                             }
                                             aria-label={`Select ${displayName}`}
-                                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                             disabled={processing}
                                         />
                                         <div className="min-w-0 flex-1">
@@ -1929,7 +1968,7 @@ export function AcceptGptModal({
                                                 )
                                             }
                                             aria-label={`Select ${assetLabel}`}
-                                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                             disabled={processing}
                                         />
                                         <div className="min-w-0 flex-1">
@@ -2024,72 +2063,51 @@ export function RejectGptModal({
         });
     }
 
+    void returnFocusTo;
+
     return (
-        <Modal
+        <DestructiveDialog
             open
-            size="sm"
+            size="md"
             onClose={() => {
                 if (!form.processing) {
                     onClose();
                 }
             }}
-            closeOnEscape={!form.processing}
-            closeOnBackdrop={!form.processing}
-            returnFocusTo={returnFocusTo}
-            title={
-                <span className="flex items-center gap-3 text-danger">
-                    <XCircle className="h-6 w-6" aria-hidden="true" />
-                    Reject AI recommendation
-                </span>
-            }
-            description={`Rejecting Recommendation #${rec.id} will mark it as rejected and preserve a structured audit log.`}
+            title="Reject proposal"
+            consequence={`Marks Recommendation #${rec.id} as rejected and records an audit event. No dispatch data changes.`}
+            confirmLabel={form.processing ? 'Rejecting…' : 'Reject proposal'}
+            safeLabel="Keep proposal"
+            formId="reject-gpt-proposal-form"
+            busy={form.processing}
         >
-            <div className="space-y-4">
-                <form onSubmit={handleSubmit} className="space-y-4">
-                    <div>
-                        <label className="mb-1 block text-xs font-semibold text-ink uppercase">
-                            Rejection Reason (Optional)
-                        </label>
-                        <input
-                            autoFocus
-                            data-autofocus=""
-                            type="text"
-                            className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-brand-strong focus:outline-none"
-                            placeholder="e.g. Driver requested off shift / Site requires 80T crane instead"
-                            value={form.data.reason}
-                            onChange={(e) =>
-                                form.setData('reason', e.target.value)
-                            }
-                        />
-                        {form.errors.reason && (
-                            <p className="mt-1 text-xs text-danger">
-                                {form.errors.reason}
-                            </p>
-                        )}
-                    </div>
-
-                    <div className="flex justify-end gap-3 pt-2">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={onClose}
-                            disabled={form.processing}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            type="submit"
-                            variant="secondary"
-                            className="border-danger/30 bg-danger-soft text-danger-strong hover:bg-danger-soft/70"
-                            disabled={form.processing}
-                        >
-                            {form.processing
-                                ? 'Rejecting…'
-                                : 'Confirm Rejection'}
-                        </Button>
-                    </div>
-                </form>
-            </div>
-        </Modal>
+            <form
+                id="reject-gpt-proposal-form"
+                onSubmit={handleSubmit}
+                className="space-y-4"
+            >
+                <div>
+                    <label
+                        htmlFor="reject-gpt-reason"
+                        className="mb-1 block text-xs font-semibold text-ink uppercase"
+                    >
+                        Rejection Reason (Optional)
+                    </label>
+                    <input
+                        id="reject-gpt-reason"
+                        type="text"
+                        className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                        placeholder="e.g. Driver requested off shift / Site requires 80T crane instead"
+                        value={form.data.reason}
+                        onChange={(e) => form.setData('reason', e.target.value)}
+                    />
+                    {form.errors.reason && (
+                        <p className="mt-1 text-xs text-danger">
+                            {form.errors.reason}
+                        </p>
+                    )}
+                </div>
+            </form>
+        </DestructiveDialog>
     );
 }

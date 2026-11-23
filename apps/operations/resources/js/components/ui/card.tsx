@@ -8,11 +8,11 @@ export const cardVariants = cva(
     {
         variants: {
             variant: {
-                default: 'border-line bg-surface text-ink shadow-2xs',
-                elevated: 'border-line bg-surface text-ink shadow-sm',
+                default: 'border-border-raised bg-surface text-ink elevation-1',
+                elevated: 'border-border-raised bg-surface text-ink elevation-2',
                 subtle: 'border-line bg-surface-subtle text-ink',
                 interactive:
-                    'border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-subtle cursor-pointer shadow-2xs',
+                    'border-border-raised bg-surface text-ink hover:border-line-strong hover:bg-surface-subtle cursor-pointer elevation-1',
             },
             padding: {
                 none: 'p-0',

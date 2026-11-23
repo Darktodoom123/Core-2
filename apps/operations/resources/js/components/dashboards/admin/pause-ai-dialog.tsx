@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Button, FormField, Modal, Textarea } from '@/components/ui';
+import { DestructiveDialog, FormField, Textarea } from '@/components/ui';
 
 const REASON_MAX = 255;
 
@@ -20,56 +20,74 @@ export function PauseAiDialog({
     onConfirm: (reason: string) => Promise<boolean>;
 }) {
     const [reason, setReason] = useState('');
+    const [validationError, setValidationError] = useState<string | null>(null);
+    const reasonRef = useRef<HTMLTextAreaElement>(null);
 
     const submit = async (event: FormEvent) => {
         event.preventDefault();
+        const trimmed = reason.trim();
 
-        if (reason.trim() !== '' && (await onConfirm(reason.trim()))) {
+        if (trimmed === '') {
+            setValidationError('Enter a reason before pausing AI advice.');
+            reasonRef.current?.focus();
+
+            return;
+        }
+
+        if (await onConfirm(trimmed)) {
             setReason('');
+            setValidationError(null);
         }
     };
 
+    const handleClose = () => {
+        setValidationError(null);
+        onCancel();
+    };
+
     return (
-        <Modal
+        <DestructiveDialog
             open={open}
-            onClose={onCancel}
+            onClose={handleClose}
             title="Pause AI advice?"
-            description="No new AI requests will be sent until someone resumes it. Your reason is saved in the audit trail."
-            size="sm"
-            footer={
-                <div className="flex justify-end gap-2">
-                    <Button variant="quiet" onClick={onCancel}>
-                        Cancel
-                    </Button>
-                    <Button
-                        type="submit"
-                        form="pause-ai-form"
-                        variant="danger"
-                        disabled={saving || reason.trim() === ''}
-                    >
-                        {saving ? 'Pausing…' : 'Pause AI advice'}
-                    </Button>
-                </div>
-            }
+            consequence="No new AI requests will be sent until someone resumes it. Your reason is saved in the audit trail."
+            safeLabel="Keep running"
+            confirmLabel={saving ? 'Pausing…' : 'Pause AI advice'}
+            formId="pause-ai-form"
+            busy={saving}
+            size="md"
         >
-            <form id="pause-ai-form" onSubmit={submit}>
+            <form id="pause-ai-form" noValidate onSubmit={submit}>
                 <FormField
                     label="Reason"
+                    htmlFor="pause-ai-reason"
                     required
                     description="For example: spend spike under review."
-                    error={error ?? undefined}
+                    descriptionId="pause-ai-reason-hint"
+                    error={validationError ?? error ?? undefined}
+                    errorId="pause-ai-reason-error"
                 >
                     <Textarea
+                        ref={reasonRef}
+                        id="pause-ai-reason"
                         aria-label="Reason for pausing AI advice"
                         required
                         value={reason}
                         maxLength={REASON_MAX}
                         rows={3}
-                        autoFocus
-                        onChange={(event) => setReason(event.target.value)}
+                        error={validationError ?? error ?? undefined}
+                        aria-describedby={
+                            validationError || error
+                                ? 'pause-ai-reason-error'
+                                : 'pause-ai-reason-hint'
+                        }
+                        onChange={(event) => {
+                            setReason(event.target.value);
+                            setValidationError(null);
+                        }}
                     />
                 </FormField>
             </form>
-        </Modal>
+        </DestructiveDialog>
     );
 }

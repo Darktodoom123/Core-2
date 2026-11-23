@@ -19,6 +19,7 @@ import type {
     AssetViewModel,
     DispatchJobViewModel,
     GptRecommendationViewModel,
+    HandledTodayItemViewModel,
     SosIncidentViewModel,
     WorkspaceSection,
 } from '@/types/workspace';
@@ -53,7 +54,8 @@ export type DoNowAction =
       }
     | { kind: 'link'; label: string; href: string }
     /** Acknowledge in place when allowed; otherwise open the incident. */
-    | { kind: 'sos'; label: string; incident: SosIncidentViewModel };
+    | { kind: 'sos'; label: string; incident: SosIncidentViewModel }
+    | { kind: 'hos'; label: string; assetId: number };
 
 export interface DoNowItem {
     key: string;
@@ -247,7 +249,7 @@ function fromQueueItem(
 }
 
 /** Trucks and vehicles are on Fleet; everything else on Cranes & equipment. */
-function assetScope(asset: AssetViewModel): string {
+export function assetScope(asset: AssetViewModel): string {
     return asset.kind === 'truck' || asset.kind === 'vehicle'
         ? 'fleet'
         : 'equipment';
@@ -392,10 +394,7 @@ function aiItems(
 }
 
 /** Operators past the 9 h warning on the equipment they are running. */
-function hoursItems(
-    assets: AssetViewModel[],
-    canOpen: (section: WorkspaceSection) => boolean,
-): DoNowItem[] {
+function hoursItems(assets: AssetViewModel[]): DoNowItem[] {
     return assets
         .filter(
             (asset) =>
@@ -423,18 +422,12 @@ function hoursItems(
                     hos.duty_status_label,
                 ]),
                 when: null,
-                actionLabel: `Open ${asset.code}`,
-                action: canOpen('assets')
-                    ? {
-                          kind: 'section',
-                          label: 'Open unit',
-                          section: 'assets',
-                          params: {
-                              asset_scope: assetScope(asset),
-                              asset_search: asset.code,
-                          },
-                      }
-                    : null,
+                actionLabel: `View hours for ${operator} (${asset.code})`,
+                action: {
+                    kind: 'hos',
+                    label: 'View hours',
+                    assetId: asset.id,
+                },
             } satisfies DoNowItem;
         });
 }
@@ -470,7 +463,7 @@ export function buildManagerDoNow(
                   item,
               }))
             : []),
-        ...hoursItems(input.assets, canOpen).map((item) => ({
+        ...hoursItems(input.assets).map((item) => ({
             rank: RANK.hours,
             item,
         })),
@@ -535,4 +528,112 @@ export function buildAdminDoNow(
     }));
 
     return [...sos, ...flagged];
+}
+
+export function operatorIdForHosAsset(
+    asset: AssetViewModel | null,
+): number | null {
+    if (!asset) {
+        return null;
+    }
+
+    return asset.hos?.operator_id ?? asset.active_operator?.id ?? null;
+}
+
+export type HandledTodayTarget =
+    | { kind: 'link'; href: string }
+    | {
+          kind: 'section';
+          section: WorkspaceSection;
+          params?: Record<string, string>;
+      };
+
+/**
+ * Resolve the safest deep-link or workspace section for a "Handled today"
+ * audit entry without exposing non-navigable internal models.
+ */
+export function handledTodayTarget(
+    item: HandledTodayItemViewModel,
+    availableSections: WorkspaceSection[],
+): HandledTodayTarget | null {
+    const type = (item.subject_type ?? '').toLowerCase();
+    const id = item.subject_id;
+    const canOpen = (section: WorkspaceSection) =>
+        availableSections.includes(section);
+
+    if (
+        (type.endsWith('dispatchjob') || type === 'dispatch_job') &&
+        id !== null &&
+        id !== undefined &&
+        String(id).trim() !== ''
+    ) {
+        const numericId = Number(id);
+
+        if (Number.isInteger(numericId) && numericId > 0) {
+            return { kind: 'link', href: dispatchDetailHref(numericId) };
+        }
+    }
+
+    if (
+        (type.endsWith('fuelrequest') || type === 'fuel_request') &&
+        canOpen('fuel')
+    ) {
+        return { kind: 'section', section: 'fuel' };
+    }
+
+    if (
+        (type.endsWith('operationalasset') || type === 'asset') &&
+        canOpen('assets')
+    ) {
+        return { kind: 'section', section: 'assets' };
+    }
+
+    if (
+        (type.endsWith('sosincident') || type === 'sos_incident') &&
+        canOpen('sos')
+    ) {
+        return { kind: 'section', section: 'sos' };
+    }
+
+    if (
+        (type.endsWith('approvalrequest') || type === 'approval_request') &&
+        canOpen('approvals')
+    ) {
+        return { kind: 'section', section: 'approvals' };
+    }
+
+    if (
+        (type.endsWith('gptrecommendation') || type === 'gpt_recommendation') &&
+        canOpen('gpt-recommendations')
+    ) {
+        return {
+            kind: 'section',
+            section: 'gpt-recommendations',
+            params:
+                id !== null && id !== undefined
+                    ? { selected: String(id) }
+                    : undefined,
+        };
+    }
+
+    if (
+        (type.endsWith('dispatchjob') ||
+            type === 'dispatch_job' ||
+            type.endsWith('rentalreservation') ||
+            type === 'rental_reservation' ||
+            type.endsWith('servicerequest') ||
+            type === 'service_request') &&
+        canOpen('dispatch')
+    ) {
+        return { kind: 'section', section: 'dispatch' };
+    }
+
+    if (
+        (type.endsWith('jobreport') || type === 'job_report') &&
+        canOpen('reports')
+    ) {
+        return { kind: 'section', section: 'reports' };
+    }
+
+    return null;
 }
