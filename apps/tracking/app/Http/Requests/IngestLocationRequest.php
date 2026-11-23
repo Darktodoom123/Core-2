@@ -53,14 +53,19 @@ final class IngestLocationRequest extends FormRequest
 
     public static function validateCapturedAt(Validator $validator, mixed $capturedAtRaw): void
     {
-        if (is_string($capturedAtRaw) && $capturedAtRaw !== '') {
+        self::validateTimestamp($validator, $capturedAtRaw, 'captured_at');
+    }
+
+    public static function validateTimestamp(Validator $validator, mixed $raw, string $attribute): void
+    {
+        if (is_string($raw) && $raw !== '') {
             try {
-                $parsed = CarbonImmutable::parse($capturedAtRaw);
+                $parsed = CarbonImmutable::parse($raw);
                 if ($parsed->greaterThan(now()->addSeconds(300))) {
-                    $validator->errors()->add('captured_at', 'The captured_at timestamp cannot be in the future beyond clock drift tolerance.');
+                    $validator->errors()->add($attribute, "The {$attribute} timestamp cannot be in the future beyond clock drift tolerance.");
                 }
             } catch (\Throwable) {
-                $validator->errors()->add('captured_at', 'The captured_at timestamp is invalid.');
+                $validator->errors()->add($attribute, "The {$attribute} timestamp is invalid.");
             }
         }
     }
@@ -82,7 +87,8 @@ final class IngestLocationRequest extends FormRequest
                 $validator->errors()->add('command_id', "The {$headerName} header and command_id body field must match.");
             }
 
-            self::validateCapturedAt($validator, $this->input('captured_at'));
+            self::validateTimestamp($validator, $this->input('captured_at'), 'captured_at');
+            self::validateTimestamp($validator, $this->input('received_at'), 'received_at');
         });
     }
 }

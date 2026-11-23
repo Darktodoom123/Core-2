@@ -53,6 +53,7 @@ final class LocationController extends Controller
 
         $records = $query
             ->toBase()
+            ->orderByDesc('captured_at')
             ->orderByDesc('received_at')
             ->orderByDesc('id')
             ->limit($limit)
@@ -68,22 +69,13 @@ final class LocationController extends Controller
             $receivedAt = is_string($row->received_at) && $row->received_at !== ''
                 ? CarbonImmutable::parse($row->received_at)
                 : null;
-            $freshnessRef = $receivedAt ?? $capturedAt;
-
-            if (! $sharingEnabled || $freshnessRef === null) {
-                $freshnessStatus = 'offline';
-            } else {
-                $secondsAgo = abs($nowUnix - $freshnessRef->getTimestamp());
-                if ($secondsAgo <= 180) {
-                    $freshnessStatus = 'fresh';
-                } elseif ($secondsAgo < 900) {
-                    $freshnessStatus = 'delayed';
-                } elseif ($secondsAgo <= 1800) {
-                    $freshnessStatus = 'stale';
-                } else {
-                    $freshnessStatus = 'offline';
-                }
-            }
+            $hasCoordinates = $row->latitude !== null && $row->longitude !== null;
+            $freshnessStatus = LatestLocation::computeFreshness(
+                $capturedAt ?? $receivedAt,
+                $sharingEnabled,
+                $nowUnix,
+                $hasCoordinates,
+            );
 
             return [
                 'id' => (int) $row->id,
@@ -104,18 +96,6 @@ final class LocationController extends Controller
                 'freshness_status' => $freshnessStatus,
             ];
         })->values();
-
-        if ($data->isEmpty() && $assetId !== null && $assetId !== '') {
-            $fallback = LocationSample::query()
-                ->where('operational_asset_id', (int) $assetId)
-                ->orderByDesc('received_at')
-                ->orderByDesc('id')
-                ->first();
-
-            if ($fallback !== null) {
-                $data = collect([$fallback->toDtoArray()]);
-            }
-        }
 
         return response()->json(['data' => $data]);
     }

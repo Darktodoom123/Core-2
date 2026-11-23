@@ -1,6 +1,7 @@
 <?php
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tracking\Models\LatestLocation;
 use Tracking\Models\LocationSample;
@@ -471,4 +472,152 @@ it('reliably transfers asset to newer reporting user under ascending ID row lock
 
     $user200Latest = LatestLocation::where('user_id', 200)->first();
     expect($user200Latest->operational_asset_id)->toBeNull();
+});
+
+it('rejects future received_at timestamps exceeding 300-second clock tolerance with 422 validation error', function (): void {
+    $futureTime = CarbonImmutable::now()->addMinutes(10);
+
+    $response = $this->postJson('/internal/v1/locations', [
+        'user_id' => 114,
+        'latitude' => 14.5995,
+        'longitude' => 120.9842,
+        'sharing_enabled' => true,
+        'received_at' => $futureTime->toIso8601String(),
+    ]);
+
+    $response->assertStatus(422)
+        ->assertJsonValidationErrors(['received_at']);
+});
+
+it('prevents out-of-order ping for user A from orphaning asset held by user B without claiming it', function (): void {
+    $now = CarbonImmutable::now();
+
+    // User A already has a newer LatestLocation at T = now (with no asset)
+    $this->postJson('/internal/v1/locations', [
+        'user_id' => 301,
+        'operational_asset_id' => null,
+        'latitude' => 14.6000,
+        'longitude' => 120.9900,
+        'captured_at' => $now->toIso8601String(),
+    ])->assertStatus(201);
+
+    // User B currently holds Asset 900 at T = now - 7 minutes
+    $this->postJson('/internal/v1/locations', [
+        'user_id' => 302,
+        'operational_asset_id' => 900,
+        'latitude' => 14.6100,
+        'longitude' => 121.0000,
+        'captured_at' => $now->subMinutes(7)->toIso8601String(),
+    ])->assertStatus(201);
+
+    // Out-of-order ping arrives for User A at T = now - 5 minutes claiming Asset 900
+    // (newer than User B's T-7m, but older than User A's own T-0m LatestLocation)
+    $this->postJson('/internal/v1/locations', [
+        'user_id' => 301,
+        'operational_asset_id' => 900,
+        'latitude' => 14.6200,
+        'longitude' => 121.0100,
+        'captured_at' => $now->subMinutes(5)->toIso8601String(),
+    ])->assertStatus(201);
+
+    // User B must STILL hold Asset 900 (not orphaned!), and User A remains without Asset 900
+    expect(LatestLocation::where('user_id', 302)->firstOrFail()->operational_asset_id)->toBe(900)
+        ->and(LatestLocation::where('user_id', 301)->firstOrFail()->operational_asset_id)->toBeNull();
+});
+
+it('preserves historical LocationSample operational_asset_id on out-of-order pings', function (): void {
+    $now = CarbonImmutable::now();
+
+    $this->postJson('/internal/v1/locations', [
+        'user_id' => 303,
+        'operational_asset_id' => 901,
+        'latitude' => 14.5000,
+        'longitude' => 120.9000,
+        'captured_at' => $now->subHours(1)->toIso8601String(),
+    ])->assertStatus(201);
+
+    $this->postJson('/internal/v1/locations', [
+        'command_id' => '00000000-0000-0000-0000-000000000901',
+        'user_id' => 304,
+        'operational_asset_id' => 901,
+        'latitude' => 14.5500,
+        'longitude' => 120.9500,
+        'captured_at' => $now->subHours(3)->toIso8601String(),
+    ])->assertStatus(201);
+
+    // LatestLocation for User 304 does not steal Asset 901, but historical sample keeps operational_asset_id = 901
+    expect(LatestLocation::where('user_id', 304)->firstOrFail()->operational_asset_id)->toBeNull()
+        ->and(LocationSample::where('command_id', '00000000-0000-0000-0000-000000000901')->firstOrFail()->operational_asset_id)->toBe(901);
+});
+
+it('enforces database uniqueness on non-null operational_asset_id in latest_locations', function (): void {
+    LatestLocation::create([
+        'user_id' => 401,
+        'operational_asset_id' => 950,
+        'latitude' => 14.5,
+        'longitude' => 121.0,
+        'sharing_enabled' => true,
+        'captured_at' => CarbonImmutable::now(),
+        'received_at' => CarbonImmutable::now(),
+    ]);
+
+    expect(fn () => LatestLocation::create([
+        'user_id' => 402,
+        'operational_asset_id' => 950,
+        'latitude' => 14.6,
+        'longitude' => 121.1,
+        'sharing_enabled' => true,
+        'captured_at' => CarbonImmutable::now(),
+        'received_at' => CarbonImmutable::now(),
+    ]))->toThrow(QueryException::class);
+});
+
+it('handles nullable response_payload on TrackingCommandReceipt without duplicate sample insertion', function (): void {
+    $commandId = '00000000-0000-0000-0000-000000000902';
+    $payload = [
+        'command_id' => $commandId,
+        'user_id' => 403,
+        'latitude' => 14.5995,
+        'longitude' => 120.9842,
+        'sharing_enabled' => true,
+        'captured_at' => '2026-09-16T10:00:00Z',
+    ];
+
+    $this->postJson('/internal/v1/locations', $payload)->assertStatus(201);
+
+    // Simulate a legacy/nullable receipt with response_payload = null
+    TrackingCommandReceipt::query()
+        ->where('command_id', $commandId)
+        ->update(['response_payload' => null]);
+
+    $replay = $this->postJson('/internal/v1/locations', $payload);
+    $replay->assertStatus(201)
+        ->assertJsonPath('data.user_id', 403);
+
+    expect(LocationSample::query()->where('command_id', $commandId)->count())->toBe(1);
+});
+
+it('computes idempotent payload_hash before retention-mutated remarks across the 30-day boundary', function (): void {
+    $commandId = '00000000-0000-0000-0000-000000000903';
+    $capturedAt = CarbonImmutable::now()->subDays(29)->subHours(23);
+
+    $payload = [
+        'command_id' => $commandId,
+        'user_id' => 404,
+        'latitude' => 14.5995,
+        'longitude' => 120.9842,
+        'remarks' => 'Checkpoint alpha',
+        'sharing_enabled' => true,
+        'captured_at' => $capturedAt->toIso8601String(),
+    ];
+
+    $this->postJson('/internal/v1/locations', $payload)->assertStatus(201);
+
+    // Advance clock past the 30-day retention boundary and replay the exact same command
+    $this->travel(2)->hours();
+
+    $replay = $this->postJson('/internal/v1/locations', $payload);
+    $replay->assertStatus(201);
+
+    expect(LocationSample::query()->where('command_id', $commandId)->count())->toBe(1);
 });

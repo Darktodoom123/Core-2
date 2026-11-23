@@ -64,7 +64,8 @@ final class LocationSample extends Model
     /** @return array<string, mixed> */
     public function toDtoArray(): array
     {
-        $timestamp = $this->received_at ?? $this->captured_at;
+        $timestamp = $this->captured_at ?? $this->received_at;
+        $hasCoordinates = $this->latitude !== null && $this->longitude !== null;
 
         return [
             'id' => $this->id,
@@ -82,7 +83,7 @@ final class LocationSample extends Model
             'command_id' => $this->command_id,
             'captured_at' => $this->captured_at?->toIso8601String(),
             'received_at' => $this->received_at?->toIso8601String(),
-            'freshness_status' => LatestLocation::computeFreshness($timestamp, (bool) $this->sharing_enabled),
+            'freshness_status' => LatestLocation::computeFreshness($timestamp, (bool) $this->sharing_enabled, hasCoordinates: $hasCoordinates),
         ];
     }
 }

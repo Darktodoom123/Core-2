@@ -4,6 +4,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
+use Tracking\Console\Commands\ConsumeTelemetryStreamCommand;
 use Tracking\Models\LatestLocation;
 use Tracking\Models\LocationSample;
 use Tracking\Models\TrackingCommandReceipt;
@@ -593,4 +594,160 @@ it('validates decoded stream payload with IngestLocationRequest rules and routes
 
     expect($exitCode)->toBe(0);
     expect(LocationSample::count())->toBe(0);
+});
+
+it('processes PEL retries even when producer timestamp is older than the 300-second window', function (): void {
+    $pendingId = '1726500000103-0';
+    $commandId = (string) Str::uuid();
+    $staleTimestamp = (string) (time() - 600);
+    $now = CarbonImmutable::now();
+
+    $payloadData = [
+        'user_id' => 78,
+        'operational_asset_id' => 301,
+        'latitude' => 14.5500,
+        'longitude' => 121.0500,
+        'sharing_enabled' => true,
+        'command_id' => $commandId,
+        'captured_at' => $now->subMinutes(10)->toIso8601String(),
+    ];
+    $rawPayload = json_encode($payloadData, JSON_THROW_ON_ERROR);
+    $digest = hash('sha256', $rawPayload);
+    $signature = hash_hmac('sha256', "STREAM\ntelemetry.gps.v1\n{$staleTimestamp}\n{$digest}", 'test-tracking-service-secret');
+
+    $streamMessage = [
+        'command_id' => $commandId,
+        'user_id' => '78',
+        'payload' => $rawPayload,
+        'signature' => $signature,
+        'timestamp' => $staleTimestamp,
+        'digest' => $digest,
+        'service' => 'operations',
+    ];
+
+    Redis::shouldReceive('xgroup')->andReturnTrue();
+    Redis::shouldReceive('xpending')
+        ->once()
+        ->andReturn([
+            [$pendingId, 'crashed-worker', 15000, 2],
+        ]);
+    Redis::shouldReceive('xclaim')
+        ->once()
+        ->andReturn([
+            [$pendingId, $streamMessage],
+        ]);
+    Redis::shouldReceive('xadd')->never();
+    Redis::shouldReceive('xack')
+        ->once()
+        ->with('telemetry.gps.v1', 'tracking-ingest-workers', [$pendingId])
+        ->andReturn(1);
+    Redis::shouldReceive('xreadgroup')->andReturn([]);
+
+    $exitCode = Artisan::call('tracking:consume-telemetry', ['--once' => true]);
+
+    expect($exitCode)->toBe(0)
+        ->and(LocationSample::query()->where('command_id', $commandId)->exists())->toBeTrue();
+});
+
+it('does not duplicate DLQ entries when XADD succeeds and XACK fails on retry', function (): void {
+    $poisonId = '1726500000104-0';
+
+    $command = app(ConsumeTelemetryStreamCommand::class);
+    $method = new ReflectionMethod($command, 'routeToDeadLetterQueue');
+    $method->setAccessible(true);
+
+    // First attempt: XADD succeeds, XACK throws
+    Redis::shouldReceive('xadd')->once()->andReturn('dlq-1');
+    Redis::shouldReceive('xack')
+        ->once()
+        ->with('telemetry.gps.v1', 'tracking-ingest-workers', [$poisonId])
+        ->andThrow(new RuntimeException('Transient Redis XACK failure'));
+    Redis::shouldReceive('command')->andThrow(new RuntimeException('Transient Redis XACK failure'));
+
+    $firstResult = $method->invoke($command, 'telemetry.gps.v1', 'tracking-ingest-workers', 'telemetry.gps.dlq', $poisonId, 'Poison', '{}');
+    expect($firstResult)->toBeFalse();
+
+    // Second attempt on the same worker: XADD must NOT be called again, only XACK is retried
+    Redis::shouldReceive('xadd')->never();
+    Redis::shouldReceive('xack')
+        ->once()
+        ->with('telemetry.gps.v1', 'tracking-ingest-workers', [$poisonId])
+        ->andReturn(1);
+
+    $secondResult = $method->invoke($command, 'telemetry.gps.v1', 'tracking-ingest-workers', 'telemetry.gps.dlq', $poisonId, 'Poison', '{}');
+    expect($secondResult)->toBeTrue();
+});
+
+it('handles partial batch with valid commandless message and invalid poison pill cleanly', function (): void {
+    $validId = '1726500000105-0';
+    $invalidId = '1726500000105-1';
+    $now = CarbonImmutable::now();
+
+    $validPayload = json_encode([
+        'user_id' => 89,
+        'latitude' => 14.5995,
+        'longitude' => 120.9842,
+        'sharing_enabled' => true,
+        'captured_at' => $now->toIso8601String(),
+    ], JSON_THROW_ON_ERROR);
+    $ts = (string) time();
+    $validDigest = hash('sha256', $validPayload);
+    $validSig = hash_hmac('sha256', "STREAM\ntelemetry.gps.v1\n{$ts}\n{$validDigest}", 'test-tracking-service-secret');
+
+    $validMessage = [
+        'user_id' => '89',
+        'payload' => $validPayload,
+        'signature' => $validSig,
+        'timestamp' => $ts,
+        'digest' => $validDigest,
+        'service' => 'operations',
+    ];
+
+    $invalidMessage = createSignedStreamMessage(
+        userId: 90,
+        assetId: null,
+        jobId: null,
+        lat: 200.0, // invalid latitude
+        lng: 120.9842,
+    );
+
+    Redis::shouldReceive('xgroup')->andReturnTrue();
+    Redis::shouldReceive('xpending')->andReturn([]);
+    Redis::shouldReceive('xreadgroup')
+        ->once()
+        ->andReturn([
+            'telemetry.gps.v1' => [
+                $validId => $validMessage,
+                $invalidId => $invalidMessage,
+            ],
+        ]);
+
+    Redis::shouldReceive('xack')
+        ->once()
+        ->with('telemetry.gps.v1', 'tracking-ingest-workers', [$validId])
+        ->andReturn(1);
+
+    Redis::shouldReceive('xadd')
+        ->once()
+        ->withArgs(function ($dlqKey, $id, $fields) use ($invalidId): bool {
+            expect($dlqKey)->toBe('telemetry.gps.dlq')
+                ->and($fields['original_id'])->toBe($invalidId);
+
+            return true;
+        })
+        ->andReturn('dlq-partial-1');
+
+    Redis::shouldReceive('xack')
+        ->once()
+        ->with('telemetry.gps.v1', 'tracking-ingest-workers', [$invalidId])
+        ->andReturn(1);
+
+    $exitCode = Artisan::call('tracking:consume-telemetry', ['--once' => true]);
+
+    expect($exitCode)->toBe(0);
+
+    $sample = LocationSample::query()->where('user_id', 89)->first();
+    expect($sample)->not->toBeNull()
+        ->and($sample->command_id)->toBe("stream:telemetry.gps.v1:{$validId}")
+        ->and(LocationSample::query()->where('user_id', 90)->exists())->toBeFalse();
 });

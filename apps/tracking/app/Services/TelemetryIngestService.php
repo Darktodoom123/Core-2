@@ -85,9 +85,10 @@ final class TelemetryIngestService
                 ? (float) $item['speed']
                 : null;
 
-            $remarks = isset($item['remarks']) ? (string) $item['remarks'] : null;
+            $rawRemarks = isset($item['remarks']) ? (string) $item['remarks'] : null;
+            $remarks = $rawRemarks;
             if ($isExpiredRetention) {
-                $remarks = trim(($remarks ? $remarks.' ' : '').'[COORDINATES_PURGED_RETENTION_EXPIRED]');
+                $remarks = trim(($rawRemarks ? $rawRemarks.' ' : '').'[COORDINATES_PURGED_RETENTION_EXPIRED]');
             }
 
             $canonicalPayload = [
@@ -98,7 +99,7 @@ final class TelemetryIngestService
                 'longitude' => $rawLng !== null ? round((float) $rawLng, 7) : null,
                 'accuracy_metres' => isset($item['accuracy_metres']) ? round((float) $item['accuracy_metres'], 2) : null,
                 'speed' => isset($item['speed']) ? round((float) $item['speed'], 2) : null,
-                'remarks' => $remarks,
+                'remarks' => $rawRemarks,
                 'source' => (string) ($item['source'] ?? 'mobile'),
                 'sharing_enabled' => $sharingEnabled,
                 'captured_at' => isset($item['captured_at']) ? $capturedAt->toIso8601String() : null,
@@ -204,6 +205,8 @@ final class TelemetryIngestService
                     $concurrentHolders = LatestLocation::onWriteConnection()
                         ->toBase()
                         ->whereIn('operational_asset_id', $missingAssetIds)
+                        ->orderBy('id', 'asc')
+                        ->lockForUpdate()
                         ->get();
 
                     foreach ($concurrentHolders as $holder) {
@@ -223,13 +226,14 @@ final class TelemetryIngestService
             }
 
             // Batch-preload existing command receipts for strict idempotency checks
-            /** @var array<string, array{payload_hash: ?string, response_payload: array<string, mixed>|string|null, status_code: int, location_sample_id: ?int}> $receiptsByCommandId */
+            /** @var array<string, array{payload_hash: ?string, response_payload: array<string, mixed>|string|null, status_code: int, location_sample_id: ?int, user_id: ?int}> $receiptsByCommandId */
             $receiptsByCommandId = [];
             if ($uniqueCommandIds !== []) {
                 $existingReceipts = TrackingCommandReceipt::onWriteConnection()
                     ->toBase()
                     ->whereIn('command_id', $uniqueCommandIds)
-                    ->get(['command_id', 'payload_hash', 'response_payload', 'status_code', 'location_sample_id']);
+                    ->lockForUpdate()
+                    ->get(['command_id', 'payload_hash', 'response_payload', 'status_code', 'location_sample_id', 'user_id']);
 
                 foreach ($existingReceipts as $existingReceipt) {
                     $receiptsByCommandId[(string) $existingReceipt->command_id] = [
@@ -237,6 +241,7 @@ final class TelemetryIngestService
                         'response_payload' => is_string($existingReceipt->response_payload) ? $existingReceipt->response_payload : null,
                         'status_code' => (int) $existingReceipt->status_code,
                         'location_sample_id' => $existingReceipt->location_sample_id !== null ? (int) $existingReceipt->location_sample_id : null,
+                        'user_id' => $existingReceipt->user_id !== null ? (int) $existingReceipt->user_id : null,
                     ];
                 }
             }
@@ -296,21 +301,34 @@ final class TelemetryIngestService
                             ? json_decode($receipt['response_payload'], true)
                             : $receipt['response_payload'];
 
-                        if (is_array($cachedPayload)) {
-                            /** @var array<string, mixed> $typedPayload */
-                            $typedPayload = $cachedPayload;
-                            $cachedEntry = [
-                                'payload' => $typedPayload,
-                                'status' => $receipt['status_code'],
-                                'command_id' => $commandId,
+                        if (! is_array($cachedPayload)) {
+                            $sampleModel = $receipt['location_sample_id'] !== null
+                                ? LocationSample::onWriteConnection()->find($receipt['location_sample_id'])
+                                : null;
+                            $cachedPayload = [
+                                'data' => $sampleModel !== null
+                                    ? $sampleModel->toDtoArray()
+                                    : [
+                                        'command_id' => $commandId,
+                                        'location_sample_id' => $receipt['location_sample_id'],
+                                        'user_id' => $receipt['user_id'],
+                                    ],
                             ];
-                            if ($receipt['location_sample_id'] !== null) {
-                                $cachedEntry['sample_id'] = $receipt['location_sample_id'];
-                            }
-                            $resultsByIndex[$index] = $cachedEntry;
-
-                            continue;
                         }
+
+                        /** @var array<string, mixed> $typedPayload */
+                        $typedPayload = $cachedPayload;
+                        $cachedEntry = [
+                            'payload' => $typedPayload,
+                            'status' => $receipt['status_code'],
+                            'command_id' => $commandId,
+                        ];
+                        if ($receipt['location_sample_id'] !== null) {
+                            $cachedEntry['sample_id'] = $receipt['location_sample_id'];
+                        }
+                        $resultsByIndex[$index] = $cachedEntry;
+
+                        continue;
                     }
 
                     if (isset($inBatchCommands[$commandId])) {
@@ -334,17 +352,23 @@ final class TelemetryIngestService
                     }
                 }
 
-                // Ensure an asset is only claimed by a single user at any given time,
-                // unless an out-of-order sample is older than the current holder's position.
-                $effectiveAssetId = $assetId;
-                if ($assetId !== null) {
+                $existingState = $latestByUser[$userId] ?? null;
+                $isNewerForUser = $existingState === null
+                    || $existingState['captured_at'] === null
+                    || $capturedAt->greaterThanOrEqualTo($existingState['captured_at']);
+
+                // Ensure an asset is only claimed by a single user at any given time in latest_locations,
+                // unless an out-of-order sample is older than the current holder's position or older than
+                // this user's own latest projection (in which case it will not update latest_locations).
+                $effectiveLatestAssetId = $assetId;
+                if ($assetId !== null && $isNewerForUser) {
                     if (isset($assetHolderByAssetId[$assetId])) {
                         $holderUserId = $assetHolderByAssetId[$assetId];
                         if ($holderUserId !== $userId && isset($latestByUser[$holderUserId])) {
                             $holderState = $latestByUser[$holderUserId];
                             $holderTime = $holderState['captured_at'] ?? $holderState['received_at'];
                             if ($holderTime !== null && $holderTime->greaterThan($capturedAt)) {
-                                $effectiveAssetId = null;
+                                $effectiveLatestAssetId = null;
                             } else {
                                 $latestByUser[$holderUserId]['operational_asset_id'] = null;
                                 unset($assetHolderByAssetId[$assetId]);
@@ -359,7 +383,7 @@ final class TelemetryIngestService
                         $holderState = $nullUserAssetHolders[$assetId];
                         $holderTime = $holderState['captured_at'] ?? $holderState['received_at'];
                         if ($holderTime !== null && $holderTime->greaterThan($capturedAt)) {
-                            $effectiveAssetId = null;
+                            $effectiveLatestAssetId = null;
                         } else {
                             if ($holderState['id'] !== null) {
                                 $nullUserIdsToClear[] = (int) $holderState['id'];
@@ -375,7 +399,7 @@ final class TelemetryIngestService
 
                 $sampleRowsToInsert[] = [
                     'user_id' => $userId,
-                    'operational_asset_id' => $effectiveAssetId,
+                    'operational_asset_id' => $assetId,
                     'dispatch_job_id' => $jobId,
                     'latitude' => $lat,
                     'longitude' => $lng,
@@ -391,13 +415,12 @@ final class TelemetryIngestService
                     'updated_at' => $txNowFormatted,
                 ];
 
-                $existingState = $latestByUser[$userId] ?? null;
                 $sampleUpdatesLatest = false;
 
                 if ($existingState !== null) {
                     /** @var ?CarbonImmutable $existingCapturedAt */
                     $existingCapturedAt = $existingState['captured_at'];
-                    $isNewer = $existingCapturedAt === null || $capturedAt->greaterThanOrEqualTo($existingCapturedAt);
+                    $isNewer = $isNewerForUser;
 
                     $canUpdateSharing = $isNewer;
                     if (! $existingState['sharing_enabled'] && $sharingEnabled) {
@@ -412,7 +435,7 @@ final class TelemetryIngestService
                         $updatedState = [
                             'id' => $existingState['id'],
                             'user_id' => $userId,
-                            'operational_asset_id' => $effectiveAssetId,
+                            'operational_asset_id' => $effectiveLatestAssetId,
                             'dispatch_job_id' => $jobId,
                             'location_sample_id' => $existingState['location_sample_id'],
                             'latitude' => $effectiveSharing ? $lat : null,
@@ -431,11 +454,11 @@ final class TelemetryIngestService
 
                         $latestByUser[$userId] = $updatedState;
 
-                        if ($previousAssetId !== null && $previousAssetId !== $effectiveAssetId && ($assetHolderByAssetId[$previousAssetId] ?? null) === $userId) {
+                        if ($previousAssetId !== null && $previousAssetId !== $effectiveLatestAssetId && ($assetHolderByAssetId[$previousAssetId] ?? null) === $userId) {
                             unset($assetHolderByAssetId[$previousAssetId]);
                         }
-                        if ($effectiveAssetId !== null) {
-                            $assetHolderByAssetId[$effectiveAssetId] = $userId;
+                        if ($effectiveLatestAssetId !== null) {
+                            $assetHolderByAssetId[$effectiveLatestAssetId] = $userId;
                         }
 
                         if ($existingState['id'] !== null) {
@@ -443,7 +466,7 @@ final class TelemetryIngestService
                         } else {
                             $newLatestRowsByUser[$userId] = [
                                 'user_id' => $userId,
-                                'operational_asset_id' => $effectiveAssetId,
+                                'operational_asset_id' => $effectiveLatestAssetId,
                                 'dispatch_job_id' => $jobId,
                                 'location_sample_id' => null,
                                 'latitude' => $effectiveSharing ? $lat : null,
@@ -469,7 +492,7 @@ final class TelemetryIngestService
                     $newState = [
                         'id' => null,
                         'user_id' => $userId,
-                        'operational_asset_id' => $effectiveAssetId,
+                        'operational_asset_id' => $effectiveLatestAssetId,
                         'dispatch_job_id' => $jobId,
                         'location_sample_id' => null,
                         'latitude' => $lat,
@@ -487,13 +510,13 @@ final class TelemetryIngestService
                     ];
 
                     $latestByUser[$userId] = $newState;
-                    if ($effectiveAssetId !== null) {
-                        $assetHolderByAssetId[$effectiveAssetId] = $userId;
+                    if ($effectiveLatestAssetId !== null) {
+                        $assetHolderByAssetId[$effectiveLatestAssetId] = $userId;
                     }
 
                     $newLatestRowsByUser[$userId] = [
                         'user_id' => $userId,
-                        'operational_asset_id' => $effectiveAssetId,
+                        'operational_asset_id' => $effectiveLatestAssetId,
                         'dispatch_job_id' => $jobId,
                         'location_sample_id' => null,
                         'latitude' => $lat,
@@ -541,6 +564,46 @@ final class TelemetryIngestService
             // Bulk-insert all LocationSample rows and obtain generated IDs
             $sampleIds = $this->insertRowsReturningIds('location_samples', $sampleRowsToInsert);
 
+            // Clear prior asset holders BEFORE inserting new LatestLocation rows or claiming assets
+            // on existing rows so the unique operational_asset_id constraint is never transiently violated.
+            if ($nullUserIdsToClear !== []) {
+                LatestLocation::onWriteConnection()
+                    ->toBase()
+                    ->whereIn('id', $nullUserIdsToClear)
+                    ->update([
+                        'operational_asset_id' => null,
+                        'updated_at' => $txNowFormatted,
+                    ]);
+            }
+
+            /** @var array<int, int> $winningSampleIdByUser */
+            $winningSampleIdByUser = [];
+            if ($dirtyExistingLatestByUser !== []) {
+                foreach ($samplePlan as $planItem) {
+                    if ($planItem['updates_latest']) {
+                        $winningSampleIdByUser[$planItem['user_id']] = $sampleIds[$planItem['sample_pos']];
+                    }
+                }
+
+                // First pass: update rows that are releasing their asset (operational_asset_id === null)
+                foreach ($dirtyExistingLatestByUser as $dirtyUserId => $dirtyState) {
+                    if ($dirtyState['operational_asset_id'] !== null) {
+                        continue;
+                    }
+
+                    $updateFields = $this->buildDirtyLatestUpdateFields(
+                        $dirtyState,
+                        $winningSampleIdByUser[$dirtyUserId] ?? null,
+                        $txNowFormatted,
+                    );
+
+                    LatestLocation::onWriteConnection()
+                        ->toBase()
+                        ->where('id', (int) $dirtyState['id'])
+                        ->update($updateFields);
+                }
+            }
+
             // Resolve location_sample_id on new LatestLocation rows before bulk-inserting them
             /** @var array<int, int> $newLatestIdByUser */
             $newLatestIdByUser = [];
@@ -559,46 +622,18 @@ final class TelemetryIngestService
                 }
             }
 
-            // Update modified existing LatestLocation rows (including asset ownership clears)
-            if ($nullUserIdsToClear !== []) {
-                LatestLocation::onWriteConnection()
-                    ->toBase()
-                    ->whereIn('id', $nullUserIdsToClear)
-                    ->update([
-                        'operational_asset_id' => null,
-                        'updated_at' => $txNowFormatted,
-                    ]);
-            }
-
+            // Second pass: update existing rows that retain or claim an operational_asset_id
             if ($dirtyExistingLatestByUser !== []) {
-                // Map user_id -> winning sample_id for dirty existing rows that had a newer sample in this batch
-                /** @var array<int, int> $winningSampleIdByUser */
-                $winningSampleIdByUser = [];
-                foreach ($samplePlan as $planItem) {
-                    if ($planItem['updates_latest']) {
-                        $winningSampleIdByUser[$planItem['user_id']] = $sampleIds[$planItem['sample_pos']];
-                    }
-                }
-
                 foreach ($dirtyExistingLatestByUser as $dirtyUserId => $dirtyState) {
-                    $updateFields = [
-                        'operational_asset_id' => $dirtyState['operational_asset_id'],
-                        'updated_at' => $txNowFormatted,
-                    ];
-                    if (isset($winningSampleIdByUser[$dirtyUserId])) {
-                        $updateFields['dispatch_job_id'] = $dirtyState['dispatch_job_id'];
-                        $updateFields['location_sample_id'] = $winningSampleIdByUser[$dirtyUserId];
-                        $updateFields['latitude'] = $dirtyState['latitude'];
-                        $updateFields['longitude'] = $dirtyState['longitude'];
-                        $updateFields['accuracy_metres'] = $dirtyState['accuracy_metres'];
-                        $updateFields['speed'] = $dirtyState['speed'];
-                        $updateFields['remarks'] = $dirtyState['remarks'];
-                        $updateFields['source'] = $dirtyState['source'];
-                        $updateFields['sharing_enabled'] = $dirtyState['sharing_enabled'];
-                        $updateFields['command_id'] = $dirtyState['command_id'];
-                        $updateFields['captured_at'] = $dirtyState['captured_at_formatted'];
-                        $updateFields['received_at'] = $dirtyState['received_at_formatted'];
+                    if ($dirtyState['operational_asset_id'] === null) {
+                        continue;
                     }
+
+                    $updateFields = $this->buildDirtyLatestUpdateFields(
+                        $dirtyState,
+                        $winningSampleIdByUser[$dirtyUserId] ?? null,
+                        $txNowFormatted,
+                    );
 
                     LatestLocation::onWriteConnection()
                         ->toBase()
@@ -664,11 +699,48 @@ final class TelemetryIngestService
             return array_values($resultsByIndex);
         };
 
-        try {
-            return DB::transaction($runTransaction, 2);
-        } catch (QueryException) {
-            return DB::transaction($runTransaction, 2);
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            try {
+                return DB::transaction($runTransaction, 2);
+            } catch (QueryException $e) {
+                if ($attempt === 2) {
+                    throw $e;
+                }
+            }
         }
+
+        return DB::transaction($runTransaction, 2);
+    }
+
+    /**
+     * Build the column update map for an existing LatestLocation row.
+     *
+     * @param  array<string, mixed>  $dirtyState
+     * @return array<string, mixed>
+     */
+    private function buildDirtyLatestUpdateFields(array $dirtyState, ?int $winningSampleId, string $txNowFormatted): array
+    {
+        $updateFields = [
+            'operational_asset_id' => $dirtyState['operational_asset_id'],
+            'updated_at' => $txNowFormatted,
+        ];
+
+        if ($winningSampleId !== null) {
+            $updateFields['dispatch_job_id'] = $dirtyState['dispatch_job_id'];
+            $updateFields['location_sample_id'] = $winningSampleId;
+            $updateFields['latitude'] = $dirtyState['latitude'];
+            $updateFields['longitude'] = $dirtyState['longitude'];
+            $updateFields['accuracy_metres'] = $dirtyState['accuracy_metres'];
+            $updateFields['speed'] = $dirtyState['speed'];
+            $updateFields['remarks'] = $dirtyState['remarks'];
+            $updateFields['source'] = $dirtyState['source'];
+            $updateFields['sharing_enabled'] = $dirtyState['sharing_enabled'];
+            $updateFields['command_id'] = $dirtyState['command_id'];
+            $updateFields['captured_at'] = $dirtyState['captured_at_formatted'];
+            $updateFields['received_at'] = $dirtyState['received_at_formatted'];
+        }
+
+        return $updateFields;
     }
 
     /**
@@ -771,22 +843,14 @@ final class TelemetryIngestService
         /** @var ?CarbonImmutable $receivedAt */
         $receivedAt = $state['received_at'];
         $sharingEnabled = (bool) $state['sharing_enabled'];
-        $freshnessRef = $receivedAt ?? $capturedAt;
-
-        if (! $sharingEnabled || $freshnessRef === null) {
-            $freshnessStatus = 'offline';
-        } else {
-            $secondsAgo = abs($nowUnix - $freshnessRef->getTimestamp());
-            if ($secondsAgo <= 180) {
-                $freshnessStatus = 'fresh';
-            } elseif ($secondsAgo < 900) {
-                $freshnessStatus = 'delayed';
-            } elseif ($secondsAgo <= 1800) {
-                $freshnessStatus = 'stale';
-            } else {
-                $freshnessStatus = 'offline';
-            }
-        }
+        $freshnessRef = $capturedAt ?? $receivedAt;
+        $hasCoordinates = $state['latitude'] !== null && $state['longitude'] !== null;
+        $freshnessStatus = LatestLocation::computeFreshness(
+            $freshnessRef,
+            $sharingEnabled,
+            $nowUnix,
+            $hasCoordinates,
+        );
 
         return [
             'id' => (int) $state['id'],
