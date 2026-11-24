@@ -287,9 +287,10 @@ describe('WorkspaceSidebar v3 specification', () => {
             'bg-surface',
             'border-border-raised',
             'text-ink',
+            'ui-sidebar-active-pill',
         );
         expect(activeBtn).not.toHaveClass('bg-brand-soft');
-        expect(activeBtn.querySelector('.bg-ink')).toBeInTheDocument();
+        expect(activeBtn.querySelector('.bg-brand')).toBeInTheDocument();
 
         const inactiveBtn = screen.getByRole('button', { name: 'Today' });
         expect(inactiveBtn).not.toHaveAttribute('aria-current');
@@ -381,8 +382,9 @@ describe('WorkspaceSidebar v3 specification', () => {
         expect(accountTrigger).toHaveClass(
             'bg-surface',
             'border-border-raised',
+            'ui-sidebar-active-pill',
         );
-        expect(accountTrigger.querySelector('.bg-ink')).toBeInTheDocument();
+        expect(accountTrigger.querySelector('.bg-brand')).toBeInTheDocument();
 
         expect(
             screen.getByRole('button', { name: 'Dispatch' }),

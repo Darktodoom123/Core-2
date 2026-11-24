@@ -22,6 +22,7 @@ import { PauseAiDialog } from '@/components/dashboards/admin/pause-ai-dialog';
 import {
     Button,
     DestructiveDialog,
+    Drawer,
     Modal,
     Table,
     TableBody,
@@ -1139,97 +1140,88 @@ export function GptRecommendationsSurface({
             </div>
 
             {recommendationDetails && (
-                <>
-                    <div
-                        aria-hidden="true"
-                        onClick={closeDetailsDrawer}
-                        className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-30 bg-ink/15"
-                    />
-                    <aside
-                        role="dialog"
-                        aria-labelledby="gpt-recommendation-drawer-title"
-                        className="elevation-3 fixed top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] right-0 bottom-0 z-40 flex w-[min(32rem,100%)] flex-col border-l border-border-raised bg-surface text-ink"
-                    >
-                        <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
-                            <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-medium text-ink">
-                                        {recommendationDetails.is_expired
-                                            ? 'Expired'
-                                            : humanize(
-                                                  recommendationDetails.status,
-                                              )}
-                                    </span>
-                                    <span className="text-xs text-ink-soft">
-                                        Suggested · advisory only
-                                    </span>
-                                </div>
-                                <h2
-                                    id="gpt-recommendation-drawer-title"
-                                    className="mt-1.5 text-base font-semibold text-ink"
-                                >
-                                    Recommendation #{recommendationDetails.id}
-                                </h2>
-                                <p className="mt-0.5 text-xs text-ink-soft">
-                                    Dispatch #{recommendationDetails.subject_id}{' '}
-                                    ·{' '}
-                                    {recommendationDetails.purpose.replace(
-                                        '_',
-                                        ' ',
-                                    )}
-                                </p>
+                <Drawer
+                    open
+                    onClose={closeDetailsDrawer}
+                    width="wide"
+                    aria-labelledby="gpt-recommendation-drawer-title"
+                >
+                    <header className="flex items-start justify-between gap-3 border-b border-line bg-surface-subtle/50 px-5 py-4">
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-medium text-ink">
+                                    {recommendationDetails.is_expired
+                                        ? 'Expired'
+                                        : humanize(
+                                              recommendationDetails.status,
+                                          )}
+                                </span>
+                                <span className="text-xs text-ink-soft">
+                                    Suggested · advisory only
+                                </span>
                             </div>
-                            <Button
-                                type="button"
-                                size="icon"
-                                variant="quiet"
-                                aria-label="Close details"
-                                onClick={closeDetailsDrawer}
+                            <h2
+                                id="gpt-recommendation-drawer-title"
+                                className="mt-1.5 text-base font-semibold text-ink"
                             >
-                                <X className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                        </header>
-                        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
-                            <div className="space-y-1 text-xs text-ink-soft">
-                                <p>
-                                    Requested by{' '}
-                                    {recommendationDetails.requested_by.name}
-                                    {(recommendationDetails.decided_by?.name ||
-                                        recommendationDetails.decided_by_name) &&
-                                        ` · decided by ${recommendationDetails.decided_by?.name ?? recommendationDetails.decided_by_name}`}
-                                </p>
-                                <p>
-                                    Generated{' '}
-                                    {recommendationDetails.generated_at
-                                        ? formatDateTime(
-                                              recommendationDetails.generated_at,
-                                          )
-                                        : 'time unavailable'}
-                                    {recommendationDetails.expires_at &&
-                                        ` · valid until ${formatDateTime(recommendationDetails.expires_at)}`}
-                                </p>
-                            </div>
-                            {recommendationDetails.response_summary && (
-                                <p className="text-sm leading-relaxed text-ink">
-                                    {recommendationDetails.response_summary}
-                                </p>
-                            )}
-                            <RecommendationDetails
-                                rec={recommendationDetails}
-                            />
+                                Recommendation #{recommendationDetails.id}
+                            </h2>
+                            <p className="mt-0.5 text-xs text-ink-soft">
+                                Dispatch #{recommendationDetails.subject_id} ·{' '}
+                                {recommendationDetails.purpose.replace(
+                                    '_',
+                                    ' ',
+                                )}
+                            </p>
                         </div>
-                        <footer className="flex justify-end border-t border-line px-5 py-3">
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                onClick={closeDetailsDrawer}
-                            >
-                                Close
-                            </Button>
-                        </footer>
-                    </aside>
-                </>
+                        <Button
+                            type="button"
+                            size="icon"
+                            variant="quiet"
+                            aria-label="Close details"
+                            onClick={closeDetailsDrawer}
+                        >
+                            <X className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </header>
+                    <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
+                        <div className="space-y-1 text-xs text-ink-soft">
+                            <p>
+                                Requested by{' '}
+                                {recommendationDetails.requested_by.name}
+                                {(recommendationDetails.decided_by?.name ||
+                                    recommendationDetails.decided_by_name) &&
+                                    ` · decided by ${recommendationDetails.decided_by?.name ?? recommendationDetails.decided_by_name}`}
+                            </p>
+                            <p>
+                                Generated{' '}
+                                {recommendationDetails.generated_at
+                                    ? formatDateTime(
+                                          recommendationDetails.generated_at,
+                                      )
+                                    : 'time unavailable'}
+                                {recommendationDetails.expires_at &&
+                                    ` · valid until ${formatDateTime(recommendationDetails.expires_at)}`}
+                            </p>
+                        </div>
+                        {recommendationDetails.response_summary && (
+                            <p className="text-sm leading-relaxed text-ink">
+                                {recommendationDetails.response_summary}
+                            </p>
+                        )}
+                        <RecommendationDetails rec={recommendationDetails} />
+                    </div>
+                    <footer className="flex justify-end border-t border-line bg-surface px-5 py-3 shadow-(--shadow-up-2)">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={closeDetailsDrawer}
+                        >
+                            Close
+                        </Button>
+                    </footer>
+                </Drawer>
             )}
 
             {/* Accept Modal */}

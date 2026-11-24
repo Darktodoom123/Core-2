@@ -287,11 +287,11 @@ export function FuelSurface({
     const showMobileDetail = selected !== null && mobileDetail;
 
     return (
-        <div>
+        <div className="space-y-3 p-4 md:px-6 md:pt-2 md:pb-6">
             <div
                 role="tablist"
                 aria-label="Fuel views"
-                className="flex overflow-x-auto border-b border-line bg-surface px-4 sm:px-5 lg:px-7"
+                className="flex overflow-x-auto border-b border-line/80"
             >
                 {TABS.map((item, index) => {
                     const isSelected = state.tab === item.value;
@@ -317,7 +317,7 @@ export function FuelSurface({
                                 });
                                 query.setTab(item.value);
                             }}
-                            className="relative min-h-11 flex-none px-3 text-sm font-medium whitespace-nowrap text-ink-soft transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-transparent hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden focus-visible:ring-inset aria-selected:font-semibold aria-selected:text-ink aria-selected:after:border-ink"
+                            className="relative min-h-10 flex-none px-3 text-sm font-medium whitespace-nowrap text-ink-soft transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-transparent hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden focus-visible:ring-inset aria-selected:font-semibold aria-selected:text-ink aria-selected:after:border-ink"
                         >
                             {item.label}
                         </button>
@@ -325,9 +325,21 @@ export function FuelSurface({
                 })}
             </div>
 
-            {/* Filters and table share one raised card on the canvas. */}
-            <div className="p-4 md:p-6">
-                <div className="elevation-1 overflow-clip rounded-xl border border-border-raised bg-surface">
+            {/* Left filter+table sheet and right 400px DetailPanel sheet separated by 16px canvas gap (Penpot v3 M07). */}
+            <div
+                className={cn(
+                    'grid min-w-0 items-start gap-4',
+                    selected && 'lg:grid-cols-[minmax(0,1fr)_25rem]',
+                )}
+            >
+                <div
+                    data-surface-card=""
+                    data-elevation="1"
+                    className={cn(
+                        'elevation-1 min-w-0 overflow-clip rounded-xl border border-border-raised bg-surface',
+                        showMobileDetail && 'hidden lg:block',
+                    )}
+                >
                     <FilterBar label="Fuel filters" className="px-4 sm:px-5">
                         <label className="relative w-full sm:w-64">
                             <span className="sr-only">
@@ -404,93 +416,83 @@ export function FuelSurface({
                         </p>
                     )}
 
+                    <section
+                        aria-label={tab.region}
+                        aria-busy={query.pending || undefined}
+                        className="min-w-0 bg-surface"
+                    >
+                        {list}
+                        {rows > 0 && (
+                            <ListPager
+                                noun={['request', 'requests']}
+                                label="Fuel request pages"
+                                page={pagination}
+                                shown={requests.length}
+                                pending={query.pending}
+                                onPage={(page) => {
+                                    setMobileDetail(false);
+                                    query.setPage(page);
+                                }}
+                            />
+                        )}
+                    </section>
+                </div>
+
+                {selected && (
                     <div
+                        ref={detailRef}
+                        tabIndex={-1}
                         className={cn(
-                            'grid min-w-0 items-start',
-                            selected && 'lg:grid-cols-[minmax(0,1fr)_25rem]',
+                            'min-w-0 outline-none lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto',
+                            !showMobileDetail && 'hidden lg:block',
                         )}
                     >
-                        <section
-                            aria-label={tab.region}
-                            aria-busy={query.pending || undefined}
-                            className={cn(
-                                'min-w-0 bg-surface',
-                                showMobileDetail && 'hidden lg:block',
-                            )}
+                        <Button
+                            variant="secondary"
+                            className="mb-3 lg:hidden"
+                            onClick={backToResults}
                         >
-                            {list}
-                            {rows > 0 && (
-                                <ListPager
-                                    noun={['request', 'requests']}
-                                    label="Fuel request pages"
-                                    page={pagination}
-                                    shown={requests.length}
-                                    pending={query.pending}
-                                    onPage={(page) => {
-                                        setMobileDetail(false);
-                                        query.setPage(page);
-                                    }}
-                                />
-                            )}
-                        </section>
-
-                        {selected && (
-                            <div
-                                ref={detailRef}
-                                tabIndex={-1}
-                                className={cn(
-                                    'min-w-0 border-line outline-none lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:border-l',
-                                    !showMobileDetail && 'hidden lg:block',
-                                )}
-                            >
-                                <Button
-                                    variant="secondary"
-                                    className="m-4 mb-0 lg:hidden"
-                                    onClick={backToResults}
-                                >
-                                    <ChevronLeft
-                                        className="h-4 w-4"
-                                        aria-hidden="true"
-                                    />
-                                    Back to results
-                                </Button>
-                                <FuelRequestDetail
-                                    key={selected.id}
-                                    request={selected}
-                                    capabilities={capabilities}
-                                    currentUserId={currentUserId}
-                                    pendingActionId={pendingActionId}
-                                    onClose={closeDetail}
-                                    onTransition={(id, status, reason) =>
-                                        post(
-                                            `/operations/fuel-requests/${id}/status`,
-                                            { status, reason },
-                                            `${id}:${status}`,
-                                        )
-                                    }
-                                    onReview={(
-                                        id: number,
-                                        decision: FuelReviewDecision,
-                                        reason?: string,
-                                    ) =>
-                                        post(
-                                            `/operations/fuel-requests/${id}/review`,
-                                            { decision, reason },
-                                            `${id}:${decision}`,
-                                        )
-                                    }
-                                    onReviewReceipt={(logId) =>
-                                        post(
-                                            `/operations/fuel-logs/${logId}/receipt-review`,
-                                            { note: undefined },
-                                            `log:${logId}:receipt-review`,
-                                        )
-                                    }
-                                />
-                            </div>
-                        )}
+                            <ChevronLeft
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                            />
+                            Back to results
+                        </Button>
+                        <FuelRequestDetail
+                            key={selected.id}
+                            request={selected}
+                            capabilities={capabilities}
+                            currentUserId={currentUserId}
+                            pendingActionId={pendingActionId}
+                            onClose={closeDetail}
+                            onTransition={(id, status, reason) =>
+                                post(
+                                    `/operations/fuel-requests/${id}/status`,
+                                    { status, reason },
+                                    `${id}:${status}`,
+                                )
+                            }
+                            onReview={(
+                                id: number,
+                                decision: FuelReviewDecision,
+                                reason?: string,
+                            ) =>
+                                post(
+                                    `/operations/fuel-requests/${id}/review`,
+                                    { decision, reason },
+                                    `${id}:${decision}`,
+                                )
+                            }
+                            onReviewReceipt={(logId) =>
+                                post(
+                                    `/operations/fuel-logs/${logId}/receipt-review`,
+                                    { note: undefined },
+                                    `log:${logId}:receipt-review`,
+                                )
+                            }
+                        />
                     </div>
-                </div>
+                )}
             </div>
 
             {capabilities.export_reports && (

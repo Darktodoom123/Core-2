@@ -84,9 +84,15 @@ export function SystemHealthPanel({
     return (
         <section
             aria-labelledby="admin-health-heading"
-            className="elevation-1 overflow-hidden rounded-xl border border-border-raised bg-surface"
+            data-surface-card=""
+            data-elevation={failingRows.length > 0 ? '2' : '1'}
+            data-tone={failingRows.length > 0 ? 'alert' : 'default'}
+            className={cn(
+                'overflow-clip rounded-xl border border-border-raised bg-surface',
+                failingRows.length > 0 ? 'elevation-2' : 'elevation-1',
+            )}
         >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-raised bg-surface-subtle px-4 py-2.5 sm:px-5">
                 <div className="flex flex-wrap items-center gap-2.5">
                     <h2
                         id="admin-health-heading"

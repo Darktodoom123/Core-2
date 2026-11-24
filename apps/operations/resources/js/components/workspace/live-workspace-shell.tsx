@@ -81,6 +81,7 @@ export function LiveWorkspaceShell({
     primaryAction = null,
     detailOpen = false,
     title: titleOverride,
+    subtitle,
     showNotifications = true,
     allowTracking = false,
     onNavigate,
@@ -93,7 +94,7 @@ export function LiveWorkspaceShell({
     section: WorkspaceSection | null;
     stale: boolean;
     refreshing: boolean;
-    /** When the workspace data was last refreshed; shown as "Updated 13:50". */
+    /** When the workspace data was last refreshed; shown in the header when stale or refreshing. */
     updatedAt?: string | null;
     pendingApprovalCount?: number;
     pendingFuelCount?: number;
@@ -110,6 +111,8 @@ export function LiveWorkspaceShell({
     detailOpen?: boolean;
     /** For pages outside the workspace sections, such as Account. */
     title?: string;
+    /** Concise inline subtitle shown beside/under the open-canvas title. */
+    subtitle?: string;
     /** Pages that do not load notifications leave the bell out rather than show it empty. */
     showNotifications?: boolean;
     /** Exposes Live tracking inside Command Palette when tracking is permitted. */
@@ -310,7 +313,7 @@ export function LiveWorkspaceShell({
                             exit={{ opacity: 0 }}
                             transition={{ duration: 0.15, ease: 'easeOut' }}
                             type="button"
-                            className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-40 bg-black/40 backdrop-blur-xs min-[840px]:hidden"
+                            className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-[35] bg-(--scrim) min-[840px]:hidden"
                             onClick={closeMobileNavigation}
                             aria-label="Close navigation"
                             tabIndex={-1}
@@ -336,12 +339,15 @@ export function LiveWorkspaceShell({
                     inert={mobileOpen || undefined}
                     aria-hidden={mobileOpen ? true : undefined}
                 >
-                    <header className="sticky top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] z-30 flex min-h-16 items-center gap-2 border-b border-line bg-surface px-3 min-[840px]:px-6 sm:gap-3 sm:px-4">
+                    <header
+                        data-open-canvas-header="true"
+                        className="sticky top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] z-(--z-header) flex min-h-16 items-center gap-2 border-b border-line/80 bg-canvas/95 px-3 min-[840px]:static min-[840px]:min-h-0 min-[840px]:border-b-0 min-[840px]:bg-transparent min-[840px]:px-6 min-[840px]:pt-5 min-[840px]:pb-1 sm:gap-3 sm:px-4"
+                    >
                         <button
                             type="button"
                             ref={mobileMenuButtonRef}
                             onClick={openMobileNavigation}
-                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface-subtle min-[840px]:hidden"
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface/70 min-[840px]:hidden"
                             aria-label="Open navigation"
                             aria-expanded={mobileOpen}
                             aria-controls="workspace-navigation"
@@ -349,11 +355,18 @@ export function LiveWorkspaceShell({
                             <Menu className="h-5 w-5" aria-hidden="true" />
                         </button>
 
-                        <div className="min-w-0 flex-1 py-2">
-                            <h1 className="text-xl leading-tight font-semibold tracking-[-0.02em] text-ink sm:text-[1.75rem]">
-                                {title}
-                            </h1>
-                            {updated !== null && (
+                        <div className="min-w-0 flex-1 py-1.5 min-[840px]:py-0">
+                            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                                <h1 className="text-xl leading-tight font-semibold tracking-[-0.02em] text-ink sm:text-[1.75rem]">
+                                    {title}
+                                </h1>
+                                {subtitle && (
+                                    <p className="truncate text-sm text-ink-soft">
+                                        {subtitle}
+                                    </p>
+                                )}
+                            </div>
+                            {(stale || refreshing) && updated !== null && (
                                 <p
                                     className={cn(
                                         'mt-0.5 flex items-center gap-1 truncate text-xs',

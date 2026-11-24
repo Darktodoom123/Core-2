@@ -1,6 +1,6 @@
 import { ChevronDown, ListFilter, Search, SearchX } from 'lucide-react';
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Button, EmptyState, Panel } from '@/components/ui';
+import { Button, EmptyState, SectionCard } from '@/components/ui';
 import { FleetAssetCard } from '@/components/workspace/fleet/fleet-asset-card';
 import type { FleetAssetCategory } from '@/components/workspace/fleet/fleet-asset-classification';
 import { FleetTriageBar } from '@/components/workspace/fleet/fleet-triage-bar';
@@ -310,7 +310,10 @@ export function FleetQueue({
             : `${assets.length} of ${counts.total} assets`;
 
     return (
-        <Panel className="flex max-h-[calc(100dvh-7rem)] min-h-0 flex-col overflow-hidden lg:h-full lg:max-h-none">
+        <SectionCard
+            elevation={1}
+            className="flex max-h-[calc(100dvh-7rem)] min-h-0 flex-col overflow-hidden p-0 lg:h-full lg:max-h-none"
+        >
             <div className="shrink-0 space-y-2.5 border-b border-line p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold text-ink">{title}</h2>
@@ -390,6 +393,6 @@ export function FleetQueue({
                     })}
                 </ul>
             )}
-        </Panel>
+        </SectionCard>
     );
 }

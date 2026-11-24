@@ -1,7 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import { CalendarClock, List, Map as MapIcon, Truck } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
-import { Button, EmptyState, InlineNotice, Panel } from '@/components/ui';
+import { Button, EmptyState, InlineNotice, SectionCard } from '@/components/ui';
 import { FilterBar } from '@/components/ui/surface';
 import {
     classifyFleetAsset,
@@ -841,13 +841,13 @@ export function FleetSurface({
                     )}
 
                 {viewMode === 'map' ? null : assets.length === 0 ? (
-                    <Panel>
+                    <SectionCard>
                         <EmptyState
                             icon={Truck}
                             title="No assets available"
                             message="Assets from the Core 3 register, or assets assigned to your role, will appear here."
                         />
-                    </Panel>
+                    </SectionCard>
                 ) : (
                     <div className="grid scroll-mt-24 gap-4 lg:h-[calc(100dvh-12rem)] lg:min-h-96 lg:grid-cols-12">
                         {/* Queue Column */}
@@ -918,21 +918,21 @@ export function FleetSurface({
                                     />
                                 </div>
                             ) : selectedAssetUnavailable ? (
-                                <Panel>
+                                <SectionCard>
                                     <EmptyState
                                         icon={Truck}
                                         title="Selected asset is no longer available"
                                         message="It may have been removed or your access may have changed. Select another asset from the fleet list."
                                     />
-                                </Panel>
+                                </SectionCard>
                             ) : (
-                                <Panel>
+                                <SectionCard>
                                     <EmptyState
                                         icon={Truck}
                                         title="Select an asset"
                                         message="Choose an asset to review its type, specifications, dispatch readiness, and maintenance records."
                                     />
-                                </Panel>
+                                </SectionCard>
                             )}
                         </div>
                     </div>

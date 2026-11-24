@@ -1,4 +1,11 @@
-import { createContext, forwardRef, useContext } from 'react';
+import {
+    createContext,
+    forwardRef,
+    useContext,
+    useEffect,
+    useRef,
+    useState,
+} from 'react';
 import type {
     HTMLAttributes,
     TdHTMLAttributes,
@@ -12,12 +19,14 @@ interface TableLayout {
     density: TableDensity;
     stack: boolean;
     stickyHeader: boolean;
+    headerStuck: boolean;
 }
 
 const TableLayoutContext = createContext<TableLayout>({
     density: 'comfortable',
     stack: false,
     stickyHeader: false,
+    headerStuck: false,
 });
 
 /** Explicit table roles, kept on stacked tables whose CSS changes `display`. */
@@ -27,6 +36,8 @@ function stackRole(stack: boolean, role: string): string | undefined {
 
 export interface TableProps extends HTMLAttributes<HTMLTableElement> {
     containerClassName?: string;
+    /** Accessible name for the scrollable wrapper when keyboard users scroll horizontally. */
+    scrollLabel?: string;
     /** `compact` uses 40px rows (`h-row`) and sentence-case headers. */
     density?: TableDensity;
     /**
@@ -43,35 +54,83 @@ export const Table = forwardRef<HTMLTableElement, TableProps>(
         {
             className,
             containerClassName,
+            scrollLabel,
             density = 'comfortable',
             stack = false,
             stickyHeader = false,
             ...props
         },
         ref,
-    ) => (
-        <TableLayoutContext.Provider value={{ density, stack, stickyHeader }}>
-            <div
-                className={cn(
-                    'relative w-full overflow-x-auto rounded-lg border border-line',
-                    (stack || stickyHeader) && 'ui-table-container',
-                    containerClassName,
-                )}
+    ) => {
+        const scrollRef = useRef<HTMLDivElement>(null);
+        const sentinelRef = useRef<HTMLDivElement>(null);
+        const [headerStuck, setHeaderStuck] = useState(false);
+
+        // Fallback stuck-state detector for browsers without CSS scroll-state queries.
+        useEffect(() => {
+            if (
+                !stickyHeader ||
+                typeof IntersectionObserver === 'undefined' ||
+                !sentinelRef.current
+            ) {
+                return;
+            }
+
+            const observer = new IntersectionObserver(
+                (entries) => {
+                    const entry = entries[0];
+                    if (entry) {
+                        setHeaderStuck(!entry.isIntersecting);
+                    }
+                },
+                {
+                    root: scrollRef.current,
+                    threshold: 0,
+                },
+            );
+
+            observer.observe(sentinelRef.current);
+
+            return () => observer.disconnect();
+        }, [stickyHeader]);
+
+        return (
+            <TableLayoutContext.Provider
+                value={{ density, stack, stickyHeader, headerStuck }}
             >
-                <table
-                    ref={ref}
-                    role={stackRole(stack, 'table')}
+                <div
+                    ref={scrollRef}
+                    role={scrollLabel ? 'region' : undefined}
+                    aria-label={scrollLabel}
+                    tabIndex={scrollLabel ? 0 : undefined}
                     className={cn(
-                        'w-full caption-bottom text-sm text-ink',
-                        stickyHeader && 'border-separate border-spacing-0',
-                        stack && 'ui-table-stack',
-                        className,
+                        'ui-table-scroll relative w-full overflow-x-auto rounded-lg border border-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                        (stack || stickyHeader) && 'ui-table-container',
+                        containerClassName,
                     )}
-                    {...props}
-                />
-            </div>
-        </TableLayoutContext.Provider>
-    ),
+                >
+                    {stickyHeader && (
+                        <div
+                            ref={sentinelRef}
+                            aria-hidden="true"
+                            className="pointer-events-none h-px w-full"
+                        />
+                    )}
+                    <table
+                        ref={ref}
+                        role={stackRole(stack, 'table')}
+                        className={cn(
+                            'w-full caption-bottom text-sm text-ink',
+                            stickyHeader && 'border-separate border-spacing-0',
+                            stack && 'ui-table-stack',
+                            className,
+                        )}
+                        {...props}
+                    />
+                </div>
+            </TableLayoutContext.Provider>
+        );
+    },
 );
 Table.displayName = 'Table';
 
@@ -79,14 +138,15 @@ export const TableHeader = forwardRef<
     HTMLTableSectionElement,
     HTMLAttributes<HTMLTableSectionElement>
 >(({ className, ...props }, ref) => {
-    const { stack, stickyHeader } = useContext(TableLayoutContext);
+    const { stack, stickyHeader, headerStuck } = useContext(TableLayoutContext);
 
     return (
         <thead
             ref={ref}
             role={stackRole(stack, 'rowgroup')}
+            data-stuck={stickyHeader && headerStuck ? 'true' : undefined}
             className={cn(
-                'border-b border-line bg-surface-subtle font-medium text-ink-soft',
+                'border-b border-border-raised bg-surface-subtle font-semibold text-ink-soft',
                 stickyHeader && 'ui-table-sticky-head',
                 className,
             )}
@@ -135,7 +195,7 @@ export interface TableRowProps extends HTMLAttributes<HTMLTableRowElement> {
 
 export const TableRow = forwardRef<HTMLTableRowElement, TableRowProps>(
     ({ className, hoverable = true, selected = false, ...props }, ref) => {
-        const { stack } = useContext(TableLayoutContext);
+        const { density, stack } = useContext(TableLayoutContext);
 
         return (
             <tr
@@ -146,9 +206,11 @@ export const TableRow = forwardRef<HTMLTableRowElement, TableRowProps>(
                 aria-selected={selected ? true : undefined}
                 className={cn(
                     'border-b border-line transition-colors',
+                    density === 'compact' &&
+                        'h-row [@media(pointer:coarse)]:h-row-touch',
                     hoverable && 'hover:bg-surface-subtle',
                     selected &&
-                        'relative z-[1] bg-surface elevation-2 [&_td:first-child]:shadow-[inset_4px_0_0_0_var(--color-ink)] dark:[&_td:first-child]:shadow-[inset_4px_0_0_0_var(--color-focus-ring)]',
+                        'ui-table-row-selected relative z-[1] bg-surface elevation-1 [&_td:first-child]:shadow-[inset_3px_0_0_0_var(--color-brand)]',
                     className,
                 )}
                 {...props}

@@ -4,17 +4,17 @@ import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 export const buttonVariants = cva(
-    'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:active:scale-100 select-none',
+    'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 select-none',
     {
         variants: {
             variant: {
                 primary:
-                    'border border-brand-edge bg-brand text-brand-contrast font-semibold hover:bg-brand-hover active:bg-brand-active shadow-xs',
+                    'ui-btn-primary border border-brand-edge bg-brand text-brand-contrast font-semibold hover:bg-brand-hover active:bg-brand-active',
                 secondary:
-                    'border border-line-strong bg-surface text-ink hover:bg-surface-subtle active:bg-surface-subtle shadow-2xs',
-                quiet: 'text-ink-soft hover:bg-surface-subtle hover:text-ink active:bg-surface-subtle',
-                danger: 'bg-danger text-danger-contrast hover:bg-danger-strong active:bg-danger-strong shadow-xs',
-                accent: 'bg-accent text-white hover:bg-accent-strong active:bg-accent-strong shadow-xs',
+                    'ui-btn-secondary border border-line-strong bg-surface text-ink hover:bg-surface-subtle active:bg-surface-subtle',
+                quiet: 'text-ink-soft hover:bg-surface-inset/70 hover:text-ink active:bg-surface-inset',
+                danger: 'elevation-1 bg-danger text-danger-contrast hover:bg-danger-strong active:bg-danger-strong',
+                accent: 'elevation-1 bg-accent text-white hover:bg-accent-strong active:bg-accent-strong',
                 outline:
                     'border border-line bg-transparent text-ink hover:bg-surface-subtle active:bg-surface-subtle',
             },

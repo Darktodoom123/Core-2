@@ -232,6 +232,7 @@ export default function DispatchDetail({
                 stale={false}
                 refreshing={false}
                 title="Dispatch"
+                subtitle={`${job.reference} · ${job.status.label}`}
                 showNotifications={false}
                 onNavigate={(item) =>
                     router.visit(
@@ -450,7 +451,8 @@ export default function DispatchDetail({
 
                                     <details
                                         id="dispatch-details"
-                                        className="group rounded-xl border border-line bg-surface"
+                                        data-surface-card="true"
+                                        className="elevation-1 group rounded-xl border border-border-raised bg-surface"
                                     >
                                         <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden">
                                             Schedule and requirements

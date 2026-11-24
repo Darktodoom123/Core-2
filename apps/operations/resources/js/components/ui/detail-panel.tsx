@@ -57,6 +57,7 @@ export interface DetailPanelProps {
     open?: boolean;
     mode?: DetailPanelMode;
     state?: DetailPanelState;
+    'aria-label'?: string;
     referenceId?: string;
     status?: ReactNode;
     flags?: ReactNode;
@@ -71,6 +72,12 @@ export interface DetailPanelProps {
     secondaryActions?: DetailPanelSecondaryAction[];
     moreActions?: DetailPanelMoreAction[];
     moreButtonLabel?: string;
+    /** Custom action bar node rendered directly under the header title when specialized links/controls are needed. */
+    customActions?: ReactNode;
+    /** Optional helper note rendered under the action bar inside the header. */
+    actionNote?: ReactNode;
+    /** Optional banner shown at the top of the panel when unsaved edits exist. */
+    dirtyBanner?: ReactNode;
     readiness?: ReactNode;
     tabs?: DetailPanelTab[];
     activeTabId?: string;
@@ -148,6 +155,7 @@ export function DetailPanel({
     open = true,
     mode = 'auto',
     state = 'ready',
+    'aria-label': ariaLabel,
     referenceId,
     status,
     flags,
@@ -162,6 +170,9 @@ export function DetailPanel({
     secondaryActions = [],
     moreActions = [],
     moreButtonLabel = 'More actions',
+    customActions,
+    actionNote,
+    dirtyBanner,
     readiness,
     tabs,
     activeTabId,
@@ -367,68 +378,84 @@ export function DetailPanel({
         state !== 'empty' &&
         (Boolean(primaryAction) ||
             secondaryActions.length > 0 ||
-            moreActions.length > 0);
+            moreActions.length > 0 ||
+            Boolean(customActions));
 
     // Docked: a non-modal region beside the list. Overlay and sheet: a modal
     // drawer (the Drawer supplies role="dialog" and the accessible name).
     const panel = (
         <section
             role={isDocked ? 'region' : undefined}
-            aria-labelledby={isDocked ? titleId : undefined}
+            aria-label={isDocked ? ariaLabel : undefined}
+            aria-labelledby={
+                isDocked && !ariaLabel && state !== 'empty'
+                    ? titleId
+                    : undefined
+            }
             data-detail-mode={resolvedMode}
             data-detail-state={state}
             className={cn(
                 'flex flex-col overflow-hidden',
                 isDocked
-                    ? 'w-full shrink-0 rounded-xl border border-border-raised bg-surface text-ink elevation-2 lg:w-[25rem]'
+                    ? 'detail-panel-docked elevation-2 w-full shrink-0 rounded-xl border border-border-raised bg-surface text-ink lg:w-[25rem]'
                     : 'h-full min-h-0',
                 isDocked && className,
             )}
         >
+            {dirtyBanner && (
+                <div className="border-b border-warning/30 bg-warning-soft px-4 py-2 text-xs font-medium text-warning-strong">
+                    {dirtyBanner}
+                </div>
+            )}
+
             {/* Header */}
-            <header className="border-b border-line px-4 py-3.5">
+            <header className="border-b border-border-raised bg-surface-subtle px-4 py-3.5">
                 <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                        {(referenceId ||
-                            status ||
-                            flags ||
-                            state === 'dirty') && (
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                {referenceId && (
-                                    <span className="font-mono text-xs font-medium text-ink-soft">
-                                        {referenceId}
-                                    </span>
-                                )}
-                                {status}
-                                {flags}
-                                {state === 'dirty' && (
-                                    <span className="inline-flex min-h-5 items-center rounded-full bg-pill-neutral px-2 py-0.5 text-xs font-medium text-ink-soft">
-                                        Unsaved changes
-                                    </span>
-                                )}
-                            </div>
-                        )}
+                    {state !== 'empty' ? (
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                            {(referenceId ||
+                                status ||
+                                flags ||
+                                state === 'dirty') && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {referenceId && (
+                                        <span className="font-mono text-xs font-medium text-ink-soft">
+                                            {referenceId}
+                                        </span>
+                                    )}
+                                    {status}
+                                    {flags}
+                                    {state === 'dirty' && (
+                                        <span className="inline-flex min-h-5 items-center rounded-full bg-pill-neutral px-2 py-0.5 text-xs font-medium text-ink-soft">
+                                            Unsaved changes
+                                        </span>
+                                    )}
+                                </div>
+                            )}
 
-                        <h2
-                            id={titleId}
-                            ref={(node) => {
-                                internalHeadingRef.current = node;
-                                if (headingRef) {
-                                    headingRef.current = node;
-                                }
-                            }}
-                            tabIndex={-1}
-                            className="text-base font-semibold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                        >
-                            {title}
-                        </h2>
+                            <h2
+                                id={titleId}
+                                ref={(node) => {
+                                    internalHeadingRef.current = node;
+                                    if (headingRef) {
+                                        headingRef.current = node;
+                                    }
+                                }}
+                                tabIndex={-1}
+                                className="text-base font-semibold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            >
+                                {title}
+                            </h2>
 
-                        {subtitle && (
-                            <p className="text-xs leading-5 text-ink-soft">
-                                {subtitle}
-                            </p>
-                        )}
-                    </div>
+                            {subtitle && (
+                                <div className="text-xs leading-5 text-ink-soft">
+                                    {subtitle}
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="flex-1" />
+                    )}
 
                     {onClose && (
                         <Button
@@ -445,161 +472,199 @@ export function DetailPanel({
 
                 {/* Action bar directly under title (DS4 / X2) */}
                 {showActionBar && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line/70 pt-3">
-                        {primaryAction && (
+                    <div className="mt-3 space-y-2 border-t border-line/70 pt-3">
+                        {customActions}
+                        {(primaryAction ||
+                            secondaryActions.length > 0 ||
+                            moreActions.length > 0) && (
                             <div className="flex flex-wrap items-center gap-2">
-                                <Button
-                                    size="sm"
-                                    variant={primaryAction.variant ?? 'primary'}
-                                    locked={primaryAction.locked}
-                                    disabled={primaryAction.busy}
-                                    aria-describedby={
-                                        primaryAction.locked &&
-                                        primaryAction.lockedReason
-                                            ? primaryLockedReasonId
-                                            : undefined
-                                    }
-                                    onClick={primaryAction.onClick}
-                                >
-                                    {primaryAction.icon}
-                                    <span>{primaryAction.label}</span>
-                                </Button>
-                                {primaryAction.locked &&
-                                    primaryAction.lockedReason && (
-                                        <span
-                                            id={primaryLockedReasonId}
-                                            className="text-xs leading-4 text-ink-soft"
-                                        >
-                                            {primaryAction.lockedReason}
-                                        </span>
-                                    )}
-                            </div>
-                        )}
-
-                        {secondaryActions.map((action) => (
-                            <div
-                                key={action.id}
-                                className="flex items-center gap-1.5"
-                            >
-                                <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    locked={action.locked}
-                                    disabled={action.busy}
-                                    title={
-                                        action.locked
-                                            ? action.lockedReason
-                                            : undefined
-                                    }
-                                    onClick={action.onClick}
-                                >
-                                    {action.icon}
-                                    <span>{action.label}</span>
-                                </Button>
-                                {action.locked && action.lockedReason && (
-                                    <span className="text-xs text-ink-soft">
-                                        {action.lockedReason}
-                                    </span>
-                                )}
-                            </div>
-                        ))}
-
-                        {moreActions.length > 0 && (
-                            <div
-                                ref={moreContainerRef}
-                                className="relative ml-auto"
-                            >
-                                <Button
-                                    ref={moreTriggerRef}
-                                    type="button"
-                                    size="sm"
-                                    variant="secondary"
-                                    aria-haspopup="menu"
-                                    aria-expanded={menuOpen}
-                                    aria-label={moreButtonLabel}
-                                    onClick={() => {
-                                        setMenuOpen((prev) => {
-                                            const next = !prev;
-                                            if (next) {
-                                                window.requestAnimationFrame?.(
-                                                    () => focusMenuItemAt(0),
-                                                );
+                                {primaryAction && (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <Button
+                                            size="sm"
+                                            variant={
+                                                primaryAction.variant ??
+                                                'primary'
                                             }
-
-                                            return next;
-                                        });
-                                    }}
-                                    onKeyDown={handleTriggerKeyDown}
-                                >
-                                    <MoreHorizontal
-                                        className="h-4 w-4"
-                                        aria-hidden="true"
-                                    />
-                                </Button>
-
-                                {menuOpen && (
-                                    <div
-                                        ref={menuRef}
-                                        role="menu"
-                                        aria-label={moreButtonLabel}
-                                        onKeyDown={handleMenuKeyDown}
-                                        className="elevation-3 absolute right-0 z-50 mt-1.5 min-w-52 rounded-lg border border-border-raised bg-surface py-1 text-sm text-ink"
-                                    >
-                                        {defaultMoreItems.map((item) => (
-                                            <button
-                                                key={item.id}
-                                                type="button"
-                                                role="menuitem"
-                                                disabled={item.disabled}
-                                                onClick={() => {
-                                                    setMenuOpen(false);
-                                                    item.onClick();
-                                                }}
-                                                className={cn(
-                                                    'flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
-                                                    item.tone === 'danger' &&
-                                                        'text-danger-strong hover:bg-danger-soft/60',
-                                                )}
-                                            >
-                                                {item.icon}
-                                                <span>{item.label}</span>
-                                            </button>
-                                        ))}
-
-                                        {breakGlassItems.length > 0 && (
-                                            <>
-                                                {defaultMoreItems.length >
-                                                    0 && (
-                                                    <hr className="my-1 border-line" />
-                                                )}
-                                                <div
-                                                    role="presentation"
-                                                    className="px-3 py-1 text-xs font-semibold tracking-wide text-ink-soft uppercase"
+                                            locked={primaryAction.locked}
+                                            disabled={primaryAction.busy}
+                                            aria-describedby={
+                                                primaryAction.locked &&
+                                                primaryAction.lockedReason
+                                                    ? primaryLockedReasonId
+                                                    : undefined
+                                            }
+                                            onClick={primaryAction.onClick}
+                                        >
+                                            {primaryAction.icon}
+                                            <span>{primaryAction.label}</span>
+                                        </Button>
+                                        {primaryAction.locked &&
+                                            primaryAction.lockedReason && (
+                                                <span
+                                                    id={primaryLockedReasonId}
+                                                    className="text-xs leading-4 text-ink-soft"
                                                 >
-                                                    Break-glass
-                                                </div>
-                                                {breakGlassItems.map((item) => (
-                                                    <button
-                                                        key={item.id}
-                                                        type="button"
-                                                        role="menuitem"
-                                                        disabled={item.disabled}
-                                                        onClick={() => {
-                                                            setMenuOpen(false);
-                                                            item.onClick();
-                                                        }}
-                                                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-danger-strong transition-colors hover:bg-danger-soft/60 focus-visible:bg-danger-soft/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
-                                                    >
-                                                        {item.icon}
-                                                        <span>
-                                                            {item.label}
-                                                        </span>
-                                                    </button>
-                                                ))}
-                                            </>
+                                                    {primaryAction.lockedReason}
+                                                </span>
+                                            )}
+                                    </div>
+                                )}
+
+                                {secondaryActions.map((action) => (
+                                    <div
+                                        key={action.id}
+                                        className="flex items-center gap-1.5"
+                                    >
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            locked={action.locked}
+                                            disabled={action.busy}
+                                            title={
+                                                action.locked
+                                                    ? action.lockedReason
+                                                    : undefined
+                                            }
+                                            onClick={action.onClick}
+                                        >
+                                            {action.icon}
+                                            <span>{action.label}</span>
+                                        </Button>
+                                        {action.locked &&
+                                            action.lockedReason && (
+                                                <span className="text-xs text-ink-soft">
+                                                    {action.lockedReason}
+                                                </span>
+                                            )}
+                                    </div>
+                                ))}
+
+                                {moreActions.length > 0 && (
+                                    <div
+                                        ref={moreContainerRef}
+                                        className="relative ml-auto"
+                                    >
+                                        <Button
+                                            ref={moreTriggerRef}
+                                            type="button"
+                                            size="sm"
+                                            variant="secondary"
+                                            aria-haspopup="menu"
+                                            aria-expanded={menuOpen}
+                                            aria-label={moreButtonLabel}
+                                            onClick={() => {
+                                                setMenuOpen((prev) => {
+                                                    const next = !prev;
+                                                    if (next) {
+                                                        window.requestAnimationFrame?.(
+                                                            () =>
+                                                                focusMenuItemAt(
+                                                                    0,
+                                                                ),
+                                                        );
+                                                    }
+
+                                                    return next;
+                                                });
+                                            }}
+                                            onKeyDown={handleTriggerKeyDown}
+                                        >
+                                            <MoreHorizontal
+                                                className="h-4 w-4"
+                                                aria-hidden="true"
+                                            />
+                                        </Button>
+
+                                        {menuOpen && (
+                                            <div
+                                                ref={menuRef}
+                                                role="menu"
+                                                aria-label={moreButtonLabel}
+                                                onKeyDown={handleMenuKeyDown}
+                                                className="elevation-3 absolute right-0 z-50 mt-1.5 min-w-52 rounded-lg border border-border-raised bg-surface py-1 text-sm text-ink"
+                                            >
+                                                {defaultMoreItems.map(
+                                                    (item) => (
+                                                        <button
+                                                            key={item.id}
+                                                            type="button"
+                                                            role="menuitem"
+                                                            disabled={
+                                                                item.disabled
+                                                            }
+                                                            onClick={() => {
+                                                                setMenuOpen(
+                                                                    false,
+                                                                );
+                                                                item.onClick();
+                                                            }}
+                                                            className={cn(
+                                                                'flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
+                                                                item.tone ===
+                                                                    'danger' &&
+                                                                    'text-danger-strong hover:bg-danger-soft/60',
+                                                            )}
+                                                        >
+                                                            {item.icon}
+                                                            <span>
+                                                                {item.label}
+                                                            </span>
+                                                        </button>
+                                                    ),
+                                                )}
+
+                                                {breakGlassItems.length > 0 && (
+                                                    <>
+                                                        {defaultMoreItems.length >
+                                                            0 && (
+                                                            <hr className="my-1 border-line" />
+                                                        )}
+                                                        <div
+                                                            role="presentation"
+                                                            className="px-3 py-1 text-xs font-semibold tracking-wide text-ink-soft uppercase"
+                                                        >
+                                                            Break-glass
+                                                        </div>
+                                                        {breakGlassItems.map(
+                                                            (item) => (
+                                                                <button
+                                                                    key={
+                                                                        item.id
+                                                                    }
+                                                                    type="button"
+                                                                    role="menuitem"
+                                                                    disabled={
+                                                                        item.disabled
+                                                                    }
+                                                                    onClick={() => {
+                                                                        setMenuOpen(
+                                                                            false,
+                                                                        );
+                                                                        item.onClick();
+                                                                    }}
+                                                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-danger-strong transition-colors hover:bg-danger-soft/60 focus-visible:bg-danger-soft/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
+                                                                >
+                                                                    {item.icon}
+                                                                    <span>
+                                                                        {
+                                                                            item.label
+                                                                        }
+                                                                    </span>
+                                                                </button>
+                                                            ),
+                                                        )}
+                                                    </>
+                                                )}
+                                            </div>
                                         )}
                                     </div>
                                 )}
+                            </div>
+                        )}
+                        {actionNote && (
+                            <div className="text-xs text-ink-soft">
+                                {actionNote}
                             </div>
                         )}
                     </div>

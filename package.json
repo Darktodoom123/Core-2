@@ -81,7 +81,7 @@
         "fontaine": "^0.8.0",
         "image-size": "file:third_party/image-size",
         "jsdom": "^29.1.1",
-        "nx": "23.2.0",
+        "nx": "23.3.3",
         "prettier": "^3.4.2",
         "prettier-plugin-tailwindcss": "^0.6.11",
         "react-native": "0.86.2",
@@ -103,6 +103,10 @@
         "nanoid": "3.3.18",
         "xcode@3.0.1": {
             "uuid": "11.1.1"
+        },
+        "vite": "^8.3.8",
+        "nx": {
+            "undici": "7.30.2"
         }
     },
     "version": "1.0.0",

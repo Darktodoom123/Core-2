@@ -960,6 +960,16 @@ describe('DispatchDesk', () => {
                         availability_status: 'on_leave',
                         has_credentials: false,
                     },
+                    {
+                        id: 35,
+                        name: 'Unrecorded Operator',
+                        role: 'crane_operator',
+                        role_label: 'Operator',
+                        is_active: true,
+                        suspended_at: null,
+                        availability_status: null,
+                        has_credentials: true,
+                    },
                 ]}
                 assets={[]}
                 jobs={[]}
@@ -976,5 +986,8 @@ describe('DispatchDesk', () => {
         expect(items[0]).toHaveTextContent('Needs attention');
         expect(items[1]).toHaveTextContent('Clear Operator');
         expect(items[1]).toHaveTextContent('Ready');
+        expect(items[2]).toHaveTextContent('Unrecorded Operator');
+        expect(items[2]).toHaveTextContent('Not recorded');
+        expect(items[2]).not.toHaveTextContent('Ready');
     });
 });

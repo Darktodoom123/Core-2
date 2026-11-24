@@ -145,14 +145,34 @@ export function ManagerToday({
               ? "Today's dispatches could not be checked, so missing crew and overlaps may be absent."
               : null;
 
+    const craneNote = useMemo(() => availableCraneFocusNote(assets), [assets]);
+    // SosTopStrip exclusively owns active SOS urgency at the top of the shell;
+    // keep Do now focused on the next operational decision when SOS is already pinned above.
+    const visibleDoNow = useMemo(
+        () =>
+            activeSosIncidents.length > 0
+                ? doNow.filter((item) => item.icon !== 'sos')
+                : doNow,
+        [activeSosIncidents.length, doNow],
+    );
+
     return (
         <>
             <div className="grid gap-4 p-4 md:p-6 xl:h-[calc(100dvh-4rem)] xl:grid-cols-[minmax(0,1fr)_25rem] xl:overflow-hidden">
                 <div className="flex min-h-0 flex-col gap-4 xl:overflow-hidden">
                     <DoNowList
-                        items={doNow}
+                        items={visibleDoNow}
                         loadingNote={loadingNote}
-                        promoteTopAction={doNow.length > 0}
+                        promoteTopAction={visibleDoNow.length > 0}
+                        focusNote={craneNote}
+                        onOpenSchedule={
+                            availableSections.includes('dispatch')
+                                ? () =>
+                                      onNavigate('dispatch', {
+                                          dispatch_view: 'schedule',
+                                      })
+                                : undefined
+                        }
                         onNavigate={onNavigate}
                         onOpenHos={setHosAssetId}
                         className="min-h-0 shrink"
@@ -179,7 +199,7 @@ export function ManagerToday({
                         schedule={schedule}
                         locations={locations}
                         canOpenAssets={availableSections.includes('assets')}
-                        focusNote={availableCraneFocusNote(assets)}
+                        focusNote={visibleDoNow.length === 0 ? craneNote : null}
                         onOpenMap={() =>
                             onNavigate('assets', { asset_view: 'map' })
                         }
@@ -225,12 +245,14 @@ function HandledTodaySection({
     availableSections: WorkspaceSection[];
     onNavigate: DoNowNavigate;
 }) {
-    const [expanded, setExpanded] = useState(true);
+    const [expanded, setExpanded] = useState(false);
 
     return (
         <section
             aria-labelledby="handled-today-heading"
-            className="elevation-1 shrink-0 overflow-hidden rounded-xl border border-border-raised bg-surface"
+            data-surface-card=""
+            data-elevation="1"
+            className="elevation-1 shrink-0 overflow-clip rounded-xl border border-border-raised bg-surface"
         >
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
                 <div className="flex min-w-0 items-baseline gap-2">

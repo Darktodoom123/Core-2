@@ -20,6 +20,7 @@ import {
     DestructiveDialog,
     EmptyState,
     Modal,
+    RowActions,
     Table,
     TableBody,
     TableCell,
@@ -565,9 +566,18 @@ export function PersonnelWorkspaceSection({
                         density="compact"
                         stack
                         stickyHeader
+                        className="lg:table-fixed"
                         containerClassName="border-0 rounded-none overflow-x-visible"
                         aria-labelledby={headingId}
                     >
+                        <colgroup className="hidden lg:table-column-group">
+                            <col className="w-[13%]" />
+                            <col className="w-[20%]" />
+                            <col className="w-[24%]" />
+                            <col className="w-[15%]" />
+                            <col className="w-[12%]" />
+                            {canManage && <col className="w-[16%]" />}
+                        </colgroup>
                         <TableHeader>
                             <TableRow hoverable={false}>
                                 <TableHead scope="col">Status</TableHead>
@@ -834,26 +844,28 @@ export function PersonnelWorkspaceSection({
                                                 className="text-right align-top"
                                             >
                                                 {cred ? (
-                                                    <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                                        <Button
-                                                            size="sm"
-                                                            variant="secondary"
-                                                            aria-label={`Replace file for ${cred.credential_type} (${user.name})`}
-                                                            onClick={(e) =>
-                                                                handleOpenReplace(
-                                                                    user,
-                                                                    cred,
-                                                                    e.currentTarget,
-                                                                )
-                                                            }
-                                                            data-testid={`replace-credential-${cred.id}`}
-                                                        >
-                                                            <RefreshCw
-                                                                className="mr-1 h-3.5 w-3.5"
-                                                                aria-hidden="true"
-                                                            />
-                                                            Replace file
-                                                        </Button>
+                                                    <div className="flex flex-nowrap items-center justify-end gap-1.5">
+                                                        {cred.attachment && (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="secondary"
+                                                                aria-label={`Replace file for ${cred.credential_type} (${user.name})`}
+                                                                onClick={(e) =>
+                                                                    handleOpenReplace(
+                                                                        user,
+                                                                        cred,
+                                                                        e.currentTarget,
+                                                                    )
+                                                                }
+                                                                data-testid={`replace-credential-${cred.id}`}
+                                                            >
+                                                                <RefreshCw
+                                                                    className="mr-1 h-3.5 w-3.5"
+                                                                    aria-hidden="true"
+                                                                />
+                                                                Replace file
+                                                            </Button>
+                                                        )}
                                                         <Button
                                                             size="sm"
                                                             variant="secondary"
@@ -873,29 +885,33 @@ export function PersonnelWorkspaceSection({
                                                             />
                                                             Edit
                                                         </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="danger"
-                                                            aria-label={`Delete ${cred.credential_type} for ${user.name}`}
-                                                            onClick={(e) => {
-                                                                setModalTrigger(
-                                                                    e.currentTarget,
-                                                                );
-                                                                setDeletingTarget(
-                                                                    {
-                                                                        user,
-                                                                        cred,
-                                                                    },
-                                                                );
-                                                            }}
-                                                            data-testid={`delete-credential-${cred.id}`}
-                                                        >
-                                                            <Trash2
-                                                                className="mr-1 h-3.5 w-3.5"
-                                                                aria-hidden="true"
-                                                            />
-                                                            Delete
-                                                        </Button>
+                                                        <RowActions
+                                                            label={`More actions for ${cred.credential_type} (${user.name})`}
+                                                            triggerTestId={`more-credential-actions-${cred.id}`}
+                                                            items={[
+                                                                {
+                                                                    id: 'remove',
+                                                                    label: 'Remove credential',
+                                                                    tone: 'danger',
+                                                                    'data-testid': `delete-credential-${cred.id}`,
+                                                                    icon: (
+                                                                        <Trash2
+                                                                            className="h-3.5 w-3.5"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                    ),
+                                                                    onSelect:
+                                                                        () => {
+                                                                            setDeletingTarget(
+                                                                                {
+                                                                                    user,
+                                                                                    cred,
+                                                                                },
+                                                                            );
+                                                                        },
+                                                                },
+                                                            ]}
+                                                        />
                                                     </div>
                                                 ) : (
                                                     <Button

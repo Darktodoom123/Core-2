@@ -26,6 +26,7 @@ Avoid decorative dashboard card grids, purple gradients, sparkle/AI branding, sc
 ## Information architecture
 
 The operational backbone is built upon the **5 Main Operational Business Modules**:
+
 1. **Dispatch Job and Scheduling (Real-Time Activation)** (including Project Planning)
 2. **Assign Driver/Operator and Equipment** (incorporating Hours of Service [HoS] compliance)
 3. **Fleet Management** (incorporating Driver Vehicle Inspection Reports [DVIR])
@@ -215,6 +216,7 @@ utilization, or movement claims to fill the interface.
 ## Web redesign v2
 
 **Status:** target design, approved 2026-11-12, implemented across all Operations Manager and System Administrator surfaces (2026-11-13 through 2026-11-19). Built:
+
 - Shell and navigation (2026-11-13): 232px sidebar, page header with SOS badge, notifications bell, single primary action, Fleet / Cranes & equipment split, and Records → Completion records / Reports (Operations Manager) or Archived dispatches (System Administrator; Open Issue D3 resolved 2026-11-19 — admin exports stay on Audit trail).
 - Today for both roles (`M01`): Do now, Today's agenda, Readiness bars, `"Handled today"` (`IF-UI-005`, actor-scoped), and `"View hours"` read-only HoS modal (`FR-HOS-006`, backed by `GET /operations/operators/{user}/current-shift`).
 - Command palette (`F20`, `Ctrl K`, `IF-UI-004`) backed by permission-filtered `GET /operations/search`, and authenticated 403 `M18` No access inside the v2 shell (`2026-11-19`).
@@ -266,11 +268,11 @@ shows less text, less empty space and one clear next action.
 
 The sidebar follows the five business modules, with a home screen first.
 
-| Group | Operations Manager | System Administrator |
-| :--- | :--- | :--- |
-| (top) | Today, Dispatch, Assign, Fleet, Cranes & equipment, Fuel | Today, Dispatch, Fleet, Cranes & equipment, Fuel |
-| Records | Completion records, Reports, SOS incidents | Archived dispatches, SOS incidents |
-| Administration | — | Users & access, AI advice, Audit trail |
+| Group          | Operations Manager                                       | System Administrator                             |
+| :------------- | :------------------------------------------------------- | :----------------------------------------------- |
+| (top)          | Today, Dispatch, Assign, Fleet, Cranes & equipment, Fuel | Today, Dispatch, Fleet, Cranes & equipment, Fuel |
+| Records        | Completion records, Reports, SOS incidents               | Archived dispatches, SOS incidents               |
+| Administration | —                                                        | Users & access, AI advice, Audit trail           |
 
 - **SOS incidents** lives as an unbadged item under **Records** for users with `sos.view`, giving Operations Managers triage + web-only resolved/cancelled incident history ([FR-SOS-002](../srs/shared-services.md), [BR-SOS-006](../srs/shared-services.md)) and System Administrators read-only history, while the sticky `SosTopStrip` (`Alt+S`) exclusively owns active red emergency urgency. Emergency escalation contacts remain in **Users & access → SOS contacts** ([FR-SOS-003](../srs/shared-services.md)).
 
@@ -369,26 +371,26 @@ v3 keeps the v2 information architecture while unifying visual tokens, dialog sa
 - **Surface ladder and neutral focus (`resources/css/app.css`):** Canvas ground (`#edf0f4`), sunken filter/bar surface (`#f5f7fa`), and white sheets (`#ffffff`) paired with a 3:1 control border (`#7a8494`) and neutral keyboard focus ring (`--color-focus-ring`: `#0f172a` light / `#f8fafc` dark). Gold (`#ffbf00`) is reserved for brand accents, at most one primary button per region, active sidebar navigation, and selected row edge/tint.
 - **Shared primitives and X1–X10 rules:** `DetailLayoutContainer` (which allocates the `25rem` docked column only when a docked panel is open, leaving zero permanent blank column at rest) and `DetailPanel` (`400px` docked panel with responsive overlay/sheet modes and `Escape` dismissal without blocking the `40px` SOS strip), focusable locked controls (`aria-disabled="true"` with plain-language reason), unified export dialog flow with inline queued notice (no nested modal or transient toast), submit-time validation with error summary focus management, unified `UtilizationMeter`, and flat `V3Illustration` empty/auth/error artwork (`v3-illustration.tsx`).
 - **Standardized dialog classes (`dialog-classes.tsx`) and SOS non-interference:**
-  - **Class A (`StandardDialog`):** standard confirmation with primary gold verb and optional safe Cancel autofocus (`focusCancel`, e.g. archive dispatch restore).
-  - **Class B (`DestructiveDialog`):** destructive confirmation (`Suspend account`, `Reset password`, `Change role`, `Reject proposal`, `Pause AI advice`, `Remove credential`, `Deactivate contact`, `End assignment`, `Discard direct dispatch draft`, `Leave dispatch without assigning`) with autofocus on the safe `"Keep …"` / `"Stay …"` / `"Cancel"` button.
-  - **Class C (`BreakGlassDialog`):** high-consequence break-glass actions (`Force-abort` per `FR-DSP-040`, safety lockdown per `FR-AST-005`, maintenance override release per `BR-AST-005`, active field cancel) requiring typed record ID confirmation, a required reason, red top edge, and audit warning.
-  - **Non-dismissable reveal (`TempPasswordDialog`):** blocks Esc/backdrop dismissal until the user copies the one-time temporary password or ticks `"I've saved it"`.
-  - **SOS strip & modal layer isolation:** sticky SOS alert strip (`z-[70]`) renders above modal/popover backdrops (`DateTimePicker` `z-[55]` + top offset, `NotificationCenterPopover` `z-[55]`/`z-[54]`, `SuccessToast` `z-[55]` + SOS offset) and is never obstructed by `DvirWalkaroundModal` (`<Modal size="xl">`, optional 4-angle copy per `FR-DVR-002`) or blocked by unsaved-draft navigation guards (`isSosNavigationUrl`).
+    - **Class A (`StandardDialog`):** standard confirmation with primary gold verb and optional safe Cancel autofocus (`focusCancel`, e.g. archive dispatch restore).
+    - **Class B (`DestructiveDialog`):** destructive confirmation (`Suspend account`, `Reset password`, `Change role`, `Reject proposal`, `Pause AI advice`, `Remove credential`, `Deactivate contact`, `End assignment`, `Discard direct dispatch draft`, `Leave dispatch without assigning`) with autofocus on the safe `"Keep …"` / `"Stay …"` / `"Cancel"` button.
+    - **Class C (`BreakGlassDialog`):** high-consequence break-glass actions (`Force-abort` per `FR-DSP-040`, safety lockdown per `FR-AST-005`, maintenance override release per `BR-AST-005`, active field cancel) requiring typed record ID confirmation, a required reason, red top edge, and audit warning.
+    - **Non-dismissable reveal (`TempPasswordDialog`):** blocks Esc/backdrop dismissal until the user copies the one-time temporary password or ticks `"I've saved it"`.
+    - **SOS strip & modal layer isolation:** sticky SOS alert strip (`z-[70]`) renders above modal/popover backdrops (`DateTimePicker` `z-[55]` + top offset, `NotificationCenterPopover` `z-[55]`/`z-[54]`, `SuccessToast` `z-[55]` + SOS offset) and is never obstructed by `DvirWalkaroundModal` (`<Modal size="xl">`, optional 4-angle copy per `FR-DVR-002`) or blocked by unsaved-draft navigation guards (`isSosNavigationUrl`).
 - **Role & surface completion:** Auth/OTP/error screens (`Login`, `TwoFactor`, `Error`), 5-module top sidebar alignment (`Today`, `Dispatch`, `Assign`, `Fleet` [`asset_scope=fleet`], `Cranes & equipment` [`asset_scope=equipment`], `Fuel`) alongside shared `Live tracking` discoverability (`Today -> Open map` -> `/?view=assets&asset_view=map` with header `Live tracking` / `Live positions` + `Search or jump` -> `Live tracking`), Manager and Admin `Today` (5-subsystem health strip), `Dispatch` (`List`/`Day`/`Week`/`Month`/History/Incoming/Detail, `"AI suggestion"` toggle), `Assign` (`People & assets`, `Coverage plans`), `Fleet` & `Cranes & equipment` (`Free in window`, DVIR, release stepper, Trips), `Fuel` (stage-first with `Withdrawn`, verify before log, Reject in More, Weekly summary, Export), `Approvals` (`<h2>` section heading under shell `<h1>`), `Completion records` & `Exports`, `Account` link-list + unified Change email, and Admin (`Users & access` with keyboard-navigable `Accounts`, `Personnel credentials`, and `SOS contacts` tabs + priority reordering, `AI advice` without Admin Accept, `Audit trail` with `Recent exports` anchor, and `Archived dispatches` with on-demand slide-over detail and Class A restore), plus unbadged `Records -> SOS incidents` (`Active` triage + web-only `History` tabs for resolved and cancelled incidents per `FR-SOS-002` / `BR-SOS-006`).
 
 ### Layout archetypes (7 purpose-built patterns)
 
 Instead of stamping every screen with a permanent `400px` right panel, v3 matches each surface to one of seven layout archetypes while sharing the same tokens, focus rings, dialog classes, and `40px` SOS strip rules:
 
-| # | Archetype | Desktop Structure (`≥1024px`) | Screens |
-| :-: | :--- | :--- | :--- |
-| **1** | **Command Briefing** | Priority action stream (`1fr`) + compact status/agenda rail (`25rem`) | Manager Today (`M01`), Admin Today (`A01`) |
-| **2** | **Operational Triage Queue** | `100%`-width table at rest → docks `400px` `DetailPanel` on selection (`Esc` closes & restores row focus) | Dispatch List / In Progress / History (`M02`/`T03`/`T04`), Incoming Work (`M03`), Fuel Requests & Logs (`M07`/`T09`), Completion Records (`M08`) |
-| **3** | **Wide Domain Workbench** | Compact left list rail (`~30–35%`) + wide multi-tab/map workspace (`~65–70%`) | Fleet & Cranes (`M05`/`M06`), SOS Incidents (`T12`/`M12`) |
-| **4** | **Spatial / Temporal Canvas** | Full-bleed schedule grid, timeline, or MapLibre map + on-demand inspector | Dispatch Schedule Day / Week / Month (`T01`/`T02`), Coverage Record (`M19`), Live Tracking (`M16`) |
-| **5** | **Full-Width Actionable Registry** | `100%`-width grouped table/ordered list with inline actions + focused Class A/B dialogs (no docked panel) | Personnel Credentials (`A03`), SOS Contacts (`A21`), Assign → People & Assets (`M15`), Coverage Plans List (`M19L`) |
-| **6** | **Investigative Table + Slide-Over Drawer** | `100%`-width multi-column table + on-demand dismissible right overlay drawer (`Esc` closes; stays below SOS strip) | Archived Dispatches (`A06`), Users & Access → Accounts (`A02`), AI Advice (`A04`), Audit Trail (`A05`) |
-| **7** | **Dedicated Task Workspace** | Record command (`2/3 + 1/3`), staged allocation picker, centered form (`640px`), builder + queue, summary tables, feed, or settings link-list | Dispatch Detail (`M14`), Assign (`M04`) & Fill Coverage (`M20`), New Dispatch (`F01`), Exports (`M09`), Weekly Summaries (`T10`/`M09b`), Notifications (`M13`), Account (`M10`/`T11`/`T13`), Auth & Error pages |
+|   #   | Archetype                                   | Desktop Structure (`≥1024px`)                                                                                                                 | Screens                                                                                                                                                                                                         |
+| :---: | :------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1** | **Command Briefing**                        | Priority action stream (`1fr`) + compact status/agenda rail (`25rem`)                                                                         | Manager Today (`M01`), Admin Today (`A01`)                                                                                                                                                                      |
+| **2** | **Operational Triage Queue**                | `100%`-width table at rest → docks `400px` `DetailPanel` on selection (`Esc` closes & restores row focus)                                     | Dispatch List / In Progress / History (`M02`/`T03`/`T04`), Incoming Work (`M03`), Fuel Requests & Logs (`M07`/`T09`), Completion Records (`M08`)                                                                |
+| **3** | **Wide Domain Workbench**                   | Compact left list rail (`~30–35%`) + wide multi-tab/map workspace (`~65–70%`)                                                                 | Fleet & Cranes (`M05`/`M06`), SOS Incidents (`T12`/`M12`)                                                                                                                                                       |
+| **4** | **Spatial / Temporal Canvas**               | Full-bleed schedule grid, timeline, or MapLibre map + on-demand inspector                                                                     | Dispatch Schedule Day / Week / Month (`T01`/`T02`), Coverage Record (`M19`), Live Tracking (`M16`)                                                                                                              |
+| **5** | **Full-Width Actionable Registry**          | `100%`-width grouped table/ordered list with inline actions + focused Class A/B dialogs (no docked panel)                                     | Personnel Credentials (`A03`), SOS Contacts (`A21`), Assign → People & Assets (`M15`), Coverage Plans List (`M19L`)                                                                                             |
+| **6** | **Investigative Table + Slide-Over Drawer** | `100%`-width multi-column table + on-demand dismissible right overlay drawer (`Esc` closes; stays below SOS strip)                            | Archived Dispatches (`A06`), Users & Access → Accounts (`A02`), AI Advice (`A04`), Audit Trail (`A05`)                                                                                                          |
+| **7** | **Dedicated Task Workspace**                | Record command (`2/3 + 1/3`), staged allocation picker, centered form (`640px`), builder + queue, summary tables, feed, or settings link-list | Dispatch Detail (`M14`), Assign (`M04`) & Fill Coverage (`M20`), New Dispatch (`F01`), Exports (`M09`), Weekly Summaries (`T10`/`M09b`), Notifications (`M13`), Account (`M10`/`T11`/`T13`), Auth & Error pages |
 
 ### Declutter and hierarchy rules (2026-11-23)
 
@@ -398,6 +400,28 @@ Instead of stamping every screen with a permanent `400px` right panel, v3 matche
 - **Lead rows with meaning, not IDs.** Fuel requests lead with the purpose and completion records with the job title; generated references sit underneath in small mono text.
 - **Triage queue tables sit in a raised card.** On Fuel and Completion records the filter bar and table share one `elevation-1` card on the canvas, so a short list ends with an edge instead of trailing into empty grey. The card uses `overflow-clip`, not `overflow-hidden`, so the docked detail panel stays sticky.
 - **Sentence case** for every label, tab, title and toast. Labels that the server also sends (export column headers, permit type names) change on both sides together.
+
+### Layered depth, elevation, and Penpot v3 fidelity (2026-11-23)
+
+- **Layered surface ladder & multi-stop elevation (`resources/css/app.css`):**
+    - `--surface-0` (`#edf0f4` light / `#0b1120` dark): canvas ground.
+    - `--surface-inset` (`#e6eaf0` light / `#090e1a` dark) + `--shadow-inset-well`: recessed filter wells (`FilterBar`, `.ui-filter-well`), search inputs, segmented controls, and progress meter tracks.
+    - `--surface-1` (`#ffffff` light / `#0f172a` dark) + `--border-raised` (`#dce2e9`) + `--hl-top`: raised section sheets (`SectionCard`).
+    - `--surface-2` (`#f8fafc` light / `#162033` dark): table header bands, docked inspector headers, and raised interactive sub-cards.
+    - `--surface-3` (`#ffffff` light / `#1d2a40` dark): floating menus, popovers, drawers, and modals.
+    - **Calibrated elevation ladder (`elevation-1..4` / `--shadow-raise-1..4`):**
+        - `elevation-1`: quiet resting section sheets (`0 1px 2px rgba(15,23,42,0.06), 0 2px 6px -1px rgba(15,23,42,0.05)`).
+        - `elevation-2`: primary focal cards (`Today` Hero Focus Card, `DispatchDetail` readiness card, `FleetDetailPane` workbench stage) and docked `DetailPanel` (`0 1px 2px rgba(15,23,42,0.07), 0 6px 16px -4px rgba(15,23,42,0.09)`).
+        - `elevation-3`: slide-over drawers, command palette, and overflow menus (`0 4px 8px -2px rgba(15,23,42,0.10), 0 16px 32px -6px rgba(15,23,42,0.14)`).
+        - `elevation-4`: modal dialogs and emergency SOS banner (`0 8px 16px -4px rgba(15,23,42,0.14), 0 24px 48px -12px rgba(15,23,42,0.22)`).
+    - **Border + elevation reconciliation:** Section cards use a subtle 1px structural edge (`--border-raised`) plus calibrated `elevation-1`/`elevation-2` so sheets remain distinct on both low-contrast office monitors and in dark mode (where lightness steps carry the primary separation). Penpot frames approximate negative-spread CSS shadows with zero-spread two-stop drops (`spread: 0`) because Penpot's SVG renderer does not support negative shadow spread.
+- **Normalized z-index scale:** `--z-sidebar: 30`, `--z-header: 30`, `--z-drawer: 40`, `--z-toast: 45`, `--z-modal: 50`, `--z-sos: 60`. `SuccessToast` portals to `document.body` inside `role="region" aria-label="Notifications"` at `--z-toast` (`45`) and suppresses/pauses while any modal dialog (`--z-modal`, `50`) is open so toasts never float over modal backdrops.
+- **Open-canvas page header (`LiveWorkspaceShell`, `DispatchDetailHeader`):** On desktop (`≥840px`), the page title, subtitle, and actions sit directly on `--color-canvas` without a white boxed top bar, so elevated section cards float as distinct sheets beneath it. Freshness text (`Updated HH:MM · Refresh`) appears only when data is stale or actively refreshing.
+- **Today Hero Focus Card (`M01` / `A01`):** The first urgent `Do now` item renders as a step-2 `Next decision · 1 of N` Hero Focus Card (`data-focus-card="true"`, `elevation-2`, 3px gold top accent bar, category pill, `22px` title, single gold primary CTA, `Skip` cycling button, and available-crane strip), while remaining items sit in a quieter `Also waiting` sheet below. Active SOS urgency is deduplicated from `Do now` whenever `SosTopStrip` is active, and `Handled today` starts collapsed by default.
+- **Shared `DetailPanel` (`DS4`) and `RowActions` (`A03`):**
+    - All four operational triage queues (`M02` Dispatch review, `M03` Incoming work, `M07` Fuel request, `M08` Completion records) share `DetailPanel` (`--surface-2` header band, directional left shadow `.detail-panel-docked`, sticky footer with `--shadow-up-2`, single primary CTA + `More` overflow).
+    - Table rows never show inline solid red `Delete` buttons alongside `Edit`; destructive row actions live inside the accessible WAI-ARIA APG `RowActions` (`...`) overflow menu (`components/ui/row-actions.tsx`) and open a Class B `DestructiveDialog`.
+    - Unrecorded availability or telemetry uses `<StatusBadge status="unknown" />` (`"Not recorded"`, neutral slate with dashed 3:1 border and hollow ring dot), never a green `"Ready"` pill.
 
 ### Illustration system (proposed, not implemented)
 
@@ -420,31 +444,31 @@ Instead of stamping every screen with a permanent `400px` right panel, v3 matche
 
 **Motifs (large / empty state).**
 
-| Area | Large (header or first run) | Empty state |
-| :--- | :--- | :--- |
-| Dispatch and scheduling | Mobile crane on outriggers over a half-built frame | Job tickets on a clipboard |
-| Assign + hours of service | Boom truck with a hard hat on the seat | Cab clock on a base |
-| Fleet + DVIR | Truck cab with the inspection clipboard on its door | Four corner cones around an empty slab |
-| Cranes and equipment | Crawler crane with lattice boom | Crane hook resting on a pallet |
-| Fuel | Fuel bowser with hose reel | Nozzle hung on the bowser |
-| Login | Three-quarter crane-site scene | — |
-| Today | First run: early-morning site with no people | "Nothing needs you": parked crane with the boom down |
-| Errors (404, 429, 500, 503) | Lost map pin, hourglass, crane on a service stand | The same art at spot size on phones |
-| Offline | — | Unplugged cable reel |
-| Reports and exports | — | Document tray |
-| AI advice | — | Shown only before the first question |
-| SOS contacts | — | Phone and radio in muted slate, with no red and no siren |
+| Area                        | Large (header or first run)                         | Empty state                                              |
+| :-------------------------- | :-------------------------------------------------- | :------------------------------------------------------- |
+| Dispatch and scheduling     | Mobile crane on outriggers over a half-built frame  | Job tickets on a clipboard                               |
+| Assign + hours of service   | Boom truck with a hard hat on the seat              | Cab clock on a base                                      |
+| Fleet + DVIR                | Truck cab with the inspection clipboard on its door | Four corner cones around an empty slab                   |
+| Cranes and equipment        | Crawler crane with lattice boom                     | Crane hook resting on a pallet                           |
+| Fuel                        | Fuel bowser with hose reel                          | Nozzle hung on the bowser                                |
+| Login                       | Three-quarter crane-site scene                      | —                                                        |
+| Today                       | First run: early-morning site with no people        | "Nothing needs you": parked crane with the boom down     |
+| Errors (404, 429, 500, 503) | Lost map pin, hourglass, crane on a service stand   | The same art at spot size on phones                      |
+| Offline                     | —                                                   | Unplugged cable reel                                     |
+| Reports and exports         | —                                                   | Document tray                                            |
+| AI advice                   | —                                                   | Shown only before the first question                     |
+| SOS contacts                | —                                                   | Phone and radio in muted slate, with no red and no siren |
 
 **Placement.** Art appears only at the edges of work: empty, first-run, success, sign-in and error states. There is at most one piece per screen.
 
 - **Where it goes, by layout archetype:**
-  - Today: "all clear" and a dismissible first-run band.
-  - Triage queues: empty and success states only. A list filtered to zero rows shows text only.
-  - Workbench: empty states only, never on SOS incidents.
-  - Spatial canvas: none.
-  - Registries: empty states only.
-  - Investigative tables: empty states only, never in drawers or the audit trail.
-  - Task workspaces: the login hero at `≥1024px` and the error pages only, never on forms or dispatch detail.
+    - Today: "all clear" and a dismissible first-run band.
+    - Triage queues: empty and success states only. A list filtered to zero rows shows text only.
+    - Workbench: empty states only, never on SOS incidents.
+    - Spatial canvas: none.
+    - Registries: empty states only.
+    - Investigative tables: empty states only, never in drawers or the audit trail.
+    - Task workspaces: the login hero at `≥1024px` and the error pages only, never on forms or dispatch detail.
 - **No-art zones:** tables and lists with rows, the schedule board, the map, forms, dialogs, drawers, toasts, stats, the sidebar, and print.
 - **Size and order:** art takes at most 25% of viewport height and 35% of content width. The order is always heading, one line of copy, the primary action, then the art. Below 768px, art drops to spot size. It is hidden in docked panels narrower than 400px. Loading shows skeletons, never art.
 - **SOS:** no art within 16px of the strip and none on SOS incident screens. While an SOS is active, all other art is hidden.
@@ -457,25 +481,25 @@ Instead of stamping every screen with a permanent `400px` right panel, v3 matche
 - **Component files:** each asset is a hand-written `.tsx` component that returns `<svg>`, with no new SVG build plugin. Assets load lazily with `React.lazy` inside a fixed-size box, so the page doesn't shift.
 - **Locations:** the wrapper and registry go in `resources/js/components/illustration/`. Assets go in `resources/js/assets/illustrations/{spot,medium,hero}/<area>-<subject>.tsx`. Each registry entry states its slot (empty, first-run, success, auth or error) and its size.
 - **Tokens:**
-  - The four base colours plus paper, ground, ink, shadow, highlight and grain opacity, defined as `--illo-*` tokens.
-  - Each token aliases an existing `--color-*` token and is set in both `:root` and `.dark`.
-  - Shade steps are derived in oklch.
-  - Raw hex colours in art are rejected.
+    - The four base colours plus paper, ground, ink, shadow, highlight and grain opacity, defined as `--illo-*` tokens.
+    - Each token aliases an existing `--color-*` token and is set in both `:root` and `.dark`.
+    - Shade steps are derived in oklch.
+    - Raw hex colours in art are rejected.
 - **Texture:** grain is one shared tile pattern, and halftone is a `<pattern>`. There are no live `feTurbulence` or blur filters.
 - **Budgets (gzipped):** spot 1.5 KB, medium 3 KB, hero 10 KB. Each asset is at most 20 KB minified, and the full set of about 16 assets is about 120 KB.
 - **Accessibility:** art is decorative by default (`aria-hidden`, `focusable="false"`). An optional `title` turns it into `role="img"`. The meaning is always in the adjacent text.
 - **Migration:**
-  - `V3Illustration` stays as a wrapper, so its current call sites don't change.
-  - Assets are repainted in this order: login, errors, empty states, then the area art.
-  - The `public/` SVGs are deleted at the end.
+    - `V3Illustration` stays as a wrapper, so its current call sites don't change.
+    - Assets are repainted in this order: login, errors, empty states, then the area art.
+    - The `public/` SVGs are deleted at the end.
 - **Vitest guards:**
-  - Every registry entry resolves, and each asset is used only in its declared slot.
-  - Art is decorative by default.
-  - The fixed-size box renders before the art loads.
-  - Art contains no raw colours, and all ids are unique.
-  - Each asset stays within its budget.
-  - Every token is defined in both themes.
-  - No art renders on SOS or incident routes, or while an SOS is active.
+    - Every registry entry resolves, and each asset is used only in its declared slot.
+    - Art is decorative by default.
+    - The fixed-size box renders before the art loads.
+    - Art contains no raw colours, and all ids are unique.
+    - Each asset stays within its budget.
+    - Every token is defined in both themes.
+    - No art renders on SOS or incident routes, or while an SOS is active.
 
 **Open decisions:**
 
@@ -494,10 +518,10 @@ Instead of stamping every screen with a permanent `400px` right panel, v3 matche
 - Disabled actions explain the unmet rule when safe to disclose.
 - Menus and dialogs escape clipping and restore focus on close.
 - **Overlays.** A detail panel docked beside its list is non-modal: it has no scrim and no focus trap, and Escape returns focus to the row. Anything that slides over the page is a modal `Drawer` (`components/ui/drawer.tsx`):
-  - It is `role="dialog"` with `aria-modal="true"`, rendered into `<body>`.
-  - The sidebar and `main` become `inert`, and the scrim (`--scrim`) covers the sidebar.
-  - Focus moves to the drawer heading, Tab stays inside, and focus returns to the trigger on close (or to `main`, never `<body>`).
-  - Widths come only from `--drawer-w` (26rem) and `--drawer-w-wide` (32rem). Drawers are full width on phones.
+    - It is `role="dialog"` with `aria-modal="true"`, rendered into `<body>`.
+    - The sidebar and `main` become `inert`, and the scrim (`--scrim`) covers the sidebar.
+    - Focus moves to the drawer heading, Tab stays inside, and focus returns to the trigger on close (or to `main`, never `<body>`).
+    - Widths come only from `--drawer-w` (26rem) and `--drawer-w-wide` (32rem). Drawers are full width on phones.
 - **Why the drawer is not a native `showModal()` dialog.** A native modal would make the SOS strip inert. The strip stays outside every inert region and above every overlay, and a drawer or dialog never covers or disables it.
 - **Stacking.** `Modal` also renders into `<body>`, so a confirmation opened from a drawer sits above it. Escape and Tab act only on the topmost layer (`hooks/use-overlay-stack.ts`), so the first Escape closes the confirmation and the second closes the drawer.
 - Confirmations name the record, consequence, and approval requirement.
@@ -508,17 +532,17 @@ These apply to new and redesigned operations screens. Existing screens move
 over one at a time; until then they keep `Panel`.
 
 - **Section card** (`SectionCard`, `SectionCardHeader`, `SectionCardBody`):
-  - one per section on the light canvas: a list, the selected-item panel, a summary, a settings group;
-  - white surface, 1px border, 12px radius, 1px shadow;
-  - the header has 12px by 16px padding, a 15px semibold title, an optional one-line description, and actions on the right;
-  - the card is a named region, labelled by its title.
+    - one per section on the light canvas: a list, the selected-item panel, a summary, a settings group;
+    - white surface, 1px border, 12px radius, 1px shadow;
+    - the header has 12px by 16px padding, a 15px semibold title, an optional one-line description, and actions on the right;
+    - the card is a named region, labelled by its title.
 - **No card inside a card.** Inside a card, use flat rows with dividers (`SectionCardBody flush`), headings or spacing. Nesting a `SectionCard` logs an error in development.
 - **Context band** (`ContextBand`): a full-width white band under the page header that holds the page's subject, such as the job identity and its readiness checks. It has no radius and is a named region.
 - **Filter bar** (`FilterBar`): a `surface-subtle` tinted bar at the top of a list card that groups the controls that change that list. It is a named group and at least one row tall.
 - **Rows:**
-  - one row per job, candidate or asset, at `h-row` (40px) on desktop and `h-row-touch` (48px) on touch, with secondary facts inline;
-  - `<Table density="compact">` gives 40px header rows, tighter cells and sentence-case column headers;
-  - `<Table stack>` turns each row into a labelled block below 760px; give every `TableCell` a `label`.
+    - one row per job, candidate or asset, at `h-row` (40px) on desktop and `h-row-touch` (48px) on touch, with secondary facts inline;
+    - `<Table density="compact">` gives 40px header rows, tighter cells and sentence-case column headers;
+    - `<Table stack>` turns each row into a labelled block below 760px; give every `TableCell` a `label`.
 - **Headings and labels** are sentence case. Don't use uppercase tracked labels on new surfaces.
 - **Metrics:** use `Stat` for a set of comparable figures, not to box a single value. A lone value goes inline (`DataPair`) or in a section header.
 - **Gold** marks one primary action per region, the current navigation item and the selected row.

@@ -223,7 +223,7 @@ describe('CVA UI Components & Design System', () => {
             expect(row).toHaveAttribute('data-state', 'selected');
             expect(row).toHaveAttribute('data-selected-row', 'true');
             expect(row).toHaveAttribute('aria-selected', 'true');
-            expect(row).toHaveClass('elevation-2');
+            expect(row).toHaveClass('elevation-1', 'ui-table-row-selected');
             expect(row).not.toHaveClass('bg-brand-soft/40');
 
             const container = row?.closest('div');
@@ -331,7 +331,7 @@ describe('CVA UI Components & Design System', () => {
             expect(band.className).not.toMatch(/rounded/);
         });
 
-        it('groups list filters in a tinted, row-height filter bar', () => {
+        it('groups list filters in a recessed well filter bar', () => {
             render(
                 <FilterBar label="Filter candidates">
                     <Input aria-label="Search candidates" />
@@ -341,10 +341,41 @@ describe('CVA UI Components & Design System', () => {
                 name: 'Filter candidates',
             });
 
-            expect(bar).toHaveClass('bg-surface-subtle', 'min-h-row');
+            expect(bar).toHaveClass('ui-filter-well', 'min-h-row');
+            expect(bar).toHaveAttribute('data-surface-well', 'true');
             expect(
                 screen.getByRole('textbox', { name: 'Search candidates' }),
             ).toBeInTheDocument();
+        });
+
+        it('renders SectionCard elevation, tone, accent and header variants via data attributes and overflow-clip', () => {
+            render(
+                <SectionCard
+                    aria-label="Focus card"
+                    elevation={2}
+                    tone="default"
+                    accent="brand-top"
+                >
+                    <SectionCardHeader title="Next decision" variant="band" />
+                    <SectionCardBody>Body</SectionCardBody>
+                </SectionCard>,
+            );
+            const card = screen.getByRole('region', { name: 'Focus card' });
+            expect(card).toHaveClass('overflow-clip', 'elevation-2');
+            expect(card).toHaveAttribute('data-elevation', '2');
+            expect(card).toHaveAttribute('data-tone', 'default');
+            expect(card).toHaveAttribute('data-accent', 'brand-top');
+            expect(card.querySelector('header')).toHaveAttribute(
+                'data-variant',
+                'band',
+            );
+        });
+
+        it('renders StatusBadge unknown tone with neutral dashed border and Not recorded label', () => {
+            render(<StatusBadge status="unknown" />);
+            const pill = screen.getByText('Not recorded');
+            expect(pill).toHaveAttribute('data-status-tone', 'unknown');
+            expect(pill).toHaveClass('border-dashed');
         });
 
         it('uses sentence-case headers in default and compact tables and supports sticky stacked rows', () => {

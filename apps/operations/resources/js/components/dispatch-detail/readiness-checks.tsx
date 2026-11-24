@@ -67,7 +67,18 @@ export function ReadinessChecks({
     stacked?: boolean;
 }) {
     return (
-        <section aria-label="Readiness checks">
+        <section
+            aria-label="Readiness checks"
+            data-surface-card={!stacked ? 'true' : undefined}
+            data-accent={!stacked ? 'brand-top' : undefined}
+            className={cn(
+                !stacked &&
+                    'elevation-2 overflow-clip rounded-xl border border-border-raised bg-surface p-3.5',
+            )}
+        >
+            <p className="mb-2 text-[11px] font-bold tracking-[0.06em] text-ink-soft uppercase">
+                Ready to activate?
+            </p>
             <ul
                 className={cn(
                     'grid gap-2',

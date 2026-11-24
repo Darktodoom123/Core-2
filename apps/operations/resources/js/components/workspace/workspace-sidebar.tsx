@@ -124,10 +124,10 @@ export const WorkspaceSidebar = forwardRef<
             aria-label={isDrawerDialog ? 'Operations menu' : undefined}
             tabIndex={isDrawerDialog ? -1 : undefined}
             className={cn(
-                'fixed top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 left-0 z-50 flex h-[calc(100dvh-var(--sos-strip-offset,var(--sos-strip-h,0px)))] w-[232px] flex-col border-r border-line bg-rail text-ink transition-transform duration-200 ease-out min-[840px]:visible min-[840px]:translate-x-0',
+                'fixed top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 left-0 flex h-[calc(100dvh-var(--sos-strip-offset,var(--sos-strip-h,0px)))] w-[232px] flex-col border-r border-line bg-rail text-ink transition-transform duration-200 ease-out min-[840px]:visible min-[840px]:z-(--z-sidebar) min-[840px]:translate-x-0',
                 mobileOpen
-                    ? 'visible translate-x-0 shadow-xl'
-                    : 'invisible -translate-x-full',
+                    ? 'elevation-3 visible z-[38] translate-x-0'
+                    : 'invisible z-(--z-sidebar) -translate-x-full',
             )}
         >
             <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
@@ -159,7 +159,7 @@ export const WorkspaceSidebar = forwardRef<
                     type="button"
                     onClick={() => onOpenCommandPalette?.()}
                     aria-label="Search or jump (Ctrl K)"
-                    className="flex h-9 w-full items-center justify-between gap-1.5 rounded-lg border border-border-control bg-surface-subtle px-2 text-left text-xs text-ink-soft transition-colors hover:bg-surface hover:text-ink [@media(pointer:coarse)]:h-11"
+                    className="ui-filter-well flex h-9 w-full items-center justify-between gap-1.5 rounded-lg border border-border-control px-2 text-left text-xs text-ink-soft transition-colors hover:bg-surface hover:text-ink [@media(pointer:coarse)]:h-11"
                 >
                     <span className="flex min-w-0 items-center gap-1.5">
                         <Search
@@ -282,14 +282,14 @@ function SidebarItem({
             className={cn(
                 'group relative flex h-9 w-full items-center gap-2.5 rounded-lg border px-2.5 text-left text-sm transition-colors [@media(pointer:coarse)]:h-11',
                 active
-                    ? 'border-border-raised bg-surface font-semibold text-ink shadow-xs'
-                    : 'border-transparent font-medium text-ink-soft hover:bg-surface/70 hover:text-ink',
+                    ? 'ui-sidebar-active-pill elevation-1 border-border-raised bg-surface font-semibold text-ink'
+                    : 'border-transparent font-medium text-ink-soft hover:bg-ink/[0.04] hover:text-ink',
             )}
             aria-current={active ? 'page' : undefined}
         >
             {active && (
                 <span
-                    className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-ink"
+                    className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-brand"
                     aria-hidden="true"
                 />
             )}
@@ -360,10 +360,10 @@ function SidebarAccount({
                 className={cn(
                     'relative flex min-h-11 w-full items-center gap-2.5 rounded-lg border px-2 py-1.5 text-left transition-colors',
                     isAccountActive
-                        ? 'border-border-raised bg-surface text-ink shadow-xs'
+                        ? 'ui-sidebar-active-pill elevation-1 border-border-raised bg-surface text-ink'
                         : open
                           ? 'border-border-raised bg-surface/70'
-                          : 'border-transparent hover:bg-surface/70',
+                          : 'border-transparent hover:bg-ink/[0.04]',
                 )}
                 aria-expanded={open}
                 aria-haspopup="menu"
@@ -371,7 +371,7 @@ function SidebarAccount({
             >
                 {isAccountActive && (
                     <span
-                        className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-ink"
+                        className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-brand"
                         aria-hidden="true"
                     />
                 )}

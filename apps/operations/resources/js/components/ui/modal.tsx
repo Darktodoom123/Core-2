@@ -182,6 +182,7 @@ export function Modal({
         <AnimatePresence>
             {open && (
                 <div
+                    data-modal-dialog="true"
                     className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-(--z-modal) flex items-center justify-center p-4 sm:p-6"
                     role="dialog"
                     aria-modal="true"

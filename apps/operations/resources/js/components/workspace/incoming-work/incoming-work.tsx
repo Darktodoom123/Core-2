@@ -243,7 +243,9 @@ export function IncomingWork({
                         ref={detailRef}
                         tabIndex={-1}
                         className={cn(
-                            'min-w-0 rounded-xl border border-line bg-surface p-4 focus:outline-none md:p-6',
+                            'min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                            simulating &&
+                                'detail-panel-docked elevation-2 rounded-xl border border-border-raised bg-surface p-4 md:p-6',
                             !showDetail && 'hidden',
                         )}
                     >
@@ -304,8 +306,8 @@ function QueueList({
     total: number;
 }) {
     return (
-        <div className="overflow-hidden rounded-xl border border-line bg-surface">
-            <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
+        <div className="elevation-1 overflow-clip rounded-xl border border-border-raised bg-surface">
+            <div className="ui-filter-well flex items-center justify-between gap-2 border-b border-border-raised/70 px-3 py-2">
                 <div
                     className="flex flex-wrap gap-1"
                     role="group"
@@ -320,8 +322,8 @@ function QueueList({
                             className={cn(
                                 'inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-9',
                                 filter === value
-                                    ? 'border border-border-control bg-surface-subtle font-semibold text-ink'
-                                    : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
+                                    ? 'border border-border-control bg-surface font-semibold text-ink'
+                                    : 'text-ink-soft hover:bg-surface/70 hover:text-ink',
                             )}
                         >
                             {label}
@@ -417,9 +419,9 @@ function QueueList({
                                         onOpen(item.key, event.currentTarget)
                                     }
                                     className={cn(
-                                        'w-full border-l-4 px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                                        'w-full border-l-[3px] px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
                                         isSelected
-                                            ? 'elevation-2 border-l-ink bg-surface'
+                                            ? 'ui-table-row-selected elevation-1 border-l-brand bg-surface'
                                             : 'border-transparent hover:bg-surface-subtle',
                                     )}
                                 >

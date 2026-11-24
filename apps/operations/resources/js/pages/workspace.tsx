@@ -585,7 +585,7 @@ export default function Workspace(props: WorkspacePageProps) {
         }),
         {
             autoStart: false,
-            keepAlive: false,
+            background: 'throttle',
             mode: 'rest',
         },
     );
@@ -943,12 +943,70 @@ export default function Workspace(props: WorkspacePageProps) {
               : null;
     const inlineFlash = flash?.tone === 'success' ? null : flash;
     const hasInlineNotices = Boolean(inlineFlash || showStaleNotice);
-    const liveTrackingTitle =
+    const isLiveTrackingView =
         availableSection === 'tracking' ||
         (availableSection === 'assets' &&
-            pageParams.get('asset_view') === 'map')
-            ? 'Live tracking'
-            : undefined;
+            pageParams.get('asset_view') === 'map');
+    const liveTrackingTitle = isLiveTrackingView ? 'Live tracking' : undefined;
+    const workspaceSubtitle = (() => {
+        if (isLiveTrackingView) {
+            return 'Crew & equipment positions';
+        }
+        switch (availableSection) {
+            case 'overview':
+                return new Intl.DateTimeFormat('en-GB', {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                }).format(new Date());
+            case 'dispatch': {
+                if (dispatchIncoming) {
+                    return 'Core 1 handoff queue';
+                }
+                const jobs = props.jobs ?? [];
+                const running = jobs.filter((job) =>
+                    ['dispatched', 'en_route', 'on_site', 'working'].includes(
+                        job.status.value,
+                    ),
+                ).length;
+                const scheduled = jobs.filter((job) =>
+                    ['draft', 'scheduled', 'pending_approval'].includes(
+                        job.status.value,
+                    ),
+                ).length;
+                return `${running} running · ${scheduled} scheduled`;
+            }
+            case 'assets': {
+                const scope = pageParams.get('asset_scope');
+                const assets = props.assets ?? [];
+                if (scope === 'equipment') {
+                    const count =
+                        assets.filter((asset) => asset.kind === 'crane')
+                            .length || assets.length;
+                    return `Cranes & lifting equipment · ${count} units`;
+                }
+                if (scope === 'fleet') {
+                    const count =
+                        assets.filter((asset) => asset.kind !== 'crane')
+                            .length || assets.length;
+                    return `Trucks & vehicles · ${count} units`;
+                }
+                return `${props.assetsTotal ?? assets.length} units`;
+            }
+            case 'fuel':
+                return `${pendingFuelCount} pending review`;
+            case 'reports':
+                return pageParams.get('report') === 'exports'
+                    ? 'Operational & compliance exports'
+                    : 'Field job completion reports';
+            case 'users':
+                return pageParams.get('tab') === 'credentials'
+                    ? 'Operator licenses & safety cards'
+                    : 'Workspace accounts & role assignments';
+            default:
+                return undefined;
+        }
+    })();
 
     return (
         <>
@@ -957,6 +1015,7 @@ export default function Workspace(props: WorkspacePageProps) {
                 navigation={props.navigation}
                 section={availableSection}
                 title={liveTrackingTitle}
+                subtitle={workspaceSubtitle}
                 allowTracking={props.capabilities.view_tracking}
                 stale={showStaleNotice}
                 refreshing={refreshing}
@@ -982,11 +1041,13 @@ export default function Workspace(props: WorkspacePageProps) {
                 onRefresh={refreshWorkspace}
                 onRefreshNotifications={refreshNotifications}
             >
-                <TrackingStrip
-                    tracking={props.workspace.tracking}
-                    refreshing={refreshing}
-                    onRetry={refreshWorkspace}
-                />
+                {isLiveTrackingView && (
+                    <TrackingStrip
+                        tracking={props.workspace.tracking}
+                        refreshing={refreshing}
+                        onRetry={refreshWorkspace}
+                    />
+                )}
                 {flash?.tone === 'success' && <FlashNotice flash={flash} />}
                 {hasInlineNotices && (
                     <div className="space-y-2 border-b border-line bg-surface px-4 py-3 md:px-6">

@@ -170,7 +170,7 @@ export function SosTopStrip({
                     data-sos-state={allAcknowledged ? 'acknowledged' : 'active'}
                     data-sos-phase={escalation.phase}
                     className={cn(
-                        'fixed inset-x-0 top-0 z-[60] flex items-center justify-between gap-3 border-b border-black/20 px-3 text-xs font-medium text-danger-contrast shadow-xs min-[840px]:px-4',
+                        'fixed inset-x-0 top-0 z-(--z-sos) flex items-center justify-between gap-3 border-b border-black/20 px-3 text-xs font-medium text-danger-contrast min-[840px]:px-4',
                         escalation.phase === 'final-30s'
                             ? 'bg-sos-final ring-2 ring-white ring-inset'
                             : 'bg-danger-solid',

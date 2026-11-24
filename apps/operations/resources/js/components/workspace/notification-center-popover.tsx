@@ -319,7 +319,7 @@ export function NotificationCenterPopover({
             aria-labelledby="notification-center-title"
             aria-modal="true"
             tabIndex={-1}
-            className="fixed inset-x-0 bottom-0 z-[55] max-h-[calc(82vh-var(--sos-strip-offset,var(--sos-strip-h,0px)))] overflow-y-auto rounded-t-2xl border border-line bg-surface shadow-[0_18px_50px_rgba(15,23,42,0.18)] sm:inset-x-auto sm:top-[calc(var(--sos-strip-offset,var(--sos-strip-h,0px))+4.25rem)] sm:right-4 sm:bottom-auto sm:max-h-[calc(100vh-6rem)] sm:w-[min(26rem,calc(100vw-2rem))] sm:rounded-xl"
+            className="elevation-3 fixed inset-x-0 bottom-0 z-[42] max-h-[calc(82vh-var(--sos-strip-offset,var(--sos-strip-h,0px)))] overflow-y-auto rounded-t-2xl border border-border-raised bg-surface sm:inset-x-auto sm:top-[calc(var(--sos-strip-offset,var(--sos-strip-h,0px))+4.25rem)] sm:right-4 sm:bottom-auto sm:max-h-[calc(100vh-6rem)] sm:w-[min(26rem,calc(100vw-2rem))] sm:rounded-xl"
         >
             <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-3">
                 <div>
@@ -526,7 +526,7 @@ export function NotificationCenterPopover({
     const portalContent = (
         <>
             <div
-                className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-[54] bg-ink/20 sm:hidden"
+                className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-[41] bg-(--scrim) sm:hidden"
                 aria-hidden="true"
                 onPointerDown={() => setOpen(false)}
             />

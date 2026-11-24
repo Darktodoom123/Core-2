@@ -21,7 +21,12 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import React, { useEffect, useRef, useState } from 'react';
-import { BreakGlassDialog, Button, InlineNotice, Panel } from '@/components/ui';
+import {
+    BreakGlassDialog,
+    Button,
+    InlineNotice,
+    SectionCard,
+} from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { AssetTripHistorySection } from '@/components/workspace/fleet/asset-trip-history-section';
 import { AssetUtilizationSection } from '@/components/workspace/fleet/asset-utilization-section';
@@ -476,7 +481,10 @@ export function FleetDetailPane({
     };
 
     return (
-        <Panel className="@container flex min-h-0 flex-col gap-4 p-4 md:p-6 lg:h-full lg:flex-1 lg:overflow-hidden [&>*]:shrink-0">
+        <SectionCard
+            elevation={2}
+            className="@container flex min-h-0 flex-col gap-4 p-4 md:p-6 lg:h-full lg:flex-1 lg:overflow-hidden [&>*]:shrink-0"
+        >
             {onBackToList && (
                 <div className="pb-2 lg:hidden">
                     <Button
@@ -1802,6 +1810,6 @@ export function FleetDetailPane({
                     lockoutReason={asset.lockout?.lockout_reason}
                 />
             )}
-        </Panel>
+        </SectionCard>
     );
 }

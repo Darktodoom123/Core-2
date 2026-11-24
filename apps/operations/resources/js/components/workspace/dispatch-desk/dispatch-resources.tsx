@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { Search, Truck, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { StatusBadge } from '@/components/ui';
 import { localDateKey } from '@/lib/date-utils';
 import { humanize, formatWorkWindow } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -117,6 +118,10 @@ export function DispatchResources({
                         : user.availability_status
                           ? capitalize(humanize(user.availability_status))
                           : 'Availability not recorded',
+                unrecorded:
+                    Boolean(user.is_active) &&
+                    !user.suspended_at &&
+                    !user.availability_status,
                 warning:
                     !user.is_active ||
                     Boolean(user.suspended_at) ||
@@ -139,6 +144,7 @@ export function DispatchResources({
                           ? `Inspection clearance required · Recorded status: ${asset.status.label}`
                           : `${asset.status.label} · Not available for assignment`
                       : `Recorded status: ${asset.status.label}`,
+            unrecorded: false,
             warning:
                 !asset.is_dispatchable || asset.blocking_work_orders_count > 0,
         }));
@@ -273,7 +279,7 @@ export function DispatchResources({
                                     onSelectJob(id);
                                 }
                             }}
-                            className="focus-visible:border-border-focus min-h-9 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            className="focus-visible:border-border-focus min-h-9 w-full max-w-full min-w-0 truncate rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring sm:w-auto"
                         >
                             <option value="" disabled>
                                 Choose a draft dispatch…
@@ -386,24 +392,28 @@ export function DispatchResources({
                                         <p className="text-sm font-semibold break-words text-ink">
                                             {row.name}
                                         </p>
-                                        {fullPage && (
-                                            <span
-                                                className={cn(
-                                                    'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
-                                                    row.hasOverlap
-                                                        ? 'bg-danger-soft text-danger-strong'
+                                        {fullPage &&
+                                            (row.unrecorded &&
+                                            !row.hasOverlap ? (
+                                                <StatusBadge status="unknown" />
+                                            ) : (
+                                                <span
+                                                    className={cn(
+                                                        'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                                                        row.hasOverlap
+                                                            ? 'bg-danger-soft text-danger-strong'
+                                                            : row.warning
+                                                              ? 'bg-warning-soft text-warning-strong'
+                                                              : 'bg-success-soft text-success-strong',
+                                                    )}
+                                                >
+                                                    {row.hasOverlap
+                                                        ? 'Overlap'
                                                         : row.warning
-                                                          ? 'bg-warning-soft text-warning-strong'
-                                                          : 'bg-success-soft text-success-strong',
-                                                )}
-                                            >
-                                                {row.hasOverlap
-                                                    ? 'Overlap'
-                                                    : row.warning
-                                                      ? 'Needs attention'
-                                                      : 'Ready'}
-                                            </span>
-                                        )}
+                                                          ? 'Needs attention'
+                                                          : 'Ready'}
+                                                </span>
+                                            ))}
                                     </div>
                                     <p className="mt-1 text-xs text-ink-soft">
                                         {row.detail}

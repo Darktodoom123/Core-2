@@ -2,7 +2,7 @@ import { router, useForm } from '@inertiajs/react';
 import { ArrowLeft, HardHat, Lock, Truck } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { Button, DataPair, DateTimePicker } from '@/components/ui';
+import { Button, DataPair, DateTimePicker, DetailPanel } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { formatDate, formatDateTime, humanize } from '@/lib/formatters';
 import type {
@@ -277,7 +277,7 @@ function DetailFrame({
     children: ReactNode;
 }) {
     return (
-        <article aria-labelledby="incoming-detail-title">
+        <div>
             <Button
                 variant="quiet"
                 size="sm"
@@ -287,30 +287,33 @@ function DetailFrame({
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 Back to list
             </Button>
-            <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-line bg-surface-subtle px-2.5 py-0.5 text-xs font-semibold text-ink">
-                    {sourceLabel}
-                </span>
-                <span className="font-mono text-sm font-semibold text-ink">
-                    {reference}
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs font-medium text-ink-soft">
-                    <Lock className="size-3" aria-hidden="true" />
-                    Read-only
-                </span>
-                {badges}
-            </div>
-            <h3
-                id="incoming-detail-title"
-                className="mt-2 text-xl font-semibold tracking-tight text-ink"
+            <DetailPanel
+                mode="docked"
+                aria-label="Incoming order details"
+                referenceId={reference}
+                status={
+                    <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink">
+                        {sourceLabel}
+                    </span>
+                }
+                flags={
+                    <>
+                        <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-xs font-medium text-ink-soft">
+                            <Lock className="size-3" aria-hidden="true" />
+                            Read-only
+                        </span>
+                        {badges}
+                    </>
+                }
+                title={title}
+                subtitle={`Sent from Core 1 · ${module}`}
+                closeLabel="Close order details"
+                onClose={onBack}
+                className="lg:w-full"
             >
-                {title}
-            </h3>
-            <p className="mt-1 text-sm text-ink-soft">
-                Sent from Core 1 · {module}
-            </p>
-            {children}
-        </article>
+                {children}
+            </DetailPanel>
+        </div>
     );
 }
 

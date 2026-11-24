@@ -200,12 +200,14 @@ export function DeskJobTable({
                 >
                     <TableHeader>
                         <TableRow hoverable={false}>
-                            <TableHead className="w-32 pl-4 sm:pl-5 lg:pl-7">
+                            <TableHead className="w-28 pl-4 sm:pl-5">
                                 Time
                             </TableHead>
                             <TableHead>Dispatch</TableHead>
-                            <TableHead>Crew</TableHead>
-                            <TableHead>Readiness</TableHead>
+                            <TableHead className="w-36">Crew</TableHead>
+                            <TableHead className="w-56 pr-4 sm:pr-5">
+                                Readiness
+                            </TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -218,21 +220,21 @@ export function DeskJobTable({
                                     key={job.id}
                                     selected={selected}
                                     className={cn(
-                                        'cursor-pointer align-top',
+                                        'cursor-pointer align-middle',
                                         selected &&
-                                            'border-l-[3px] border-l-ink bg-surface-subtle',
+                                            'border-l-[3px] border-l-ink bg-brand-soft/45',
                                     )}
                                     onClick={() => onSelectJob(job.id)}
                                 >
                                     <TableCell
                                         label="Time"
-                                        className="w-32 pl-4 text-xs text-ink-soft tabular-nums sm:pl-5 lg:pl-7"
+                                        className="w-28 pl-4 font-mono text-xs font-medium whitespace-nowrap text-ink-soft tabular-nums sm:pl-5"
                                     >
                                         {formatDeskTime(job, dateKey)}
                                     </TableCell>
                                     <TableCell
                                         label="Dispatch"
-                                        className="min-w-0"
+                                        className="min-w-0 py-2.5"
                                     >
                                         <button
                                             type="button"
@@ -246,7 +248,10 @@ export function DeskJobTable({
                                             }}
                                             className="block min-h-11 w-full min-w-0 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                         >
-                                            <span className="flex flex-wrap items-center gap-x-2 text-xs text-ink-soft">
+                                            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft">
+                                                <span className="font-mono text-xs font-semibold tracking-tight text-ink-soft">
+                                                    {job.reference}
+                                                </span>
                                                 <CanonicalStatusBadge
                                                     status={job.status}
                                                 />
@@ -254,22 +259,19 @@ export function DeskJobTable({
                                                     'routine' && (
                                                     <span
                                                         className={cn(
-                                                            'font-semibold',
+                                                            'rounded-full px-2 py-0.5 text-[11px] font-semibold',
                                                             job.priority
                                                                 .value ===
                                                                 'emergency'
-                                                                ? 'text-danger'
-                                                                : 'text-warning-strong',
+                                                                ? 'bg-danger-soft text-danger-strong'
+                                                                : 'bg-warning-soft text-warning-strong',
                                                         )}
                                                     >
                                                         {job.priority.label}
                                                     </span>
                                                 )}
-                                                <span className="font-mono font-medium tracking-tight">
-                                                    {job.reference}
-                                                </span>
                                             </span>
-                                            <span className="block truncate text-sm font-semibold text-ink">
+                                            <span className="mt-0.5 block truncate text-sm font-semibold text-ink">
                                                 {job.title}
                                             </span>
                                             <span className="block truncate text-xs text-ink-soft">
@@ -283,13 +285,18 @@ export function DeskJobTable({
                                     <TableCell
                                         label="Crew"
                                         className={cn(
-                                            'text-xs',
-                                            crew === null && 'text-ink-soft',
+                                            'w-36 text-xs',
+                                            crew === null
+                                                ? 'text-ink-soft'
+                                                : 'font-medium text-ink',
                                         )}
                                     >
                                         {crew ?? 'None yet'}
                                     </TableCell>
-                                    <TableCell label="Readiness">
+                                    <TableCell
+                                        label="Readiness"
+                                        className="w-56 pr-4 sm:pr-5"
+                                    >
                                         {jobGroup(job) === 'preparation' ? (
                                             <PreparationReadiness
                                                 job={job}

@@ -1576,8 +1576,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                 .getCommands()
                 .find(
                     (cmd) =>
-                        pendingSosIds.has(cmd.id) &&
-                        cmd.state === 'completed',
+                        pendingSosIds.has(cmd.id) && cmd.state === 'completed',
                 );
 
             if (completedSosCommand) {
@@ -1585,8 +1584,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                     captureBoundedEmergencyLocation(getSosLocation);
 
                 try {
-                    const incident =
-                        await apiClient.fetchActiveSosIncident();
+                    const incident = await apiClient.fetchActiveSosIncident();
                     setActiveSosIncident(incident);
                     await enrichSosLocation(
                         incident,
@@ -1941,9 +1939,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                             status: shiftInfoRef.current.status,
                             dutyStatus: shiftInfoRef.current.dutyStatus,
                         },
-                        pending: queuedHosCommands(
-                            commandOutbox.getCommands(),
-                        ),
+                        pending: queuedHosCommands(commandOutbox.getCommands()),
                         phoneNowMs: Date.now(),
                         clockOffsetMs: serverClockOffsetRef.current,
                     });

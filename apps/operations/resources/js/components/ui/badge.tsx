@@ -12,14 +12,19 @@ export const badgeVariants = cva(
     {
         variants: {
             variant: {
-                default: 'bg-surface-subtle text-ink-soft',
-                brand: 'bg-brand-soft text-brand-strong font-semibold',
+                default:
+                    'bg-surface-subtle text-ink-soft ring-1 ring-inset ring-current/15',
+                brand: 'bg-brand-soft text-brand-strong font-semibold ring-1 ring-inset ring-brand-edge/25',
                 secondary: 'border border-line-strong bg-surface text-ink',
                 outline: 'border border-line bg-transparent text-ink-soft',
-                success: 'bg-success-soft text-success-strong',
-                warning: 'bg-warning-soft text-warning-strong',
-                danger: 'bg-danger-soft text-danger-strong',
-                info: 'bg-info-soft text-info-strong',
+                success:
+                    'bg-success-soft text-success-strong ring-1 ring-inset ring-current/20',
+                warning:
+                    'bg-warning-soft text-warning-strong ring-1 ring-inset ring-current/20',
+                danger: 'bg-danger-soft text-danger-strong ring-1 ring-inset ring-current/20',
+                info: 'bg-info-soft text-info-strong ring-1 ring-inset ring-current/20',
+                unknown:
+                    'border border-dashed border-border-control bg-pill-neutral text-ink-soft',
                 dark: 'bg-ink text-white',
             },
             size: {
@@ -127,6 +132,12 @@ export const statusClasses: Record<string, string> = {
     location_not_current:
         'border border-dashed border-warning-strong/40 bg-warning-soft text-warning-strong',
     no_gps_report: 'border border-line bg-pill-neutral text-ink-soft',
+    unknown:
+        'border border-dashed border-border-control bg-pill-neutral text-ink-soft',
+    not_recorded:
+        'border border-dashed border-border-control bg-pill-neutral text-ink-soft',
+    'Not recorded':
+        'border border-dashed border-border-control bg-pill-neutral text-ink-soft',
 };
 
 export interface StatusBadgeProps extends HTMLAttributes<HTMLSpanElement> {
@@ -136,13 +147,23 @@ export interface StatusBadgeProps extends HTMLAttributes<HTMLSpanElement> {
 
 export const StatusBadge = forwardRef<HTMLSpanElement, StatusBadgeProps>(
     ({ status, className, showDot = true, children, ...props }, ref) => {
+        const isUnknown =
+            status === 'unknown' ||
+            status === 'not_recorded' ||
+            status === 'Not recorded';
+        const resolvedClasses =
+            statusClasses[status] ?? 'bg-pill-neutral text-ink-soft';
+        const hasExplicitBorder = resolvedClasses.includes('border');
+
         return (
             <span
                 ref={ref}
                 data-status-pill="true"
+                data-status-tone={isUnknown ? 'unknown' : undefined}
                 className={cn(
                     'inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium',
-                    statusClasses[status] ?? 'bg-pill-neutral text-ink-soft',
+                    !hasExplicitBorder && 'ring-1 ring-current/20 ring-inset',
+                    resolvedClasses,
                     className,
                 )}
                 {...props}
@@ -151,12 +172,18 @@ export const StatusBadge = forwardRef<HTMLSpanElement, StatusBadgeProps>(
                     <span
                         aria-hidden="true"
                         className={cn(
-                            'h-1.5 w-1.5 rounded-full bg-current shrink-0',
+                            'h-1.5 w-1.5 shrink-0 rounded-full',
+                            isUnknown
+                                ? 'border border-current bg-transparent'
+                                : 'bg-current',
                             status === 'Offline' && 'rounded-none',
                         )}
                     />
                 )}
-                {children ?? status}
+                {children ??
+                    (status === 'unknown' || status === 'not_recorded'
+                        ? 'Not recorded'
+                        : status)}
             </span>
         );
     },

@@ -36,6 +36,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
     ({ className, variant, padding, ...props }, ref) => (
         <div
             ref={ref}
+            data-surface-card={variant === 'subtle' ? undefined : 'true'}
             className={cn(cardVariants({ variant, padding, className }))}
             {...props}
         />

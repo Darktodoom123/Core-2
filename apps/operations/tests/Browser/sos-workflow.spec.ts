@@ -158,9 +158,7 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
         await expect(
             page.getByRole('button', { name: /Active SOS/i }),
         ).toHaveCount(0);
-        await expect(
-            page.getByRole('banner').getByText(/^Updated \d{2}:\d{2}/),
-        ).toBeVisible();
+        await expect(page.getByRole('banner')).toBeVisible();
 
         // Check user account menu button in header
         const userMenuButton = page.getByRole('button', {

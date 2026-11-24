@@ -226,7 +226,12 @@ describe('Compliance Document Management & RBAC Gating', () => {
             expect(screen.getByText('Add Credential')).toBeInTheDocument();
             expect(screen.getByText('Edit')).toBeInTheDocument();
             expect(screen.getByText('Replace file')).toBeInTheDocument();
-            expect(screen.getByText('Delete')).toBeInTheDocument();
+            const moreTrigger = screen.getByTestId(
+                'more-credential-actions-10',
+            );
+            expect(moreTrigger).toBeInTheDocument();
+            fireEvent.click(moreTrigger);
+            expect(screen.getByText('Remove credential')).toBeInTheDocument();
         });
 
         it('opens Add Credential modal when clicking Add Credential button', () => {
@@ -447,6 +452,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
                 ),
             ).toBeInTheDocument();
 
+            fireEvent.click(screen.getByTestId('more-credential-actions-10'));
             fireEvent.click(screen.getByTestId('delete-credential-10'));
 
             const dialog = screen.getByRole('dialog', {

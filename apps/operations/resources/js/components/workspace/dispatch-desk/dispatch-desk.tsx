@@ -517,15 +517,16 @@ export function DispatchDesk({
     );
 
     return (
-        <div className="workspace-width-contained">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line bg-surface px-4 sm:px-5 lg:px-7">
+        <div className="workspace-width-contained space-y-3 p-4 md:px-6 md:pt-2 md:pb-6">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line/80">
                 {/* The shell header already says "Dispatch". */}
                 <h2 className="sr-only">Dispatch desk</h2>
                 <div className="flex items-center gap-2 py-1.5 lg:order-last lg:ml-auto">
                     <Button
                         ref={resourceTrigger}
                         variant="secondary"
-                        className="min-h-11 min-w-11 px-2.5 sm:px-4"
+                        size="sm"
+                        className="min-h-11 min-w-11 px-2.5 sm:px-3.5 lg:min-h-9"
                         onClick={() => {
                             const nextOpen = !showResources;
                             setShowResources(nextOpen);
@@ -558,7 +559,8 @@ export function DispatchDesk({
                                         ? 'secondary'
                                         : 'primary'
                                 }
-                                className="min-h-11 min-w-11 px-2.5 sm:px-4"
+                                size="sm"
+                                className="min-h-11 min-w-11 px-2.5 sm:px-3.5 lg:min-h-9"
                                 onClick={toggleIntake}
                                 aria-expanded={state.view === 'incoming'}
                                 aria-controls={
@@ -599,7 +601,7 @@ export function DispatchDesk({
                                 key={value}
                                 type="button"
                                 className={cn(
-                                    'inline-flex min-h-11 min-w-0 flex-auto items-center justify-center gap-1.5 border-b-2 px-1.5 text-center text-[13px] leading-tight whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring sm:px-3 sm:text-sm lg:flex-none lg:justify-start',
+                                    'inline-flex min-h-10 min-w-0 flex-auto items-center justify-center gap-1.5 border-b-[3px] px-1.5 text-center text-[13px] leading-tight whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring sm:px-3 sm:text-sm lg:flex-none lg:justify-start',
                                     state.view === value
                                         ? 'border-ink font-semibold text-ink'
                                         : 'border-transparent font-medium text-ink-soft hover:text-ink',
@@ -626,7 +628,7 @@ export function DispatchDesk({
                                     </>
                                 )}
                                 {value === 'incoming' && (
-                                    <span className="rounded-full bg-surface-subtle px-1.5 text-xs text-ink-soft tabular-nums">
+                                    <span className="rounded-full bg-pill-neutral px-1.5 py-0.5 text-xs font-medium text-ink-soft tabular-nums">
                                         {incomingCount}
                                     </span>
                                 )}
@@ -638,7 +640,7 @@ export function DispatchDesk({
 
             <div
                 className={cn(
-                    'grid min-w-0 items-start',
+                    'grid min-w-0 items-start gap-4',
                     showResources && 'xl:grid-cols-[minmax(0,1fr)_22rem]',
                 )}
             >
@@ -648,8 +650,13 @@ export function DispatchDesk({
                         showResources && 'hidden xl:block',
                     )}
                 >
-                    {state.view !== 'incoming' && (
-                        <div className={cn(hideForReview)}>
+                    {state.view !== 'incoming' && !showList && (
+                        <div
+                            className={cn(
+                                'mb-3 overflow-clip rounded-xl border border-border-raised bg-surface',
+                                hideForReview,
+                            )}
+                        >
                             <DeskToolbar
                                 view={state.view}
                                 mode={mode}
@@ -690,7 +697,7 @@ export function DispatchDesk({
                     {search.error && state.view !== 'incoming' && (
                         <div
                             role="alert"
-                            className="flex flex-wrap items-center gap-3 border-b border-line bg-warning-soft px-4 py-3 text-sm text-ink sm:px-5 lg:px-7"
+                            className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-ink"
                         >
                             {search.error}
                             <Button variant="secondary" onClick={search.retry}>
@@ -703,7 +710,7 @@ export function DispatchDesk({
                         state.page > search.page.last_page && (
                             <Button
                                 variant="secondary"
-                                className="m-3"
+                                className="mb-3"
                                 onClick={() => {
                                     setMobileReview(false);
                                     setPage(1);
@@ -717,7 +724,7 @@ export function DispatchDesk({
                     state.intakeMode === 'manual' ? (
                         <section
                             id="incoming-work-panel"
-                            className="bg-canvas p-4 lg:p-6"
+                            className="bg-canvas"
                             aria-label="Direct dispatch"
                         >
                             <LiveDispatchIntake
@@ -758,7 +765,7 @@ export function DispatchDesk({
                                 search.page &&
                                 search.page.last_page > 1 && (
                                     <p
-                                        className="border-b border-warning/40 bg-warning-soft px-5 py-3 text-sm text-warning-strong"
+                                        className="mb-3 rounded-xl border border-warning/40 bg-warning-soft px-5 py-3 text-sm text-warning-strong"
                                         role="status"
                                     >
                                         Calendar shows page{' '}
@@ -769,7 +776,7 @@ export function DispatchDesk({
                                 )}
                             <div
                                 className={cn(
-                                    'grid min-w-0 items-start',
+                                    'grid min-w-0 items-start gap-4',
                                     mode === 'calendar' &&
                                         panelOpen &&
                                         'lg:grid-cols-[minmax(0,1fr)_25rem]',
@@ -796,9 +803,7 @@ export function DispatchDesk({
                                     />
                                 </div>
                                 {mode === 'calendar' && panelOpen && (
-                                    <div className="border-t border-line lg:border-t-0 lg:border-l">
-                                        {review}
-                                    </div>
+                                    <div className="min-w-0">{review}</div>
                                 )}
                             </div>
                         </>
@@ -807,12 +812,56 @@ export function DispatchDesk({
                     {showList && (
                         <div
                             className={cn(
-                                'grid min-w-0 items-start',
+                                'grid min-w-0 items-start gap-4',
                                 panelOpen &&
                                     'lg:grid-cols-[minmax(0,1fr)_25rem]',
                             )}
                         >
-                            <div className={cn('min-w-0', hideForReview)}>
+                            <div
+                                data-surface-card=""
+                                data-elevation="1"
+                                className={cn(
+                                    'elevation-1 min-w-0 overflow-clip rounded-xl border border-border-raised bg-surface',
+                                    hideForReview,
+                                )}
+                            >
+                                <DeskToolbar
+                                    view={state.view}
+                                    mode={mode}
+                                    period={state.period}
+                                    date={state.date}
+                                    filters={filters}
+                                    attentionCount={attentionCount}
+                                    assignmentCount={assignmentCount}
+                                    completeSearch={Boolean(search.page)}
+                                    refreshing={refreshing || search.pending}
+                                    onQuery={(value) =>
+                                        changeDesk(() => setQuery(value))
+                                    }
+                                    onSource={(value) =>
+                                        changeDesk(() => setSource(value))
+                                    }
+                                    onAttention={(value) =>
+                                        changeDesk(() =>
+                                            setAttentionOnly(value),
+                                        )
+                                    }
+                                    onNeedsAssignment={(value) =>
+                                        changeDesk(() =>
+                                            setNeedsAssignmentOnly(value),
+                                        )
+                                    }
+                                    onReset={resetFilters}
+                                    onDate={(value) =>
+                                        changeDesk(() => setDate(value))
+                                    }
+                                    onMode={(value) =>
+                                        changeDesk(() => setMode(value))
+                                    }
+                                    onPeriod={(value) =>
+                                        changeDesk(() => setPeriod(value))
+                                    }
+                                />
                                 <DeskJobTable
                                     jobs={filteredJobs}
                                     conflicts={conflicts}
@@ -861,7 +910,7 @@ export function DispatchDesk({
                                 )}
                             </div>
                             {panelOpen && (
-                                <div className="min-w-0 border-line lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:border-l">
+                                <div className="min-w-0 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto">
                                     {review}
                                 </div>
                             )}
@@ -872,7 +921,7 @@ export function DispatchDesk({
                     <div
                         ref={resourceRef}
                         tabIndex={-1}
-                        className="min-w-0 border-line bg-surface outline-none xl:sticky xl:top-24 xl:max-h-[calc(100dvh-7rem)] xl:overflow-y-auto xl:border-l"
+                        className="elevation-2 min-w-0 overflow-clip rounded-xl border border-border-raised bg-surface outline-none xl:sticky xl:top-6 xl:max-h-[calc(100dvh-3rem)] xl:overflow-y-auto"
                     >
                         <div className="flex items-start justify-between gap-3 border-b border-line p-4">
                             <div className="min-w-0">

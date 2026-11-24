@@ -648,7 +648,10 @@ export function useFuelManagement(
 
             return { status: 'queued', commandId: command.id, request };
         } catch (e) {
-            if (!enqueued || (e instanceof ApiClientError && e.status === 422)) {
+            if (
+                !enqueued ||
+                (e instanceof ApiClientError && e.status === 422)
+            ) {
                 snapshot = { ...snapshot, pending: null };
                 await store.write(actorId, snapshot).catch(() => undefined);
 

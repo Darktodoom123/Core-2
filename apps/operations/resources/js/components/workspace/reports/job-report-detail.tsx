@@ -1,8 +1,8 @@
-import { Check, Copy, X } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { LocationLabel } from '@/components/location/location-label';
-import { Button } from '@/components/ui';
+import { DetailPanel } from '@/components/ui';
 import { formatWhen, formatWorkWindow, humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
@@ -224,111 +224,94 @@ export function JobReportDetail({
     onClose,
 }: JobReportDetailProps) {
     return (
-        <section
+        <DetailPanel
+            mode="docked"
             aria-label="Completion record details"
-            className="space-y-4 bg-surface p-4 text-sm"
+            referenceId={reportReference(report)}
+            title={report.job?.title ?? reportReference(report)}
+            closeLabel="Close record details"
+            onClose={onClose}
+            className="lg:w-full"
         >
-            <div className="flex items-start gap-2">
-                <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
-                        <span className="font-mono font-medium">
-                            {reportReference(report)}
-                        </span>
-                    </div>
-                    <h2 className="mt-1 text-base font-semibold text-ink">
-                        {report.job?.title ?? reportReference(report)}
-                    </h2>
-                </div>
-                {onClose && (
-                    <Button
-                        size="iconSm"
-                        variant="quiet"
-                        aria-label="Close record details"
-                        className="hidden shrink-0 lg:inline-flex"
-                        onClick={onClose}
-                    >
-                        <X className="h-4 w-4" aria-hidden="true" />
-                    </Button>
-                )}
-            </div>
+            <div className="space-y-4 text-sm">
+                <dl>
+                    <Fact label="Filed by">
+                        {report.author?.name ?? 'Unknown'},{' '}
+                        {report.submitted_at
+                            ? formatWhen(report.submitted_at)
+                            : 'time not recorded'}
+                    </Fact>
+                    <Fact label="Elapsed">{elapsedLabel(report)}</Fact>
+                    <Fact label="Ending meter">
+                        {report.ending_meter_value != null
+                            ? `${report.ending_meter_value.toLocaleString()} ${meterUnit(report.meter_type)}`.trim()
+                            : 'Not recorded'}
+                    </Fact>
+                    <Fact label="Site check-in">
+                        <LocationLabel
+                            latitude={report.latitude}
+                            longitude={report.longitude}
+                            place={report.place}
+                            emptyLabel="Not recorded"
+                            showIcon={false}
+                        />
+                    </Fact>
+                </dl>
 
-            <dl>
-                <Fact label="Filed by">
-                    {report.author?.name ?? 'Unknown'},{' '}
-                    {report.submitted_at
-                        ? formatWhen(report.submitted_at)
-                        : 'time not recorded'}
-                </Fact>
-                <Fact label="Elapsed">{elapsedLabel(report)}</Fact>
-                <Fact label="Ending meter">
-                    {report.ending_meter_value != null
-                        ? `${report.ending_meter_value.toLocaleString()} ${meterUnit(report.meter_type)}`.trim()
-                        : 'Not recorded'}
-                </Fact>
-                <Fact label="Site check-in">
-                    <LocationLabel
-                        latitude={report.latitude}
-                        longitude={report.longitude}
-                        place={report.place}
-                        emptyLabel="Not recorded"
-                        showIcon={false}
-                    />
-                </Fact>
-            </dl>
+                <SignOff report={report} />
 
-            <SignOff report={report} />
-
-            <div className="space-y-1">
-                <Heading>Work summary</Heading>
-                <p className="whitespace-pre-line text-ink">
-                    {report.work_summary}
-                </p>
-            </div>
-            {report.remarks && (
                 <div className="space-y-1">
-                    <Heading>Remarks</Heading>
+                    <Heading>Work summary</Heading>
                     <p className="whitespace-pre-line text-ink">
-                        {report.remarks}
+                        {report.work_summary}
                     </p>
                 </div>
-            )}
-
-            <Linked report={report} />
-            <Files report={report} />
-
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-3 text-sm">
-                <span className="text-ink-soft">Download:</span>
-                <a
-                    href={jobReportPdfUrl(report.id)}
-                    download
-                    className={LINK_CLASS}
-                >
-                    PDF
-                </a>
-                {capabilities.export_reports && (
-                    <button
-                        type="button"
-                        className={LINK_CLASS}
-                        onClick={() =>
-                            downloadJobReportsCsv(
-                                [report],
-                                jobReportsExportFilename(
-                                    `report-${report.id}`,
-                                    'csv',
-                                ),
-                            )
-                        }
-                    >
-                        CSV
-                    </button>
+                {report.remarks && (
+                    <div className="space-y-1">
+                        <Heading>Remarks</Heading>
+                        <p className="whitespace-pre-line text-ink">
+                            {report.remarks}
+                        </p>
+                    </div>
                 )}
-                <a
-                    href={`/operations/dispatch-jobs/${report.dispatch_job_id}`}
-                    className={cn(LINK_CLASS, 'ml-auto')}
-                >
-                    Open dispatch
-                </a>
-            </p>
-        </section>
+
+                <Linked report={report} />
+                <Files report={report} />
+
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-3 text-sm">
+                    <span className="text-ink-soft">Download:</span>
+                    <a
+                        href={jobReportPdfUrl(report.id)}
+                        download
+                        className={LINK_CLASS}
+                    >
+                        PDF
+                    </a>
+                    {capabilities.export_reports && (
+                        <button
+                            type="button"
+                            className={LINK_CLASS}
+                            onClick={() =>
+                                downloadJobReportsCsv(
+                                    [report],
+                                    jobReportsExportFilename(
+                                        `report-${report.id}`,
+                                        'csv',
+                                    ),
+                                )
+                            }
+                        >
+                            CSV
+                        </button>
+                    )}
+                    <a
+                        href={`/operations/dispatch-jobs/${report.dispatch_job_id}`}
+                        className={cn(LINK_CLASS, 'ml-auto')}
+                    >
+                        Open dispatch
+                    </a>
+                </p>
+            </div>
+        </DetailPanel>
     );
 }

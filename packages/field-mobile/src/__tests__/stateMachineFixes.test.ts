@@ -14,7 +14,10 @@ import {
     MemoryOutboxRepository,
     ResilientOutboxRepository,
 } from '../storage/outboxRepository';
-import type { OutboxRepository, PayloadHasher } from '../storage/outboxRepository';
+import type {
+    OutboxRepository,
+    PayloadHasher,
+} from '../storage/outboxRepository';
 import type { DispatchJob, OutboxCommand, User } from '../types/index';
 
 const testHasher: PayloadHasher = {
@@ -232,8 +235,8 @@ describe('Field-mobile state machine fixes', () => {
 
         let captures = 0;
         let resolveCapture:
-            | ((v: { latitude: number; longitude: number }) => void)
-            | null = null;
+            ((v: { latitude: number; longitude: number }) => void) | null =
+            null;
         const capture = () => {
             captures++;
 

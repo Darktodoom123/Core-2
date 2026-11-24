@@ -15,6 +15,7 @@ import {
     SectionCardHeader,
     Skeleton,
 } from '@/components/ui';
+import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { jobNeedsAssignment } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
 import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
@@ -172,42 +173,48 @@ function AgendaItem({ row, now }: { row: AgendaRow; now: number }) {
         <li>
             <Link
                 href={dispatchDetailHref(job.id)}
-                className="grid grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 transition-colors hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:outline-none"
+                className="grid grid-cols-[3.75rem_minmax(0,1fr)_auto] items-center gap-2.5 px-4 py-2.5 transition-colors hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:outline-none"
             >
                 <span
                     className={cn(
-                        'text-xs leading-tight tabular-nums',
+                        'font-mono text-xs leading-tight tabular-nums',
                         running ? 'font-semibold text-ink' : 'text-ink-soft',
                     )}
                 >
                     <span className="block whitespace-nowrap">
-                        {dayHint(row.start, now)}
+                        <span className="sr-only">
+                            {dayHint(row.start, now)}
+                        </span>
                         {formatClockTime(row.start)}
                     </span>
                     <span className="block whitespace-nowrap text-ink-soft">
-                        to {dayHint(row.end, now)}
+                        to{' '}
+                        <span className="sr-only">{dayHint(row.end, now)}</span>
                         {formatClockTime(row.end)}
                     </span>
                 </span>
                 <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold text-ink">
-                        {job.reference}
-                    </span>
-                    <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-soft">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="font-mono text-xs font-semibold whitespace-nowrap text-ink-soft">
+                            {job.reference}
+                        </span>
                         {needsPeople && (
                             <AlertTriangle
                                 className="h-3.5 w-3.5 shrink-0 text-warning-strong"
                                 aria-label="Needs crew or equipment"
                             />
                         )}
-                        <span className="truncate">
-                            {[job.title, job.site].filter(Boolean).join(' · ')}
-                        </span>
                     </span>
+                    <span className="block truncate text-sm font-semibold text-ink">
+                        {job.title}
+                    </span>
+                    {job.site && (
+                        <span className="block truncate text-xs text-ink-soft">
+                            {[job.client, job.site].filter(Boolean).join(' · ')}
+                        </span>
+                    )}
                 </span>
-                <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-ink-soft">
-                    {job.status.label}
-                </span>
+                <CanonicalStatusBadge status={job.status} />
             </Link>
         </li>
     );

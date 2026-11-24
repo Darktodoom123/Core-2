@@ -433,7 +433,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                 error: offlineSessionVerificationError,
             });
         }
-    }, [baseUrl, fetchFn, revokeStagedToken, stageAndRevokeToken, tokenStorage]);
+    }, [
+        baseUrl,
+        fetchFn,
+        revokeStagedToken,
+        stageAndRevokeToken,
+        tokenStorage,
+    ]);
 
     const login = useCallback(
         async (username: string, password: string, deviceName?: string) => {

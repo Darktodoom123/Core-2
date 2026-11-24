@@ -81,4 +81,46 @@ describe('SuccessToast', () => {
         expect(successToastKey(first)).toBe(successToastKey(first));
         expect(successToastKey(second)).not.toBe(successToastKey(first));
     });
+
+    it('extends duration to at least 10 seconds when an Undo action is present and hides while a modal dialog is open', async () => {
+        const onUndo = vi.fn();
+        expect(successToastDuration('Archived.', true)).toBeGreaterThanOrEqual(
+            10_000,
+        );
+
+        render(
+            <div>
+                <SuccessToast
+                    flash={flash('Dispatch archived.')}
+                    action={{ label: 'Undo', onClick: onUndo }}
+                />
+            </div>,
+        );
+
+        expect(
+            screen.getByRole('region', { name: 'Notifications' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Undo' }),
+        ).toBeInTheDocument();
+
+        const modalMarker = document.createElement('div');
+        modalMarker.setAttribute('data-modal-dialog', 'true');
+        await act(async () => {
+            document.body.appendChild(modalMarker);
+            vi.advanceTimersByTime(300);
+        });
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+        await act(async () => {
+            modalMarker.remove();
+            vi.advanceTimersByTime(300);
+        });
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'Dispatch archived.',
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+        expect(onUndo).toHaveBeenCalledTimes(1);
+    });
 });

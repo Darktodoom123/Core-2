@@ -88,10 +88,10 @@ export function ReadinessPanel({
 
     return (
         <SectionCard>
-            <SectionCardHeader title="Readiness" />
+            <SectionCardHeader title="Readiness" variant="band" />
             <SectionCardBody className="space-y-4">
                 {focusNote && (
-                    <p className="rounded-lg border border-line bg-surface-subtle px-3 py-2 text-xs font-medium text-ink">
+                    <p className="ui-filter-well rounded-lg px-3 py-2 text-xs font-medium text-ink">
                         {focusNote}
                     </p>
                 )}
@@ -164,7 +164,7 @@ function BarGroup({
                             {bar.label}
                         </dt>
                         <span
-                            className="h-1.5 overflow-hidden rounded-full bg-surface-subtle"
+                            className="ui-filter-well h-2 overflow-hidden rounded-full"
                             aria-hidden="true"
                         >
                             <span

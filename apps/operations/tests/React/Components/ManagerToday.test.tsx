@@ -263,6 +263,18 @@ describe('ManagerToday HoS modal', () => {
 
         const section = screen.getByRole('region', { name: 'Handled today' });
         expect(within(section).getByText('2 actions')).toBeInTheDocument();
+
+        // Collapsed by default in v3 so Today fits above the fold at 1440x1000.
+        const showToggle = within(section).getByRole('button', {
+            name: 'Show',
+        });
+        expect(showToggle).toHaveAttribute('aria-expanded', 'false');
+        expect(
+            within(section).queryByRole('list', { name: 'Handled today' }),
+        ).not.toBeInTheDocument();
+
+        fireEvent.click(showToggle);
+
         expect(
             within(section).getByRole('list', { name: 'Handled today' }),
         ).toBeInTheDocument();
@@ -282,10 +294,12 @@ describe('ManagerToday HoS modal', () => {
         );
         expect(onNavigate).toHaveBeenCalledWith('fuel', undefined);
 
-        const toggle = within(section).getByRole('button', { name: 'Hide' });
-        expect(toggle).toHaveAttribute('aria-expanded', 'true');
-        fireEvent.click(toggle);
-        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        const hideToggle = within(section).getByRole('button', {
+            name: 'Hide',
+        });
+        expect(hideToggle).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.click(hideToggle);
+        expect(hideToggle).toHaveAttribute('aria-expanded', 'false');
         expect(
             within(section).queryByRole('list', { name: 'Handled today' }),
         ).not.toBeInTheDocument();

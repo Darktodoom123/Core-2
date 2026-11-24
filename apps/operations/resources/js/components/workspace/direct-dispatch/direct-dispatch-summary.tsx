@@ -78,8 +78,9 @@ export function DirectDispatchSummary({
     return (
         <aside
             aria-label="Direct dispatch summary"
+            data-surface-card="true"
             className={cn(
-                'min-w-0 rounded-xl border border-line bg-surface p-4 shadow-xs lg:sticky lg:top-4 lg:self-start',
+                'elevation-1 min-w-0 rounded-xl border border-border-raised bg-surface p-4 lg:sticky lg:top-4 lg:self-start',
                 className,
             )}
             {...props}

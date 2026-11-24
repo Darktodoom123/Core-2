@@ -16,6 +16,8 @@ export * from './ui/form';
 export * from './ui/form-error-summary';
 export * from './ui/dialog-classes';
 export * from './ui/detail-panel';
+export * from './ui/drawer';
+export * from './ui/row-actions';
 export * from './ui/export-dialog';
 export * from './ui/otp-code-input';
 export * from './ui/utilization-meter';

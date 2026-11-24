@@ -1127,7 +1127,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                         </Button>
                     </div>
 
-                    <div className="grid gap-3 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]">
+                    <div className="ui-filter-well grid gap-3 rounded-lg p-3 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]">
                         <div className="relative">
                             <Search
                                 className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-ink-soft"
@@ -1401,12 +1401,13 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                         <div
                             aria-hidden="true"
                             onClick={closeAccountDetail}
-                            className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-30 hidden bg-ink/15 md:block xl:hidden"
+                            className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-(--z-drawer) hidden bg-(--scrim) md:block xl:hidden"
                         />
                         <SectionCard
+                            elevation={2}
                             className={cn(
-                                'min-w-0 space-y-4 overscroll-contain p-4 md:p-5',
-                                'md:max-xl:elevation-3 md:max-xl:fixed md:max-xl:top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] md:max-xl:right-0 md:max-xl:bottom-0 md:max-xl:z-40 md:max-xl:w-[min(27rem,100%)] md:max-xl:overflow-y-auto md:max-xl:rounded-none md:max-xl:border-l',
+                                'detail-panel-docked min-w-0 space-y-4 overscroll-contain p-4 md:p-5',
+                                'md:max-xl:elevation-3 md:max-xl:fixed md:max-xl:top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] md:max-xl:right-0 md:max-xl:bottom-0 md:max-xl:z-(--z-drawer) md:max-xl:w-[min(27rem,100%)] md:max-xl:overflow-y-auto md:max-xl:rounded-none md:max-xl:border-l',
                                 'xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto',
                                 showMobileDetail ? 'block' : 'hidden md:block',
                             )}

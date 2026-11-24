@@ -29,10 +29,35 @@ const SectionCardLabelContext = createContext<SectionCardLabel>({
     register: () => undefined,
 });
 
-export type SectionCardProps = HTMLAttributes<HTMLElement>;
+export type SectionCardElevation = 0 | 1 | 2 | 3;
+export type SectionCardTone = 'default' | 'inset' | 'flat' | 'alert';
+export type SectionCardAccent = 'none' | 'brand-top' | 'brand-left';
+
+export interface SectionCardProps extends HTMLAttributes<HTMLElement> {
+    elevation?: SectionCardElevation;
+    tone?: SectionCardTone;
+    accent?: SectionCardAccent;
+}
+
+const ELEVATION_CLASSES: Record<SectionCardElevation, string> = {
+    0: '',
+    1: 'elevation-1',
+    2: 'elevation-2',
+    3: 'elevation-3',
+};
 
 export const SectionCard = forwardRef<HTMLElement, SectionCardProps>(
-    ({ className, children, ...props }, ref) => {
+    (
+        {
+            className,
+            children,
+            elevation = 1,
+            tone = 'default',
+            accent = 'none',
+            ...props
+        },
+        ref,
+    ) => {
         const nested = useContext(SectionCardContext);
         const titleId = useId();
         // Only point aria-labelledby at a title that has actually rendered.
@@ -46,6 +71,9 @@ export const SectionCard = forwardRef<HTMLElement, SectionCardProps>(
             }
         }, [nested]);
 
+        const resolvedElevation: SectionCardElevation =
+            tone === 'inset' || tone === 'flat' ? 0 : elevation;
+
         return (
             <SectionCardContext.Provider value>
                 <SectionCardLabelContext.Provider
@@ -53,13 +81,18 @@ export const SectionCard = forwardRef<HTMLElement, SectionCardProps>(
                 >
                     <section
                         ref={ref}
+                        data-surface-card=""
+                        data-elevation={resolvedElevation}
+                        data-tone={tone}
+                        data-accent={accent}
                         aria-labelledby={
                             props['aria-label'] === undefined && hasTitle
                                 ? titleId
                                 : undefined
                         }
                         className={cn(
-                            'overflow-hidden rounded-xl border border-border-raised bg-surface text-ink elevation-1',
+                            'overflow-clip rounded-xl border border-border-raised bg-surface text-ink',
+                            ELEVATION_CLASSES[resolvedElevation],
                             className,
                         )}
                         {...props}
@@ -73,12 +106,15 @@ export const SectionCard = forwardRef<HTMLElement, SectionCardProps>(
 );
 SectionCard.displayName = 'SectionCard';
 
+export type SectionCardHeaderVariant = 'plain' | 'band' | 'eyebrow';
+
 export interface SectionCardHeaderProps
     extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
     title: ReactNode;
     description?: ReactNode;
     actions?: ReactNode;
     headingLevel?: 2 | 3;
+    variant?: SectionCardHeaderVariant;
 }
 
 export const SectionCardHeader = forwardRef<
@@ -92,6 +128,7 @@ export const SectionCardHeader = forwardRef<
             description,
             actions,
             headingLevel = 2,
+            variant = 'plain',
             ...props
         },
         ref,
@@ -108,8 +145,13 @@ export const SectionCardHeader = forwardRef<
         return (
             <header
                 ref={ref}
+                data-variant={variant}
                 className={cn(
-                    'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-4 py-3',
+                    'flex flex-wrap items-center justify-between gap-x-3 gap-y-2',
+                    variant === 'plain' && 'border-b border-line px-4 py-3',
+                    variant === 'band' &&
+                        'border-b border-border-raised bg-surface-subtle px-4 py-2.5',
+                    variant === 'eyebrow' && 'px-4 pt-3 pb-1',
                     className,
                 )}
                 {...props}
@@ -117,7 +159,11 @@ export const SectionCardHeader = forwardRef<
                 <div className="min-w-0">
                     <Heading
                         id={id}
-                        className="text-[0.9375rem] leading-tight font-semibold text-ink"
+                        className={cn(
+                            variant === 'plain'
+                                ? 'text-[0.9375rem] leading-tight font-semibold text-ink'
+                                : 'text-xs leading-tight font-semibold text-ink-soft',
+                        )}
                     >
                         {title}
                     </Heading>
@@ -157,6 +203,27 @@ export const SectionCardBody = forwardRef<HTMLDivElement, SectionCardBodyProps>(
 );
 SectionCardBody.displayName = 'SectionCardBody';
 
+export interface SectionCardFooterProps extends HTMLAttributes<HTMLElement> {
+    sticky?: boolean;
+}
+
+export const SectionCardFooter = forwardRef<
+    HTMLElement,
+    SectionCardFooterProps
+>(({ className, sticky = false, ...props }, ref) => (
+    <footer
+        ref={ref}
+        data-sticky={sticky ? 'true' : undefined}
+        className={cn(
+            'flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-4 py-3 text-xs text-ink-soft',
+            sticky && 'sticky bottom-0 z-10 shadow-[var(--shadow-up-2)]',
+            className,
+        )}
+        {...props}
+    />
+));
+SectionCardFooter.displayName = 'SectionCardFooter';
+
 export interface ContextBandProps extends HTMLAttributes<HTMLElement> {
     /** Names the region for assistive technology, for example "Job context". */
     label: string;
@@ -188,8 +255,9 @@ export const FilterBar = forwardRef<HTMLDivElement, FilterBarProps>(
             ref={ref}
             role="group"
             aria-label={label}
+            data-surface-well="true"
             className={cn(
-                'flex min-h-row flex-wrap items-center gap-2 border-b border-border-raised bg-surface-subtle px-4 py-2 text-ink-soft',
+                'ui-filter-well flex min-h-row flex-wrap items-center gap-2 rounded-[10px] border-b border-border-raised/70 px-3 py-2 text-ink-soft [&_input]:border-border-control [&_input]:bg-surface [&_select]:border-border-control [&_select]:bg-surface',
                 className,
             )}
             {...props}
