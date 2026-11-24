@@ -422,6 +422,28 @@ export function FleetDetailPane({
 
     // Keep the selected tab visible when the bar scrolls on narrow panes.
     useEffect(() => {
+        const handleHeaderInspection = () => {
+            if (!capabilities.inspect_asset) {
+                return;
+            }
+
+            setActiveTab('inspections');
+            setInspectionRequest((count) => count + 1);
+        };
+
+        window.addEventListener(
+            'core2:fleet-record-inspection',
+            handleHeaderInspection,
+        );
+
+        return () =>
+            window.removeEventListener(
+                'core2:fleet-record-inspection',
+                handleHeaderInspection,
+            );
+    }, [capabilities.inspect_asset]);
+
+    useEffect(() => {
         const list = tabListRef.current;
         const tab = tabRefs.current[activeTab];
 
@@ -483,7 +505,7 @@ export function FleetDetailPane({
     return (
         <SectionCard
             elevation={2}
-            className="@container flex min-h-0 flex-col gap-4 p-4 md:p-6 lg:h-full lg:flex-1 lg:overflow-hidden [&>*]:shrink-0"
+            className="@container flex min-h-0 flex-col gap-4 p-4 md:p-5 lg:h-full lg:flex-1 lg:overflow-hidden [&>*]:shrink-0"
         >
             {onBackToList && (
                 <div className="pb-2 lg:hidden">
@@ -747,10 +769,10 @@ export function FleetDetailPane({
                 />
             )}
 
-            <div className="relative -mx-4 border-b border-line md:-mx-6">
+            <div className="relative -mx-4 border-b border-line md:-mx-5">
                 <div
                     ref={tabListRef}
-                    className="flex min-w-0 scrollbar-none flex-nowrap gap-1 overflow-x-auto overscroll-x-contain [mask-image:linear-gradient(to_right,transparent,black_1rem,black_calc(100%-1rem),transparent)] px-4 md:px-6"
+                    className="flex min-w-0 scrollbar-none flex-nowrap gap-1 overflow-x-auto overscroll-x-contain [mask-image:linear-gradient(to_right,transparent,black_1rem,black_calc(100%-1rem),transparent)] px-4 md:px-5"
                     role="tablist"
                     aria-label="Asset detail sections"
                     aria-orientation="horizontal"
@@ -774,7 +796,7 @@ export function FleetDetailPane({
                                 onKeyDown={(event) =>
                                     handleTabKeyDown(event, tab.id)
                                 }
-                                className="relative flex min-h-11 shrink-0 items-center gap-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap text-ink-soft transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-transparent after:content-[''] hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden focus-visible:ring-inset aria-selected:text-ink aria-selected:after:border-ink"
+                                className="relative flex min-h-11 shrink-0 items-center gap-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap text-ink-soft transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-transparent after:content-[''] hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden focus-visible:ring-inset aria-selected:font-semibold aria-selected:text-ink aria-selected:after:border-brand"
                             >
                                 <Icon
                                     className={cn(
@@ -860,8 +882,8 @@ export function FleetDetailPane({
                             }
                         />
 
-                        <div className="grid overflow-hidden rounded-xl border border-line md:grid-cols-2 md:divide-x md:divide-line">
-                            <div className="min-h-28 p-4">
+                        <div className="grid overflow-hidden rounded-xl border border-line @xl:grid-cols-2 @xl:divide-x @xl:divide-line">
+                            <div className="min-h-24 p-4">
                                 <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
                                     Operator
                                 </p>
@@ -932,7 +954,7 @@ export function FleetDetailPane({
                                 )}
                             </div>
 
-                            <div className="min-h-28 border-t border-line p-4 md:border-t-0">
+                            <div className="min-h-24 border-t border-line p-4 @xl:border-t-0">
                                 <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
                                     Duty
                                 </p>
@@ -999,7 +1021,7 @@ export function FleetDetailPane({
                         </div>
 
                         {asset.hos && (
-                            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line text-xs sm:grid-cols-4">
+                            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line text-xs @xl:grid-cols-4">
                                 {durationBreakdown.map(([label, minutes]) => (
                                     <div
                                         key={label}
@@ -1015,7 +1037,7 @@ export function FleetDetailPane({
                         )}
 
                         {asset.hos && (
-                            <div className="grid gap-4 border-b border-line pb-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(16rem,0.75fr)]">
+                            <div className="grid gap-4 border-b border-line pb-6 @2xl:grid-cols-[minmax(0,1.25fr)_minmax(16rem,0.75fr)]">
                                 <section
                                     aria-labelledby={`duty-history-heading-${asset.id}`}
                                     className="min-w-0"
@@ -1110,7 +1132,7 @@ export function FleetDetailPane({
 
                                 <section
                                     aria-labelledby={`equipment-usage-heading-${asset.id}`}
-                                    className="min-w-0 border-t border-line pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4"
+                                    className="min-w-0 border-t border-line pt-4 @2xl:border-t-0 @2xl:border-l @2xl:pt-0 @2xl:pl-4"
                                 >
                                     <h4
                                         id={`equipment-usage-heading-${asset.id}`}
@@ -1192,7 +1214,7 @@ export function FleetDetailPane({
                                     View inspections →
                                 </button>
                             </div>
-                            <div className="grid gap-3 md:grid-cols-2">
+                            <div className="grid gap-3 @lg:grid-cols-2">
                                 <div className="rounded-xl border border-line bg-surface-subtle/40 p-4">
                                     <div className="flex items-center justify-between gap-2">
                                         <p className="text-xs font-semibold text-ink-soft">
@@ -1289,7 +1311,7 @@ export function FleetDetailPane({
                             description="Registered identity, serial number, purchase date, asset type, capacity, and current readings."
                         />
 
-                        <dl className="grid gap-x-6 sm:grid-cols-2 md:grid-cols-3">
+                        <dl className="grid grid-cols-2 gap-x-5 @2xl:grid-cols-3">
                             <div className="border-b border-line py-4">
                                 <dt className="text-xs font-semibold text-ink-soft">
                                     Asset type
@@ -1413,7 +1435,7 @@ export function FleetDetailPane({
                                                 <h4 className="text-sm font-semibold text-ink">
                                                     {group.label}
                                                 </h4>
-                                                <dl className="mt-2 grid gap-x-6 sm:grid-cols-2">
+                                                <dl className="mt-2 grid gap-x-6 @xl:grid-cols-2">
                                                     {group.items.map((item) => (
                                                         <div
                                                             key={item.key}
@@ -1554,7 +1576,7 @@ export function FleetDetailPane({
                             </div>
                         </div>
 
-                        <dl className="grid overflow-hidden rounded-xl border border-line text-sm sm:grid-cols-2 sm:divide-x sm:divide-line">
+                        <dl className="grid overflow-hidden rounded-xl border border-line text-sm @lg:grid-cols-2 @lg:divide-x @lg:divide-line">
                             <div className="p-4">
                                 <dt className="text-xs font-semibold text-ink-soft">
                                     Operational status
@@ -1571,7 +1593,7 @@ export function FleetDetailPane({
                                     Recorded asset state
                                 </p>
                             </div>
-                            <div className="border-t border-line p-4 sm:border-t-0">
+                            <div className="border-t border-line p-4 @lg:border-t-0">
                                 <dt className="text-xs font-semibold text-ink-soft">
                                     Dispatchability
                                 </dt>

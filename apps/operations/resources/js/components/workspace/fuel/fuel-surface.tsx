@@ -2,9 +2,8 @@ import type { RequestPayload } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
 import { ChevronLeft, Download, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
 import { Button } from '@/components/ui';
-import { FilterBar } from '@/components/ui/surface';
+import { FilterBar, SegmentedTabs } from '@/components/ui/surface';
 import { ListPager } from '@/components/workspace/list-pager';
 import { useEscapeClose } from '@/hooks/use-escape-close';
 import { cn } from '@/lib/utils';
@@ -82,7 +81,24 @@ export function FuelSurface({
     const [summaryLoading, setSummaryLoading] = useState(false);
     const [summaryError, setSummaryError] = useState<string | null>(null);
     const detailRef = useRef<HTMLDivElement>(null);
-    const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+    // Shell header "Export fuel" button opens the fuel export modal (Penpot F31).
+    useEffect(() => {
+        if (!capabilities.export_reports) {
+            return;
+        }
+
+        const handleOpenExport = () => {
+            setExportNotice(null);
+            setExportSession((session) => session + 1);
+            setExportOpen(true);
+        };
+
+        window.addEventListener('core2:fuel-export', handleOpenExport);
+
+        return () =>
+            window.removeEventListener('core2:fuel-export', handleOpenExport);
+    }, [capabilities.export_reports]);
 
     useEffect(() => {
         if (state.tab !== 'consumption') {
@@ -207,31 +223,12 @@ export function FuelSurface({
         .filter(Boolean)
         .join(' · ');
 
-    const handleTabKeyDown = (
-        event: KeyboardEvent<HTMLButtonElement>,
-        index: number,
-    ) => {
-        let nextIndex: number | null = null;
-
-        if (event.key === 'ArrowRight') {
-            nextIndex = (index + 1) % TABS.length;
-        } else if (event.key === 'ArrowLeft') {
-            nextIndex = (index - 1 + TABS.length) % TABS.length;
-        } else if (event.key === 'Home') {
-            nextIndex = 0;
-        } else if (event.key === 'End') {
-            nextIndex = TABS.length - 1;
-        }
-
-        if (nextIndex === null) {
-            return;
-        }
-
-        event.preventDefault();
-        const target = tabRefs.current[nextIndex];
-        target?.focus();
-        target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    };
+    const loggedLitresTotal = records.reduce(
+        (sum, item) => sum + (Number(item.log.quantity_litres) || 0),
+        0,
+    );
+    const anomalyCount = records.filter((item) => item.log.is_anomaly).length;
+    const awaitingReviewCount = counts.pending ?? 0;
 
     const list =
         rows === 0 ? (
@@ -287,45 +284,61 @@ export function FuelSurface({
     const showMobileDetail = selected !== null && mobileDetail;
 
     return (
-        <div className="space-y-3 p-4 md:px-6 md:pt-2 md:pb-6">
-            <div
-                role="tablist"
-                aria-label="Fuel views"
-                className="flex overflow-x-auto border-b border-line/80"
-            >
-                {TABS.map((item, index) => {
-                    const isSelected = state.tab === item.value;
+        <div className="space-y-4 p-4 md:px-6 md:pt-4 md:pb-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <SegmentedTabs<FuelTab>
+                    label="Fuel views"
+                    value={state.tab}
+                    onChange={(nextTab) => {
+                        setMobileDetail(false);
+                        query.setTab(nextTab);
+                    }}
+                    options={[
+                        {
+                            value: 'requests',
+                            label: 'Requests',
+                            count: counts.all,
+                        },
+                        {
+                            value: 'logs',
+                            label: 'Fuel logs',
+                            count: counts.logged,
+                        },
+                        {
+                            value: 'consumption',
+                            label: 'Weekly summary',
+                        },
+                    ]}
+                />
 
-                    return (
-                        <button
-                            key={item.value}
-                            ref={(el) => {
-                                tabRefs.current[index] = el;
-                            }}
-                            type="button"
-                            role="tab"
-                            aria-selected={isSelected}
-                            tabIndex={isSelected ? 0 : -1}
-                            onKeyDown={(event) =>
-                                handleTabKeyDown(event, index)
-                            }
-                            onClick={(event) => {
-                                setMobileDetail(false);
-                                event.currentTarget.scrollIntoView?.({
-                                    block: 'nearest',
-                                    inline: 'nearest',
-                                });
-                                query.setTab(item.value);
-                            }}
-                            className="relative min-h-10 flex-none px-3 text-sm font-medium whitespace-nowrap text-ink-soft transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-transparent hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden focus-visible:ring-inset aria-selected:font-semibold aria-selected:text-ink aria-selected:after:border-ink"
+                {/* Quiet inline Penpot M07 weekly summary ribbon */}
+                {state.tab === 'requests' && (
+                    <p className="rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink-soft tabular-nums">
+                        <span className="font-semibold text-ink">
+                            {loggedLitresTotal.toLocaleString()} L
+                        </span>{' '}
+                        logged ·{' '}
+                        <span
+                            className={cn(
+                                'font-semibold',
+                                anomalyCount > 0
+                                    ? 'text-danger-strong'
+                                    : 'text-ink',
+                            )}
                         >
-                            {item.label}
-                        </button>
-                    );
-                })}
+                            {anomalyCount} variance{' '}
+                            {anomalyCount === 1 ? 'flag' : 'flags'}
+                        </span>{' '}
+                        ·{' '}
+                        <span className="font-semibold text-ink">
+                            {awaitingReviewCount}
+                        </span>{' '}
+                        awaiting review
+                    </p>
+                )}
             </div>
 
-            {/* Left filter+table sheet and right 400px DetailPanel sheet separated by 16px canvas gap (Penpot v3 M07). */}
+            {/* Left filter+table sheet and right 400px DetailPanel sheet separated by 16px canvas gap (Penpot M07). */}
             <div
                 className={cn(
                     'grid min-w-0 items-start gap-4',
@@ -336,7 +349,7 @@ export function FuelSurface({
                     data-surface-card=""
                     data-elevation="1"
                     className={cn(
-                        'elevation-1 min-w-0 overflow-clip rounded-xl border border-border-raised bg-surface',
+                        'elevation-1 min-w-0 overflow-clip rounded-xl border border-line bg-surface',
                         showMobileDetail && 'hidden lg:block',
                     )}
                 >
@@ -357,7 +370,7 @@ export function FuelSurface({
                                     query.changeSearch(event.target.value);
                                 }}
                                 placeholder="Reference, unit, requester, job"
-                                className="h-11 w-full rounded-md border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
+                                className="h-11 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
                             />
                         </label>
                         {TAB_FILTERS[state.tab].map((filter) => (
@@ -419,7 +432,10 @@ export function FuelSurface({
                     <section
                         aria-label={tab.region}
                         aria-busy={query.pending || undefined}
-                        className="min-w-0 bg-surface"
+                        className={cn(
+                            'min-w-0 bg-surface',
+                            showMobileDetail && 'hidden lg:block',
+                        )}
                     >
                         {list}
                         {rows > 0 && (

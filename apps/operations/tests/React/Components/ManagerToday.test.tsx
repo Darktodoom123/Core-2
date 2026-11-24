@@ -225,7 +225,7 @@ describe('ManagerToday HoS modal', () => {
         ).toBeInTheDocument();
     });
 
-    it('renders the Handled today list with count, collapse toggle, and record actions', () => {
+    it('renders the Handled today list inline with done count and record actions', () => {
         const onNavigate = vi.fn();
         const handledToday: HandledTodayItemViewModel[] = [
             {
@@ -262,19 +262,7 @@ describe('ManagerToday HoS modal', () => {
         );
 
         const section = screen.getByRole('region', { name: 'Handled today' });
-        expect(within(section).getByText('2 actions')).toBeInTheDocument();
-
-        // Collapsed by default in v3 so Today fits above the fold at 1440x1000.
-        const showToggle = within(section).getByRole('button', {
-            name: 'Show',
-        });
-        expect(showToggle).toHaveAttribute('aria-expanded', 'false');
-        expect(
-            within(section).queryByRole('list', { name: 'Handled today' }),
-        ).not.toBeInTheDocument();
-
-        fireEvent.click(showToggle);
-
+        expect(within(section).getByText('2 done')).toBeInTheDocument();
         expect(
             within(section).getByRole('list', { name: 'Handled today' }),
         ).toBeInTheDocument();
@@ -293,19 +281,9 @@ describe('ManagerToday HoS modal', () => {
             }),
         );
         expect(onNavigate).toHaveBeenCalledWith('fuel', undefined);
-
-        const hideToggle = within(section).getByRole('button', {
-            name: 'Hide',
-        });
-        expect(hideToggle).toHaveAttribute('aria-expanded', 'true');
-        fireEvent.click(hideToggle);
-        expect(hideToggle).toHaveAttribute('aria-expanded', 'false');
-        expect(
-            within(section).queryByRole('list', { name: 'Handled today' }),
-        ).not.toBeInTheDocument();
     });
 
-    it('promotes only the first Do now action to primary CTA and highlights the first available crane', () => {
+    it('keeps non-SOS Do now row actions calm secondary buttons and surfaces fleet readiness', () => {
         const onNavigate = vi.fn();
 
         render(
@@ -387,13 +365,11 @@ describe('ManagerToday HoS modal', () => {
 
         expect(firstCta).not.toBeNull();
         expect(secondCta).not.toBeNull();
-        expect(firstCta?.className).toContain('bg-brand');
-        expect(secondCta?.className).not.toContain('bg-brand');
+        expect(firstCta?.className).toContain('bg-surface');
+        expect(secondCta?.className).toContain('bg-surface');
         expect(
-            screen.getByText(
-                'Available crane ready: CRN-99 (50T Tadano Crane)',
-            ),
-        ).toBeInTheDocument();
+            screen.getByRole('region', { name: 'Readiness' }),
+        ).toHaveTextContent('Cranes cleared to work');
     });
 });
 

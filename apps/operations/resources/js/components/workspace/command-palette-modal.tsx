@@ -463,170 +463,189 @@ export function CommandPaletteModal({
         <Modal
             open={open}
             onClose={onClose}
-            size="lg"
-            title="Search or jump"
-            description="Type a screen, dispatch, asset or command · Ctrl K"
-            contentClassName="overscroll-contain"
+            ariaLabel="Search or jump"
+            size="sm"
+            showCloseButton={false}
+            contentClassName="p-0 overscroll-contain"
         >
-            <search className="space-y-4">
-                <div className="relative">
-                    <label htmlFor={inputId} className="sr-only">
-                        Search or jump
-                    </label>
-                    <Search
-                        className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-soft"
-                        aria-hidden="true"
-                    />
-                    <input
-                        id={inputId}
-                        name="q"
-                        type="search"
-                        value={query}
-                        onChange={(event) => {
-                            setQuery(event.target.value);
-                            setActiveIndex(0);
-                        }}
-                        onKeyDown={handleKeyDown}
-                        placeholder="Type a screen, dispatch, asset or person…"
-                        autoFocus
-                        data-autofocus=""
-                        autoComplete="off"
-                        autoCorrect="off"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        enterKeyHint="go"
-                        role="combobox"
-                        aria-expanded={options.length > 0}
-                        aria-controls={listboxId}
-                        aria-activedescendant={activeOptionId}
-                        aria-autocomplete="list"
-                        className="min-h-11 w-full rounded-xl border border-line-strong bg-surface-subtle pr-4 pl-10 text-base text-ink placeholder:text-ink-soft focus:border-focus-ring focus:bg-surface focus:ring-2 focus:ring-focus-ring/20 focus:outline-hidden sm:text-sm"
-                    />
-                </div>
-
-                {loading && (
-                    <div className="flex items-center gap-2 px-1 text-xs text-ink-soft">
-                        <Loader2
-                            className="h-3.5 w-3.5 animate-spin"
+            <search className="flex flex-col">
+                <div className="border-b border-line p-3.5">
+                    <div className="relative flex items-center">
+                        <label htmlFor={inputId} className="sr-only">
+                            Search or jump
+                        </label>
+                        <Search
+                            className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted"
                             aria-hidden="true"
                         />
-                        <span>Searching records…</span>
+                        <input
+                            id={inputId}
+                            name="q"
+                            type="search"
+                            value={query}
+                            onChange={(event) => {
+                                setQuery(event.target.value);
+                                setActiveIndex(0);
+                            }}
+                            onKeyDown={handleKeyDown}
+                            placeholder="Type a screen, dispatch, asset or command…"
+                            autoFocus
+                            data-autofocus=""
+                            autoComplete="off"
+                            autoCorrect="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            enterKeyHint="go"
+                            role="combobox"
+                            aria-expanded={options.length > 0}
+                            aria-controls={listboxId}
+                            aria-activedescendant={activeOptionId}
+                            aria-autocomplete="list"
+                            className="h-11 w-full rounded-lg border-2 border-brand bg-surface pr-14 pl-10 text-sm text-ink placeholder:text-muted focus:outline-none"
+                        />
+                        <kbd className="pointer-events-none absolute right-3 rounded border border-line bg-canvas px-1.5 py-0.5 font-sans text-[11px] font-medium text-muted">
+                            Esc
+                        </kbd>
                     </div>
-                )}
+                </div>
 
-                {activeError && (
-                    <p
-                        role="status"
-                        className="rounded-lg border border-warning/30 bg-warning-soft/50 px-3 py-2 text-xs text-warning-strong"
+                <div className="max-h-[24rem] overflow-y-auto p-3">
+                    {loading && (
+                        <div className="mb-2 flex items-center gap-2 px-2 text-xs text-muted">
+                            <Loader2
+                                className="h-3.5 w-3.5 animate-spin"
+                                aria-hidden="true"
+                            />
+                            <span>Searching records…</span>
+                        </div>
+                    )}
+
+                    {activeError && (
+                        <p
+                            role="status"
+                            className="mb-2 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning-strong"
+                        >
+                            {activeError}
+                        </p>
+                    )}
+
+                    <div
+                        id={listboxId}
+                        role="listbox"
+                        aria-label="Search results"
+                        className="space-y-3"
                     >
-                        {activeError}
-                    </p>
-                )}
-
-                <div
-                    id={listboxId}
-                    role="listbox"
-                    aria-label="Search results"
-                    className="space-y-4"
-                >
-                    {groupedSections.length === 0
-                        ? !loading && (
-                              <p
-                                  role="status"
-                                  className="px-3 py-6 text-center text-sm text-ink-soft"
-                              >
-                                  No matching pages or records found
-                                  {trimmedQuery !== ''
-                                      ? ` for “${trimmedQuery}”.`
-                                      : '.'}
-                              </p>
-                          )
-                        : groupedSections.map((section) => {
-                              const headingId = `${listboxId}-group-${section.group.toLowerCase()}`;
-
-                              return (
-                                  <div
-                                      key={section.group}
-                                      role="group"
-                                      aria-labelledby={headingId}
-                                      className="space-y-1"
+                        {groupedSections.length === 0
+                            ? !loading && (
+                                  <p
+                                      role="status"
+                                      className="px-3 py-6 text-center text-sm text-muted"
                                   >
-                                      <p
-                                          id={headingId}
-                                          className="px-2 text-xs font-semibold text-ink-soft"
-                                      >
-                                          {section.group}
-                                      </p>
-                                      <div className="space-y-0.5">
-                                          {section.items.map(
-                                              ({ option, index }) => {
-                                                  const Icon = option.icon;
-                                                  const isActive =
-                                                      index ===
-                                                      boundedActiveIndex;
+                                      No matching pages or records found
+                                      {trimmedQuery !== ''
+                                          ? ` for “${trimmedQuery}”.`
+                                          : '.'}
+                                  </p>
+                              )
+                            : groupedSections.map((section) => {
+                                  const headingId = `${listboxId}-group-${section.group.toLowerCase()}`;
 
-                                                  return (
-                                                      <button
-                                                          key={option.key}
-                                                          id={`${listboxId}-option-${option.key}`}
-                                                          type="button"
-                                                          role="option"
-                                                          aria-selected={
-                                                              isActive
-                                                          }
-                                                          onClick={
-                                                              option.onSelect
-                                                          }
-                                                          onMouseEnter={() =>
-                                                              setActiveIndex(
-                                                                  index,
-                                                              )
-                                                          }
-                                                          className={cn(
-                                                              'flex min-h-11 w-full items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
-                                                              isActive
-                                                                  ? 'border-l-ink bg-surface-subtle text-ink'
-                                                                  : 'border-l-transparent text-ink hover:bg-surface-subtle',
-                                                          )}
-                                                      >
-                                                          <Icon
-                                                              className={cn(
-                                                                  'h-4 w-4 shrink-0',
+                                  return (
+                                      <div
+                                          key={section.group}
+                                          role="group"
+                                          aria-labelledby={headingId}
+                                          className="space-y-1"
+                                      >
+                                          <p
+                                              id={headingId}
+                                              className="px-2 text-[11px] font-semibold tracking-wider text-muted uppercase"
+                                          >
+                                              {section.group === 'Pages'
+                                                  ? 'Jump to screen'
+                                                  : section.group}
+                                          </p>
+                                          <div className="space-y-0.5">
+                                              {section.items.map(
+                                                  ({ option, index }) => {
+                                                      const Icon = option.icon;
+                                                      const isActive =
+                                                          index ===
+                                                          boundedActiveIndex;
+                                                      const pillLabel =
+                                                          option.badge ??
+                                                          (option.group ===
+                                                          'Pages'
+                                                              ? 'Screen'
+                                                              : null);
+
+                                                      return (
+                                                          <button
+                                                              key={option.key}
+                                                              id={`${listboxId}-option-${option.key}`}
+                                                              type="button"
+                                                              role="option"
+                                                              aria-selected={
                                                                   isActive
-                                                                      ? 'text-ink'
-                                                                      : 'text-ink-soft',
+                                                              }
+                                                              onClick={
+                                                                  option.onSelect
+                                                              }
+                                                              onMouseEnter={() =>
+                                                                  setActiveIndex(
+                                                                      index,
+                                                                  )
+                                                              }
+                                                              className={cn(
+                                                                  'flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand',
+                                                                  isActive
+                                                                      ? 'bg-brand-soft font-semibold text-ink'
+                                                                      : 'text-ink hover:bg-canvas',
                                                               )}
-                                                              aria-hidden="true"
-                                                          />
-                                                          <span className="min-w-0 flex-1">
-                                                              <span className="block truncate font-medium">
-                                                                  {option.label}
-                                                              </span>
-                                                              {option.subtitle && (
-                                                                  <span className="block truncate text-xs text-ink-soft">
+                                                          >
+                                                              <Icon
+                                                                  className={cn(
+                                                                      'h-4 w-4 shrink-0',
+                                                                      isActive
+                                                                          ? 'text-ink'
+                                                                          : 'text-muted',
+                                                                  )}
+                                                                  aria-hidden="true"
+                                                              />
+                                                              <span className="min-w-0 flex-1">
+                                                                  <span className="block truncate font-medium">
                                                                       {
-                                                                          option.subtitle
+                                                                          option.label
+                                                                      }
+                                                                  </span>
+                                                                  {option.subtitle && (
+                                                                      <span className="block truncate text-xs font-normal text-muted">
+                                                                          {
+                                                                              option.subtitle
+                                                                          }
+                                                                      </span>
+                                                                  )}
+                                                              </span>
+                                                              {pillLabel && (
+                                                                  <span className="shrink-0 rounded-full bg-pill-neutral px-2 py-0.5 text-[11px] font-semibold text-ink-soft">
+                                                                      {
+                                                                          pillLabel
                                                                       }
                                                                   </span>
                                                               )}
-                                                          </span>
-                                                          {option.badge && (
-                                                              <span className="shrink-0 rounded-md border border-line bg-surface-subtle px-2 py-0.5 text-xs font-medium text-ink-soft">
-                                                                  {option.badge}
-                                                              </span>
-                                                          )}
-                                                      </button>
-                                                  );
-                                              },
-                                          )}
+                                                          </button>
+                                                      );
+                                                  },
+                                              )}
+                                          </div>
                                       </div>
-                                  </div>
-                              );
-                          })}
+                                  );
+                              })}
+                    </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-soft">
-                    <span>↑↓ Navigate · Enter Open · Esc Close</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-canvas/50 px-4 py-2.5 text-xs text-muted">
+                    <span>↑↓ Navigate · Enter to open · Esc to close</span>
                     {trimmedQuery.length > 0 && trimmedQuery.length < 2 && (
                         <span>
                             Type at least 2 characters to search records

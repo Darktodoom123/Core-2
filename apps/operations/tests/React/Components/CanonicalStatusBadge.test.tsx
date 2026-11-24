@@ -5,7 +5,7 @@ import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-ba
 import type { CanonicalStatusValue, StatusViewModel } from '@/types/workspace';
 
 describe('CanonicalStatusBadge', () => {
-    it('renders the status label without gold fill on scheduled state', () => {
+    it('renders the Penpot gold soft pill on scheduled state', () => {
         const status: StatusViewModel<CanonicalStatusValue> = {
             value: 'scheduled',
             label: 'Scheduled',
@@ -13,9 +13,8 @@ describe('CanonicalStatusBadge', () => {
 
         const { container } = render(<CanonicalStatusBadge status={status} />);
         expect(screen.getByText('Scheduled')).toBeInTheDocument();
-        expect(container.firstChild).toHaveClass('text-info-strong');
-        expect(container.firstChild).toHaveClass('bg-info-soft');
-        expect(container.firstChild).not.toHaveClass('bg-brand-soft');
+        expect(container.firstChild).toHaveClass('text-brand-strong');
+        expect(container.firstChild).toHaveClass('bg-brand-soft');
         expect(container.firstChild).toHaveAttribute(
             'data-status-pill',
             'true',
@@ -56,7 +55,7 @@ describe('CanonicalStatusBadge', () => {
         const { container } = render(
             <CanonicalStatusBadge status={status} variant="soft" />,
         );
-        expect(container.firstChild).toHaveClass('bg-info-soft');
+        expect(container.firstChild).toHaveClass('bg-brand-soft');
     });
 
     it('renders outline variant with transparent background', () => {
@@ -69,7 +68,7 @@ describe('CanonicalStatusBadge', () => {
             <CanonicalStatusBadge status={status} variant="outline" />,
         );
         expect(container.firstChild).toHaveClass('bg-transparent');
-        expect(container.firstChild).toHaveClass('border-info-strong/40');
+        expect(container.firstChild).toHaveClass('border-brand-strong/40');
     });
 
     it('renders minimal variant for high-density tables', () => {

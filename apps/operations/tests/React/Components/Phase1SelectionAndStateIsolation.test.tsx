@@ -318,7 +318,9 @@ describe('Phase 1 Empirical Challenge: Selection Invariants & State Isolation', 
                     name: 'Asset CRN-001',
                 }),
             ).toBeInTheDocument();
-            expect(screen.getByText('No matching assets')).toBeInTheDocument();
+            expect(
+                screen.getByText('No units match "NONEXISTENT-CODE-999"'),
+            ).toBeInTheDocument();
             expect(
                 screen.getByText('Selected asset is outside the filtered list'),
             ).toBeInTheDocument();

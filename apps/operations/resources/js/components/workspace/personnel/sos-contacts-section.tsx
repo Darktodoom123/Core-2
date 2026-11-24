@@ -4,6 +4,7 @@ import {
     ArrowUp,
     Info,
     Pencil,
+    PhoneCall,
     PhoneOff,
     Plus,
     RefreshCw,
@@ -20,7 +21,6 @@ import {
     Input,
     Skeleton,
     StandardDialog,
-    V3Illustration,
 } from '@/components/ui';
 import { SectionCard, SectionCardHeader } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
@@ -820,12 +820,7 @@ export function SosContactsSection() {
                     </div>
                 ) : activeContacts.length === 0 ? (
                     <EmptyState
-                        illustration={
-                            <V3Illustration
-                                name="empty-incoming-tray"
-                                className="mb-3"
-                            />
-                        }
+                        icon={PhoneCall}
                         title="No active emergency contacts"
                         message="Add the first escalation contact to establish the response order."
                         primaryAction={

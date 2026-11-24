@@ -65,19 +65,11 @@ export function AdminToday({
         ai: governance.data,
     });
     const doNow = buildAdminDoNow(attention, activeSosIncidents, now);
-    const visibleDoNow =
-        activeSosIncidents.length > 0
-            ? doNow.filter((item) => item.icon !== 'sos')
-            : doNow;
 
     return (
-        <div className="grid gap-4 p-4 md:p-6 xl:h-[calc(100dvh-4rem)] xl:grid-cols-[minmax(0,1fr)_25rem] xl:overflow-hidden">
-            <div className="min-h-0 space-y-4 xl:overflow-y-auto">
-                <DoNowList
-                    items={visibleDoNow}
-                    onNavigate={onNavigate}
-                    promoteTopAction={visibleDoNow.length > 0}
-                />
+        <div className="grid gap-5 px-4 pb-6 md:px-6 xl:h-[calc(100dvh-4.5rem)] xl:grid-cols-[minmax(0,1fr)_416px] xl:overflow-hidden">
+            <div className="min-h-0 space-y-5 xl:overflow-y-auto">
+                <DoNowList items={doNow} onNavigate={onNavigate} />
                 <SystemHealthPanel
                     health={health.data}
                     rows={subsystems(health.data, realtimeConnected)}

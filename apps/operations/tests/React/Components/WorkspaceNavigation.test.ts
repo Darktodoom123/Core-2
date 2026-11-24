@@ -155,12 +155,15 @@ describe('groupNavigation', () => {
 describe('filterNavigation', () => {
     it('matches labels, group names, and search aliases, ignoring case', () => {
         expect(filterNavigation(manager, 'CRANE').map(navKey)).toEqual([
+            'fleet',
             'equipment',
         ]);
         expect(filterNavigation(manager, 'truck').map(navKey)).toEqual([
             'fleet',
         ]);
         expect(filterNavigation(manager, 'weekly').map(navKey)).toEqual([
+            'fuel',
+            'reports',
             'asset-reports',
         ]);
         expect(filterNavigation(manager, 'records').map(navKey)).toEqual([

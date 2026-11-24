@@ -5,7 +5,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PropsWithChildren } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
-import { SosTopStrip, sosStripHeight } from '@/components/sos/sos-top-strip';
+import { SosHeaderBadge } from '@/components/sos/sos-header-badge';
 import { Button } from '@/components/ui';
 import { CommandPaletteModal } from '@/components/workspace/command-palette-modal';
 import { NotificationCenterPopover } from '@/components/workspace/notification-center-popover';
@@ -26,9 +26,10 @@ const WORKSPACE_SIDEBAR_BREAKPOINT = 840;
 const SECTION_TITLES: Partial<Record<WorkspaceSection, string>> = {
     sos: 'SOS incidents',
     notifications: 'Notifications',
-    assets: 'Fleet and equipment',
+    assets: 'Fleet',
     tracking: 'Live tracking',
     approvals: 'Approvals',
+    reports: 'Reports',
 };
 
 export interface WorkspacePrimaryAction {
@@ -79,6 +80,8 @@ export function LiveWorkspaceShell({
     notificationsLoading = false,
     sosIncidents = [],
     primaryAction = null,
+    headerBadge,
+    headerExtras,
     detailOpen = false,
     title: titleOverride,
     subtitle,
@@ -107,7 +110,11 @@ export function LiveWorkspaceShell({
     /** Unresolved incidents for the header badge; empty when the user may not see SOS. */
     sosIncidents?: SosIncidentViewModel[];
     primaryAction?: WorkspacePrimaryAction | null;
-    /** Demotes header primary gold to Secondary while a detail panel owns the primary slot (X1). */
+    /** Optional status badge beside the title/subtitle (e.g. Live pill on Today). */
+    headerBadge?: React.ReactNode;
+    /** Optional extra controls right beside the bell button (e.g. Assign date stepper). */
+    headerExtras?: React.ReactNode;
+    /** Kept for prop compatibility; Penpot keeps page header CTA styling consistent. */
     detailOpen?: boolean;
     /** For pages outside the workspace sections, such as Account. */
     title?: string;
@@ -238,28 +245,10 @@ export function LiveWorkspaceShell({
         closeMobileNavigation,
     );
 
-    const [isShortViewport, setIsShortViewport] = useState(false);
-
-    useEffect(() => {
-        if (typeof window.matchMedia !== 'function') {
-            return;
-        }
-
-        const mediaQuery = window.matchMedia('(max-height: 519px)');
-        const update = () => setIsShortViewport(mediaQuery.matches);
-        update();
-        mediaQuery.addEventListener('change', update);
-
-        return () => mediaQuery.removeEventListener('change', update);
-    }, []);
-
     const PrimaryIcon = primaryAction?.icon;
+    void detailOpen;
 
-    const collapseSosToHeader = isShortViewport && sosIncidents.length > 0;
-    const stripHeight = collapseSosToHeader
-        ? '0px'
-        : sosStripHeight(sosIncidents);
-    const shellStyle = { '--sos-strip-h': stripHeight } as CSSProperties;
+    const shellStyle = { '--sos-strip-h': '0px' } as CSSProperties;
     const currentUrl =
         typeof page?.url === 'string'
             ? page.url
@@ -274,11 +263,6 @@ export function LiveWorkspaceShell({
     return (
         <MotionConfig reducedMotion="user">
             <div
-                data-has-sos={
-                    sosIncidents.length > 0 && !collapseSosToHeader
-                        ? 'true'
-                        : undefined
-                }
                 className="min-h-screen min-w-0 bg-canvas text-ink min-[840px]:grid min-[840px]:grid-cols-[232px_minmax(0,1fr)]"
                 style={shellStyle}
             >
@@ -291,16 +275,9 @@ export function LiveWorkspaceShell({
                     </a>
                 )}
 
-                {!collapseSosToHeader && (
-                    <SosTopStrip
-                        incidents={sosIncidents}
-                        onOpen={() => onSectionChange('sos')}
-                    />
-                )}
-
                 <a
                     href="#workspace-content"
-                    className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-white focus:not-sr-only focus:fixed focus:top-[calc(var(--sos-strip-offset,var(--sos-strip-h,0px))+0.5rem)] focus:left-2"
+                    className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
                 >
                     Skip to workspace
                 </a>
@@ -341,7 +318,7 @@ export function LiveWorkspaceShell({
                 >
                     <header
                         data-open-canvas-header="true"
-                        className="sticky top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] z-(--z-header) flex min-h-16 items-center gap-2 border-b border-line/80 bg-canvas/95 px-3 min-[840px]:static min-[840px]:min-h-0 min-[840px]:border-b-0 min-[840px]:bg-transparent min-[840px]:px-6 min-[840px]:pt-5 min-[840px]:pb-1 sm:gap-3 sm:px-4"
+                        className="sticky top-0 z-(--z-header) flex min-h-16 items-center gap-2 border-b border-line/80 bg-canvas/95 px-3 min-[840px]:static min-[840px]:min-h-0 min-[840px]:border-b-0 min-[840px]:bg-transparent min-[840px]:px-6 min-[840px]:pt-5 min-[840px]:pb-3 sm:gap-3 sm:px-4"
                     >
                         <button
                             type="button"
@@ -356,15 +333,16 @@ export function LiveWorkspaceShell({
                         </button>
 
                         <div className="min-w-0 flex-1 py-1.5 min-[840px]:py-0">
-                            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                                <h1 className="text-xl leading-tight font-semibold tracking-[-0.02em] text-ink sm:text-[1.75rem]">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <h1 className="text-xl leading-tight font-semibold tracking-[-0.02em] text-ink sm:text-2xl">
                                     {title}
                                 </h1>
                                 {subtitle && (
-                                    <p className="truncate text-sm text-ink-soft">
+                                    <p className="truncate text-[13px] text-muted">
                                         {subtitle}
                                     </p>
                                 )}
+                                {headerBadge}
                             </div>
                             {(stale || refreshing) && updated !== null && (
                                 <p
@@ -408,14 +386,12 @@ export function LiveWorkspaceShell({
                             )}
                         </div>
 
-                        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-                            {collapseSosToHeader && (
-                                <SosTopStrip
-                                    incidents={sosIncidents}
-                                    onOpen={() => onSectionChange('sos')}
-                                    compact
-                                />
-                            )}
+                        <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-2.5">
+                            <SosHeaderBadge
+                                incidents={sosIncidents}
+                                onOpen={() => onSectionChange('sos')}
+                            />
+                            {headerExtras}
                             {showNotifications && (
                                 <NotificationCenterPopover
                                     notifications={notifications}
@@ -431,18 +407,11 @@ export function LiveWorkspaceShell({
                             {primaryAction && (
                                 <Button
                                     id={primaryAction.id}
-                                    variant={
-                                        detailOpen &&
-                                        (primaryAction.variant === undefined ||
-                                            primaryAction.variant === 'primary')
-                                            ? 'secondary'
-                                            : (primaryAction.variant ??
-                                              'primary')
-                                    }
+                                    variant={primaryAction.variant ?? 'primary'}
                                     onClick={primaryAction.onClick}
                                     aria-expanded={primaryAction.ariaExpanded}
                                     aria-controls={primaryAction.ariaControls}
-                                    className="min-h-11 min-w-11 px-2.5 sm:px-4"
+                                    className="px-3 sm:px-3.5"
                                 >
                                     {PrimaryIcon && (
                                         <PrimaryIcon

@@ -278,6 +278,7 @@ export function DirectDispatchView({
                     >
                         <SectionHeading
                             id="direct-dispatch-resource-requirements-heading"
+                            step={2}
                             title="Required crew and equipment"
                             description="Enter the minimum roles and equipment types needed for this job. Activation checks these quantities against saved assignments. A draft can be saved while this plan is incomplete."
                         />
@@ -307,6 +308,7 @@ export function DirectDispatchView({
                     >
                         <SectionHeading
                             id="direct-dispatch-details-heading"
+                            step={3}
                             title="Dispatch details"
                             description="Set the client, scope, site, schedule, and operational priority for this draft."
                         />
@@ -665,21 +667,33 @@ export function DirectDispatchView({
 
 function SectionHeading({
     id,
+    step,
     title,
     description,
 }: {
     id: string;
+    step?: number;
     title: string;
     description: string;
 }) {
     return (
-        <div className="min-w-0">
-            <h2 id={id} className="text-sm font-semibold text-ink">
-                {title}
-            </h2>
-            <p className="mt-1 max-w-2xl text-xs leading-5 text-ink-soft">
-                {description}
-            </p>
+        <div className="flex min-w-0 items-start gap-2.5">
+            {step !== undefined && (
+                <span
+                    className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ink text-[11px] font-semibold text-surface tabular-nums"
+                    aria-hidden="true"
+                >
+                    {step}
+                </span>
+            )}
+            <div className="min-w-0">
+                <h2 id={id} className="text-sm font-semibold text-ink">
+                    {title}
+                </h2>
+                <p className="mt-1 max-w-2xl text-xs leading-5 text-ink-soft">
+                    {description}
+                </p>
+            </div>
         </div>
     );
 }

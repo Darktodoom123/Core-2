@@ -149,7 +149,7 @@ export function PersonnelCandidates({
             <div
                 role="group"
                 aria-label="Filter people"
-                className="flex min-h-row flex-wrap items-center gap-2 border-b border-line bg-surface-subtle px-4 py-2"
+                className="flex min-h-row flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2.5"
             >
                 <div className="relative min-w-[12rem] flex-1">
                     <Search
@@ -164,7 +164,7 @@ export function PersonnelCandidates({
                             setCurrentPage(1);
                             setSearchQuery(e.target.value);
                         }}
-                        className="focus-visible:border-border-focus min-h-9 w-full rounded-md border border-line bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        className="min-h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         aria-label="Search personnel candidates"
                     />
                 </div>
@@ -178,7 +178,7 @@ export function PersonnelCandidates({
                         setCurrentPage(1);
                         setTypeFilter(event.target.value as typeof typeFilter);
                     }}
-                    className="min-h-9 rounded-md border border-line bg-surface px-2 text-sm text-ink"
+                    className="min-h-9 rounded-lg border border-border-control bg-surface px-2.5 text-sm text-ink focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
                     <option value="all">All roles</option>
                     <option value="driver">Drivers</option>
@@ -319,8 +319,10 @@ export function PersonnelCandidate({
         <li
             data-candidate-state={candidate.eligible ? 'eligible' : 'blocked'}
             className={cn(
-                'flex min-h-row items-start gap-2 px-4 py-2 max-lg:min-h-row-touch',
-                selected && 'border-l-2 border-l-ink bg-surface-subtle',
+                'flex min-h-row items-start gap-2.5 px-4 py-2.5 transition-colors max-lg:min-h-row-touch',
+                selected
+                    ? 'border-l-[3px] border-l-brand bg-row-selected'
+                    : 'hover:bg-surface-subtle/60',
             )}
         >
             {canAssign && (
@@ -363,11 +365,61 @@ export function PersonnelCandidate({
                         {candidate.assignment_label}
                     </span>
                 </p>
-                <div id={detailsId} className="text-xs leading-5 text-ink-soft">
-                    <p>
-                        {credentialSummary(candidate)} · Availability:{' '}
-                        {candidate.availability.label}
-                    </p>
+                <div
+                    id={detailsId}
+                    className="mt-1 space-y-1 text-xs leading-5 text-ink-soft"
+                >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                            className={cn(
+                                'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                                candidate.credential.status === 'valid'
+                                    ? 'border-success/25 bg-success-soft text-success-strong'
+                                    : candidate.credential.status ===
+                                            'not_yet_valid' ||
+                                        candidate.credential.status ===
+                                            'inactive'
+                                      ? 'border-warning/35 bg-warning-soft text-warning-strong'
+                                      : candidate.credential.status ===
+                                              'expired' ||
+                                          candidate.credential.status ===
+                                              'missing'
+                                        ? 'border-danger/30 bg-danger-soft text-danger-strong'
+                                        : 'border-line bg-surface-subtle text-ink-soft',
+                            )}
+                        >
+                            <span
+                                aria-hidden="true"
+                                className={cn(
+                                    'h-1.5 w-1.5 shrink-0 rounded-full',
+                                    candidate.credential.status === 'valid'
+                                        ? 'bg-success'
+                                        : candidate.credential.status ===
+                                                'not_yet_valid' ||
+                                            candidate.credential.status ===
+                                                'inactive'
+                                          ? 'bg-warning'
+                                          : candidate.credential.status ===
+                                                  'expired' ||
+                                              candidate.credential.status ===
+                                                  'missing'
+                                            ? 'bg-danger'
+                                            : 'bg-ink-soft/60',
+                                )}
+                            />
+                            {credentialSummary(candidate)}
+                        </span>
+                        <span
+                            className={cn(
+                                'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                                candidate.availability.value === 'available'
+                                    ? 'border-line bg-surface-subtle text-ink'
+                                    : 'border-warning/35 bg-warning-soft text-warning-strong',
+                            )}
+                        >
+                            Availability: {candidate.availability.label}
+                        </span>
+                    </div>
                     {!candidate.eligible && (
                         <ConflictDetails
                             reasons={candidate.reasons}

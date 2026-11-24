@@ -56,7 +56,7 @@ describe('DetailPanel', () => {
             name: 'Crane lift at Ayala North',
         });
         expect(region).toHaveAttribute('data-detail-mode', 'docked');
-        expect(region.className).toContain('elevation-2');
+        expect(region.className).toContain('detail-panel-docked');
         expect(headingRef.current).toHaveTextContent(
             'Crane lift at Ayala North',
         );
@@ -76,7 +76,7 @@ describe('DetailPanel', () => {
         const summaryTab = screen.getByRole('tab', { name: 'Summary' });
         const permitsTab = screen.getByRole('tab', { name: /Permits/ });
         expect(summaryTab).toHaveAttribute('aria-selected', 'true');
-        expect(summaryTab.className).toContain('after:border-ink');
+        expect(summaryTab.className).toContain('after:border-brand');
 
         fireEvent.keyDown(summaryTab, { key: 'ArrowRight' });
         expect(permitsTab).toHaveAttribute('aria-selected', 'true');

@@ -1,8 +1,10 @@
 import { Link } from '@inertiajs/react';
-import { RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, RefreshCw, X } from 'lucide-react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
     Button,
+    Modal,
     SectionCard,
     SectionCardBody,
     SectionCardHeader,
@@ -26,12 +28,14 @@ export function PrimaryAction({
     formId,
     saving,
     activation,
+    onActivateRequest,
     className,
 }: {
     action: NextAction;
     formId: string;
     saving: boolean;
     activation: Activation;
+    onActivateRequest?: () => void;
     className?: string;
 }) {
     if (action.kind === 'none' || action.label === null) {
@@ -61,7 +65,7 @@ export function PrimaryAction({
                 className={className}
                 disabled={!action.enabled || activation.processing}
                 aria-busy={activation.processing}
-                onClick={activation.activate}
+                onClick={onActivateRequest ?? activation.activate}
             >
                 {activation.processing ? 'Activating dispatch…' : action.label}
             </Button>
@@ -187,6 +191,8 @@ export function AssignmentSummary({
     assetPage?: CandidatePageViewModel<AssetCandidateViewModel>;
     advicePrefill?: DispatchDetailPageProps['advice_prefill'];
 }) {
+    const [activateModalOpen, setActivateModalOpen] = useState(false);
+    const [blockersModalOpen, setBlockersModalOpen] = useState(false);
     const savedCount =
         job.personnel_assignments.length + job.asset_assignments.length;
     const shared = {
@@ -302,6 +308,7 @@ export function AssignmentSummary({
                             formId={formId}
                             saving={saving}
                             activation={activation}
+                            onActivateRequest={() => setActivateModalOpen(true)}
                             className="w-full"
                         />
                     </div>
@@ -311,16 +318,149 @@ export function AssignmentSummary({
                     >
                         {action.reason}
                     </p>
-                    {action.fix && (
-                        <Link
-                            href={action.fix.href}
-                            className="inline-flex text-xs font-semibold text-ink underline underline-offset-2 hover:no-underline"
-                        >
-                            {action.fix.label}
-                        </Link>
-                    )}
+                    <div className="flex flex-wrap items-center gap-3">
+                        {action.fix && (
+                            <Link
+                                href={action.fix.href}
+                                className="inline-flex text-xs font-semibold text-ink underline underline-offset-2 hover:no-underline"
+                            >
+                                {action.fix.label}
+                            </Link>
+                        )}
+                        {blockers.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setBlockersModalOpen(true)}
+                                className="inline-flex text-xs font-semibold text-warning-strong underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            >
+                                {`View blockers (${blockers.length})`}
+                            </button>
+                        )}
+                    </div>
                 </div>
             </SectionCardBody>
+
+            {/* F34 · Activate dispatch confirmation modal (520px) */}
+            <Modal
+                open={activateModalOpen}
+                onClose={() => setActivateModalOpen(false)}
+                title={`Activate ${job.reference}?`}
+                description={`${job.title} · ${job.status.label}`}
+                size="sm"
+                footer={
+                    <div className="flex w-full justify-end gap-2">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            data-autofocus
+                            onClick={() => setActivateModalOpen(false)}
+                        >
+                            Not now
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="primary"
+                            disabled={activation.processing}
+                            onClick={() => {
+                                setActivateModalOpen(false);
+                                activation.activate();
+                            }}
+                        >
+                            {activation.processing ? 'Activating…' : 'Activate'}
+                        </Button>
+                    </div>
+                }
+            >
+                <div className="rounded-lg border border-line bg-surface-subtle p-4">
+                    <p className="text-[11px] font-bold tracking-[0.06em] text-ink-soft uppercase">
+                        When you activate
+                    </p>
+                    <ul className="mt-2.5 space-y-2 text-sm text-ink">
+                        <li className="flex items-start gap-2">
+                            <CheckCircle2
+                                className="mt-0.5 size-4 shrink-0 text-success"
+                                aria-hidden="true"
+                            />
+                            <span>
+                                Rechecks assigned crew eligibility, required
+                                inspections, permits, and blocking maintenance
+                                orders.
+                            </span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                            <CheckCircle2
+                                className="mt-0.5 size-4 shrink-0 text-success"
+                                aria-hidden="true"
+                            />
+                            <span>
+                                Sets dispatch status to Dispatched and releases
+                                the assignment to assigned field operators.
+                            </span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                            <CheckCircle2
+                                className="mt-0.5 size-4 shrink-0 text-success"
+                                aria-hidden="true"
+                            />
+                            <span>
+                                Records the activation decision in the dispatch
+                                audit trail.
+                            </span>
+                        </li>
+                    </ul>
+                </div>
+            </Modal>
+
+            {/* F34b · Can't activate yet blockers modal (520px) */}
+            <Modal
+                open={blockersModalOpen}
+                onClose={() => setBlockersModalOpen(false)}
+                title={`Can't activate ${job.reference} yet`}
+                description={`${job.title} · resolve the blockers below before dispatch`}
+                size="sm"
+                footer={
+                    <div className="flex w-full items-center justify-between gap-2">
+                        {action.fix ? (
+                            <Link
+                                href={action.fix.href}
+                                onClick={() => setBlockersModalOpen(false)}
+                                className="inline-flex text-xs font-semibold text-ink underline underline-offset-2 hover:no-underline"
+                            >
+                                {action.fix.label}
+                            </Link>
+                        ) : (
+                            <span />
+                        )}
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setBlockersModalOpen(false)}
+                        >
+                            Close
+                        </Button>
+                    </div>
+                }
+            >
+                <div className="rounded-lg border border-warning/35 bg-warning-soft/60 p-4">
+                    <p className="text-[11px] font-bold tracking-[0.06em] text-warning-strong uppercase">
+                        Fix first
+                    </p>
+                    <ul className="mt-2.5 space-y-2 text-sm text-ink">
+                        {blockers.map((blocker) => (
+                            <li
+                                key={blocker}
+                                className="flex items-start gap-2"
+                            >
+                                <AlertTriangle
+                                    className="mt-0.5 size-4 shrink-0 text-warning-strong"
+                                    aria-hidden="true"
+                                />
+                                <span>{blocker}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            </Modal>
         </SectionCard>
     );
 }

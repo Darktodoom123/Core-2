@@ -146,12 +146,12 @@ export function FleetTriageBar({
                 aria-controls={menuId}
                 onClick={() => setIsOpen((value) => !value)}
                 className={cn(
-                    'inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
+                    'inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                     activeFilter
-                        ? 'border-ink bg-surface-subtle font-semibold text-ink'
+                        ? 'border-brand bg-brand-soft/60 font-semibold text-ink'
                         : counts.needs_attention > 0
                           ? 'border-warning/40 bg-warning-soft text-warning-strong hover:bg-warning-soft/70'
-                          : 'border-line bg-surface-subtle text-ink-soft hover:bg-surface hover:text-ink',
+                          : 'border-border-control bg-surface text-ink-soft hover:bg-surface-subtle hover:text-ink',
                 )}
             >
                 <AlertCircle
@@ -159,6 +159,14 @@ export function FleetTriageBar({
                     aria-hidden="true"
                 />
                 <span>Exceptions</span>
+                {counts.needs_attention > 0 && (
+                    <span
+                        aria-hidden="true"
+                        className="inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-surface/80 px-1.5 text-[11px] font-semibold tabular-nums"
+                    >
+                        {counts.needs_attention}
+                    </span>
+                )}
                 <ChevronDown
                     className={cn(
                         'h-3.5 w-3.5 shrink-0 transition-transform',

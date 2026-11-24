@@ -256,7 +256,7 @@ describe('OperationsOverviewDashboard', () => {
         expect(doNow).toHaveTextContent('150 L');
         expect(
             screen.getByRole('region', { name: 'Readiness' }),
-        ).toHaveTextContent('Live tracking · 1 of 1 reporting now');
+        ).toHaveTextContent('Live GPS · 1 of 1 reporting');
         expect(
             await screen.findByText('No dispatches are scheduled for today.'),
         ).toBeInTheDocument();

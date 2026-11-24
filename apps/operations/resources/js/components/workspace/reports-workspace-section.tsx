@@ -1,7 +1,10 @@
 import { ChevronLeft, Download, Search } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui';
-import { FilterBar } from '@/components/ui/surface';
+import { FilterBar, SegmentedTabs } from '@/components/ui/surface';
+import { ExportsSurface } from '@/components/workspace/exports-workspace-section';
+import type { WeeklyFuelSummaryData } from '@/components/workspace/fuel/fuel-helpers';
+import { WeeklyFuelSummaryPanel } from '@/components/workspace/fuel/fuel-records-panel';
 import { ListPager } from '@/components/workspace/list-pager';
 import { AssetWeeklyReportView } from '@/components/workspace/reports/asset-weekly-report';
 import { JobReportDetail } from '@/components/workspace/reports/job-report-detail';
@@ -21,7 +24,7 @@ import type {
     WorkspaceCapabilities,
 } from '@/types/workspace';
 
-type ReportView = 'jobs' | 'asset';
+type ReportView = 'jobs' | 'asset' | 'fuel' | 'exports';
 
 function readUrlParam(key: string): string | null {
     return typeof window === 'undefined'
@@ -30,14 +33,17 @@ function readUrlParam(key: string): string | null {
 }
 
 /**
- * Completion records: one per job, saved by the crew when they complete it.
- * One toolbar, one list, and the selected record beside it. Search and page
- * are applied by the server. Managers also get the asset weekly report.
+ * Unified Reports Hub (Penpot M08, M09, M09b):
+ * - Job reports (completion records)
+ * - Asset weekly
+ * - Fuel summary
+ * - Exports (7 datasets)
  */
 export function ReportsSurface({
     reports = [],
     exports = [],
     capabilities,
+    total,
     pagination,
 }: {
     reports?: JobReportViewModel[];
@@ -53,16 +59,133 @@ export function ReportsSurface({
     const detailRef = useRef<HTMLDivElement>(null);
 
     const canViewAssetReports = capabilities.view_asset_reports;
+    const canExportReports = capabilities.export_reports;
+
     const [initialAssetId] = useState<number | null>(() => {
         const id = Number(readUrlParam('asset_id'));
 
         return Number.isInteger(id) && id > 0 ? id : null;
     });
-    const [view] = useState<ReportView>(() =>
-        canViewAssetReports && readUrlParam('report') === 'asset'
-            ? 'asset'
-            : 'jobs',
+
+    const [view, setView] = useState<ReportView>(() => {
+        const param = readUrlParam('report');
+
+        if (param === 'asset' && canViewAssetReports) {
+            return 'asset';
+        }
+
+        if (param === 'fuel') {
+            return 'fuel';
+        }
+
+        if (param === 'exports' && canExportReports) {
+            return 'exports';
+        }
+
+        return 'jobs';
+    });
+
+    const [weeklyFuelSummary, setWeeklyFuelSummary] =
+        useState<WeeklyFuelSummaryData | null>(null);
+    const [fuelSummaryLoading, setFuelSummaryLoading] = useState(false);
+    const [fuelSummaryError, setFuelSummaryError] = useState<string | null>(
+        null,
     );
+
+    const changeView = (next: ReportView) => {
+        setView(next);
+
+        if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+
+            if (next === 'jobs') {
+                url.searchParams.delete('report');
+            } else {
+                url.searchParams.set('report', next);
+            }
+
+            window.history.replaceState(
+                window.history.state,
+                '',
+                `${url.pathname}${url.search}${url.hash}`,
+            );
+        }
+    };
+
+    // Shell header "Export list" button opens the quick export dialog (Penpot F32).
+    useEffect(() => {
+        if (!canExportReports) {
+            return;
+        }
+
+        const handleOpenExport = () => setShowExport(true);
+        window.addEventListener('core2:reports-export', handleOpenExport);
+
+        return () =>
+            window.removeEventListener(
+                'core2:reports-export',
+                handleOpenExport,
+            );
+    }, [canExportReports]);
+
+    // Load weekly fuel summary when the Fuel summary tab is opened.
+    useEffect(() => {
+        if (view !== 'fuel' || weeklyFuelSummary !== null) {
+            return;
+        }
+
+        const controller = new AbortController();
+
+        const load = async () => {
+            await Promise.resolve();
+
+            if (controller.signal.aborted) {
+                return;
+            }
+
+            setFuelSummaryLoading(true);
+            setFuelSummaryError(null);
+
+            try {
+                const response = await fetch(
+                    '/operations/reports/weekly-fuel-summary',
+                    {
+                        signal: controller.signal,
+                        credentials: 'same-origin',
+                        headers: { Accept: 'application/json' },
+                    },
+                );
+
+                if (!response.ok) {
+                    throw new Error('Could not load weekly fuel summary.');
+                }
+
+                const payload = (await response.json()) as {
+                    data?: WeeklyFuelSummaryData;
+                };
+
+                if (!controller.signal.aborted && payload.data) {
+                    setWeeklyFuelSummary(payload.data);
+                }
+            } catch (error: unknown) {
+                if (!controller.signal.aborted) {
+                    setFuelSummaryError(
+                        error instanceof Error
+                            ? error.message
+                            : 'Could not load weekly fuel summary.',
+                    );
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    setFuelSummaryLoading(false);
+                }
+            }
+        };
+
+        void load();
+
+        return () => controller.abort();
+    }, [view, weeklyFuelSummary]);
 
     const selected =
         reports.find((report) => report.id === state.selectedId) ?? null;
@@ -76,7 +199,6 @@ export function ReportsSurface({
         query.selectReport(id);
         setMobileDetail(true);
 
-        // On phones the detail replaces the list, so move focus to it.
         if (!window.matchMedia?.('(min-width: 1024px)').matches) {
             window.requestAnimationFrame(() => detailRef.current?.focus());
         }
@@ -98,15 +220,92 @@ export function ReportsSurface({
 
     useEscapeClose(selected !== null && !showExport, closeDetail);
 
+    const reportTabs: Array<{
+        value: ReportView;
+        label: string;
+        count?: number;
+    }> = [
+        {
+            value: 'jobs',
+            label: 'Job reports',
+            count: pagination?.total ?? total ?? reports.length,
+        },
+        ...(canViewAssetReports
+            ? [{ value: 'asset' as const, label: 'Asset weekly' }]
+            : []),
+        { value: 'fuel', label: 'Fuel summary' },
+        ...(canExportReports
+            ? [
+                  {
+                      value: 'exports' as const,
+                      label: 'Exports',
+                      count: readyExports > 0 ? readyExports : undefined,
+                  },
+              ]
+            : []),
+    ];
+
     return (
-        <div>
+        <div className="min-w-0">
+            <div className="border-b border-line bg-surface px-4 py-2.5 sm:px-5 lg:px-7">
+                <SegmentedTabs<ReportView>
+                    label="Report views"
+                    value={view}
+                    onChange={changeView}
+                    idPrefix="reports"
+                    options={reportTabs}
+                />
+            </div>
+
             {view === 'asset' ? (
-                <div className="p-4 sm:p-5 lg:px-7">
+                <div
+                    role="tabpanel"
+                    id="reports-panel-asset"
+                    aria-labelledby="reports-tab-asset"
+                    className="p-4 md:p-6"
+                >
                     <AssetWeeklyReportView initialAssetId={initialAssetId} />
                 </div>
+            ) : view === 'fuel' ? (
+                <div
+                    role="tabpanel"
+                    id="reports-panel-fuel"
+                    aria-labelledby="reports-tab-fuel"
+                    className="p-4 md:p-6"
+                >
+                    <div
+                        data-surface-card="true"
+                        className="elevation-1 mx-auto max-w-[1400px] overflow-clip rounded-xl border border-line bg-surface"
+                    >
+                        <WeeklyFuelSummaryPanel
+                            summary={weeklyFuelSummary}
+                            loading={fuelSummaryLoading}
+                            error={fuelSummaryError}
+                        />
+                    </div>
+                </div>
+            ) : view === 'exports' && canExportReports ? (
+                <div
+                    role="tabpanel"
+                    id="reports-panel-exports"
+                    aria-labelledby="reports-tab-exports"
+                    className="p-4 md:p-6"
+                >
+                    <div className="mx-auto max-w-[1600px]">
+                        <ExportsSurface
+                            exports={exports}
+                            capabilities={capabilities}
+                        />
+                    </div>
+                </div>
             ) : (
-                // Left filter+table sheet and right 400px DetailPanel sheet separated by 16px canvas gap (Penpot v3 M08).
-                <div className="p-4 md:px-6 md:pt-2 md:pb-6">
+                // Left filter+table sheet and right 400px DetailPanel sheet separated by 16px canvas gap (Penpot M08).
+                <div
+                    role="tabpanel"
+                    id="reports-panel-jobs"
+                    aria-labelledby="reports-tab-jobs"
+                    className="p-4 md:p-6"
+                >
                     <div
                         className={cn(
                             'grid min-w-0 items-start gap-4',
@@ -117,7 +316,7 @@ export function ReportsSurface({
                             data-surface-card=""
                             data-elevation="1"
                             className={cn(
-                                'elevation-1 min-w-0 overflow-clip rounded-xl border border-border-raised bg-surface',
+                                'elevation-1 min-w-0 overflow-clip rounded-xl border border-line bg-surface',
                                 showMobileDetail && 'hidden lg:block',
                             )}
                         >
@@ -143,7 +342,7 @@ export function ReportsSurface({
                                             );
                                         }}
                                         placeholder="Job, title, crew or record text"
-                                        className="h-11 w-full rounded-md border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
+                                        className="h-11 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
                                     />
                                 </label>
                                 {query.pending && (
@@ -154,7 +353,7 @@ export function ReportsSurface({
                                         Refreshing…
                                     </span>
                                 )}
-                                {capabilities.export_reports && (
+                                {canExportReports && (
                                     <Button
                                         size="sm"
                                         variant="secondary"
@@ -175,7 +374,10 @@ export function ReportsSurface({
                             <section
                                 aria-label="Completion record list"
                                 aria-busy={query.pending || undefined}
-                                className="min-w-0 bg-surface"
+                                className={cn(
+                                    'min-w-0 bg-surface',
+                                    showMobileDetail && 'hidden lg:block',
+                                )}
                             >
                                 {reports.length === 0 ? (
                                     query.pending ? (
@@ -244,7 +446,7 @@ export function ReportsSurface({
                 </div>
             )}
 
-            {showExport && capabilities.export_reports && (
+            {showExport && canExportReports && (
                 <JobReportExportDialog
                     exports={exports}
                     capabilities={capabilities}

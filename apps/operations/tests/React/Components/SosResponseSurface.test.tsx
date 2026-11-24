@@ -159,13 +159,11 @@ describe('SOS incident response detail (Wave 5)', () => {
         vi.mocked(router.post).mockClear();
     });
 
-    it('uses a calm white header with 4px red left edge, gates resolution until acknowledged, and announces one-click acknowledgement', () => {
+    it('uses the Penpot crimson emergency header on active SOS, gates resolution until acknowledged, and announces one-click acknowledgement', () => {
         const incident = createIncident();
         const { container } = render(<SosIncidentDetail incident={incident} />);
 
-        const header = container.querySelector(
-            '.border-l-4.border-l-danger-solid.bg-surface',
-        );
+        const header = container.querySelector('.bg-danger-solid.text-white');
         expect(header).not.toBeNull();
 
         expect(
@@ -270,10 +268,55 @@ describe('SOS incident response detail (Wave 5)', () => {
             screen.queryByRole('button', { name: 'Acknowledge emergency' }),
         ).toBeNull();
     });
+
+    it('opens F39 Resolve SOS incident modal after acknowledgement, validates required fields, and posts resolution', () => {
+        const acknowledged = createIncident({
+            status: { value: 'acknowledged', label: 'Acknowledged' },
+            acknowledged_at: '2026-09-10T08:01:00Z',
+            acknowledged_by: { id: 1, name: 'Rene Hamill', phone: null },
+        });
+
+        render(<SosIncidentDetail incident={acknowledged} />);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Resolve incident' }),
+        );
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Resolve SOS incident',
+        });
+        expect(dialog).toBeInTheDocument();
+
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Resolve incident' }),
+        );
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+            /choose an outcome/i,
+        );
+        expect(vi.mocked(router.post)).not.toHaveBeenCalled();
+
+        fireEvent.click(within(dialog).getByLabelText('Worker safe'));
+        fireEvent.change(within(dialog).getByLabelText(/what happened/i), {
+            target: { value: 'Operator cleared site safely; hose isolated.' },
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Resolve incident' }),
+        );
+
+        expect(vi.mocked(router.post)).toHaveBeenCalledWith(
+            '/operations/sos-incidents/sos-1001-abcdef/resolve',
+            {
+                resolution_code: 'worker_safe',
+                resolution_notes:
+                    'Operator cleared site safely; hose isolated.',
+            },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
 });
 
 describe('SOS response queue tabs & closed incident history', () => {
-    it('provides an accessible tablist without aria-controls, keyboard tab navigation, and an empty-state CTA to past incidents', () => {
+    it('provides an accessible tablist with valid panel links, keyboard tab navigation, and an empty-state CTA to past incidents', () => {
         const resolvedIncident = createIncident({
             id: 'sos-2001-resolved',
             status: { value: 'resolved', label: 'Resolved' },
@@ -314,22 +357,27 @@ describe('SOS response queue tabs & closed incident history', () => {
             name: 'SOS incident views',
         });
         const activeTab = within(tablist).getByRole('tab', {
-            name: 'Active (0)',
+            name: 'Active',
         });
         const historyTab = within(tablist).getByRole('tab', {
-            name: 'History (2)',
+            name: 'History',
         });
 
         expect(activeTab).toHaveAttribute('aria-selected', 'true');
         expect(historyTab).toHaveAttribute('aria-selected', 'false');
-        expect(activeTab).not.toHaveAttribute('aria-controls');
-        expect(historyTab).not.toHaveAttribute('aria-controls');
+        expect(activeTab).toHaveAttribute('aria-controls', 'sos-panel-active');
+        expect(historyTab).toHaveAttribute(
+            'aria-controls',
+            'sos-panel-history',
+        );
+        expect(document.getElementById('sos-panel-active')).not.toBeNull();
+        expect(document.getElementById('sos-panel-history')).not.toBeNull();
 
-        expect(screen.getByText('No active emergencies')).toBeInTheDocument();
+        expect(screen.getByText('No open SOS incidents')).toBeInTheDocument();
 
         // Empty state shortcut switches directly to History
         fireEvent.click(
-            screen.getByRole('button', { name: 'View past incidents (2)' }),
+            screen.getByRole('button', { name: 'Show resolved (2)' }),
         );
         expect(historyTab).toHaveAttribute('aria-selected', 'true');
 
@@ -405,7 +453,7 @@ describe('SOS response queue tabs & closed incident history', () => {
                 longitude: 120.89234,
                 accuracy_metres: 8,
                 captured_at: '2026-09-09T09:00:00Z',
-                freshness_status: 'live',
+                freshness_status: 'fresh',
                 context: 'Bulacan yard gate',
             },
             can_acknowledge: false,

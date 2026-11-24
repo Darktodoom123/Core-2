@@ -1,17 +1,18 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
-    AlertCircle,
     Check,
+    Clock,
     Copy,
+    FileQuestion,
     Home,
     RefreshCw,
+    ServerCrash,
     ShieldAlert,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ApplicationLogo } from '@/components/application-logo';
 import { Button, buttonVariants } from '@/components/ui';
-import { V3Illustration } from '@/components/ui/v3-illustration';
-import type { V3IllustrationName } from '@/components/ui/v3-illustration';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
 import { cn } from '@/lib/utils';
 import { navigationUrl } from '@/lib/workspace-navigation';
@@ -77,23 +78,38 @@ function ReferenceIdBlock({ requestId }: { requestId: string }) {
     );
 }
 
-function resolveIllustration(status: number): {
-    name: V3IllustrationName;
-    size: number;
+function resolveErrorBadge(status: number): {
+    Icon: LucideIcon;
+    toneClass: string;
 } {
     if (status === 404) {
-        return { name: 'map-pin-lost', size: 160 };
+        return {
+            Icon: FileQuestion,
+            toneClass: 'bg-pill-neutral text-ink-soft',
+        };
     }
 
-    if (status === 429) {
-        return { name: 'hourglass', size: 96 };
+    if (status === 419 || status === 429) {
+        return {
+            Icon: Clock,
+            toneClass: 'bg-warning-soft text-warning',
+        };
     }
 
     if (status === 500 || status === 503) {
-        return { name: 'server-maintenance', size: 96 };
+        return {
+            Icon: ServerCrash,
+            toneClass:
+                status === 503
+                    ? 'bg-info-soft text-info'
+                    : 'bg-danger-soft text-danger',
+        };
     }
 
-    return { name: 'shield-lock', size: 96 };
+    return {
+        Icon: ShieldAlert,
+        toneClass: 'bg-danger-soft text-danger',
+    };
 }
 
 export default function ErrorPage({
@@ -139,20 +155,16 @@ export default function ErrorPage({
                     <div className="mx-auto flex max-w-xl items-center justify-center px-4 py-12 sm:px-6">
                         <section
                             aria-labelledby="no-access-heading"
-                            className="elevation-1 w-full rounded-xl border border-border-raised bg-surface p-8 text-center"
+                            className="w-full rounded-xl border border-line bg-surface p-8 text-center shadow-(--shadow-card)"
                         >
-                            <V3Illustration
-                                name="shield-lock"
-                                width={96}
-                                height={96}
-                                className="mx-auto mb-4"
-                            />
-
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-danger-strong uppercase">
+                            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-danger-soft text-danger">
                                 <ShieldAlert
-                                    className="h-3.5 w-3.5"
+                                    className="h-6 w-6"
                                     aria-hidden="true"
                                 />
+                            </div>
+
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-danger-strong uppercase">
                                 Error 403
                             </span>
 
@@ -200,89 +212,92 @@ export default function ErrorPage({
             description:
                 message ||
                 'You must be signed in with a valid session to access this operational resource.',
-            icon: ShieldAlert,
+            retryLabel: 'Reload page',
         },
         403: {
-            title: 'Access Forbidden',
+            title: 'No access',
             description:
                 message ||
                 'Your account does not have permission for this page. Ask a System Administrator if you need access.',
-            icon: ShieldAlert,
+            retryLabel: 'Reload page',
         },
         404: {
-            title: 'Page or Resource Not Found',
+            title: 'Page not found',
             description:
                 message ||
                 'That dispatch record, asset, or page could not be found.',
-            icon: AlertCircle,
+            retryLabel: 'Reload page',
         },
         419: {
-            title: 'Page Expired',
+            title: 'Session expired',
             description:
                 message ||
                 'Your session timed out due to inactivity. Reload and try again.',
-            icon: RefreshCw,
+            retryLabel: 'Reload page',
         },
         429: {
-            title: 'Too Many Requests',
+            title: 'Too many requests',
             description:
                 message ||
                 'You hit the request limit for a short window. Pause briefly and reload.',
-            icon: AlertCircle,
+            retryLabel: 'Try again',
         },
         500: {
-            title: 'Internal Server Error',
+            title: 'Something went wrong on our side',
             description:
                 message ||
-                'The server could not finish that request. Reload once, or share the Reference ID below.',
-            icon: AlertCircle,
+                'The server could not finish that request. Try again, or share the Reference ID below.',
+            retryLabel: 'Try again',
         },
         503: {
-            title: 'Service Temporarily Unavailable',
+            title: 'Core 2 is being updated',
             description:
                 message ||
-                'Core 2 is updating or temporarily busy. Check back in a few moments.',
-            icon: AlertCircle,
+                'The service is temporarily unavailable during an update. Check again in a few moments.',
+            retryLabel: 'Check again',
         },
     }[status] || {
         title: 'Unexpected Error',
         description:
             message || 'An error occurred while handling this request.',
-        icon: AlertCircle,
+        retryLabel: 'Try again',
     };
 
-    const Icon = errorDetails.icon;
-    const illustration = resolveIllustration(status);
+    const { Icon, toneClass } = resolveErrorBadge(status);
     const showEmergencyLine = status === 500 || status === 503;
 
     return (
         <main className="flex min-h-screen items-center justify-center bg-canvas px-4 py-10 text-ink">
             <Head title={`${status} - ${errorDetails.title}`} />
 
-            <div className="elevation-2 w-full max-w-[30rem] rounded-xl border border-border-raised bg-surface p-8 text-center">
+            <div className="w-full max-w-[30rem] rounded-xl border border-line bg-surface p-8 text-center shadow-(--shadow-card)">
                 <div className="mb-6 flex items-center justify-center gap-2 text-ink">
-                    <ApplicationLogo className="h-6 w-auto text-brand-link" />
+                    <ApplicationLogo
+                        variant="badge"
+                        badgeClassName="h-6 w-6 rounded-md"
+                    />
                     <span className="text-sm font-semibold tracking-tight text-ink">
-                        Alibaton Core 2
+                        Core 2 · Operations
                     </span>
                 </div>
 
-                <V3Illustration
-                    name={illustration.name}
-                    width={illustration.size}
-                    height={illustration.size}
-                    className="mx-auto mb-5"
-                />
+                <div
+                    className={cn(
+                        'mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl',
+                        toneClass,
+                    )}
+                >
+                    <Icon className="h-6 w-6" aria-hidden="true" />
+                </div>
 
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-danger-strong uppercase">
-                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-muted uppercase">
                     Error {status}
                 </span>
 
                 <h1
                     ref={headingRef}
                     tabIndex={-1}
-                    className="mt-1.5 text-2xl font-semibold tracking-tight text-ink focus:outline-none sm:text-[1.75rem]"
+                    className="mt-1.5 text-2xl font-semibold tracking-tight text-ink focus:outline-none"
                 >
                     {errorDetails.title}
                 </h1>
@@ -326,7 +341,7 @@ export default function ErrorPage({
                         }}
                     >
                         <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                        Reload page
+                        {errorDetails.retryLabel}
                     </Button>
                 </div>
 

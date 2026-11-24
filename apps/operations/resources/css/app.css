@@ -31,6 +31,7 @@
     --color-brand-link: var(--color-brand-link);
     --color-brand-strong: var(--color-brand-strong);
     --color-brand-soft: var(--color-brand-soft);
+    --color-row-selected: var(--color-row-selected);
     --color-brand-contrast: var(--color-brand-contrast);
     --color-pill-neutral: var(--color-pill-neutral);
     --color-accent: var(--color-accent);
@@ -39,12 +40,16 @@
     --color-success: var(--color-success);
     --color-success-strong: var(--color-success-strong);
     --color-success-soft: var(--color-success-soft);
+    --color-toast-success-bg: var(--color-toast-success-bg);
+    --color-toast-success-fg: var(--color-toast-success-fg);
+    --color-toast-success-border: var(--color-toast-success-border);
     --color-warning: var(--color-warning);
     --color-warning-strong: var(--color-warning-strong);
     --color-warning-soft: var(--color-warning-soft);
     --color-danger: var(--color-danger);
     --color-danger-strong: var(--color-danger-strong);
     --color-danger-soft: var(--color-danger-soft);
+    --color-danger-row: var(--color-danger-row);
     --color-danger-contrast: var(--color-danger-contrast);
     --color-danger-solid: var(--color-danger-solid);
     --color-sos-final: var(--color-sos-final);
@@ -111,45 +116,34 @@
     --drawer-w: 26rem;
     --drawer-w-wide: 32rem;
 
-    /* Layered surface ladder & radius tokens (Design.md / v3 depth system). */
-    --surface-0: #eef1f5;
+    /* Penpot Pages 2-4 Calm Light surface ladder & radius tokens. */
+    --surface-0: #f8fafc;
     --surface-1: #ffffff;
-    --surface-2: #f7f9fb;
+    --surface-2: #f8fafc;
     --surface-3: #ffffff;
-    --surface-inset: #e6eaf0;
-    --border-raised: #dce2e9;
-    --radius-control: 6px;
+    --surface-inset: #eaeff5;
+    --border-raised: #e6ecf2;
+    --radius-control: 8px;
     --radius-pill: 8px;
     --radius-sheet: 12px;
-    --radius-drawer: 16px;
-    --radius-modal: 20px;
+    --radius-drawer: 12px;
+    --radius-modal: 12px;
 
-    /* Calibrated multi-stop slate shadows (top-left key light; never black, gold, or red). */
-    --shadow-inset-well:
-        inset 0 1px 2px rgb(15 23 42 / 0.08),
-        inset 0 0 0 1px rgb(15 23 42 / 0.04);
-    --shadow-raise-1:
-        0 1px 0 rgb(15 23 42 / 0.04), 0 1px 2px rgb(15 23 42 / 0.06),
-        0 2px 6px -1px rgb(15 23 42 / 0.05);
-    --shadow-raise-2:
-        0 1px 2px rgb(15 23 42 / 0.06), 0 4px 10px -2px rgb(15 23 42 / 0.1),
-        0 8px 18px -6px rgb(15 23 42 / 0.08);
-    --shadow-raise-3:
-        0 2px 4px rgb(15 23 42 / 0.06), 0 10px 24px -4px rgb(15 23 42 / 0.14),
-        0 20px 40px -12px rgb(15 23 42 / 0.14);
-    --shadow-raise-4:
-        0 4px 8px rgb(15 23 42 / 0.08), 0 20px 44px -8px rgb(15 23 42 / 0.22),
-        0 40px 80px -20px rgb(15 23 42 / 0.2);
-    --shadow-edge-left:
-        -1px 0 0 rgb(15 23 42 / 0.06), -14px 0 32px -8px rgb(15 23 42 / 0.16),
-        -2px 0 6px rgb(15 23 42 / 0.05);
-    --shadow-edge-left-docked:
-        -1px 0 0 rgb(15 23 42 / 0.04), -12px 0 24px -8px rgb(15 23 42 / 0.1),
-        -2px 0 6px rgb(15 23 42 / 0.03);
-    --shadow-up-2:
-        0 -1px 2px rgb(15 23 42 / 0.05), 0 -4px 12px -2px rgb(15 23 42 / 0.09);
-    --hl-top: inset 0 1px 0 rgb(255 255 255 / 0.9);
-    --gradient-gold: linear-gradient(#ffc61a, #ffbf00);
+    /* Whisper Calm-Light shadows matching Penpot M01/M05/M07/M08 measurements. */
+    --shadow-card: 0 2px 10px 0 rgb(15 23 42 / 0.035);
+    --shadow-control: 0 2px 4px 0 rgb(15 23 42 / 0.03);
+    --shadow-seg-active: 0 1px 3px 0 rgb(15 23 42 / 0.05);
+    --shadow-modal: 0 12px 32px -4px rgb(15 23 42 / 0.14);
+    --shadow-inset-well: none;
+    --shadow-raise-1: var(--shadow-card);
+    --shadow-raise-2: var(--shadow-card);
+    --shadow-raise-3: 0 8px 24px -4px rgb(15 23 42 / 0.1);
+    --shadow-raise-4: var(--shadow-modal);
+    --shadow-edge-left: -8px 0 24px -6px rgb(15 23 42 / 0.12);
+    --shadow-edge-left-docked: var(--shadow-card);
+    --shadow-up-2: 0 -2px 8px -2px rgb(15 23 42 / 0.06);
+    --hl-top: 0 0 0 0 transparent;
+    --gradient-gold: none;
 
     color-scheme: light;
     scroll-padding-top: calc(
@@ -158,44 +152,49 @@
     scroll-padding-bottom: 5rem;
     --color-canvas: var(--surface-0);
     --color-surface: var(--surface-1);
-    --color-surface-subtle: var(--surface-2);
-    --color-rail: #edf0f4;
+    --color-surface-subtle: #f1f5f9;
+    --color-rail: #ffffff;
     --color-ink: #0f172a;
     --color-ink-soft: #475569;
     --color-muted: #64748b;
-    --color-line: oklch(0.88 0.01 255);
-    --color-line-strong: oklch(0.78 0.01 255);
-    --color-border-raised: var(--border-raised);
-    --color-border-control: #64748b;
-    --color-focus-ring: #0f172a;
+    --color-line: #e6ecf2;
+    --color-line-strong: #b3b8be;
+    --color-border-raised: #e6ecf2;
+    --color-border-control: #d3d8de;
+    --color-focus-ring: #ffbf00;
     --color-brand: #ffbf00;
-    --color-brand-hover: #f0b400;
-    --color-brand-active: #e0a800;
-    --color-brand-edge: #9a7200;
-    --color-brand-link: #6b4e00;
+    --color-brand-hover: #f2b500;
+    --color-brand-active: #e5ac00;
+    --color-brand-edge: #ffbf00;
+    --color-brand-link: #1f74bf;
     --color-brand-strong: #806000;
     --color-brand-soft: #fff3c4;
-    --color-brand-contrast: #1a1300;
-    --color-pill-neutral: #e4e7ec;
-    --color-accent: #2563eb;
-    --color-accent-strong: #1d4ed8;
-    --color-accent-soft: #eff6ff;
-    --color-success: oklch(0.55 0.145 151);
-    --color-success-strong: oklch(0.36 0.105 151);
-    --color-success-soft: oklch(0.96 0.035 151);
-    --color-warning: oklch(0.56 0.17 42);
-    --color-warning-strong: oklch(0.38 0.12 38);
-    --color-warning-soft: oklch(0.95 0.045 42);
-    --color-danger: oklch(0.5 0.2 27);
-    --color-danger-strong: oklch(0.45 0.18 27);
-    --color-danger-soft: oklch(0.96 0.035 27);
-    --color-danger-contrast: oklch(0.99 0.005 80);
-    /* A red fill that carries danger-contrast text (emergency strips). */
-    --color-danger-solid: #b42318;
-    --color-sos-final: #912018;
-    --color-info: oklch(0.55 0.14 250);
-    --color-info-strong: oklch(0.38 0.105 250);
-    --color-info-soft: oklch(0.95 0.035 250);
+    --color-row-selected: #fffbeb;
+    --color-brand-contrast: #0f172a;
+    --color-pill-neutral: #eaeff5;
+    --color-accent: #1f74bf;
+    --color-accent-strong: #034477;
+    --color-accent-soft: #ddf1ff;
+    --color-success: #0a8842;
+    --color-success-strong: #004c1d;
+    --color-success-soft: #e2f9e6;
+    --color-toast-success-bg: #e6f7ea;
+    --color-toast-success-fg: #0b4d24;
+    --color-toast-success-border: #1f9d55;
+    --color-warning: #c24700;
+    --color-warning-strong: #742304;
+    --color-warning-soft: #ffe5d7;
+    --color-danger: #bb0916;
+    --color-danger-strong: #991b1b;
+    --color-danger-soft: #ffeae5;
+    --color-danger-row: #fff5f4;
+    --color-danger-contrast: #ffffff;
+    /* Solid crimson fill for SOS header pill, Emergency badges, and destructive confirms. */
+    --color-danger-solid: #bb0916;
+    --color-sos-final: #991b1b;
+    --color-info: #1f74bf;
+    --color-info-strong: #034477;
+    --color-info-soft: #ddf1ff;
 
     color: var(--color-ink);
     background: var(--color-canvas);
@@ -207,71 +206,70 @@
 .dark,
 [data-theme='dark'] {
     color-scheme: dark;
-    --surface-0: #0f172a;
+    --surface-0: #0b1220;
     --surface-1: #162033;
-    --surface-2: #1d2a40;
-    --surface-3: #1d2a40;
-    --surface-inset: #0b1220;
-    --border-raised: #293548;
-    --hl-top: inset 0 1px 0 rgb(255 255 255 / 0.06);
-    --scrim: rgb(2 6 23 / 0.62);
-    --shadow-inset-well:
-        inset 0 1px 3px rgb(0 0 0 / 0.35),
-        inset 0 0 0 1px rgb(255 255 255 / 0.04);
-    --shadow-raise-1:
-        0 1px 2px rgb(0 0 0 / 0.3), 0 2px 6px -1px rgb(0 0 0 / 0.25);
-    --shadow-raise-2:
-        0 2px 6px rgb(0 0 0 / 0.38), 0 8px 18px -6px rgb(0 0 0 / 0.35);
-    --shadow-raise-3:
-        0 6px 16px rgb(0 0 0 / 0.45), 0 18px 36px -10px rgb(0 0 0 / 0.45);
-    --shadow-raise-4:
-        0 12px 28px rgb(0 0 0 / 0.52), 0 28px 56px -14px rgb(0 0 0 / 0.55);
-    --shadow-edge-left:
-        -1px 0 0 rgb(255 255 255 / 0.06), -16px 0 38px rgb(0 0 0 / 0.5);
-    --shadow-edge-left-docked:
-        -1px 0 0 rgb(255 255 255 / 0.05), -10px 0 24px rgb(0 0 0 / 0.32);
-    --shadow-up-2: 0 -2px 8px rgb(0 0 0 / 0.32), 0 -1px 2px rgb(0 0 0 / 0.24);
+    --surface-2: #1a263b;
+    --surface-3: #1c283e;
+    --surface-inset: #1e293b;
+    --border-raised: #253247;
+    --hl-top: 0 0 0 0 transparent;
+    --scrim: rgb(2 6 23 / 0.68);
+    --shadow-card: 0 2px 10px 0 rgb(0 0 0 / 0.28);
+    --shadow-control: 0 1px 3px 0 rgb(0 0 0 / 0.25);
+    --shadow-seg-active: 0 1px 3px 0 rgb(0 0 0 / 0.35);
+    --shadow-modal: 0 16px 36px -6px rgb(0 0 0 / 0.55);
+    --shadow-inset-well: none;
+    --shadow-raise-1: var(--shadow-card);
+    --shadow-raise-2: var(--shadow-card);
+    --shadow-raise-3: 0 8px 24px -4px rgb(0 0 0 / 0.45);
+    --shadow-raise-4: var(--shadow-modal);
+    --shadow-edge-left: -10px 0 32px -4px rgb(0 0 0 / 0.5);
+    --shadow-edge-left-docked: var(--shadow-card);
+    --shadow-up-2: 0 -2px 8px rgb(0 0 0 / 0.32);
     --color-canvas: var(--surface-0);
     --color-surface: var(--surface-1);
     --color-surface-subtle: var(--surface-2);
-    --color-rail: #111b2e;
+    --color-rail: #0f172a;
     --color-ink: #f8fafc;
     --color-ink-soft: #cbd5e1;
     --color-muted: #94a3b8;
-    --color-line: #293548;
+    --color-line: #253247;
     --color-line-strong: #3b4b63;
-    --color-border-raised: var(--border-raised);
-    --color-border-control: #64748b;
-    --color-focus-ring: #f8fafc;
+    --color-border-raised: #253247;
+    --color-border-control: #3b4b63;
+    --color-focus-ring: #ffbf00;
     --color-brand: #ffbf00;
-    --color-brand-hover: #f0b400;
-    --color-brand-active: #e0a800;
-    --color-brand-edge: #d99b00;
-    --color-brand-link: #ffbf00;
-    --color-brand-strong: #ffbf00;
-    --color-brand-soft: rgba(255, 191, 0, 0.15);
-    --color-brand-contrast: #1a1300;
+    --color-brand-hover: #f2b500;
+    --color-brand-active: #e5ac00;
+    --color-brand-edge: #ffbf00;
+    --color-brand-link: #60a5fa;
+    --color-brand-strong: #ffd54f;
+    --color-brand-soft: rgb(255 191 0 / 0.16);
+    --color-row-selected: rgb(255 191 0 / 0.11);
+    --color-brand-contrast: #0f172a;
     --color-pill-neutral: #1e293b;
     --color-accent: #3b82f6;
     --color-accent-strong: #60a5fa;
-    --color-accent-soft: rgba(59, 130, 246, 0.15);
-    --color-success: oklch(0.65 0.15 151);
-    --color-success-strong: oklch(0.75 0.14 151);
-    --color-success-soft: rgba(34, 197, 94, 0.15);
-    --color-warning: oklch(0.68 0.17 42);
-    --color-warning-strong: oklch(0.78 0.15 42);
-    --color-warning-soft: rgba(245, 158, 11, 0.15);
-    --color-danger: oklch(0.62 0.2 27);
-    --color-danger-strong: oklch(0.72 0.18 27);
-    --color-danger-soft: rgba(239, 68, 68, 0.15);
+    --color-accent-soft: rgb(59 130 246 / 0.18);
+    --color-success: #22c55e;
+    --color-success-strong: #86efac;
+    --color-success-soft: rgb(34 197 94 / 0.16);
+    --color-toast-success-bg: #112c1d;
+    --color-toast-success-fg: #86efac;
+    --color-toast-success-border: #22c55e;
+    --color-warning: #fb923c;
+    --color-warning-strong: #fdba74;
+    --color-warning-soft: rgb(249 115 22 / 0.18);
+    --color-danger: #f87171;
+    --color-danger-strong: #fca5a5;
+    --color-danger-soft: rgb(239 68 68 / 0.18);
+    --color-danger-row: rgb(187 9 22 / 0.16);
     --color-danger-contrast: #ffffff;
-    /* The dark danger is light enough for red text on dark surfaces, so
-       white text on it falls below 4.5:1; fills use the deep red instead. */
-    --color-danger-solid: #b42318;
-    --color-sos-final: #912018;
-    --color-info: oklch(0.65 0.14 250);
-    --color-info-strong: oklch(0.75 0.12 250);
-    --color-info-soft: rgba(59, 130, 246, 0.15);
+    --color-danger-solid: #bb0916;
+    --color-sos-final: #991b1b;
+    --color-info: #60a5fa;
+    --color-info-strong: #93c5fd;
+    --color-info-soft: rgb(59 130 246 / 0.18);
 }
 
 * {
@@ -419,27 +417,27 @@ textarea {
     box-shadow: var(--shadow-raise-4);
 }
 
-/* SectionCard layered surfaces driven by data-* attributes. */
+/* SectionCard calm-light surfaces driven by data-* attributes. */
 [data-surface-card][data-elevation='0'] {
     box-shadow: none;
 }
 
 [data-surface-card][data-elevation='1'] {
-    box-shadow: var(--hl-top), var(--shadow-raise-1);
+    box-shadow: var(--shadow-card);
 }
 
 [data-surface-card][data-elevation='2'] {
-    box-shadow: var(--hl-top), var(--shadow-raise-2);
+    box-shadow: var(--shadow-card);
 }
 
 [data-surface-card][data-elevation='3'] {
-    box-shadow: var(--hl-top), var(--shadow-raise-3);
+    box-shadow: var(--shadow-raise-3);
 }
 
 [data-surface-card][data-tone='inset'] {
     background: var(--surface-inset);
-    border-color: transparent;
-    box-shadow: var(--shadow-inset-well);
+    border-color: var(--color-line);
+    box-shadow: none;
 }
 
 [data-surface-card][data-tone='flat'] {
@@ -448,7 +446,7 @@ textarea {
 }
 
 [data-surface-card][data-tone='alert'] {
-    border-left: 4px solid var(--color-danger-solid);
+    border-left: 3px solid var(--color-danger-solid);
 }
 
 [data-surface-card][data-accent='brand-top'] {
@@ -459,68 +457,55 @@ textarea {
     border-left: 3px solid var(--color-brand);
 }
 
-/* Recessed filter/segmented wells. */
+/* Calm-light filter bar (flat border, no dark recessed well). */
 .ui-filter-well {
-    background: var(--surface-inset);
-    box-shadow: var(--shadow-inset-well);
+    background: var(--surface-1);
+    box-shadow: none;
 }
 
-/* Sidebar active navigation pill. */
+/* Sidebar active navigation item: soft gold fill + 3px gold bar. */
 .ui-sidebar-active-pill {
-    box-shadow: var(--hl-top), var(--shadow-raise-1);
+    background: var(--color-brand-soft);
+    box-shadow: inset 3px 0 0 0 var(--color-brand);
 }
 
-/* Button tactile depth (gold primary + raised secondary). */
+/* Button calm-light depth (flat solid gold primary + crisp white secondary). */
 .ui-btn-primary {
-    background-image: var(--gradient-gold);
-    box-shadow:
-        var(--hl-top),
-        0 1px 2px rgb(15 23 42 / 0.14);
+    box-shadow: var(--shadow-control);
 }
 
 .ui-btn-primary:hover:not(:disabled):not([aria-disabled='true']) {
-    background-image: none;
     background-color: var(--color-brand-hover);
 }
 
 .ui-btn-primary:active:not(:disabled):not([aria-disabled='true']) {
-    background-image: none;
     background-color: var(--color-brand-active);
-    box-shadow: inset 0 1px 2px rgb(15 23 42 / 0.2);
 }
 
 .ui-btn-secondary {
-    box-shadow: var(--hl-top), var(--shadow-raise-1);
+    box-shadow: var(--shadow-control);
 }
 
 .ui-btn-secondary:hover:not(:disabled):not([aria-disabled='true']) {
-    box-shadow: var(--hl-top), var(--shadow-raise-2);
+    border-color: var(--color-line-strong);
 }
 
 @media (prefers-reduced-motion: no-preference) {
     .ui-btn-primary,
     .ui-btn-secondary {
-        transition-property:
-            color, background-color, border-color, box-shadow, transform;
+        transition-property: color, background-color, border-color, box-shadow;
         transition-duration: 120ms;
-    }
-
-    .ui-btn-primary:active:not(:disabled):not([aria-disabled='true']),
-    .ui-btn-secondary:active:not(:disabled):not([aria-disabled='true']) {
-        transform: translateY(1px);
-        transition-duration: 80ms;
     }
 }
 
-/* Overlay drawer: casts its full directional shadow left onto the page. */
+/* Overlay drawer: clean directional shadow onto the page. */
 .drawer-panel {
     box-shadow: var(--shadow-edge-left), var(--shadow-raise-3);
 }
 
-/* Docked detail panel: softer directional shadow (60% alpha) + step-2 sheet depth. */
+/* Docked detail panel: Penpot crisp white card beside the list. */
 .detail-panel-docked {
-    box-shadow:
-        var(--hl-top), var(--shadow-edge-left-docked), var(--shadow-raise-2);
+    box-shadow: var(--shadow-card);
 }
 
 .ui-table-scroll {
@@ -528,7 +513,8 @@ textarea {
 }
 
 .ui-table-row-selected {
-    box-shadow: var(--hl-top), var(--shadow-raise-1);
+    background-color: var(--color-row-selected);
+    box-shadow: none;
 }
 
 .ui-table-container {
@@ -761,7 +747,7 @@ textarea {
     margin: 0 0 0.5rem 0;
     border: 1px solid var(--color-line);
     border-radius: 0.5rem;
-    background: color-mix(in oklch, var(--color-surface) 92%, transparent);
+    background: color-mix(in oklab, var(--color-surface) 92%, transparent);
     color: var(--color-ink-soft);
     font-size: 10px;
     line-height: 1.25;
@@ -1506,17 +1492,17 @@ textarea {
     0% {
         transform: scale(0.95);
         box-shadow: 0 0 0 0
-            color-mix(in oklch, var(--color-success) 70%, transparent);
+            color-mix(in oklab, var(--color-success) 70%, transparent);
     }
     70% {
         transform: scale(1.1);
         box-shadow: 0 0 0 10px
-            color-mix(in oklch, var(--color-success) 0%, transparent);
+            color-mix(in oklab, var(--color-success) 0%, transparent);
     }
     100% {
         transform: scale(0.95);
         box-shadow: 0 0 0 0
-            color-mix(in oklch, var(--color-success) 0%, transparent);
+            color-mix(in oklab, var(--color-success) 0%, transparent);
     }
 }
 

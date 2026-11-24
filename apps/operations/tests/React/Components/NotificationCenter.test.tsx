@@ -225,12 +225,11 @@ describe('NotificationsSurface search accessibility', () => {
         expect(trigger.innerHTML).not.toContain('bg-brand');
 
         for (const chipName of [
-            /^All activity\s*\d+$/,
-            /^Dispatch\s*\d+$/,
-            /^Safety\s*\d+$/,
-            /^Fuel\s*\d+$/,
-            /^System\s*\d+$/,
             /^All$/,
+            /^Dispatch$/,
+            /^Safety$/,
+            /^Fuel$/,
+            /^System$/,
             /^Unread \(\d+\)$/,
         ]) {
             const chip = screen.getByRole('button', { name: chipName });

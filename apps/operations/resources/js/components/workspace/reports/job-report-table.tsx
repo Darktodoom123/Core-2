@@ -1,5 +1,5 @@
 import { CheckCircle2, FileCheck, SearchX } from 'lucide-react';
-import { Button, EmptyState, Skeleton, V3Illustration } from '@/components/ui';
+import { Button, EmptyState, Skeleton } from '@/components/ui';
 import {
     Table,
     TableBody,
@@ -153,14 +153,6 @@ export function JobReportEmptyState({
             compact
             announce
             icon={FileCheck}
-            illustration={
-                <V3Illustration
-                    name="checklist-done"
-                    width={144}
-                    height={144}
-                    className="mx-auto mb-3"
-                />
-            }
             title="No completion records yet"
             message="Crews save one from the field app when they complete a job."
         />

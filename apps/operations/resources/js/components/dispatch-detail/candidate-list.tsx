@@ -18,8 +18,8 @@ export function CandidateStateChip({
 }) {
     if (!eligible) {
         return (
-            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-danger">
-                <X className="size-3.5" aria-hidden="true" />
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger-strong">
+                <X className="size-3" aria-hidden="true" />
                 Can't assign
             </span>
         );
@@ -28,14 +28,16 @@ export function CandidateStateChip({
     return (
         <span
             className={cn(
-                'inline-flex shrink-0 items-center gap-1 text-xs font-semibold',
-                warning ? 'text-warning-strong' : 'text-success-strong',
+                'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold',
+                warning
+                    ? 'bg-warning-soft text-warning-strong'
+                    : 'bg-success-soft text-success-strong',
             )}
         >
             {warning ? (
-                <AlertTriangle className="size-3.5" aria-hidden="true" />
+                <AlertTriangle className="size-3" aria-hidden="true" />
             ) : (
-                <Check className="size-3.5" aria-hidden="true" />
+                <Check className="size-3" aria-hidden="true" />
             )}
             Can assign
             {warning && (
@@ -49,11 +51,11 @@ export function CandidateStateChip({
 
 export function RowTag({ state }: { state: 'selected' | 'saved' }) {
     return state === 'selected' ? (
-        <span className="rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-semibold text-warning-strong">
+        <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-strong">
             Selected
         </span>
     ) : (
-        <span className="rounded-md bg-success-soft px-1.5 py-0.5 text-xs font-semibold text-success-strong">
+        <span className="rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-semibold text-success-strong">
             Saved
         </span>
     );

@@ -1263,15 +1263,14 @@ describe('Weekly summary tab and Fuel export modal (T10, F31)', () => {
         }
     });
 
-    it('renders the fuel-bowser illustration when there are no fuel requests', () => {
+    it('renders a calm Penpot empty state without legacy SVG illustrations when there are no fuel requests', () => {
         const { container } = render(
             <FuelSurface requests={[]} capabilities={createCapabilities()} />,
         );
 
-        const illustration = container.querySelector(
-            'img[src="/images/illustrations/fuel-bowser.svg"]',
-        );
-        expect(illustration).not.toBeNull();
+        expect(
+            container.querySelector('img[src*="/images/illustrations/"]'),
+        ).toBeNull();
         expect(screen.getByText('No fuel requests yet')).toBeInTheDocument();
     });
 

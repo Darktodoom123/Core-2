@@ -1,5 +1,5 @@
 import { MapPinOff, Maximize2 } from 'lucide-react';
-import type maplibregl from 'maplibre-gl';
+import type * as maplibregl from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { LngLat } from '@/components/maplibre/geojson';
 import {

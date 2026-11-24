@@ -40,7 +40,7 @@ describe('Assign', () => {
         );
     });
 
-    it('opens on People & assets as a full page, then switches to coverage plans', () => {
+    it('opens on Operators as a full page, then switches to Equipment and Coverage plans', () => {
         render(
             <AssignWorkspace
                 users={[]}
@@ -51,11 +51,18 @@ describe('Assign', () => {
             />,
         );
 
-        expect(
-            screen.getByRole('tab', { name: 'People & assets' }),
-        ).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('tab', { name: 'Operators' })).toHaveAttribute(
+            'aria-selected',
+            'true',
+        );
         expect(screen.getByTestId('people-and-assets')).toHaveTextContent(
             'full page',
+        );
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Equipment' }));
+        expect(screen.getByRole('tab', { name: 'Equipment' })).toHaveAttribute(
+            'aria-selected',
+            'true',
         );
 
         fireEvent.click(screen.getByRole('tab', { name: 'Coverage plans' }));

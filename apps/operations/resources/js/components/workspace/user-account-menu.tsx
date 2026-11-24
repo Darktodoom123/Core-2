@@ -272,7 +272,7 @@ export function UserAccountMenu({
             {/* Identity Header */}
             <div className="flex items-center gap-2.5 px-2 py-1.5">
                 <div className="relative shrink-0">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-pill-neutral text-xs font-bold text-ink-soft dark:bg-surface-subtle dark:text-ink">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-brand-strong">
                         {userInitials}
                     </span>
                     <span

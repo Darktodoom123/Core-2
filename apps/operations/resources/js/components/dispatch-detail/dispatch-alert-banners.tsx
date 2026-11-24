@@ -17,7 +17,7 @@ export function DispatchAlertBanners({
                     className={cn(
                         'flex items-start gap-3 rounded-lg border px-4 py-3 text-sm',
                         flash.tone === 'success' &&
-                            'border-success bg-success-soft text-success-strong',
+                            'border-toast-success-border bg-toast-success-bg text-toast-success-fg',
                         flash.tone === 'warning' &&
                             'border-warning bg-warning-soft text-warning-strong',
                         flash.tone === 'error' &&

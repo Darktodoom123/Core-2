@@ -1,7 +1,7 @@
 # Core Transaction 2 — Product Design
 
-**Last updated:** 2026-11-22  
-**Authority:** Canonical product and interface design specification; informed by the current workspace and interactive prototype. The native Android field client follows [mobile.md](mobile.md), which extends this file and takes precedence for native-specific decisions.
+**Last updated:** 2026-11-24  
+**Authority:** Canonical product and interface design specification; web UI in `apps/operations/` follows **Penpot Pages 2–4 ("Linear + Fleetio Calm Light", Panel Feedback v2.1)** as specified in the active section below. The native Android field client follows [mobile.md](mobile.md), which extends this file and takes precedence for native-specific decisions.
 
 ## Experience direction
 
@@ -633,8 +633,30 @@ Before editing:
 4. Do not copy an older or supplemental stack, state, target, palette, or
    typeface unless the canonical documents explicitly accept it.
 
-Canonical design direction:
-- Instrument Sans is the UI typeface.
+## Web redesign — Penpot Pages 2–4 Calm Light 1:1 (2026-11-24, active canonical web spec)
+
+The web operations workspace (`apps/operations/`) matches **Penpot Pages 2–4** (`2 · Design system`, `3 · Screens & dialogs`, `4 · Loading, empty & error states (S08–S14)`) 1:1 while preserving all Laravel/SRS business rules, RBAC/PII privacy boundaries, live APIs, and dark-mode parity:
+
+- **Palette & typography (`resources/css/app.css`, `resources/views/app.blade.php`)**:
+  - Light-first **Calm Light** surfaces: canvas `#F7F8FA`, surface `#FFFFFF`, rail `#FFFFFF` with `1px #E4E8EE` right divider, segmented inset `#EAEFF5`, hairline borders `#E4E8EE`, control borders `#CBD4E1`, primary ink `#0F172A`, secondary `#334155`, muted `#64748B`.
+  - Brand gold `#FFBF00` (`#E5AB00` hover, `#FFF3C4` soft tint, `#7A4E00` strong text on soft tint, `#111827` dark contrast ink) owns primary CTAs (`variant="primary"`), active sidebar nav highlight (`#FFF3C4` + `3px #FFBF00` left accent bar), selected table rows (`#FFFBEB` warm wash + `3px #FFBF00` left accent bar), and `Scheduled` / `Priority` status pills.
+  - Semantic tokens: Info `#2563EB` / `#EFF6FF` (`#1D4ED8`), Success `#16A34A` / `#ECFDF5` (`#15803D`), Warning `#D97706` / `#FFF7ED` (`#B45309`), Danger `#DC2626` / `#FEF2F2` (`#B91C1C`) with solid SOS crimson `#D92D20` and active SOS row tint `#FFF5F4`.
+  - Mapped `.dark` equivalents preserve semantic roles and contrast using `color-mix(in oklab, ...)` and `@custom-variant dark`.
+  - Typefaces: **Inter** (UI sans) and **JetBrains Mono** (references, IDs, coordinates, checksums) loaded in `app.blade.php`.
+- **Shell, unified sidebar, and SOS visibility**:
+  - `232px` white sidebar (`bg-rail`) with `Core 2` / `Operations` (or `Admin`) header, `Search or jump (Ctrl K)` button, sentence-case group headings (`Operations` ungrouped top block, `Records`, `Administration`), and pinned `SidebarAccount` footer.
+  - **Unified navigation** (`OperationsWorkspaceViewModel.php`): `Today`, `Dispatch`, `Assign`, unified `Fleet` (Vehicles + Cranes & equipment inside segmented tabs), `Fuel`; under `Records`: unified `Reports` (4-tab hub: `Job reports`, `Asset weekly`, `Fuel summary`, `Exports`), `Archived dispatches` (admin), and **`SOS incidents`** (always visible for both Operations Managers and System Administrators, even at 0 active SOS); under `Administration`: `Users & access`, `AI advice`, `Audit trail`.
+  - **SOS surfaces**: Compact solid crimson header pill (`SOS · CODE · AGE` + `+N`) inside the page header bar (`#sos-alert-strip`, `Alt+S` shortcut, `Skip to active SOS` skip link, zero layout shift `--sos-strip-h: 0px`), Row #1 inside `Today → Do now` (`#FFF5F4`, `3px` crimson bar, solid crimson `Acknowledge` + `Open`), and full crimson top banner on active SOS detail (`M12`).
+- **Core screens & components**:
+  - **Segmented controls (`SegmentedTabs`)**: `#EAEFF5` rounded track with elevated white active pill, decorative `aria-hidden` count badges, and roving-tabindex arrow-key support.
+  - **Auth (`M00`) & Error (`M18`)**: Full-bleed crane hero (`public/images/auth-hero-crane.png`) split login/2FA shell; standalone and in-shell error cards with soft-tinted Lucide icon tiles (no legacy `/images/illustrations/*.svg`), Reference ID copy, and static emergency fallback line on `500`/`503`.
+  - **Today (`M01` / `A01`)**: Unified `Do now` card with inline expanded `Handled today` (`{N} done` green pill), calm secondary row buttons on non-SOS items, `Today's schedule` agenda, and 3-bar `Readiness` card (`Live GPS` footer + `Open map`).
+  - **Assign (`M15`, `M19–M20`)**: `Operators | Equipment | Coverage plans` segmented tabs; 3-column Operators table (`Operator` + availability pill, `Qualifications`, `HoS & today`) with `400px` docked inspector surfacing **strictly non-PII** `credential_summaries` and `hos_summary` (10h DOLE-OSHC meter) plus soft-blue privacy boundary callout.
+  - **Unified Fleet (`M05`, `S11`)**: `All | Vehicles | Cranes & equipment` scope tabs, neutral active filter chips, category icon tiles, warm `#FFFBEB` row selection, and `No units match "…"` empty search state.
+  - **Fuel (`M07`, `S10`) & Unified Reports (`M08–M09`)**: Quiet inline weekly summary ribbon on Fuel; 4-tab Reports hub (`Job reports | Asset weekly | Fuel summary | Exports`) with URL `?report=` sync and Penpot `M09` 2-column export generator (7 datasets, `PDF`/`CSV` toggle, `Recent exports`).
+
+Canonical design direction (legacy v2/v3 notes retained below for historical reference):
+- Web UI uses Inter + JetBrains Mono per the active 2026-11-24 Penpot Calm Light section above (native field mobile follows [mobile.md](mobile.md)).
 - Gold `#FFBF00` owns brand, the primary action per region, selection, and
   active navigation (plus mobile focus; web keyboard focus uses neutral
   `--color-focus-ring`). Semantic orange/amber is reserved for warning

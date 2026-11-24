@@ -44,27 +44,28 @@ function blockedAsset(string $code, string $kind): OperationalAsset
     return $asset;
 }
 
-it('gives the operations manager the v2 sidebar with Assign, the split asset pages, and Records -> SOS incidents', function (): void {
+it('gives the operations manager the Penpot sidebar with Operations group, unified Fleet & Reports, and Records -> SOS incidents', function (): void {
     $manager = User::factory()->create();
     $manager->syncRoles([RoleName::OperationsManager->value]);
 
     expect(navigationKeys($manager))->toBe([
-        'overview', 'dispatch', 'assign', 'fleet', 'equipment', 'fuel',
-        'reports', 'asset-reports', 'sos',
+        'overview', 'dispatch', 'assign', 'fleet', 'fuel',
+        'reports', 'sos',
     ]);
 
     $items = collect(OperationsWorkspaceViewModel::navigation($manager))->keyBy('key');
 
-    expect($items['assign'])->toMatchArray([
-        'id' => 'assign',
-        'label' => 'Assign',
+    expect($items['overview'])->toMatchArray([
+        'id' => 'overview',
+        'label' => 'Today',
         'group' => null,
         'params' => [],
     ])
-        ->and($items['fleet'])->toMatchArray(['id' => 'assets', 'label' => 'Fleet', 'params' => ['asset_scope' => 'fleet']])
-        ->and($items['equipment'])->toMatchArray(['id' => 'assets', 'label' => 'Cranes & equipment', 'params' => ['asset_scope' => 'equipment']])
-        ->and($items['reports']['group'])->toBe('records')
-        ->and($items['asset-reports'])->toMatchArray(['id' => 'reports', 'label' => 'Reports', 'group' => 'records', 'params' => ['report' => 'asset']])
+        ->and($items['dispatch'])->toMatchArray(['id' => 'dispatch', 'label' => 'Dispatch', 'group' => 'operations', 'params' => []])
+        ->and($items['assign'])->toMatchArray(['id' => 'assign', 'label' => 'Assign', 'group' => 'operations', 'params' => []])
+        ->and($items['fleet'])->toMatchArray(['id' => 'assets', 'label' => 'Fleet', 'group' => 'operations', 'params' => []])
+        ->and($items['fuel'])->toMatchArray(['id' => 'fuel', 'label' => 'Fuel', 'group' => 'operations', 'params' => []])
+        ->and($items['reports'])->toMatchArray(['id' => 'reports', 'label' => 'Reports', 'group' => 'records', 'params' => []])
         ->and($items['sos'])->toMatchArray(['id' => 'sos', 'label' => 'SOS incidents', 'group' => 'records', 'params' => []]);
 });
 
@@ -73,7 +74,7 @@ it('gives the system administrator no Assign item, Records -> SOS incidents, and
     $admin->syncRoles([RoleName::SystemAdministrator->value]);
 
     expect(navigationKeys($admin))->toBe([
-        'overview', 'dispatch', 'fleet', 'equipment', 'fuel',
+        'overview', 'dispatch', 'fleet', 'fuel',
         'archive', 'sos', 'users', 'gpt-recommendations', 'audit',
     ]);
 
@@ -86,15 +87,19 @@ it('gives the system administrator no Assign item, Records -> SOS incidents, and
         ->and($items['audit']['group'])->toBe('administration');
 });
 
-it('shows Fleet and Cranes & equipment separately by view permission', function (): void {
+it('shows unified Fleet for accounts with either fleet or equipment view permission', function (): void {
     $fleetOnly = User::factory()->create();
     $fleetOnly->givePermissionTo(PermissionName::FleetViewAll->value);
 
     $equipmentOnly = User::factory()->create();
     $equipmentOnly->givePermissionTo(PermissionName::EquipmentViewAll->value);
 
-    expect(navigationKeys($fleetOnly))->toContain('fleet')->not->toContain('equipment')
-        ->and(navigationKeys($equipmentOnly))->toContain('equipment')->not->toContain('fleet');
+    $noAssetView = User::factory()->create();
+    $noAssetView->givePermissionTo(PermissionName::FuelViewAll->value);
+
+    expect(navigationKeys($fleetOnly))->toContain('fleet')
+        ->and(navigationKeys($equipmentOnly))->toContain('fleet')
+        ->and(navigationKeys($noAssetView))->not->toContain('fleet');
 });
 
 it('hides Assign from accounts that can assign but cannot view every dispatch', function (): void {
@@ -186,7 +191,7 @@ it('hides SOS incidents navigation and sosHistory when an account lacks sos.view
         'resolution_notes' => 'Operator cleared site safely.',
     ]);
 
-    expect(navigationKeys($fleetOnly))->toBe(['overview', 'fleet', 'asset-reports']);
+    expect(navigationKeys($fleetOnly))->toBe(['overview', 'fleet', 'reports']);
 
     $this->actingAs($fleetOnly)->get('/?view=sos')
         ->assertOk()

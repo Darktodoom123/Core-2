@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { AuthShell } from './auth-shell';
 
 export default function Login({ status }: { status?: string }) {
-    const form = useForm({ username: '', password: '' });
+    const form = useForm({ username: '', password: '', remember: false });
     const [showPassword, setShowPassword] = useState(false);
 
     const submit = (event: FormEvent) => {
@@ -14,31 +14,46 @@ export default function Login({ status }: { status?: string }) {
         form.post('/login', { onFinish: () => form.reset('password') });
     };
 
+    const topError = form.errors.username || form.errors.password;
+
     return (
-        <AuthShell illustration="hero-signin-crane-site">
+        <AuthShell>
             <Head title="Sign in" />
             <h1
                 id="auth-title"
-                className="text-3xl leading-[1.1] font-semibold tracking-[-0.025em] text-ink sm:text-[2.25rem]"
+                className="text-[28px] leading-[1.15] font-semibold tracking-[-0.02em] text-ink"
             >
-                Welcome back.
+                Sign in
             </h1>
-            <p className="mt-2 text-lg leading-7 font-medium tracking-[-0.015em] text-ink-soft">
-                Sign in to Core 2
-            </p>
+            <p className="mt-1.5 text-sm text-muted">Core 2 · Operations</p>
+
             {status && (
                 <p
                     role="status"
-                    className="mt-6 rounded-lg border border-success-strong/20 bg-success-soft px-3.5 py-2.5 text-sm font-medium text-success-strong"
+                    className="mt-5 rounded-lg border border-toast-success-border/35 bg-toast-success-bg px-3.5 py-2.5 text-sm font-medium text-toast-success-fg"
                 >
                     {status}
                 </p>
             )}
-            <form onSubmit={submit} className="mt-8">
+
+            {topError && (
+                <div
+                    role="alert"
+                    className="mt-5 flex items-start gap-2 rounded-lg bg-danger-soft px-3.5 py-2.5 text-sm font-medium text-danger-strong"
+                >
+                    <AlertCircle
+                        className="mt-0.5 h-4 w-4 shrink-0"
+                        aria-hidden="true"
+                    />
+                    <span>{topError}</span>
+                </div>
+            )}
+
+            <form onSubmit={submit} className="mt-6 space-y-4">
                 <div className="space-y-1.5">
                     <label
                         htmlFor="username"
-                        className="block text-sm font-semibold text-ink"
+                        className="block text-[13px] font-medium text-ink"
                     >
                         Username
                     </label>
@@ -62,34 +77,34 @@ export default function Login({ status }: { status?: string }) {
                             form.errors.username ? 'username-error' : undefined
                         }
                         className={cn(
-                            'h-12 w-full rounded-lg border bg-surface px-3.5 text-base text-ink transition-colors placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                            'h-12 w-full rounded-lg border bg-surface px-3.5 text-sm text-ink transition-colors placeholder:text-muted focus:border-brand focus:outline-none focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand',
                             form.errors.username
-                                ? 'border-danger focus-visible:outline-danger'
-                                : 'border-border-control hover:border-line-strong focus:border-focus-ring',
+                                ? 'border-danger focus:border-danger focus-visible:outline-danger'
+                                : 'border-border-control hover:border-line-strong',
                         )}
                     />
                     {form.errors.username && (
-                        <span
-                            id="username-error"
-                            className="flex items-start gap-1.5 text-sm font-medium text-danger-strong"
-                            role="alert"
-                        >
-                            <AlertCircle
-                                className="mt-0.5 h-4 w-4 shrink-0"
-                                aria-hidden="true"
-                            />
-                            <span>{form.errors.username}</span>
+                        <span id="username-error" className="sr-only">
+                            {form.errors.username}
                         </span>
                     )}
                 </div>
 
-                <div className="mt-5 space-y-1.5">
-                    <label
-                        htmlFor="password"
-                        className="block text-sm font-semibold text-ink"
-                    >
-                        Password
-                    </label>
+                <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                        <label
+                            htmlFor="password"
+                            className="block text-[13px] font-medium text-ink"
+                        >
+                            Password
+                        </label>
+                        <Link
+                            href="/forgot-password"
+                            className="rounded px-0.5 text-xs font-semibold text-brand-link transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        >
+                            Forgot?
+                        </Link>
+                    </div>
                     <div className="relative">
                         <input
                             id="password"
@@ -109,15 +124,15 @@ export default function Login({ status }: { status?: string }) {
                                     : undefined
                             }
                             className={cn(
-                                'h-12 w-full rounded-lg border bg-surface px-3.5 pr-12 text-base text-ink transition-colors placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                                'h-12 w-full rounded-lg border bg-surface px-3.5 pr-12 text-sm text-ink transition-colors placeholder:text-muted focus:border-brand focus:outline-none focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand',
                                 form.errors.password
-                                    ? 'border-danger focus-visible:outline-danger'
-                                    : 'border-border-control hover:border-line-strong focus:border-focus-ring',
+                                    ? 'border-danger focus:border-danger focus-visible:outline-danger'
+                                    : 'border-border-control hover:border-line-strong',
                             )}
                         />
                         <button
                             type="button"
-                            className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-focus-ring"
+                            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-focus-ring"
                             onClick={() =>
                                 setShowPassword((visible) => !visible)
                             }
@@ -128,43 +143,43 @@ export default function Login({ status }: { status?: string }) {
                         >
                             {showPassword ? (
                                 <EyeOff
-                                    className="h-5 w-5"
+                                    className="h-4 w-4"
                                     aria-hidden="true"
                                 />
                             ) : (
-                                <Eye className="h-5 w-5" aria-hidden="true" />
+                                <Eye className="h-4 w-4" aria-hidden="true" />
                             )}
                         </button>
                     </div>
                     {form.errors.password && (
-                        <span
-                            id="password-error"
-                            className="flex items-start gap-1.5 text-sm font-medium text-danger-strong"
-                            role="alert"
-                        >
-                            <AlertCircle
-                                className="mt-0.5 h-4 w-4 shrink-0"
-                                aria-hidden="true"
-                            />
-                            <span>{form.errors.password}</span>
+                        <span id="password-error" className="sr-only">
+                            {form.errors.password}
                         </span>
                     )}
                 </div>
 
-                <div className="mt-2 flex justify-end">
-                    <Link
-                        href="/forgot-password"
-                        className="inline-flex min-h-11 items-center rounded-md px-1 text-sm font-semibold text-brand-link underline decoration-transparent underline-offset-4 transition-colors hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                    >
-                        Forgot password?
-                    </Link>
-                </div>
+                <label
+                    htmlFor="remember"
+                    className="flex min-h-9 cursor-pointer items-center gap-2.5 text-[13px] text-ink-soft select-none"
+                >
+                    <input
+                        id="remember"
+                        name="remember"
+                        type="checkbox"
+                        checked={form.data.remember}
+                        onChange={(e) =>
+                            form.setData('remember', e.target.checked)
+                        }
+                        className="h-4 w-4 rounded border-border-control accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    />
+                    <span>Keep me signed in on this computer</span>
+                </label>
 
                 <button
                     type="submit"
                     disabled={form.processing}
                     aria-busy={form.processing}
-                    className="mt-3 flex min-h-12 w-full items-center justify-center rounded-lg border border-brand-edge bg-brand px-4 text-base font-semibold text-brand-contrast shadow-xs transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring active:bg-brand-active disabled:cursor-wait disabled:opacity-60"
+                    className="mt-2 flex h-12 w-full items-center justify-center rounded-[9px] bg-brand px-4 text-sm font-semibold text-brand-contrast shadow-(--shadow-control) transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring active:bg-brand-active disabled:cursor-wait disabled:opacity-60"
                 >
                     {form.processing ? 'Signing in…' : 'Sign in'}
                 </button>

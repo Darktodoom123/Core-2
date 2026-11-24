@@ -200,12 +200,16 @@ export function DeskJobTable({
                 >
                     <TableHeader>
                         <TableRow hoverable={false}>
-                            <TableHead className="w-28 pl-4 sm:pl-5">
+                            <TableHead className="w-28 pl-4 text-[11px] font-semibold tracking-wider text-muted uppercase sm:pl-5">
                                 Time
                             </TableHead>
-                            <TableHead>Dispatch</TableHead>
-                            <TableHead className="w-36">Crew</TableHead>
-                            <TableHead className="w-56 pr-4 sm:pr-5">
+                            <TableHead className="text-[11px] font-semibold tracking-wider text-muted uppercase">
+                                Dispatch
+                            </TableHead>
+                            <TableHead className="w-36 text-[11px] font-semibold tracking-wider text-muted uppercase">
+                                Crew
+                            </TableHead>
+                            <TableHead className="w-56 pr-4 text-[11px] font-semibold tracking-wider text-muted uppercase sm:pr-5">
                                 Readiness
                             </TableHead>
                         </TableRow>
@@ -222,7 +226,7 @@ export function DeskJobTable({
                                     className={cn(
                                         'cursor-pointer align-middle',
                                         selected &&
-                                            'border-l-[3px] border-l-ink bg-brand-soft/45',
+                                            'bg-brand-soft [&_td:first-child]:shadow-[inset_3px_0_0_0_var(--color-brand)]',
                                     )}
                                     onClick={() => onSelectJob(job.id)}
                                 >
@@ -263,8 +267,8 @@ export function DeskJobTable({
                                                             job.priority
                                                                 .value ===
                                                                 'emergency'
-                                                                ? 'bg-danger-soft text-danger-strong'
-                                                                : 'bg-warning-soft text-warning-strong',
+                                                                ? 'bg-danger-solid text-white'
+                                                                : 'bg-brand-soft text-brand-strong',
                                                         )}
                                                     >
                                                         {job.priority.label}

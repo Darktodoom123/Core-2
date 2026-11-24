@@ -25,41 +25,43 @@ export const statusTones: Record<CanonicalStatusValue, StatusTone> = {
     routine: 'neutral',
     submitted: 'neutral',
     queued: 'neutral',
-    expired: 'neutral',
+    expired: 'danger',
     withdrawn: 'neutral',
 
-    // Info / Staging & Active transit (zero gold on status pills in v3)
-    scheduled: 'info',
+    // Brand Gold (Scheduled, Priority — exact Penpot Pages 2–4 mapping)
+    scheduled: 'brand',
+    priority: 'brand',
+
+    // Info (En route, Arrived, Working, Verified, Processing)
     assigned: 'info',
     dispatching: 'info',
     forwarded: 'info',
-    dispatched: 'info',
     accepted: 'info',
     en_route: 'info',
     in_transit: 'info',
+    arrived: 'info',
     working: 'info',
+    verified: 'info',
     processing: 'info',
 
-    // Success (Resolved, confirmed, healthy, ready)
-    arrived: 'success',
+    // Success (Dispatched, Completed, Approved, Available, Logged)
+    dispatched: 'success',
     completed: 'success',
     approved: 'success',
-    verified: 'success',
     logged: 'success',
     available: 'success',
     on_site: 'success',
     ready_for_service: 'success',
 
-    // Warning (Needs attention, delays, inspection)
+    // Warning (Pending review, Maintenance, Inspection)
     pending_approval: 'warning',
     pending: 'warning',
-    priority: 'warning',
     maintenance: 'warning',
     under_inspection: 'warning',
     under_maintenance: 'warning',
     awaiting_parts: 'warning',
 
-    // Danger (Critical, rejected, blocked, failure)
+    // Danger (Cancelled, Emergency, Rejected, Blocked, Failed)
     cancelled: 'danger',
     emergency: 'danger',
     rejected: 'danger',
@@ -97,13 +99,12 @@ export const statusIcons: Partial<Record<CanonicalStatusValue, LucideIcon>> = {
 };
 
 export const toneClasses: Record<StatusTone, string> = {
-    neutral: 'border border-border-raised bg-pill-neutral text-ink-soft',
-    brand: 'border border-brand-strong/25 bg-brand-soft text-brand-strong',
-    info: 'border border-info/25 bg-info-soft text-info-strong',
-    success: 'border border-success/25 bg-success-soft text-success-strong',
-    warning:
-        'border border-warning/30 bg-warning-soft text-warning-strong font-medium',
-    danger: 'border border-danger/25 bg-danger-soft text-danger-strong',
+    neutral: 'bg-pill-neutral text-ink-soft',
+    brand: 'bg-brand-soft text-brand-strong',
+    info: 'bg-info-soft text-info-strong',
+    success: 'bg-success-soft text-success-strong',
+    warning: 'bg-warning-soft text-warning-strong',
+    danger: 'bg-danger-soft text-danger-strong',
 };
 
 export const variantToneClasses: Record<
@@ -134,12 +135,12 @@ export const variantToneClasses: Record<
 };
 
 export const toneDotClasses: Record<StatusTone, string> = {
-    neutral: 'bg-ink-muted',
-    brand: 'bg-brand-strong',
-    info: 'bg-info-strong',
-    success: 'bg-success-strong',
-    warning: 'bg-warning-strong',
-    danger: 'bg-danger-strong',
+    neutral: 'bg-muted',
+    brand: 'bg-brand',
+    info: 'bg-info',
+    success: 'bg-success',
+    warning: 'bg-warning',
+    danger: 'bg-danger',
 };
 
 export const sizeClasses: Record<
@@ -203,7 +204,11 @@ export function CanonicalStatusBadge({
                           'gap-2 text-sm': size === 'lg',
                       }
                     : 'rounded-full',
-                variantToneClasses[variant][tone],
+                variant === 'soft' && status.value === 'emergency'
+                    ? 'bg-danger-solid text-white'
+                    : variant === 'soft' && status.value === 'routine'
+                      ? 'border border-border-control bg-surface text-ink-soft'
+                      : variantToneClasses[variant][tone],
                 isInline ? 'min-h-0 px-0 py-0' : sizeConfig.badge,
                 className,
             )}

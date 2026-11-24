@@ -13,12 +13,14 @@ import type {
  */
 
 export const NAV_GROUP_LABELS: Record<WorkspaceNavigationGroup, string> = {
+    operations: 'Operations',
     records: 'Records',
     administration: 'Administration',
 };
 
 const GROUP_ORDER: Array<WorkspaceNavigationGroup | null> = [
     null,
+    'operations',
     'records',
     'administration',
 ];
@@ -55,7 +57,13 @@ const SECTION_FILTER_PARAMS: Partial<Record<WorkspaceSection, string[]>> = {
         'fuel_request',
     ],
     'gpt-recommendations': ['selected'],
-    reports: ['asset_id', 'report_search', 'report_page', 'job_report'],
+    reports: [
+        'report',
+        'asset_id',
+        'report_search',
+        'report_page',
+        'job_report',
+    ],
     sos: ['sos_tab'],
 };
 
@@ -118,12 +126,13 @@ export function groupNavigation(
 
 const NAV_SEARCH_ALIASES: Partial<Record<string, string>> = {
     overview: 'today home dashboard kpis',
-    dispatch: 'jobs bookings trips schedule',
-    assign: 'assignments coverage drivers operators crew',
-    fleet: 'trucks vehicles vans trailers transport fleet assets maintenance lockout',
+    dispatch: 'jobs bookings trips schedule incoming work',
+    assign: 'assignments coverage drivers operators crew qualifications hos',
+    fleet: 'trucks vehicles vans trailers transport cranes tower mobile heavy equipment machinery rigging fleet assets maintenance lockout',
     equipment: 'cranes tower mobile heavy equipment machinery rigging lockout',
-    fuel: 'refuel approvals receipts',
-    reports: 'completion records logs',
+    fuel: 'refuel approvals receipts variance logs weekly summary',
+    reports:
+        'completion records job reports weekly report utilization fuel summary exports analytics',
     'asset-reports': 'weekly report utilization exports analytics',
     archive: 'archived dispatches history',
     sos: 'sos emergency incidents history false alarm safety',

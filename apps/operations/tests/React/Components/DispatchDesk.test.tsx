@@ -668,7 +668,7 @@ describe('DispatchDesk', () => {
 
         expect(
             screen.getByRole('button', { name: /In progress/ }),
-        ).toHaveAttribute('aria-current', 'page');
+        ).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getAllByText('Crane delivery').length).toBeGreaterThan(0);
     });
 
@@ -981,7 +981,7 @@ describe('DispatchDesk', () => {
         );
 
         const region = screen.getByRole('region', { name: 'Resource results' });
-        const items = within(region).getAllByRole('listitem');
+        const items = within(region).getAllByRole('row').slice(1);
         expect(items[0]).toHaveTextContent('Leave Operator');
         expect(items[0]).toHaveTextContent('Needs attention');
         expect(items[1]).toHaveTextContent('Clear Operator');

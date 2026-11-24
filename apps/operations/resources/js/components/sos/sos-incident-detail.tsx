@@ -21,7 +21,11 @@ import {
     SOS_ESCALATED_COPY,
 } from './sos-helpers';
 import { SosLocationSummary } from './sos-location-summary';
-import { SosFalseAlarmDialog, SosResolutionForm } from './sos-resolution-form';
+import {
+    SosFalseAlarmDialog,
+    SosResolutionForm,
+    SosResolveModal,
+} from './sos-resolution-form';
 import { useSosPlaceName } from './use-sos-place-name';
 
 interface SosIncidentDetailProps {
@@ -35,6 +39,7 @@ export function SosIncidentDetail({
 }: SosIncidentDetailProps) {
     const [moreOpen, setMoreOpen] = useState(false);
     const [falseAlarmOpen, setFalseAlarmOpen] = useState(false);
+    const [resolveModalOpen, setResolveModalOpen] = useState(false);
     const moreContainerRef = useRef<HTMLDivElement>(null);
     const moreTriggerRef = useRef<HTMLButtonElement>(null);
     const moreMenuId = `sos-more-menu-${useId().replace(/:/g, '')}`;
@@ -107,12 +112,12 @@ export function SosIncidentDetail({
             <SectionCard className="overflow-hidden">
                 <div
                     className={cn(
-                        'border-b border-l-4 border-line bg-surface px-4 py-4 md:px-5',
-                        isResolved
-                            ? 'border-l-success-strong'
-                            : isCancelled
-                              ? 'border-l-line-strong'
-                              : 'border-l-danger-solid',
+                        'border-b px-4 py-4 md:px-5',
+                        !isClosed
+                            ? 'border-danger-solid bg-danger-solid text-white'
+                            : isResolved
+                              ? 'border-l-4 border-line border-l-success-strong bg-surface'
+                              : 'border-l-4 border-line border-l-line-strong bg-surface',
                     )}
                 >
                     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -123,7 +128,7 @@ export function SosIncidentDetail({
                                         'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold',
                                         isClosed
                                             ? 'bg-pill-neutral text-ink'
-                                            : 'bg-danger text-danger-contrast',
+                                            : 'bg-white/20 text-white',
                                     )}
                                 >
                                     <Siren
@@ -132,19 +137,32 @@ export function SosIncidentDetail({
                                     />
                                     SOS
                                 </span>
-                                <StatusBadge status={incident.status.label} />
+                                {isClosed ? (
+                                    <StatusBadge
+                                        status={incident.status.label}
+                                    />
+                                ) : (
+                                    <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-white">
+                                        {incident.status.label}
+                                    </span>
+                                )}
                                 <span
                                     className={cn(
                                         'text-sm font-medium',
                                         isClosed
                                             ? 'text-ink-soft'
-                                            : 'text-danger-strong',
+                                            : 'text-white/90',
                                     )}
                                 >
                                     {humanizeSosValue(incident.category.value)}
                                 </span>
                             </div>
-                            <h2 className="mt-2 text-xl font-semibold text-ink">
+                            <h2
+                                className={cn(
+                                    'mt-2 text-xl font-semibold',
+                                    isClosed ? 'text-ink' : 'text-white',
+                                )}
+                            >
                                 {incident.worker.name}
                             </h2>
                             <HeaderPlace
@@ -152,8 +170,16 @@ export function SosIncidentDetail({
                                 longitude={incident.location?.longitude}
                                 place={incident.location?.place}
                                 fallback={incident.dispatch?.site ?? null}
+                                onDark={!isClosed}
                             />
-                            <p className="mt-1 text-sm text-ink-soft">
+                            <p
+                                className={cn(
+                                    'mt-1 text-sm',
+                                    isClosed
+                                        ? 'text-ink-soft'
+                                        : 'text-white/85',
+                                )}
+                            >
                                 Emergency {incident.id.slice(0, 8)} · Received{' '}
                                 {formatSosTimestamp(incident.received_at)}
                                 {!isClosed && (
@@ -170,7 +196,7 @@ export function SosIncidentDetail({
                                 {incident.worker.phone ? (
                                     <a
                                         href={`tel:${incident.worker.phone}`}
-                                        className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden sm:flex-none"
+                                        className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-white/25 bg-white px-4 text-sm font-semibold text-ink hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden sm:flex-none lg:min-h-9"
                                     >
                                         <Phone
                                             className="h-4 w-4 text-danger"
@@ -179,7 +205,7 @@ export function SosIncidentDetail({
                                         Call {firstName(incident.worker.name)}
                                     </a>
                                 ) : (
-                                    <span className="rounded-lg border border-line bg-surface-subtle px-3 py-2 text-xs text-ink-soft">
+                                    <span className="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs text-white/90">
                                         No phone number is held here. Contact
                                         the operator through your usual company
                                         channel.
@@ -189,6 +215,18 @@ export function SosIncidentDetail({
                                     incident={incident}
                                     className="flex-1 sm:flex-none"
                                 />
+                                {incident.can_resolve &&
+                                    Boolean(incident.acknowledged_at) && (
+                                        <Button
+                                            type="button"
+                                            variant="primary"
+                                            onClick={() =>
+                                                setResolveModalOpen(true)
+                                            }
+                                        >
+                                            Resolve incident
+                                        </Button>
+                                    )}
                                 {incident.can_cancel && (
                                     <div
                                         ref={moreContainerRef}
@@ -502,6 +540,14 @@ export function SosIncidentDetail({
                 </InlineNotice>
             ) : null}
 
+            {incident.can_resolve && Boolean(incident.acknowledged_at) && (
+                <SosResolveModal
+                    incident={incident}
+                    open={resolveModalOpen}
+                    onClose={() => setResolveModalOpen(false)}
+                />
+            )}
+
             {incident.can_cancel && (
                 <SosFalseAlarmDialog
                     incident={incident}
@@ -521,11 +567,13 @@ function HeaderPlace({
     longitude,
     place: serverPlace,
     fallback,
+    onDark = false,
 }: {
     latitude: number | null | undefined;
     longitude: number | null | undefined;
     place?: PlaceViewModel | null;
     fallback: string | null;
+    onDark?: boolean;
 }) {
     const place = useSosPlaceName(latitude, longitude, serverPlace);
     const text =
@@ -549,9 +597,17 @@ function HeaderPlace({
     }
 
     return (
-        <p className="mt-1 inline-flex items-start gap-1.5 text-sm font-medium text-ink">
+        <p
+            className={cn(
+                'mt-1 inline-flex items-start gap-1.5 text-sm font-medium',
+                onDark ? 'text-white' : 'text-ink',
+            )}
+        >
             <MapPin
-                className="mt-0.5 h-4 w-4 shrink-0 text-danger"
+                className={cn(
+                    'mt-0.5 h-4 w-4 shrink-0',
+                    onDark ? 'text-white/90' : 'text-danger',
+                )}
                 aria-hidden="true"
             />
             <span>{text}</span>

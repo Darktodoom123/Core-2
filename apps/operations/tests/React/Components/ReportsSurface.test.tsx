@@ -486,19 +486,21 @@ describe('Completion records workbench', () => {
         ).toBeNull();
     });
 
-    it('opens the asset weekly report from the Reports item only for people who can see it', () => {
-        // The sidebar's Reports item opens this section with report=asset.
+    it('opens the asset weekly report tab only for people who can see it', () => {
         window.history.replaceState({}, '', '/?view=reports&report=asset');
         const { unmount } = renderReports(SAMPLE);
         expect(
             screen.queryByRole('group', { name: 'Report filters' }),
         ).toBeNull();
-        expect(screen.queryByRole('tab')).toBeNull();
+        expect(
+            screen.getByRole('tab', { name: 'Asset weekly' }),
+        ).toHaveAttribute('aria-selected', 'true');
         unmount();
 
         renderReports(SAMPLE, {
             capabilities: createCapabilities({ view_asset_reports: false }),
         });
+        expect(screen.queryByRole('tab', { name: 'Asset weekly' })).toBeNull();
         expect(
             screen.getByRole('group', { name: 'Report filters' }),
         ).toBeInTheDocument();
@@ -563,7 +565,7 @@ describe('Completion records workbench', () => {
         expect(list.textContent).not.toMatch(/\d{1,2}\/\d{1,2}\//);
     });
 
-    it('renders the checklist-done illustration on empty state and keeps Export records secondary', () => {
+    it('renders a calm Penpot empty state without legacy SVG illustrations and keeps Export records secondary', () => {
         const { container: emptyContainer, unmount } = render(
             <ReportsSurface
                 reports={[]}
@@ -573,10 +575,11 @@ describe('Completion records workbench', () => {
         );
 
         expect(
-            emptyContainer.querySelector(
-                'img[src="/images/illustrations/checklist-done.svg"]',
-            ),
-        ).not.toBeNull();
+            emptyContainer.querySelector('img[src*="/images/illustrations/"]'),
+        ).toBeNull();
+        expect(
+            screen.getByText('No completion records yet'),
+        ).toBeInTheDocument();
         unmount();
 
         renderReports(SAMPLE);

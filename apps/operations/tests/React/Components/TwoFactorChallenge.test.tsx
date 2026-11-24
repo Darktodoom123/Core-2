@@ -60,7 +60,7 @@ describe('TwoFactorChallenge Page Component', () => {
         expect(verifyBtn).toBeEnabled();
 
         const images = container.querySelectorAll(
-            'img[src="/images/illustrations/envelope-code.svg"]',
+            'img[src="/images/auth-hero-crane.png"]',
         );
         expect(images.length).toBeGreaterThanOrEqual(1);
 

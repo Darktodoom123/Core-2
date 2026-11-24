@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import ErrorPage from '@/pages/error';
 import type { WorkspaceNavigationItem } from '@/types/workspace';
 
-describe('ErrorPage (v3 standalone & in-shell)', () => {
+describe('ErrorPage (Penpot Calm Light standalone & in-shell)', () => {
     it('renders standalone 404 card without header/footer bands, focuses h1, and copies Reference ID', async () => {
         const writeText = vi.fn(async () => undefined);
         Object.defineProperty(navigator, 'clipboard', {
@@ -22,16 +22,12 @@ describe('ErrorPage (v3 standalone & in-shell)', () => {
         expect(container.querySelector('footer')).toBeNull();
 
         const heading = screen.getByRole('heading', {
-            name: 'Page or Resource Not Found',
+            name: 'Page not found',
         });
         expect(heading).toHaveFocus();
-
-        const illustration = container.querySelector(
-            'img[src="/images/illustrations/map-pin-lost.svg"]',
-        );
-        expect(illustration).not.toBeNull();
-        expect(illustration).toHaveAttribute('alt', '');
-        expect(illustration).toHaveAttribute('aria-hidden', 'true');
+        expect(
+            container.querySelector('img[src*="/images/illustrations/"]'),
+        ).toBeNull();
 
         expect(
             screen.getByText(
@@ -51,29 +47,23 @@ describe('ErrorPage (v3 standalone & in-shell)', () => {
         ).toBeNull();
     });
 
-    it('renders standalone 429 card with hourglass illustration', () => {
+    it('renders standalone 429 card with warning icon tile', () => {
         const { container } = render(<ErrorPage status={429} />);
 
         expect(
-            screen.getByRole('heading', { name: 'Too Many Requests' }),
+            screen.getByRole('heading', { name: 'Too many requests' }),
         ).toHaveFocus();
-        expect(
-            container.querySelector(
-                'img[src="/images/illustrations/hourglass.svg"]',
-            ),
-        ).not.toBeNull();
+        expect(container.querySelector('.bg-warning-soft')).not.toBeNull();
     });
 
-    it('renders 500 and 503 with server-maintenance illustration and static emergency line', () => {
+    it('renders 500 and 503 with status icon tile and static emergency line', () => {
         for (const status of [500, 503]) {
             const { container, unmount } = render(
                 <ErrorPage status={status} />,
             );
 
             expect(
-                container.querySelector(
-                    'img[src="/images/illustrations/server-maintenance.svg"]',
-                ),
+                container.querySelector('svg[aria-hidden="true"]'),
             ).not.toBeNull();
             expect(
                 screen.getByText(
@@ -85,7 +75,7 @@ describe('ErrorPage (v3 standalone & in-shell)', () => {
         }
     });
 
-    it('renders 403 inside the workspace shell with shield-lock and Reference ID', () => {
+    it('renders 403 inside the workspace shell with danger icon tile and Reference ID', () => {
         const navigation: WorkspaceNavigationItem[] = [
             { id: 'overview', label: 'Today' },
         ];
@@ -99,11 +89,7 @@ describe('ErrorPage (v3 standalone & in-shell)', () => {
         );
 
         expect(container.querySelector('#workspace-navigation')).not.toBeNull();
-        expect(
-            container.querySelector(
-                'img[src="/images/illustrations/shield-lock.svg"]',
-            ),
-        ).not.toBeNull();
+        expect(container.querySelector('.bg-danger-soft')).not.toBeNull();
         expect(screen.getByText('req-403-xyz')).toBeInTheDocument();
         expect(
             screen.getByRole('button', { name: 'Go to Today' }),

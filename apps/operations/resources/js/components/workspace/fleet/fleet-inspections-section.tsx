@@ -51,6 +51,7 @@ export function FleetInspectionsSection({
     openFormRequest = 0,
 }: FleetInspectionsSectionProps) {
     const [showForm, setShowForm] = useState(openFormRequest > 0);
+    const [customChecklistItem, setCustomChecklistItem] = useState('');
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
     const [handledFormRequest, setHandledFormRequest] =
         useState(openFormRequest);
@@ -191,20 +192,21 @@ export function FleetInspectionsSection({
                 onClose={closeInspectionDialog}
                 title="Record workshop inspection"
                 description={`${asset.code} · ${asset.name}`}
-                size="lg"
+                size="sm"
                 closeOnBackdrop={false}
                 contentClassName="p-5 sm:p-6 overscroll-contain"
                 footer={
-                    <div className="flex w-full flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex w-full flex-col gap-3">
                         <p className="text-xs leading-5 text-ink-soft">
                             Your unfinished entries remain if you close this
                             dialog.
                         </p>
-                        <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                        <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
                             <Button
                                 variant="secondary"
                                 onClick={closeInspectionDialog}
                                 aria-label="Close inspection dialog"
+                                className="whitespace-nowrap"
                             >
                                 Close
                             </Button>
@@ -212,6 +214,7 @@ export function FleetInspectionsSection({
                                 type="submit"
                                 form={`inspection-form-${asset.id}`}
                                 variant="primary"
+                                className="whitespace-nowrap"
                                 disabled={
                                     form.processing ||
                                     !form.data.type ||
@@ -331,7 +334,7 @@ export function FleetInspectionsSection({
                         <span className="text-xs font-semibold text-ink">
                             Inspection checklist
                         </span>
-                        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
                             {Object.entries(form.data.checklist).map(
                                 ([key, val]) => (
                                     <label
@@ -353,6 +356,65 @@ export function FleetInspectionsSection({
                                     </label>
                                 ),
                             )}
+                        </div>
+                        <div className="mt-2.5 flex items-center gap-2">
+                            <input
+                                type="text"
+                                value={customChecklistItem}
+                                onChange={(e) =>
+                                    setCustomChecklistItem(e.target.value)
+                                }
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        const normalized = customChecklistItem
+                                            .trim()
+                                            .toLowerCase()
+                                            .replace(/[^a-z0-9]+/g, '_')
+                                            .replace(/^_+|_+$/g, '');
+
+                                        if (
+                                            normalized &&
+                                            !(normalized in form.data.checklist)
+                                        ) {
+                                            form.setData('checklist', {
+                                                ...form.data.checklist,
+                                                [normalized]: true,
+                                            });
+                                            setCustomChecklistItem('');
+                                        }
+                                    }
+                                }}
+                                placeholder="Add custom checklist item…"
+                                aria-label="Custom checklist item"
+                                className="h-9 flex-1 rounded-lg border border-border-control bg-surface px-3 text-xs text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                disabled={!customChecklistItem.trim()}
+                                onClick={() => {
+                                    const normalized = customChecklistItem
+                                        .trim()
+                                        .toLowerCase()
+                                        .replace(/[^a-z0-9]+/g, '_')
+                                        .replace(/^_+|_+$/g, '');
+
+                                    if (
+                                        normalized &&
+                                        !(normalized in form.data.checklist)
+                                    ) {
+                                        form.setData('checklist', {
+                                            ...form.data.checklist,
+                                            [normalized]: true,
+                                        });
+                                        setCustomChecklistItem('');
+                                    }
+                                }}
+                            >
+                                Add item
+                            </Button>
                         </div>
                     </div>
 

@@ -540,7 +540,7 @@ export function NotificationCenterPopover({
                 ref={triggerRef}
                 type="button"
                 onClick={toggleOpen}
-                className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
+                className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[9px] border border-border-control bg-surface text-ink-soft shadow-(--shadow-control) transition-colors hover:bg-canvas hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:h-9 lg:w-9 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                 aria-label={
                     unreadCount > 0
                         ? `Notifications, ${unreadCount} unread`
@@ -550,15 +550,13 @@ export function NotificationCenterPopover({
                 aria-controls="notification-center-popover"
                 title="Notifications"
             >
-                <Bell className="h-5 w-5" aria-hidden="true" />
+                <Bell className="h-4 w-4" aria-hidden="true" />
                 {unreadCount > 0 && (
                     <>
                         <span
                             aria-hidden="true"
-                            className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 text-[10px] leading-none font-bold text-surface"
-                        >
-                            {unreadCount > 9 ? '9+' : unreadCount}
-                        </span>
+                            className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-danger-solid ring-2 ring-surface"
+                        />
                         <span className="sr-only">
                             {unreadCount} unread notification
                             {unreadCount === 1 ? '' : 's'}

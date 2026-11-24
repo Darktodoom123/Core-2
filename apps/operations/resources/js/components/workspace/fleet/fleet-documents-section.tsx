@@ -445,7 +445,7 @@ export function FleetDocumentsSection({
                         : 'Add compliance document'
                 }
                 description={`${asset.code} · ${asset.name ?? 'Fleet asset'}`}
-                size="lg"
+                size="md"
                 closeOnBackdrop={false}
                 contentClassName="p-5 sm:p-6"
                 footer={

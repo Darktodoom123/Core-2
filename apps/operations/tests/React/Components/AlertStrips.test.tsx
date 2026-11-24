@@ -202,10 +202,11 @@ describe('SOS header badge', () => {
         const onOpen = vi.fn();
         render(<SosHeaderBadge incidents={[incident()]} onOpen={onOpen} />);
         const badge = screen.getByRole('button', {
-            name: /SOS: Site accident · Browser Crane Operator · Pier 4 yard · .*escalated, not acknowledged\. Open incident$/,
+            name: /SOS: Site accident · Browser Crane Operator · Pier 4 yard · .*escalated, not acknowledged\. Open SOS incident$/,
         });
 
         expect(badge).toHaveTextContent('SOS');
+        expect(badge).toHaveTextContent('R6-BROWSER-003');
         expect(badge).toHaveClass('bg-danger-solid');
 
         fireEvent.click(badge);
@@ -221,11 +222,11 @@ describe('SOS header badge', () => {
             />,
         );
 
-        expect(
-            screen.getByRole('button', {
-                name: /\+1 more\. Open incidents \(2\)$/,
-            }),
-        ).toHaveTextContent('SOS2');
+        const badge = screen.getByRole('button', {
+            name: /\+1 more\. Open SOS incidents \(2\)$/,
+        });
+        expect(badge).toHaveTextContent('SOS');
+        expect(badge).toHaveTextContent('+1');
     });
 
     it('renders no badge while nothing is unresolved', () => {

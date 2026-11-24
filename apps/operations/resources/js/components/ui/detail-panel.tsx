@@ -397,7 +397,7 @@ export function DetailPanel({
             className={cn(
                 'flex flex-col overflow-hidden',
                 isDocked
-                    ? 'detail-panel-docked elevation-2 w-full shrink-0 rounded-xl border border-border-raised bg-surface text-ink lg:w-[25rem]'
+                    ? 'detail-panel-docked w-full shrink-0 rounded-xl border border-line bg-surface text-ink lg:w-[25.5rem]'
                     : 'h-full min-h-0',
                 isDocked && className,
             )}
@@ -409,7 +409,7 @@ export function DetailPanel({
             )}
 
             {/* Header */}
-            <header className="border-b border-border-raised bg-surface-subtle px-4 py-3.5">
+            <header className="border-b border-line bg-surface px-5 py-4">
                 <div className="flex items-start justify-between gap-2">
                     {state !== 'empty' ? (
                         <div className="min-w-0 flex-1 space-y-1.5">
@@ -776,7 +776,7 @@ export function DetailPanel({
                                                 className={cn(
                                                     'relative inline-flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 py-2 text-xs whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
                                                     isSelected
-                                                        ? "font-semibold text-ink after:pointer-events-none after:absolute after:inset-x-1 after:bottom-0 after:border-b-[3px] after:border-ink after:content-['']"
+                                                        ? "font-semibold text-ink after:pointer-events-none after:absolute after:inset-x-1 after:bottom-0 after:border-b-2 after:border-brand after:content-['']"
                                                         : 'font-medium text-ink-soft hover:text-ink',
                                                 )}
                                             >

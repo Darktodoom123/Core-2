@@ -1070,7 +1070,7 @@ final class OperationsWorkspaceController extends Controller
             ->with([
                 'roles:id,name',
                 'personnelProfile:id,user_id,availability_status',
-                'personnelCredentials:id,user_id',
+                'personnelCredentials:id,user_id,kind,credential_type,status,expires_at,verified_at',
             ])
             ->orderBy('name')
             ->limit($limit)

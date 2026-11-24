@@ -3,7 +3,7 @@ import { CalendarDays, ChevronDown, ChevronUp, MapPin } from 'lucide-react';
 import React, { useState } from 'react';
 import { LocationLabel } from '@/components/location/location-label';
 import { SiteLocationPicker } from '@/components/maplibre/site-location-picker';
-import { Button, DataPair, Panel } from '@/components/ui';
+import { Button, DataPair, Modal, Panel } from '@/components/ui';
 import { WeatherSafetyTelemetry } from '@/components/weather/weather-safety-telemetry';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import type { DispatchDetailPageProps } from '@/types/workspace';
@@ -222,26 +222,46 @@ export function DispatchContext({
                 />
             </dl>
 
-            {/* Expandable Site Location Picker */}
-            {isPickerOpen && (
-                <div className="mt-3">
-                    <SiteLocationPicker
-                        latitude={currentLat}
-                        longitude={currentLon}
-                        siteName={job.site}
-                        assignedCranes={job.asset_assignments}
-                        plannedSlots={job.planned_crane_slots}
-                        onChange={(coords) => {
-                            setCurrentLat(coords.latitude);
-                            setCurrentLon(coords.longitude);
-                        }}
-                        onSave={handleSaveCoordinates}
-                        onSaveSlots={handleSavePlannedSlots}
-                        onSaveCrane={handleSaveCraneCoordinates}
-                        isSaving={isSaving}
-                    />
-                </div>
-            )}
+            {/* F19 · Set site pin modal */}
+            <Modal
+                open={isPickerOpen}
+                onClose={() => setIsPickerOpen(false)}
+                title="Set the site pin"
+                description={`${job.reference} · ${job.site}`}
+                size="lg"
+                contentClassName="p-4 sm:p-5"
+                footer={
+                    <div className="flex w-full flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-xs leading-5 text-ink-soft">
+                            Operators use it for the Directions button. Core 2
+                            does not plan routes.
+                        </p>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setIsPickerOpen(false)}
+                        >
+                            Close
+                        </Button>
+                    </div>
+                }
+            >
+                <SiteLocationPicker
+                    latitude={currentLat}
+                    longitude={currentLon}
+                    siteName={job.site}
+                    assignedCranes={job.asset_assignments}
+                    plannedSlots={job.planned_crane_slots}
+                    onChange={(coords) => {
+                        setCurrentLat(coords.latitude);
+                        setCurrentLon(coords.longitude);
+                    }}
+                    onSave={handleSaveCoordinates}
+                    onSaveSlots={handleSavePlannedSlots}
+                    onSaveCrane={handleSaveCraneCoordinates}
+                    isSaving={isSaving}
+                />
+            </Modal>
 
             {/* Hyper-local Site Environmental & Wind Safety Telemetry */}
             <WeatherSafetyTelemetry

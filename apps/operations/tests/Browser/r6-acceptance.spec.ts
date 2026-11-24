@@ -54,7 +54,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
         await expect(
-            page.getByRole('button', { name: 'Completion records' }),
+            page.getByRole('button', { name: 'Reports' }),
         ).toBeVisible();
         await expect(
             page.getByRole('button', { name: 'AI advice' }),
@@ -74,7 +74,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await signIn(page, fixtures.users.manager, fixtures.password);
         await page.goto('/?view=reports');
         await expect(
-            page.getByRole('heading', { name: /Completion records/i }),
+            page.getByRole('heading', { name: /Reports/i }),
         ).toBeVisible();
         await page.getByRole('button', { name: /Export records/i }).click();
         const exportDialog = page.getByRole('dialog', {
@@ -587,11 +587,11 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await expect(openNavigation).toBeFocused();
 
         await openNavigation.click();
-        await page.getByRole('button', { name: 'Completion records' }).click();
+        await page.getByRole('button', { name: 'Reports' }).click();
         await expect(
             page.getByRole('heading', {
                 level: 1,
-                name: /Completion records/i,
+                name: /Reports/i,
             }),
         ).toBeVisible();
 

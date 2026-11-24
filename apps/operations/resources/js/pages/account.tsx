@@ -269,7 +269,8 @@ export default function AccountSettings({
         useState(false);
     const [isRevokingAllDevices, setIsRevokingAllDevices] = useState(false);
 
-    // Profile Phone Form with prop synchronization
+    // Profile Edit Modal (Penpot F21) & Phone Form with prop synchronization
+    const [editProfileModalOpen, setEditProfileModalOpen] = useState(false);
     const phoneForm = useForm({
         phone: profile.phone ?? '',
     });
@@ -450,6 +451,7 @@ export default function AccountSettings({
         phoneForm.patch('/account/profile', {
             preserveScroll: true,
             onSuccess: () => {
+                setEditProfileModalOpen(false);
                 setFeedbackMessage('Phone number updated.');
             },
         });
@@ -826,7 +828,7 @@ export default function AccountSettings({
                             {/* Profile Summary Card */}
                             <div className="rounded-xl border border-line bg-surface p-4">
                                 <div className="flex items-center gap-3">
-                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-surface-subtle text-xs font-semibold text-ink">
+                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand-strong">
                                         {userInitials}
                                     </div>
                                     <div className="min-w-0 flex-1">
@@ -867,7 +869,7 @@ export default function AccountSettings({
                                     className={cn(
                                         'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
                                         activeTab === 'profile'
-                                            ? 'bg-surface-subtle font-semibold text-ink'
+                                            ? 'bg-brand-soft font-semibold text-ink lg:shadow-[inset_3px_0_0_var(--color-brand)]'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
                                     )}
                                 >
@@ -899,7 +901,7 @@ export default function AccountSettings({
                                     className={cn(
                                         'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
                                         activeTab === 'security'
-                                            ? 'bg-surface-subtle font-semibold text-ink'
+                                            ? 'bg-brand-soft font-semibold text-ink lg:shadow-[inset_3px_0_0_var(--color-brand)]'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
                                     )}
                                 >
@@ -931,7 +933,7 @@ export default function AccountSettings({
                                     className={cn(
                                         'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
                                         activeTab === 'activity'
-                                            ? 'bg-surface-subtle font-semibold text-ink'
+                                            ? 'bg-brand-soft font-semibold text-ink lg:shadow-[inset_3px_0_0_var(--color-brand)]'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
                                     )}
                                 >
@@ -1038,15 +1040,29 @@ export default function AccountSettings({
                                     </div>
 
                                     {/* Contact Information */}
-                                    <div className="rounded-xl border border-line bg-surface">
-                                        <div className="border-b border-line px-5 py-4">
-                                            <h4 className="text-sm font-semibold text-ink">
-                                                Contact Information
-                                            </h4>
-                                            <p className="mt-0.5 text-xs text-ink-soft">
-                                                Your phone number and verified
-                                                email address.
-                                            </p>
+                                    <div className="rounded-xl border border-line bg-surface shadow-(--shadow-card)">
+                                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
+                                            <div>
+                                                <h4 className="text-sm font-semibold text-ink">
+                                                    Contact Information
+                                                </h4>
+                                                <p className="mt-0.5 text-xs text-ink-soft">
+                                                    Your phone number and
+                                                    verified email address.
+                                                </p>
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                variant="secondary"
+                                                size="sm"
+                                                onClick={() =>
+                                                    setEditProfileModalOpen(
+                                                        true,
+                                                    )
+                                                }
+                                            >
+                                                Edit profile
+                                            </Button>
                                         </div>
                                         <div className="divide-y divide-line text-xs sm:text-sm">
                                             {/* Email Row */}
@@ -2002,7 +2018,7 @@ export default function AccountSettings({
 
                                                     <Button
                                                         type="button"
-                                                        variant="quiet"
+                                                        variant="dangerOutline"
                                                         size="sm"
                                                         disabled={
                                                             revokingSessionId ===
@@ -2013,7 +2029,6 @@ export default function AccountSettings({
                                                                 session,
                                                             )
                                                         }
-                                                        className="text-xs text-danger hover:bg-danger-soft/40"
                                                     >
                                                         {revokingSessionId ===
                                                         session.id ? (
@@ -2043,7 +2058,7 @@ export default function AccountSettings({
                                         </div>
                                         <div className="overflow-x-auto">
                                             <table className="w-full text-left text-xs">
-                                                <thead className="border-b border-line bg-surface-subtle text-xs font-medium text-ink-soft">
+                                                <thead className="border-b border-line bg-surface text-[11px] font-semibold tracking-[0.06em] text-ink-soft uppercase">
                                                     <tr>
                                                         <th className="px-5 py-2.5">
                                                             Event
@@ -2230,10 +2245,81 @@ export default function AccountSettings({
                     </div>
                 </div>
 
-                {/* MODAL: Email Change */}
+                {/* MODAL: F21 Edit Profile (520px) */}
+                <Modal
+                    open={editProfileModalOpen}
+                    onClose={() => setEditProfileModalOpen(false)}
+                    title="Edit profile"
+                    description="Update your contact number for dispatch updates and shift notifications."
+                    size="sm"
+                    footer={
+                        <div className="flex w-full justify-end gap-2">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => setEditProfileModalOpen(false)}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                form="edit-profile-modal-form"
+                                variant="primary"
+                                disabled={phoneForm.processing}
+                            >
+                                {phoneForm.processing
+                                    ? 'Saving…'
+                                    : 'Save profile'}
+                            </Button>
+                        </div>
+                    }
+                >
+                    <form
+                        id="edit-profile-modal-form"
+                        onSubmit={handlePhoneSubmit}
+                        className="space-y-4"
+                    >
+                        <div className="rounded-lg border border-line bg-surface-subtle p-3 text-xs text-ink-soft">
+                            Signed in as{' '}
+                            <span className="font-semibold text-ink">
+                                {profile.name}
+                            </span>{' '}
+                            (@{profile.username}). Name and username are managed
+                            by your administrator.
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label htmlFor="edit_profile_modal_phone">
+                                Phone Number
+                            </Label>
+                            <Input
+                                id="edit_profile_modal_phone"
+                                type="tel"
+                                autoFocus
+                                placeholder="+1 (555) 000-0000"
+                                value={phoneForm.data.phone}
+                                onChange={(e) =>
+                                    phoneForm.setData('phone', e.target.value)
+                                }
+                                maxLength={32}
+                                error={phoneForm.errors.phone}
+                            />
+                            {phoneForm.errors.phone && (
+                                <p
+                                    className="text-xs font-medium text-danger"
+                                    role="alert"
+                                >
+                                    {phoneForm.errors.phone}
+                                </p>
+                            )}
+                        </div>
+                    </form>
+                </Modal>
+
+                {/* MODAL: F25 Email Change (520px) */}
                 <Modal
                     open={emailModalOpen}
                     onClose={closeEmailModal}
+                    size="sm"
                     title="Change Email Address"
                     description={
                         emailStep === 'request'
@@ -2425,10 +2511,11 @@ export default function AccountSettings({
                     )}
                 </Modal>
 
-                {/* MODAL: OTP Enable / Disable */}
+                {/* MODAL: F24 OTP Enable / Disable (520px) */}
                 <Modal
                     open={otpModalOpen}
                     onClose={closeOtpModal}
+                    size="sm"
                     title={
                         otpAction === 'enable'
                             ? 'Enable Two-Factor Authentication (2FA)'

@@ -117,20 +117,21 @@ it('serves canonical live dispatch view models and capability navigation', funct
             ->where('navigation.0.label', 'Today')
             ->where('navigation.1.id', 'dispatch')
             ->where('navigation.1.label', 'Dispatch')
+            ->where('navigation.1.group', 'operations')
             ->where('navigation.2.key', 'assign')
+            ->where('navigation.2.group', 'operations')
             ->where('navigation.3.key', 'fleet')
             ->where('navigation.3.label', 'Fleet')
-            ->where('navigation.4.key', 'equipment')
-            ->where('navigation.4.label', 'Cranes & equipment')
-            ->where('navigation.5.id', 'fuel')
-            ->where('navigation.5.label', 'Fuel')
-            ->where('navigation.6.id', 'reports')
-            ->where('navigation.6.label', 'Completion records')
-            ->where('navigation.7.key', 'asset-reports')
-            ->where('navigation.7.label', 'Reports')
-            ->where('navigation.8.key', 'sos')
-            ->where('navigation.8.label', 'SOS incidents')
-            ->where('navigation.8.group', 'records')
+            ->where('navigation.3.group', 'operations')
+            ->where('navigation.4.id', 'fuel')
+            ->where('navigation.4.label', 'Fuel')
+            ->where('navigation.4.group', 'operations')
+            ->where('navigation.5.id', 'reports')
+            ->where('navigation.5.label', 'Reports')
+            ->where('navigation.5.group', 'records')
+            ->where('navigation.6.key', 'sos')
+            ->where('navigation.6.label', 'SOS incidents')
+            ->where('navigation.6.group', 'records')
             ->where('navigation', fn ($navigation): bool => ! collect($navigation)->contains('id', 'users'))
             ->where('capabilities.create_dispatch', true)
             ->where('capabilities.create_client', true)
@@ -350,6 +351,7 @@ it('limits dispatch personnel props to resource discovery fields', function (): 
                         'role' => RoleName::CraneOperator->value,
                         'availability_status' => 'available',
                         'has_credentials' => true,
+                        'hos_summary' => null,
                     ])->not->toHaveKeys([
                         'username',
                         'email',
@@ -361,6 +363,22 @@ it('limits dispatch personnel props to resource discovery fields', function (): 
                         'emergency_contact_phone',
                         'credential_number',
                     ]);
+
+                    expect($resource['credential_summaries'])->toHaveCount(1);
+                    expect($resource['credential_summaries'][0])
+                        ->toMatchArray([
+                            'kind' => 'operator_certification',
+                            'label' => 'Mobile crane operator',
+                            'validity_status' => 'no_expiration',
+                            'expires_at' => null,
+                            'verified' => false,
+                        ])
+                        ->not->toHaveKeys([
+                            'credential_number',
+                            'issuing_authority',
+                            'notes',
+                            'attachment',
+                        ]);
 
                     return true;
                 }))

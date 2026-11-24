@@ -368,5 +368,24 @@ describe('FleetMaintenanceSection UI', () => {
         expect(
             screen.queryByText('Post-Repair: Awaiting Verification'),
         ).not.toBeInTheDocument();
+
+        // F38 · Release to service opens as a modal overlay with the BEFORE RELEASE checklist
+        fireEvent.click(
+            screen.getByRole('button', { name: /release work order/i }),
+        );
+        const releaseDialog = screen.getByRole('dialog', {
+            name: /Release CRN-001 to service/i,
+        });
+        expect(releaseDialog).toBeInTheDocument();
+        expect(releaseDialog).toHaveTextContent(
+            /Passing post-repair verification inspection recorded/i,
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: /confirm release/i }),
+        );
+        expect(mockPost).toHaveBeenCalledWith(
+            '/operations/maintenance/102/release',
+            expect.any(Object),
+        );
     });
 });

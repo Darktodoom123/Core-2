@@ -171,7 +171,7 @@ export function AssetCandidates({
             <div
                 role="group"
                 aria-label="Filter equipment"
-                className="flex min-h-row flex-wrap items-center gap-2 border-b border-line bg-surface-subtle px-4 py-2"
+                className="flex min-h-row flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2.5"
             >
                 <div className="relative min-w-[12rem] flex-1">
                     <Search
@@ -186,7 +186,7 @@ export function AssetCandidates({
                             setCurrentPage(1);
                             setSearchQuery(e.target.value);
                         }}
-                        className="focus-visible:border-border-focus min-h-9 w-full rounded-md border border-line bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        className="min-h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-8 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         aria-label="Search asset candidates"
                     />
                 </div>
@@ -200,7 +200,7 @@ export function AssetCandidates({
                         setCurrentPage(1);
                         setTypeFilter(event.target.value as typeof typeFilter);
                     }}
-                    className="min-h-9 rounded-md border border-line bg-surface px-2 text-sm text-ink"
+                    className="min-h-9 rounded-lg border border-border-control bg-surface px-2.5 text-sm text-ink focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
                     <option value="all">All types</option>
                     <option value="truck">Trucks</option>
@@ -346,8 +346,10 @@ export function AssetCandidate({
                       : 'eligible'
             }
             className={cn(
-                'flex min-h-row items-start gap-2 px-4 py-2 max-lg:min-h-row-touch',
-                selected && 'border-l-2 border-l-ink bg-surface-subtle',
+                'flex min-h-row items-start gap-2.5 px-4 py-2.5 transition-colors max-lg:min-h-row-touch',
+                selected
+                    ? 'border-l-[3px] border-l-brand bg-row-selected'
+                    : 'hover:bg-surface-subtle/60',
             )}
         >
             {canAssign && (

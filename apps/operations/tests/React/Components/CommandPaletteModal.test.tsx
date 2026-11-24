@@ -251,7 +251,7 @@ describe('CommandPaletteModal', () => {
         expect(onClose).toHaveBeenCalled();
     });
 
-    it('highlights the active palette option without gold brand fill', () => {
+    it('highlights the active palette option with Penpot warm gold tint and leaves inactive options neutral', () => {
         render(
             <CommandPaletteModal
                 open={true}
@@ -263,9 +263,11 @@ describe('CommandPaletteModal', () => {
         );
 
         const options = screen.getAllByRole('option');
-        expect(options.length).toBeGreaterThan(0);
+        expect(options.length).toBeGreaterThan(1);
+        expect(options[0]).toHaveAttribute('aria-selected', 'true');
+        expect(options[0].className).toMatch(/\bbg-brand-soft\b/);
 
-        for (const option of options) {
+        for (const option of options.slice(1)) {
             expect(option.className).not.toMatch(/\bbg-brand/);
         }
     });
@@ -452,7 +454,7 @@ describe('ErrorPage M18 No Access in Authenticated Shell', () => {
     it('renders unauthenticated 403 and other error statuses standalone outside LiveWorkspaceShell', () => {
         const { rerender } = render(<ErrorPage status={403} />);
         expect(
-            screen.getByRole('heading', { level: 1, name: 'Access Forbidden' }),
+            screen.getByRole('heading', { level: 1, name: 'No access' }),
         ).toBeInTheDocument();
         expect(
             screen.queryByLabelText('Workspace navigation'),
@@ -462,7 +464,7 @@ describe('ErrorPage M18 No Access in Authenticated Shell', () => {
         expect(
             screen.getByRole('heading', {
                 level: 1,
-                name: 'Page or Resource Not Found',
+                name: 'Page not found',
             }),
         ).toBeInTheDocument();
     });

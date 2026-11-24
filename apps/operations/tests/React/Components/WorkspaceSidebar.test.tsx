@@ -233,7 +233,7 @@ function setMatchMedia(initialDesktop: boolean) {
     };
 }
 
-describe('WorkspaceSidebar v3 specification', () => {
+describe('WorkspaceSidebar Penpot Calm Light specification', () => {
     beforeEach(() => {
         mockState.url = '/operations';
         mockState.roleLabel = 'Operations Manager';
@@ -241,7 +241,7 @@ describe('WorkspaceSidebar v3 specification', () => {
         setMatchMedia(true);
     });
 
-    it('renders zero-gold active pill with raised surface, ink bar, and muted #475569 inactive text', () => {
+    it('renders Penpot gold-soft active pill with active bar and calm muted inactive text', () => {
         const navRef = createRef<HTMLElement>();
         const closeRef = createRef<HTMLButtonElement>();
 
@@ -284,19 +284,16 @@ describe('WorkspaceSidebar v3 specification', () => {
         expect(activeBtn).toHaveAttribute('aria-current', 'page');
         expect(activeBtn).toHaveAttribute('data-sidebar-active', 'true');
         expect(activeBtn).toHaveClass(
-            'bg-surface',
-            'border-border-raised',
+            'bg-brand-soft',
             'text-ink',
             'ui-sidebar-active-pill',
         );
-        expect(activeBtn).not.toHaveClass('bg-brand-soft');
-        expect(activeBtn.querySelector('.bg-brand')).toBeInTheDocument();
 
         const inactiveBtn = screen.getByRole('button', { name: 'Today' });
         expect(inactiveBtn).not.toHaveAttribute('aria-current');
         expect(inactiveBtn).toHaveClass('text-ink-soft');
 
-        // Separate Fleet & Cranes & equipment modules keep distinct blocking badges
+        // Distinct blocking badges retain sr-only labels
         const fleetBtn = screen.getByRole('button', {
             name: /Fleet\s*,\s*2 blocked from dispatch/i,
         });
@@ -310,22 +307,19 @@ describe('WorkspaceSidebar v3 specification', () => {
             equipmentBtn.querySelector('span[aria-hidden="true"]'),
         ).toHaveTextContent('3');
 
-        // Live-only badges: Fuel warning has border + non-color dot + sr-only label
+        // Live-only warning badge with sr-only label
         const fuelBtn = screen.getByRole('button', {
             name: /Fuel\s*,\s*4 fuel requests waiting/i,
         });
         const fuelBadge = fuelBtn.querySelector('span[aria-hidden="true"]');
-        expect(fuelBadge).toHaveClass('border-warning/40', 'bg-warning-soft');
+        expect(fuelBadge).toHaveClass('bg-warning-soft', 'text-warning');
         expect(fuelBadge).toHaveTextContent('4');
-        expect(
-            fuelBadge?.querySelector('.rounded-full.bg-current'),
-        ).toBeInTheDocument();
 
         // Dispatch badge with count 0 stays hidden
         expect(activeBtn.textContent).toBe('Dispatch');
     });
 
-    it('renders unified Alibaton header, Admin subtitle, sentence-case group headings, and single Ctrl K button', () => {
+    it('renders Penpot Core 2 header, Admin subtitle, sentence-case group headings, and single Ctrl K button', () => {
         mockState.roleLabel = 'System Administrator';
         mockState.userName = 'Carlo Reyes';
         const onOpenPalette = vi.fn();
@@ -344,8 +338,8 @@ describe('WorkspaceSidebar v3 specification', () => {
             />,
         );
 
-        expect(screen.getByText('Alibaton')).toBeInTheDocument();
-        expect(screen.getByText('Core-2 · Admin')).toBeInTheDocument();
+        expect(screen.getByText('Core 2')).toBeInTheDocument();
+        expect(screen.getByText('Admin')).toBeInTheDocument();
         expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
 
         const searchTrigger = screen.getByRole('button', {
@@ -359,7 +353,7 @@ describe('WorkspaceSidebar v3 specification', () => {
         expect(screen.getByText('Records')).not.toHaveClass('uppercase');
     });
 
-    it('highlights Account footer cleanly on /account* without gold and clears nav current state', () => {
+    it('highlights Account footer with Penpot active pill on /account* and clears nav current state', () => {
         render(
             <WorkspaceSidebar
                 ref={createRef<HTMLElement>()}
@@ -380,11 +374,10 @@ describe('WorkspaceSidebar v3 specification', () => {
         expect(accountTrigger).toHaveAttribute('aria-current', 'page');
         expect(accountTrigger).toHaveAttribute('data-sidebar-active', 'true');
         expect(accountTrigger).toHaveClass(
-            'bg-surface',
-            'border-border-raised',
+            'bg-brand-soft',
+            'text-ink',
             'ui-sidebar-active-pill',
         );
-        expect(accountTrigger.querySelector('.bg-brand')).toBeInTheDocument();
 
         expect(
             screen.getByRole('button', { name: 'Dispatch' }),
@@ -450,7 +443,7 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('pins full-width 40px SOS strip first in DOM above sidebar & workspace on active SOS', () => {
+    it('renders the compact crimson SOS header pill with Skip to active SOS and opens the SOS queue', () => {
         const onSectionChange = vi.fn();
         const { container } = render(
             <LiveWorkspaceShell
@@ -469,33 +462,24 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         );
 
         const rootGrid = container.firstElementChild as HTMLElement;
-        expect(rootGrid.style.getPropertyValue('--sos-strip-h')).toBe('40px');
+        expect(rootGrid.style.getPropertyValue('--sos-strip-h')).toBe('0px');
 
         const sosSkip = screen.getByRole('link', {
             name: 'Skip to active SOS',
         });
-        const sosStrip = document.getElementById('sos-alert-strip');
+        const sosPill = document.getElementById('sos-alert-strip');
         const workspaceSkip = screen.getByRole('link', {
             name: 'Skip to workspace',
         });
         const aside = container.querySelector('aside');
 
-        expect(sosStrip).not.toBeNull();
-        expect(sosStrip).toHaveAttribute('role', 'region');
-        expect(sosStrip).toHaveAttribute(
-            'aria-label',
-            'Active emergency alert',
-        );
-        expect(sosStrip).toHaveAttribute('data-sos-state', 'active');
+        expect(sosPill).not.toBeNull();
+        expect(sosPill).toHaveAttribute('data-sos-pill', 'true');
+        expect(sosPill).toHaveAttribute('data-sos-phase', 'escalated');
+        expect(sosPill).toHaveClass('bg-danger-solid', 'text-white');
         expect(
             Boolean(
-                sosSkip.compareDocumentPosition(sosStrip!) &
-                Node.DOCUMENT_POSITION_FOLLOWING,
-            ),
-        ).toBe(true);
-        expect(
-            Boolean(
-                sosStrip!.compareDocumentPosition(workspaceSkip) &
+                sosSkip.compareDocumentPosition(workspaceSkip) &
                 Node.DOCUMENT_POSITION_FOLLOWING,
             ),
         ).toBe(true);
@@ -510,15 +494,12 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         expect(nav).not.toBeNull();
         expect(nav).toBe(aside);
         fireEvent.click(
-            screen.getByRole('button', { name: /^SOS:.*Open incident/i }),
+            screen.getByRole('button', { name: /^SOS:.*Open SOS incident/i }),
         );
-        expect(
-            screen.getByRole('button', { name: /^SOS:.*Open incident/i }),
-        ).toHaveTextContent('Open SOS');
         expect(onSectionChange).toHaveBeenCalledWith('sos');
     });
 
-    it('shrinks --sos-strip-h to 24px when all open SOS incidents are acknowledged', () => {
+    it('keeps the crimson SOS header pill in acknowledged phase without layout shift', () => {
         const { container } = render(
             <LiveWorkspaceShell
                 navigation={managerNav}
@@ -536,20 +517,16 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         );
 
         const rootGrid = container.firstElementChild as HTMLElement;
-        expect(rootGrid.style.getPropertyValue('--sos-strip-h')).toBe('24px');
-        const acknowledgedStrip = document.getElementById('sos-alert-strip');
-        expect(acknowledgedStrip).toHaveAttribute('role', 'region');
-        expect(acknowledgedStrip).toHaveAttribute(
-            'aria-label',
-            'Acknowledged emergency alert',
-        );
-        expect(acknowledgedStrip).toHaveAttribute(
-            'data-sos-state',
+        expect(rootGrid.style.getPropertyValue('--sos-strip-h')).toBe('0px');
+        const acknowledgedPill = document.getElementById('sos-alert-strip');
+        expect(acknowledgedPill).toHaveAttribute('data-sos-pill', 'true');
+        expect(acknowledgedPill).toHaveAttribute(
+            'data-sos-phase',
             'acknowledged',
         );
     });
 
-    it('renders a 28px page heading and demotes header gold to secondary when detailOpen is true', () => {
+    it('renders the 24px Penpot page heading and keeps the header primary action gold', () => {
         const primaryClick = vi.fn();
         const { rerender } = render(
             <LiveWorkspaceShell
@@ -568,7 +545,7 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         );
 
         const heading = screen.getByRole('heading', { name: 'Dispatch' });
-        expect(heading).toHaveClass('sm:text-[1.75rem]');
+        expect(heading).toHaveClass('sm:text-2xl');
 
         const headerAction = screen.getByRole('button', {
             name: 'New dispatch',
@@ -594,10 +571,7 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
 
         expect(
             screen.getByRole('button', { name: 'New dispatch' }),
-        ).toHaveClass('bg-surface');
-        expect(
-            screen.getByRole('button', { name: 'New dispatch' }),
-        ).not.toHaveClass('bg-brand');
+        ).toHaveClass('bg-brand');
     });
 
     it('renders SOS incidents under Records without a sidebar badge while SosTopStrip owns active urgency', () => {

@@ -289,6 +289,57 @@ describe('assignment summary', () => {
                 name: 'Open TRK-01 in Fleet & Equipment',
             }),
         ).toHaveAttribute('href', '/?view=assets&asset_search=TRK-01');
+
+        // F34b · Can't activate yet opens blocker list modal
+        fireEvent.click(
+            screen.getByRole('button', { name: 'View blockers (1)' }),
+        );
+        const blockerDialog = screen.getByRole('dialog', {
+            name: /Can't activate .* yet/i,
+        });
+        expect(blockerDialog).toHaveTextContent(
+            'TRK-01 is not currently safe for dispatch: Inspection required.',
+        );
+    });
+
+    it('opens F34 Activate dispatch confirmation modal when enabled and invokes activation on confirm', () => {
+        const activateSpy = vi.fn();
+        render(
+            <AssignmentSummary
+                job={job}
+                capabilities={capabilities}
+                blockers={[]}
+                action={{
+                    kind: 'activate',
+                    label: 'Activate dispatch',
+                    enabled: true,
+                    reason: 'Ready to dispatch.',
+                }}
+                activation={{ ...activation, activate: activateSpy }}
+                formId="assignment-selection-form"
+                saving={false}
+                selectedPersonnel={[]}
+                selectedAssets={[]}
+                onRemovePersonnel={vi.fn()}
+                onRemoveAsset={vi.fn()}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Activate dispatch' }),
+        );
+        const confirmDialog = screen.getByRole('dialog', {
+            name: new RegExp(`Activate ${job.reference}\\?`, 'i'),
+        });
+        expect(confirmDialog).toHaveTextContent(/When you activate/i);
+        expect(activateSpy).not.toHaveBeenCalled();
+
+        fireEvent.click(
+            within(confirmDialog).getByRole('button', { name: 'Activate' }),
+        );
+        expect(activateSpy).toHaveBeenCalledTimes(1);
     });
 });
 

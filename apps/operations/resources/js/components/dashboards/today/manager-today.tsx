@@ -1,5 +1,3 @@
-import { Link } from '@inertiajs/react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
     localDayBounds,
@@ -9,7 +7,7 @@ import {
 } from '@/components/dashboards/manager/manager-dashboard-model';
 import { useNow } from '@/components/dashboards/manager/use-now';
 import { useTodayDispatches } from '@/components/dashboards/manager/use-today-dispatches';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { HosDutyBadge } from '@/components/workspace/fleet/hos-duty-badge';
 import type {
@@ -33,7 +31,6 @@ import { TodayAgenda } from './today-agenda';
 import {
     assetScope,
     buildManagerDoNow,
-    handledTodayTarget,
     operatorIdForHosAsset,
 } from './today-model';
 
@@ -145,45 +142,19 @@ export function ManagerToday({
               ? "Today's dispatches could not be checked, so missing crew and overlaps may be absent."
               : null;
 
-    const craneNote = useMemo(() => availableCraneFocusNote(assets), [assets]);
-    // SosTopStrip exclusively owns active SOS urgency at the top of the shell;
-    // keep Do now focused on the next operational decision when SOS is already pinned above.
-    const visibleDoNow = useMemo(
-        () =>
-            activeSosIncidents.length > 0
-                ? doNow.filter((item) => item.icon !== 'sos')
-                : doNow,
-        [activeSosIncidents.length, doNow],
-    );
-
     return (
         <>
-            <div className="grid gap-4 p-4 md:p-6 xl:h-[calc(100dvh-4rem)] xl:grid-cols-[minmax(0,1fr)_25rem] xl:overflow-hidden">
-                <div className="flex min-h-0 flex-col gap-4 xl:overflow-hidden">
-                    <DoNowList
-                        items={visibleDoNow}
-                        loadingNote={loadingNote}
-                        promoteTopAction={visibleDoNow.length > 0}
-                        focusNote={craneNote}
-                        onOpenSchedule={
-                            availableSections.includes('dispatch')
-                                ? () =>
-                                      onNavigate('dispatch', {
-                                          dispatch_view: 'schedule',
-                                      })
-                                : undefined
-                        }
-                        onNavigate={onNavigate}
-                        onOpenHos={setHosAssetId}
-                        className="min-h-0 shrink"
-                    />
-                    <HandledTodaySection
-                        items={handledToday}
-                        availableSections={availableSections}
-                        onNavigate={onNavigate}
-                    />
-                </div>
-                <div className="min-h-0 space-y-4 xl:overflow-y-auto">
+            <div className="grid gap-5 px-4 pb-6 md:px-6 xl:h-[calc(100dvh-4.5rem)] xl:grid-cols-[minmax(0,1fr)_416px] xl:overflow-hidden">
+                <DoNowList
+                    items={doNow}
+                    handledToday={handledToday}
+                    availableSections={availableSections}
+                    loadingNote={loadingNote}
+                    onNavigate={onNavigate}
+                    onOpenHos={setHosAssetId}
+                    className="min-h-0"
+                />
+                <div className="min-h-0 space-y-5 xl:overflow-y-auto">
                     <TodayAgenda
                         today={today}
                         now={now}
@@ -196,10 +167,11 @@ export function ManagerToday({
                     />
                     <ReadinessPanel
                         fleet={fleet}
+                        assets={assets}
                         schedule={schedule}
                         locations={locations}
                         canOpenAssets={availableSections.includes('assets')}
-                        focusNote={visibleDoNow.length === 0 ? craneNote : null}
+                        onOpenFleet={() => onNavigate('assets')}
                         onOpenMap={() =>
                             onNavigate('assets', { asset_view: 'map' })
                         }
@@ -220,161 +192,6 @@ export function ManagerToday({
                 }}
             />
         </>
-    );
-}
-
-function availableCraneFocusNote(assets: AssetViewModel[]): string | null {
-    const crane = assets.find(
-        (asset) =>
-            asset.kind === 'crane' &&
-            asset.status.value === 'available' &&
-            (asset.blocking_work_orders_count ?? 0) === 0,
-    );
-
-    return crane
-        ? `Available crane ready: ${crane.code} (${crane.name})`
-        : null;
-}
-
-function HandledTodaySection({
-    items,
-    availableSections,
-    onNavigate,
-}: {
-    items: HandledTodayItemViewModel[];
-    availableSections: WorkspaceSection[];
-    onNavigate: DoNowNavigate;
-}) {
-    const [expanded, setExpanded] = useState(false);
-
-    return (
-        <section
-            aria-labelledby="handled-today-heading"
-            data-surface-card=""
-            data-elevation="1"
-            className="elevation-1 shrink-0 overflow-clip rounded-xl border border-border-raised bg-surface"
-        >
-            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
-                <div className="flex min-w-0 items-baseline gap-2">
-                    <h2
-                        id="handled-today-heading"
-                        className="text-sm font-semibold text-ink"
-                    >
-                        Handled today
-                    </h2>
-                    <span className="text-xs text-ink-soft tabular-nums">
-                        {items.length > 0
-                            ? `${items.length} ${items.length === 1 ? 'action' : 'actions'}`
-                            : '0 actions'}
-                    </span>
-                </div>
-                {items.length > 0 && (
-                    <button
-                        type="button"
-                        aria-expanded={expanded}
-                        aria-controls="handled-today-list"
-                        onClick={() => setExpanded((open) => !open)}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-6"
-                    >
-                        <span>{expanded ? 'Hide' : 'Show'}</span>
-                        {expanded ? (
-                            <ChevronUp
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                            />
-                        ) : (
-                            <ChevronDown
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                            />
-                        )}
-                    </button>
-                )}
-            </div>
-
-            {items.length === 0 ? (
-                <p className="px-4 py-2.5 text-xs text-ink-soft">
-                    Nothing handled yet today.
-                </p>
-            ) : expanded ? (
-                <div
-                    role="region"
-                    aria-label="Handled today entries"
-                    tabIndex={0}
-                    className="max-h-52 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
-                >
-                    <ul
-                        id="handled-today-list"
-                        aria-label="Handled today"
-                        className="divide-y divide-line"
-                    >
-                        {items.map((item) => {
-                            const timeLabel = formatHistoryTime(
-                                item.occurred_at,
-                            );
-                            const target = handledTodayTarget(
-                                item,
-                                availableSections,
-                            );
-                            const actionName = `Open ${item.label}: ${item.summary}`;
-
-                            return (
-                                <li
-                                    key={item.id}
-                                    className="flex items-center justify-between gap-3 px-4 py-2"
-                                >
-                                    <div className="min-w-0">
-                                        <p className="truncate text-xs font-semibold text-ink">
-                                            {item.label}
-                                        </p>
-                                        <p className="truncate text-xs text-ink-soft">
-                                            {item.summary}
-                                        </p>
-                                    </div>
-                                    <div className="flex shrink-0 items-center gap-2">
-                                        {item.occurred_at && timeLabel && (
-                                            <time
-                                                dateTime={item.occurred_at}
-                                                className="text-xs whitespace-nowrap text-ink-soft tabular-nums"
-                                            >
-                                                {timeLabel}
-                                            </time>
-                                        )}
-                                        {target?.kind === 'link' ? (
-                                            <Link
-                                                href={target.href}
-                                                aria-label={actionName}
-                                                className={buttonVariants({
-                                                    variant: 'quiet',
-                                                    size: 'sm',
-                                                })}
-                                            >
-                                                Open
-                                            </Link>
-                                        ) : target?.kind === 'section' ? (
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant="quiet"
-                                                onClick={() =>
-                                                    onNavigate(
-                                                        target.section,
-                                                        target.params,
-                                                    )
-                                                }
-                                                aria-label={actionName}
-                                            >
-                                                Open
-                                            </Button>
-                                        ) : null}
-                                    </div>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </div>
-            ) : null}
-        </section>
     );
 }
 

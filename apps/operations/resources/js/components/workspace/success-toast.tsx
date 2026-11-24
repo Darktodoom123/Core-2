@@ -134,7 +134,7 @@ export function SuccessToast({ flash, action }: SuccessToastProps) {
         >
             {!dismissed && !modalOpen && (
                 <div
-                    className="animate-toast elevation-3 pointer-events-auto flex w-full items-start gap-3 rounded-lg border border-success/25 bg-success-soft px-4 py-3 text-sm text-success-strong"
+                    className="animate-toast pointer-events-auto flex min-h-11 w-full items-center gap-3 rounded-lg border border-toast-success-border/35 bg-toast-success-bg px-4 py-2.5 text-sm font-medium text-toast-success-fg shadow-(--shadow-card)"
                     role="status"
                     aria-live="polite"
                     aria-atomic="true"

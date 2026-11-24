@@ -105,8 +105,8 @@ export const WorkspaceSidebar = forwardRef<
     const roleSubtitle = (auth?.role_label ?? '')
         .toLowerCase()
         .includes('admin')
-        ? 'Core-2 · Admin'
-        : 'Core-2 · Operations';
+        ? 'Admin'
+        : 'Operations';
 
     const open = (item: WorkspaceNavigationItem) => {
         onNavigate(item);
@@ -136,10 +136,10 @@ export const WorkspaceSidebar = forwardRef<
                     badgeClassName="h-7 w-7 shrink-0 rounded-md"
                 />
                 <div className="min-w-0 flex-1 leading-tight">
-                    <p className="truncate text-sm font-semibold text-ink">
-                        Alibaton
+                    <p className="truncate text-sm font-bold text-ink">
+                        Core 2
                     </p>
-                    <p className="truncate text-xs text-ink-soft">
+                    <p className="truncate text-xs text-muted">
                         {roleSubtitle}
                     </p>
                 </div>
@@ -147,7 +147,7 @@ export const WorkspaceSidebar = forwardRef<
                     type="button"
                     ref={closeButtonRef}
                     onClick={onCloseMobile}
-                    className="flex h-11 min-h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-surface/70 hover:text-ink min-[840px]:hidden"
+                    className="flex h-11 min-h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-canvas hover:text-ink min-[840px]:hidden"
                     aria-label="Close navigation"
                 >
                     <X className="h-5 w-5" aria-hidden="true" />
@@ -159,18 +159,18 @@ export const WorkspaceSidebar = forwardRef<
                     type="button"
                     onClick={() => onOpenCommandPalette?.()}
                     aria-label="Search or jump (Ctrl K)"
-                    className="ui-filter-well flex h-9 w-full items-center justify-between gap-1.5 rounded-lg border border-border-control px-2 text-left text-xs text-ink-soft transition-colors hover:bg-surface hover:text-ink [@media(pointer:coarse)]:h-11"
+                    className="flex h-[34px] w-full items-center justify-between gap-1.5 rounded-lg border border-line bg-canvas px-2.5 text-left text-xs text-muted transition-colors hover:border-border-control hover:text-ink [@media(pointer:coarse)]:h-11"
                 >
                     <span className="flex min-w-0 items-center gap-1.5">
                         <Search
-                            className="h-3.5 w-3.5 shrink-0 text-ink-soft"
+                            className="h-3.5 w-3.5 shrink-0 text-muted"
                             aria-hidden="true"
                         />
                         <span className="truncate font-medium">
                             Search or jump
                         </span>
                     </span>
-                    <kbd className="shrink-0 rounded border border-line bg-surface px-1 py-0.5 font-sans text-xs font-semibold text-ink-soft">
+                    <kbd className="shrink-0 rounded border border-line bg-surface px-1.5 py-0.5 font-sans text-[11px] font-medium text-muted">
                         Ctrl K
                     </kbd>
                 </button>
@@ -223,7 +223,7 @@ export const WorkspaceSidebar = forwardRef<
                         >
                             <p
                                 id={headingId}
-                                className="px-2.5 pb-1 text-xs font-semibold text-ink-soft"
+                                className="px-2.5 pb-1 text-xs font-medium text-muted"
                             >
                                 {group.label}
                             </p>
@@ -280,23 +280,17 @@ function SidebarItem({
             onClick={onOpen}
             data-sidebar-active={active ? 'true' : undefined}
             className={cn(
-                'group relative flex h-9 w-full items-center gap-2.5 rounded-lg border px-2.5 text-left text-sm transition-colors [@media(pointer:coarse)]:h-11',
+                'group relative flex h-9 w-full items-center gap-2.5 overflow-hidden rounded-lg border border-transparent px-2.5 text-left text-sm transition-colors [@media(pointer:coarse)]:h-11',
                 active
-                    ? 'ui-sidebar-active-pill elevation-1 border-border-raised bg-surface font-semibold text-ink'
-                    : 'border-transparent font-medium text-ink-soft hover:bg-ink/[0.04] hover:text-ink',
+                    ? 'ui-sidebar-active-pill bg-brand-soft font-semibold text-ink'
+                    : 'font-medium text-ink-soft hover:bg-canvas hover:text-ink',
             )}
             aria-current={active ? 'page' : undefined}
         >
-            {active && (
-                <span
-                    className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-brand"
-                    aria-hidden="true"
-                />
-            )}
             <Icon
                 className={cn(
                     'h-4 w-4 shrink-0 transition-colors',
-                    active ? 'text-ink' : 'text-ink-soft group-hover:text-ink',
+                    active ? 'text-ink' : 'text-muted group-hover:text-ink',
                 )}
                 aria-hidden="true"
             />
@@ -307,14 +301,11 @@ function SidebarItem({
                         className={cn(
                             'inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums',
                             badge.tone === 'warning'
-                                ? 'gap-1 border border-warning/40 bg-warning-soft text-warning-strong'
+                                ? 'bg-warning-soft text-warning'
                                 : 'bg-pill-neutral text-ink-soft',
                         )}
                         aria-hidden="true"
                     >
-                        {badge.tone === 'warning' && (
-                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
-                        )}
                         <span>{badge.count > 99 ? '99+' : badge.count}</span>
                     </span>
                     <span className="sr-only">
@@ -358,25 +349,19 @@ function SidebarAccount({
                 data-sidebar-active={isAccountActive ? 'true' : undefined}
                 aria-current={isAccountActive ? 'page' : undefined}
                 className={cn(
-                    'relative flex min-h-11 w-full items-center gap-2.5 rounded-lg border px-2 py-1.5 text-left transition-colors',
+                    'relative flex min-h-11 w-full items-center gap-2.5 overflow-hidden rounded-lg border border-transparent px-2 py-1.5 text-left transition-colors',
                     isAccountActive
-                        ? 'ui-sidebar-active-pill elevation-1 border-border-raised bg-surface text-ink'
+                        ? 'ui-sidebar-active-pill bg-brand-soft text-ink'
                         : open
-                          ? 'border-border-raised bg-surface/70'
-                          : 'border-transparent hover:bg-ink/[0.04]',
+                          ? 'bg-canvas'
+                          : 'hover:bg-canvas',
                 )}
                 aria-expanded={open}
                 aria-haspopup="menu"
                 aria-controls="user-account-menu"
             >
-                {isAccountActive && (
-                    <span
-                        className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-brand"
-                        aria-hidden="true"
-                    />
-                )}
                 <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-pill-neutral text-xs font-bold text-ink-soft dark:text-ink"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-brand-strong"
                     aria-hidden="true"
                 >
                     {initials}

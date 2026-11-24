@@ -1337,7 +1337,13 @@ function RentalIntakeSection({
     );
 }
 
-function ClientIntakeForm({ onClose }: { onClose: () => void }) {
+export function ClientIntakeForm({
+    onClose,
+    inModal = false,
+}: {
+    onClose: () => void;
+    inModal?: boolean;
+}) {
     const form = useForm({
         code: '',
         company_name: '',
@@ -1358,6 +1364,119 @@ function ClientIntakeForm({ onClose }: { onClose: () => void }) {
         });
     };
 
+    const formElement = (
+        <form
+            id="client-intake-modal-form"
+            className={cn(
+                'grid gap-4',
+                inModal
+                    ? 'sm:grid-cols-2'
+                    : 'mt-4 md:grid-cols-2 xl:grid-cols-3',
+            )}
+            onSubmit={submit}
+            noValidate
+        >
+            <IntakeInput
+                id="client-company-name"
+                label="Company name"
+                value={form.data.company_name}
+                error={form.errors.company_name}
+                onChange={(value) => form.setData('company_name', value)}
+                placeholder="e.g. Bayview Towers Development Corp."
+                required
+            />
+            <IntakeInput
+                id="client-code"
+                label="Client code"
+                value={form.data.code}
+                error={form.errors.code}
+                onChange={(value) => form.setData('code', value)}
+                placeholder="e.g. C1-CL-0012"
+                required
+            />
+            <IntakeInput
+                id="client-contact-person"
+                label="Contact person"
+                value={form.data.contact_person}
+                error={form.errors.contact_person}
+                onChange={(value) => form.setData('contact_person', value)}
+            />
+            <IntakeInput
+                id="client-phone"
+                label="Phone"
+                type="tel"
+                value={form.data.phone}
+                error={form.errors.phone}
+                onChange={(value) => form.setData('phone', value)}
+            />
+            <IntakeInput
+                id="client-email"
+                label="Email"
+                type="email"
+                value={form.data.email}
+                error={form.errors.email}
+                onChange={(value) => form.setData('email', value)}
+            />
+            <IntakeInput
+                id="client-address"
+                label="Billing / headquarters address"
+                value={form.data.address}
+                error={form.errors.address}
+                onChange={(value) => form.setData('address', value)}
+            />
+            {!inModal && (
+                <div className="flex items-center justify-between gap-3 border-t border-line pt-4 md:col-span-2 xl:col-span-3">
+                    <span className="text-xs text-ink-soft">
+                        The client code must be unique.
+                    </span>
+                    <div className="flex gap-2">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={onClose}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="submit"
+                            variant="primary"
+                            disabled={form.processing}
+                        >
+                            {form.processing ? 'Saving client…' : 'Save client'}
+                        </Button>
+                    </div>
+                </div>
+            )}
+            {inModal && (
+                <div className="flex items-center justify-between gap-3 border-t border-line pt-4 sm:col-span-2">
+                    <span className="text-xs text-ink-soft">
+                        The client code must be unique.
+                    </span>
+                    <div className="flex gap-2">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={onClose}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="submit"
+                            variant="primary"
+                            disabled={form.processing}
+                        >
+                            {form.processing ? 'Saving client…' : 'Save client'}
+                        </Button>
+                    </div>
+                </div>
+            )}
+        </form>
+    );
+
+    if (inModal) {
+        return formElement;
+    }
+
     return (
         <Panel id="client-intake-form" className="mt-4 p-4 md:p-6">
             <div className="flex items-start justify-between gap-3 border-b border-line pb-4">
@@ -1366,8 +1485,7 @@ function ClientIntakeForm({ onClose }: { onClose: () => void }) {
                         New client
                     </h3>
                     <p className="mt-1 text-sm text-ink-soft">
-                        Add a client so you can record their requests and
-                        dispatches.
+                        Manual client record · reconciled when linked to Core 1.
                     </p>
                 </div>
                 <Button
@@ -1379,70 +1497,7 @@ function ClientIntakeForm({ onClose }: { onClose: () => void }) {
                     <X className="h-4 w-4" aria-hidden="true" />
                 </Button>
             </div>
-
-            <form
-                className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3"
-                onSubmit={submit}
-                noValidate
-            >
-                <IntakeInput
-                    id="client-code"
-                    label="Client code"
-                    value={form.data.code}
-                    error={form.errors.code}
-                    onChange={(value) => form.setData('code', value)}
-                    placeholder="e.g. C1-CL-0012"
-                    required
-                />
-                <IntakeInput
-                    id="client-company-name"
-                    label="Company name"
-                    value={form.data.company_name}
-                    error={form.errors.company_name}
-                    onChange={(value) => form.setData('company_name', value)}
-                    placeholder="e.g. Bayview Towers Development Corp."
-                    required
-                />
-                <IntakeInput
-                    id="client-contact-person"
-                    label="Contact person"
-                    value={form.data.contact_person}
-                    error={form.errors.contact_person}
-                    onChange={(value) => form.setData('contact_person', value)}
-                />
-                <IntakeInput
-                    id="client-phone"
-                    label="Phone"
-                    type="tel"
-                    value={form.data.phone}
-                    error={form.errors.phone}
-                    onChange={(value) => form.setData('phone', value)}
-                />
-                <IntakeInput
-                    id="client-email"
-                    label="Email"
-                    type="email"
-                    value={form.data.email}
-                    error={form.errors.email}
-                    onChange={(value) => form.setData('email', value)}
-                />
-                <IntakeInput
-                    id="client-address"
-                    label="Billing / headquarters address"
-                    value={form.data.address}
-                    error={form.errors.address}
-                    onChange={(value) => form.setData('address', value)}
-                />
-                <div className="flex justify-end border-t border-line pt-4 md:col-span-2 xl:col-span-3">
-                    <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={form.processing}
-                    >
-                        {form.processing ? 'Saving client…' : 'Save client'}
-                    </Button>
-                </div>
-            </form>
+            {formElement}
         </Panel>
     );
 }

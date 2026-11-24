@@ -146,7 +146,7 @@ export const TableHeader = forwardRef<
             role={stackRole(stack, 'rowgroup')}
             data-stuck={stickyHeader && headerStuck ? 'true' : undefined}
             className={cn(
-                'border-b border-border-raised bg-surface-subtle font-semibold text-ink-soft',
+                'border-b border-line bg-surface font-semibold text-muted',
                 stickyHeader && 'ui-table-sticky-head',
                 className,
             )}
@@ -208,9 +208,9 @@ export const TableRow = forwardRef<HTMLTableRowElement, TableRowProps>(
                     'border-b border-line transition-colors',
                     density === 'compact' &&
                         'h-row [@media(pointer:coarse)]:h-row-touch',
-                    hoverable && 'hover:bg-surface-subtle',
+                    hoverable && 'hover:bg-canvas',
                     selected &&
-                        'ui-table-row-selected relative z-[1] bg-surface elevation-1 [&_td:first-child]:shadow-[inset_3px_0_0_0_var(--color-brand)]',
+                        'ui-table-row-selected relative z-[1] bg-row-selected [&_td:first-child]:shadow-[inset_3px_0_0_0_var(--color-brand)]',
                     className,
                 )}
                 {...props}

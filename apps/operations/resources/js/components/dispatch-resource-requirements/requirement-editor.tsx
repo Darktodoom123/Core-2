@@ -1,6 +1,7 @@
 import { useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import { Button, Modal } from '@/components/ui';
 import type {
     DispatchJobViewModel,
     DispatchResourceRequirements,
@@ -29,6 +30,13 @@ export function ResourceRequirementEditor({
     });
     const recorded = job.resource_requirements;
     const totals = recorded ? resourceRequirementTotals(recorded) : null;
+    const formId = `dispatch-requirements-form-${job.id}`;
+
+    const closeModal = () => {
+        form.reset();
+        form.clearErrors();
+        setEditing(false);
+    };
 
     const save = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -59,14 +67,15 @@ export function ResourceRequirementEditor({
                         assignments.
                     </p>
                 </div>
-                {canEdit && !editing && (
-                    <button
+                {canEdit && (
+                    <Button
                         type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => setEditing(true)}
-                        className="min-h-11 rounded-lg border border-line px-3 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                     >
                         {recorded ? 'Edit requirements' : 'Record requirements'}
-                    </button>
+                    </Button>
                 )}
             </div>
             {recorded ? (
@@ -98,11 +107,44 @@ export function ResourceRequirementEditor({
                         ))}
                 </ul>
             )}
-            {editing && (
-                <form
-                    onSubmit={save}
-                    className="mt-4 space-y-4 border-t border-line pt-4"
-                >
+
+            {/* F18 · Edit resource requirements modal (520px) */}
+            <Modal
+                open={editing && canEdit}
+                onClose={closeModal}
+                title="Edit resource requirements"
+                description={`${job.reference} · ${job.status.label} · minimum counts`}
+                size="sm"
+                closeOnBackdrop={false}
+                footer={
+                    <div className="flex w-full flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="max-w-xs text-xs leading-5 text-ink-soft">
+                            Readiness is rechecked after saving. If someone
+                            saved first, you are asked to reload.
+                        </p>
+                        <div className="flex shrink-0 flex-col-reverse gap-2 sm:flex-row">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={closeModal}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                form={formId}
+                                variant="primary"
+                                disabled={form.processing}
+                            >
+                                {form.processing
+                                    ? 'Saving…'
+                                    : 'Save requirements'}
+                            </Button>
+                        </div>
+                    </div>
+                }
+            >
+                <form id={formId} onSubmit={save} className="space-y-4">
                     <ResourceRequirementFields
                         idPrefix="dispatch-detail"
                         value={form.data.resource_requirements}
@@ -115,28 +157,8 @@ export function ResourceRequirementEditor({
                             {Object.values(form.errors).join(' ')}
                         </p>
                     )}
-                    <div className="flex flex-wrap gap-2">
-                        <button
-                            type="submit"
-                            disabled={form.processing}
-                            className="min-h-11 rounded-lg bg-brand px-4 text-sm font-semibold text-brand-contrast disabled:opacity-50"
-                        >
-                            {form.processing ? 'Saving…' : 'Save requirements'}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                form.reset();
-                                form.clearErrors();
-                                setEditing(false);
-                            }}
-                            className="min-h-11 rounded-lg border border-line px-4 text-sm font-semibold text-ink"
-                        >
-                            Cancel
-                        </button>
-                    </div>
                 </form>
-            )}
+            </Modal>
         </section>
     );
 }

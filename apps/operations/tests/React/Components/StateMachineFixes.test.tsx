@@ -699,6 +699,7 @@ describe('State machine fixes', () => {
         const textarea = screen.getByLabelText(/Work performed/i);
         fireEvent.change(textarea, { target: { value: 'Replaced line' } });
 
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
         fireEvent.click(
             screen.getAllByRole('button', {
                 name: 'Record repair completion',

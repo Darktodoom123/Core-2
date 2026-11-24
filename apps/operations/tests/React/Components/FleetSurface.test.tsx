@@ -604,7 +604,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             });
 
             // Queue shows empty state with Clear filters action
-            expect(screen.getByText('No matching assets')).toBeInTheDocument();
+            expect(screen.getByText(/No units match/i)).toBeInTheDocument();
 
             // Detail pane keeps the selected asset rather than silently
             // switching to another record.
@@ -615,9 +615,9 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 }),
             ).toBeInTheDocument();
 
-            // Clicking Clear filters restores view
+            // Clicking Clear search restores view
             const clearBtn = screen.getByRole('button', {
-                name: /clear filters/i,
+                name: /clear search/i,
             });
             fireEvent.click(clearBtn);
 
@@ -2571,7 +2571,9 @@ describe('FleetSurface & Modular Fleet Components', () => {
             fireEvent.change(searchInput, {
                 target: { value: 'nonexistent-unit' },
             });
-            expect(screen.getByText('No matching assets')).toBeInTheDocument();
+            expect(
+                screen.getByText('No units match "nonexistent-unit"'),
+            ).toBeInTheDocument();
             expect(
                 screen.getByRole('heading', {
                     level: 2,
@@ -2579,9 +2581,9 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 }),
             ).toBeInTheDocument();
 
-            // 4. Clear filters button restores everything
+            // 4. Clear search button restores everything
             fireEvent.click(
-                screen.getByRole('button', { name: /clear filters/i }),
+                screen.getByRole('button', { name: /clear search/i }),
             );
             expect(
                 screen.getAllByText('CRN-001').length,

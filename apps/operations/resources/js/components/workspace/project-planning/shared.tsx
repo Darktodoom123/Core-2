@@ -126,11 +126,13 @@ export function Dialog({
     title,
     description,
     onClose,
+    size = 'sm',
     children,
 }: {
     title: string;
     description: string;
     onClose: () => void;
+    size?: 'sm' | 'md' | 'lg';
     children: ReactNode;
 }) {
     const ref = useRef<HTMLDialogElement>(null);
@@ -142,18 +144,25 @@ export function Dialog({
         return () => dialog?.close();
     }, []);
 
+    const widthClass =
+        size === 'lg'
+            ? 'max-w-2xl'
+            : size === 'md'
+              ? 'max-w-[560px]'
+              : 'max-w-[520px]';
+
     return (
         <dialog
             ref={ref}
             onCancel={onClose}
-            className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-3xl overflow-y-auto rounded-xl border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-black/55"
+            className={`m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] ${widthClass} overflow-y-auto rounded-xl border border-border-control bg-surface p-0 text-ink shadow-(--shadow-modal) backdrop:bg-black/60 backdrop:backdrop-blur-xs`}
             aria-labelledby="planning-dialog-title"
         >
-            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line bg-surface p-5">
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line bg-surface px-6 py-5">
                 <div>
                     <h2
                         id="planning-dialog-title"
-                        className="text-lg font-semibold"
+                        className="text-lg font-semibold tracking-tight text-ink"
                     >
                         {title}
                     </h2>
@@ -168,7 +177,7 @@ export function Dialog({
                     <X className="size-4" />
                 </Button>
             </div>
-            <div className="p-5">
+            <div className="p-6">
                 <Errors errors={Object.values(errors ?? {}) as string[]} />
                 {children}
             </div>

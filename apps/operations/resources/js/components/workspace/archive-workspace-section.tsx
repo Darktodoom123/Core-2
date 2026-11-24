@@ -16,7 +16,6 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-    V3Illustration,
 } from '@/components/ui';
 import {
     FilterBar,
@@ -119,7 +118,7 @@ export function ArchiveSurface({
                                     }
                                     placeholder="Search by reference, title, client, or reason…"
                                     aria-label="Search archived dispatches"
-                                    className="h-11 w-full rounded-lg border border-line bg-surface pr-11 pl-8 text-xs text-ink placeholder:text-ink-soft focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                                    className="h-9 w-full rounded-lg border border-border-control bg-surface pr-10 pl-8 text-xs text-ink placeholder:text-ink-soft focus:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 />
                                 {searchQuery && (
                                     <button
@@ -140,12 +139,6 @@ export function ArchiveSurface({
 
                     {jobs.length === 0 ? (
                         <EmptyState
-                            illustration={
-                                <V3Illustration
-                                    name="empty-incoming-tray"
-                                    className="mb-3"
-                                />
-                            }
                             icon={Archive}
                             title="Nothing archived yet."
                             message="Dispatches soft-deleted or archived by administrators will appear here for audit and restoration."

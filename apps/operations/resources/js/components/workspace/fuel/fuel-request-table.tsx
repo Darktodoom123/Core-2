@@ -1,5 +1,5 @@
 import { AlertTriangle, Fuel, ReceiptText, SearchX } from 'lucide-react';
-import { Button, EmptyState, Skeleton, V3Illustration } from '@/components/ui';
+import { Button, EmptyState, Skeleton } from '@/components/ui';
 import {
     Table,
     TableBody,
@@ -215,14 +215,6 @@ export function FuelEmptyState({
                 compact
                 announce
                 icon={Fuel}
-                illustration={
-                    <V3Illustration
-                        name="fuel-bowser"
-                        width={160}
-                        height={160}
-                        className="mx-auto mb-3"
-                    />
-                }
                 title="No fuel logs yet"
                 message="A log appears once an operator records the fuel received against a verified request."
                 primaryAction={
@@ -241,14 +233,6 @@ export function FuelEmptyState({
             compact
             announce
             icon={Fuel}
-            illustration={
-                <V3Illustration
-                    name="fuel-bowser"
-                    width={160}
-                    height={160}
-                    className="mx-auto mb-3"
-                />
-            }
             title="No fuel requests yet"
             message="Operators request fuel from the field app. Requests appear here for review."
         />

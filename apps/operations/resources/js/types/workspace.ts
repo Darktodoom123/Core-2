@@ -760,6 +760,32 @@ export interface WorkspaceUserViewModel {
     credentials?: PersonnelCredentialViewModel[];
 }
 
+export interface DispatchResourceCredentialSummaryViewModel {
+    kind: string;
+    label: string;
+    validity_status:
+        | 'valid'
+        | 'expiring_soon'
+        | 'expired'
+        | 'revoked'
+        | 'superseded'
+        | 'no_expiration'
+        | string;
+    expires_at: string | null;
+    verified: boolean;
+}
+
+export interface DispatchResourceHosSummaryViewModel {
+    shift_active: boolean;
+    hours_elapsed: number;
+    limit_cap_hours: number;
+    limit_warning_hours: number;
+    dole_warning: boolean;
+    dole_limit_reached: boolean;
+    fatigue_status: 'normal' | 'warning' | 'critical' | 'violation' | string;
+    current_duty_status: string;
+}
+
 export interface DispatchResourceUserViewModel {
     id: number;
     name: string;
@@ -769,6 +795,8 @@ export interface DispatchResourceUserViewModel {
     role_label: string | null;
     availability_status: string | null;
     has_credentials: boolean;
+    credential_summaries?: DispatchResourceCredentialSummaryViewModel[];
+    hos_summary?: DispatchResourceHosSummaryViewModel | null;
 }
 
 export interface AuditEventViewModel {
@@ -982,7 +1010,8 @@ export type WorkspaceSection =
     | 'audit'
     | 'sos';
 
-export type WorkspaceNavigationGroup = 'records' | 'administration';
+export type WorkspaceNavigationGroup =
+    'operations' | 'records' | 'administration';
 
 export interface WorkspaceNavigationItem {
     /** The workspace section this item opens. Several items can share one. */

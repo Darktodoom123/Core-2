@@ -2089,7 +2089,7 @@ export function UserManagementWorkspaceSection({
                             className={cn(
                                 'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                 activeView === 'accounts'
-                                    ? 'border-ink font-semibold text-ink'
+                                    ? 'border-brand font-semibold text-ink'
                                     : 'border-transparent font-medium text-ink-soft hover:text-ink',
                             )}
                         >
@@ -2108,7 +2108,7 @@ export function UserManagementWorkspaceSection({
                             className={cn(
                                 'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                 activeView === 'credentials'
-                                    ? 'border-ink font-semibold text-ink'
+                                    ? 'border-brand font-semibold text-ink'
                                     : 'border-transparent font-medium text-ink-soft hover:text-ink',
                             )}
                         >
@@ -2133,7 +2133,7 @@ export function UserManagementWorkspaceSection({
                                 className={cn(
                                     'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                     activeView === 'sos-contacts'
-                                        ? 'border-ink font-semibold text-ink'
+                                        ? 'border-brand font-semibold text-ink'
                                         : 'border-transparent font-medium text-ink-soft hover:text-ink',
                                 )}
                             >

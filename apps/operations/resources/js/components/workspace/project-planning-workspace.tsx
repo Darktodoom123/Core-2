@@ -9,9 +9,10 @@ import {
     Square,
     Wrench,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Badge, Button, Input, Panel } from '@/components/ui';
+import { SegmentedTabs } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import type {
     AssetViewModel,
@@ -176,6 +177,22 @@ function ProjectPlans({
         Number(initial.get('phase')) || null,
     );
     const [editor, setEditor] = useState<PlanningEditor | null>(null);
+
+    useEffect(() => {
+        if (!planning.can_edit) {
+            return;
+        }
+
+        const openCreate = () => setEditor({ type: 'project' });
+
+        window.addEventListener('core2:coverage-open-create', openCreate);
+
+        return () =>
+            window.removeEventListener(
+                'core2:coverage-open-create',
+                openCreate,
+            );
+    }, [planning.can_edit]);
     const dragged = useRef<{
         x: number;
         plan: number;
@@ -332,55 +349,32 @@ function ProjectPlans({
                         >
                             <ChevronRight className="size-4" />
                         </Button>
-                        <div
-                            role="group"
-                            className="flex rounded-lg border border-line bg-surface p-1"
-                            aria-label="Timeline scale"
-                        >
-                            {(['week', 'month', 'quarter'] as const).map(
-                                (value) => (
-                                    <button
-                                        key={value}
-                                        type="button"
-                                        aria-pressed={scale === value}
-                                        className={cn(
-                                            'min-h-9 rounded-md px-3 text-xs font-medium capitalize pointer-coarse:min-h-11',
-                                            scale === value
-                                                ? 'bg-ink text-surface'
-                                                : 'text-ink-soft',
-                                        )}
-                                        onClick={() => {
-                                            setScale(value);
-                                            updateContext({ scale: value });
-                                        }}
-                                    >
-                                        {value}
-                                    </button>
-                                ),
-                            )}
-                        </div>
-                        <div
-                            role="group"
-                            className="flex rounded-lg border border-line bg-surface p-1"
-                            aria-label="Timeline view"
-                        >
-                            {(['timeline', 'table'] as const).map((value) => (
-                                <button
-                                    key={value}
-                                    type="button"
-                                    aria-pressed={view === value}
-                                    className={cn(
-                                        'min-h-9 rounded-md px-3 text-xs font-medium capitalize pointer-coarse:min-h-11',
-                                        view === value
-                                            ? 'bg-ink text-surface'
-                                            : 'text-ink-soft',
-                                    )}
-                                    onClick={() => setView(value)}
-                                >
-                                    {value}
-                                </button>
-                            ))}
-                        </div>
+                        <SegmentedTabs<Scale>
+                            label="Timeline scale"
+                            mode="group"
+                            value={scale}
+                            onChange={(value) => {
+                                setScale(value);
+                                updateContext({ scale: value });
+                            }}
+                            className="[&_button]:capitalize"
+                            options={[
+                                { value: 'week', label: 'week' },
+                                { value: 'month', label: 'month' },
+                                { value: 'quarter', label: 'quarter' },
+                            ]}
+                        />
+                        <SegmentedTabs<'timeline' | 'table'>
+                            label="Timeline view"
+                            mode="group"
+                            value={view}
+                            onChange={setView}
+                            className="[&_button]:capitalize"
+                            options={[
+                                { value: 'timeline', label: 'timeline' },
+                                { value: 'table', label: 'table' },
+                            ]}
+                        />
                     </div>
                 </div>
                 <Panel className="overflow-hidden">

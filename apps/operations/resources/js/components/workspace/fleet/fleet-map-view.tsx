@@ -1,6 +1,7 @@
 import { AlertTriangle, ChevronDown, ChevronUp, MapPin } from 'lucide-react';
 import React, { lazy, Suspense, useMemo, useState } from 'react';
 import { Button, Panel } from '@/components/ui';
+import { SegmentedTabs } from '@/components/ui/surface';
 import {
     classifyFleetAsset,
     filterFleetLocationsByCategory,
@@ -222,7 +223,7 @@ export function FleetMapFailureFallback({
                                     className={cn(
                                         'min-h-16 w-full px-3.5 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset',
                                         isSelected
-                                            ? 'border-l-[3px] border-l-ink bg-surface-subtle text-ink'
+                                            ? 'border-l-[3px] border-l-brand bg-row-selected text-ink'
                                             : 'text-ink-soft hover:bg-surface-subtle',
                                     )}
                                 >
@@ -273,6 +274,9 @@ export interface FleetMapViewProps {
     className?: string;
 }
 
+export type MapFreshnessFilter =
+    'all' | 'fresh' | 'delayed' | 'stale' | 'offline';
+
 export function FleetMapView({
     locations = [],
     categoryFilter = null,
@@ -288,11 +292,62 @@ export function FleetMapView({
     className,
 }: FleetMapViewProps) {
     const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
+    const [freshnessFilter, setFreshnessFilter] =
+        useState<MapFreshnessFilter>('all');
 
     const categoryLocations = filterFleetLocationsByCategory(
         locations,
         categoryFilter,
     );
+    const freshnessCounts = useMemo(() => {
+        let fresh = 0;
+        let delayed = 0;
+        let stale = 0;
+        let offline = 0;
+
+        for (const loc of categoryLocations) {
+            if (!hasLocationCoordinates(loc)) {
+                offline += 1;
+            } else if (loc.freshness_status === 'fresh') {
+                fresh += 1;
+            } else if (loc.freshness_status === 'delayed') {
+                delayed += 1;
+            } else if (loc.freshness_status === 'stale') {
+                stale += 1;
+            } else {
+                offline += 1;
+            }
+        }
+
+        return {
+            all: categoryLocations.length,
+            fresh,
+            delayed,
+            stale,
+            offline,
+        };
+    }, [categoryLocations]);
+
+    const visibleLocations = useMemo(() => {
+        if (freshnessFilter === 'all') {
+            return locations;
+        }
+
+        return locations.filter((loc) => {
+            if (freshnessFilter === 'offline') {
+                return (
+                    !hasLocationCoordinates(loc) ||
+                    loc.freshness_status === 'offline'
+                );
+            }
+
+            return (
+                hasLocationCoordinates(loc) &&
+                loc.freshness_status === freshnessFilter
+            );
+        });
+    }, [locations, freshnessFilter]);
+
     const mappedLocationCount = categoryLocations.filter(
         hasLocationCoordinates,
     ).length;
@@ -328,7 +383,40 @@ export function FleetMapView({
                         </p>
                     </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    <SegmentedTabs<MapFreshnessFilter>
+                        label="Location freshness"
+                        mode="group"
+                        value={freshnessFilter}
+                        onChange={setFreshnessFilter}
+                        options={[
+                            {
+                                value: 'all',
+                                label: 'All',
+                                count: freshnessCounts.all,
+                            },
+                            {
+                                value: 'fresh',
+                                label: 'Fresh',
+                                count: freshnessCounts.fresh,
+                            },
+                            {
+                                value: 'delayed',
+                                label: 'Delayed',
+                                count: freshnessCounts.delayed,
+                            },
+                            {
+                                value: 'stale',
+                                label: 'Stale',
+                                count: freshnessCounts.stale,
+                            },
+                            {
+                                value: 'offline',
+                                label: 'Offline',
+                                count: freshnessCounts.offline,
+                            },
+                        ]}
+                    />
                     {collapsible && isCollapsed && (
                         <Button
                             variant="secondary"
@@ -355,7 +443,7 @@ export function FleetMapView({
                         fallbackMessage="Failed to initialize or render the GIS tracking map. Network tile requests or WebGL may be offline. Telemetry lists and queue data remain fully functional."
                         fallbackRender={({ retry }) => (
                             <FleetMapFailureFallback
-                                locations={locations}
+                                locations={visibleLocations}
                                 categoryFilter={categoryFilter}
                                 selectedLocationId={selectedLocationId}
                                 onSelectedLocationChange={
@@ -387,7 +475,7 @@ export function FleetMapView({
                             }
                         >
                             <LiveTrackingMap
-                                locations={locations}
+                                locations={visibleLocations}
                                 categoryFilter={categoryFilter}
                                 activeSosIncidents={activeSosIncidents}
                                 selectedLocationId={selectedLocationId}

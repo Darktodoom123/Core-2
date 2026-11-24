@@ -30,7 +30,6 @@ import {
     TableHead,
     TableHeader,
     TableRow,
-    V3Illustration,
 } from '@/components/ui';
 import { ContextBand, SectionCard } from '@/components/ui/surface';
 import { useEscapeClose } from '@/hooks/use-escape-close';
@@ -621,10 +620,12 @@ export function GptRecommendationsSurface({
                     {pending.length === 0 ? (
                         <SectionCard className="overflow-hidden">
                             <div className="p-6 text-center md:p-8">
-                                <V3Illustration
-                                    name="empty-incoming-tray"
-                                    className="mx-auto"
-                                />
+                                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-surface-subtle text-ink-soft">
+                                    <Cpu
+                                        className="h-6 w-6"
+                                        aria-hidden="true"
+                                    />
+                                </div>
                                 <h4 className="mt-3 text-base font-bold text-ink">
                                     No pending AI advisory proposals
                                 </h4>

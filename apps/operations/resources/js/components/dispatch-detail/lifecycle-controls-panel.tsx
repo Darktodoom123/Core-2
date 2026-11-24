@@ -231,8 +231,7 @@ export function LifecycleControlsPanel({
                         </div>
                         <Button
                             type="button"
-                            variant="secondary"
-                            className="border-danger/30 text-danger hover:bg-danger-soft"
+                            variant="dangerOutline"
                             onClick={() => {
                                 setClientCancelReasonError(null);
                                 setClientCancelReferenceError(null);
@@ -796,8 +795,7 @@ export function LifecycleControlsPanel({
                                     </div>
                                     <Button
                                         type="button"
-                                        variant="secondary"
-                                        className="border-danger/30 text-danger hover:bg-danger-soft"
+                                        variant="dangerOutline"
                                         onClick={() => {
                                             setAbortError(null);
                                             setAbortDialogOpen(true);

@@ -123,13 +123,16 @@ export function DirectDispatchSummary({
                 <SummaryItem label="Provenance" value={summary.provenance} />
             </dl>
 
-            <div className="mt-4 rounded-lg border border-warning-strong/30 bg-warning-soft p-3 text-xs leading-5 text-warning-strong">
+            <div className="mt-4 rounded-lg border border-info/25 bg-info-soft p-3 text-xs leading-5 text-info-strong">
                 <div className="flex items-start gap-2">
                     <Info
                         className="mt-0.5 h-4 w-4 shrink-0"
                         aria-hidden="true"
                     />
-                    <p>{summary.draftNotice}</p>
+                    <div>
+                        <p className="font-semibold">Before you save</p>
+                        <p className="mt-0.5">{summary.draftNotice}</p>
+                    </div>
                 </div>
             </div>
 

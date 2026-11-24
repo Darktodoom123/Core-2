@@ -137,7 +137,7 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
         await page.goto('/?section=sos');
 
         // Calm empty state: a plain statement, no extra navigation.
-        const allClear = page.getByText('No active emergencies');
+        const allClear = page.getByText('No open SOS incidents');
         const activeQueue = page.getByRole('heading', {
             name: 'Emergency response queue',
         });

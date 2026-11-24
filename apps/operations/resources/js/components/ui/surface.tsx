@@ -1,12 +1,13 @@
 import {
     createContext,
     forwardRef,
+    isValidElement,
     useContext,
     useEffect,
     useId,
     useState,
 } from 'react';
-import type { HTMLAttributes, ReactNode } from 'react';
+import type { ComponentType, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 /*
@@ -257,7 +258,7 @@ export const FilterBar = forwardRef<HTMLDivElement, FilterBarProps>(
             aria-label={label}
             data-surface-well="true"
             className={cn(
-                'ui-filter-well flex min-h-row flex-wrap items-center gap-2 rounded-[10px] border-b border-border-raised/70 px-3 py-2 text-ink-soft [&_input]:border-border-control [&_input]:bg-surface [&_select]:border-border-control [&_select]:bg-surface',
+                'ui-filter-well flex min-h-row flex-wrap items-center gap-2 border-b border-line px-3.5 py-2.5 text-ink-soft [&_input]:border-border-control [&_input]:bg-surface [&_select]:border-border-control [&_select]:bg-surface',
                 className,
             )}
             {...props}
@@ -265,3 +266,197 @@ export const FilterBar = forwardRef<HTMLDivElement, FilterBarProps>(
     ),
 );
 FilterBar.displayName = 'FilterBar';
+
+export type SegmentedTabIcon =
+    | ReactNode
+    | ComponentType<{
+          className?: string;
+          'aria-hidden'?: boolean | 'true' | 'false';
+      }>;
+
+export interface SegmentedTabItem<T extends string = string> {
+    id?: T;
+    value?: T;
+    label: string;
+    count?: number | string;
+    icon?: SegmentedTabIcon;
+    disabled?: boolean;
+}
+
+export interface SegmentedTabsProps<T extends string = string> {
+    items?: SegmentedTabItem<T>[];
+    options?: SegmentedTabItem<T>[];
+    value: T;
+    onChange: (value: T) => void;
+    label: string;
+    role?: 'tablist' | 'group';
+    mode?: 'tablist' | 'group';
+    idPrefix?: string;
+    size?: 'sm' | 'md';
+    className?: string;
+}
+
+function renderSegmentedIcon(icon: SegmentedTabIcon | undefined): ReactNode {
+    if (!icon) {
+        return null;
+    }
+
+    if (
+        isValidElement(icon) ||
+        typeof icon === 'string' ||
+        typeof icon === 'number'
+    ) {
+        return icon;
+    }
+
+    const IconComponent = icon as ComponentType<{
+        className?: string;
+        'aria-hidden'?: boolean | 'true' | 'false';
+    }>;
+
+    return <IconComponent className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+}
+
+/**
+ * Penpot Pages 2–4 `#EAEFF5` segmented control with white elevated active pill
+ * and inline count chip. Supports both `tablist` (roving arrow keys) and `group` (filter pills).
+ */
+export function SegmentedTabs<T extends string = string>({
+    items,
+    options,
+    value,
+    onChange,
+    label,
+    role,
+    mode,
+    idPrefix,
+    size = 'md',
+    className,
+}: SegmentedTabsProps<T>) {
+    const resolvedRole = role ?? mode ?? 'tablist';
+    const isTablist = resolvedRole === 'tablist';
+    const resolvedItems = (items ?? options ?? []).map((item) => ({
+        ...item,
+        key: (item.id ?? item.value) as T,
+    }));
+
+    const handleKeyDown = (
+        event: KeyboardEvent<HTMLElement>,
+        fallbackIndex?: number,
+    ) => {
+        if (!isTablist || resolvedItems.length < 2) {
+            return;
+        }
+
+        const enabledIndices = resolvedItems
+            .map((item, idx) => (item.disabled ? -1 : idx))
+            .filter((idx) => idx >= 0);
+
+        if (enabledIndices.length < 2) {
+            return;
+        }
+
+        const activeIndex =
+            fallbackIndex ??
+            Math.max(
+                0,
+                resolvedItems.findIndex((item) => item.key === value),
+            );
+        const currentPos = Math.max(0, enabledIndices.indexOf(activeIndex));
+        let targetIndex: number | undefined;
+
+        if (event.key === 'ArrowRight') {
+            targetIndex =
+                enabledIndices[(currentPos + 1) % enabledIndices.length];
+        } else if (event.key === 'ArrowLeft') {
+            targetIndex =
+                enabledIndices[
+                    (currentPos - 1 + enabledIndices.length) %
+                        enabledIndices.length
+                ];
+        } else if (event.key === 'Home') {
+            targetIndex = enabledIndices[0];
+        } else if (event.key === 'End') {
+            targetIndex = enabledIndices[enabledIndices.length - 1];
+        }
+
+        if (targetIndex !== undefined) {
+            event.preventDefault();
+            event.stopPropagation();
+            const targetItem = resolvedItems[targetIndex];
+            if (targetItem) {
+                onChange(targetItem.key);
+                const container =
+                    event.currentTarget.getAttribute('role') === 'tablist'
+                        ? event.currentTarget
+                        : event.currentTarget.parentElement;
+                const buttons =
+                    container?.querySelectorAll<HTMLButtonElement>('button');
+                buttons?.[targetIndex]?.focus({ preventScroll: true });
+            }
+        }
+    };
+
+    return (
+        <div
+            role={resolvedRole}
+            aria-label={label}
+            onKeyDown={
+                isTablist ? (event) => handleKeyDown(event) : undefined
+            }
+            className={cn(
+                'inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[10px] bg-surface-inset p-1 scrollbar-none',
+                className,
+            )}
+        >
+            {resolvedItems.map((item, index) => {
+                const active = item.key === value;
+
+                return (
+                    <button
+                        key={item.key}
+                        id={idPrefix ? `${idPrefix}-tab-${item.key}` : undefined}
+                        type="button"
+                        role={isTablist ? 'tab' : undefined}
+                        aria-selected={isTablist ? active : undefined}
+                        aria-controls={
+                            isTablist && idPrefix
+                                ? `${idPrefix}-panel-${item.key}`
+                                : undefined
+                        }
+                        aria-pressed={!isTablist ? active : undefined}
+                        tabIndex={isTablist ? (active ? 0 : -1) : 0}
+                        disabled={item.disabled}
+                        onClick={() => onChange(item.key)}
+                        onKeyDown={(event) => handleKeyDown(event, index)}
+                        className={cn(
+                            'inline-flex shrink-0 items-center gap-1.5 rounded-[7px] whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
+                            size === 'sm'
+                                ? 'min-h-8 px-2.5 text-xs [@media(pointer:coarse)]:min-h-10'
+                                : 'min-h-8 px-3 text-[13px] [@media(pointer:coarse)]:min-h-10',
+                            active
+                                ? 'border border-line bg-surface font-semibold text-ink shadow-(--shadow-seg-active)'
+                                : 'border border-transparent font-medium text-ink-soft hover:text-ink',
+                        )}
+                    >
+                        {renderSegmentedIcon(item.icon)}
+                        <span>{item.label}</span>
+                        {item.count !== undefined && (
+                            <span
+                                aria-hidden="true"
+                                className={cn(
+                                    'inline-flex min-h-4 min-w-4 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums',
+                                    active
+                                        ? 'bg-surface-inset text-ink-soft'
+                                        : 'bg-surface/75 text-muted',
+                                )}
+                            >
+                                {item.count}
+                            </span>
+                        )}
+                    </button>
+                );
+            })}
+        </div>
+    );
+}

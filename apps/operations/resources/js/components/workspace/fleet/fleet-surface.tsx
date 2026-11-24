@@ -2,7 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { CalendarClock, List, Map as MapIcon, Truck } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { Button, EmptyState, InlineNotice, SectionCard } from '@/components/ui';
-import { FilterBar } from '@/components/ui/surface';
+import { FilterBar, SegmentedTabs } from '@/components/ui/surface';
 import {
     classifyFleetAsset,
     isFleetAssetCategory,
@@ -201,10 +201,61 @@ export function FleetSurface({
 
     const [triageFilter, setTriageFilter] =
         useState<FleetAttentionFilter | null>(null);
+    const [scopeTab, setScopeTab] = useState<'all' | 'fleet' | 'equipment'>(
+        scopeParam === 'fleet' || scopeParam === 'equipment'
+            ? scopeParam
+            : 'all',
+    );
     const [selectedAssetId, setSelectedAssetId] = useState<number | null>(
         assets.length > 0 ? assets[0].id : null,
     );
     const [isMobileDetailOpen, setIsMobileDetailOpen] = useState(false);
+
+    const handleScopeTabChange = (nextScope: 'all' | 'fleet' | 'equipment') => {
+        setScopeTab(nextScope);
+
+        if (scopeParam !== '') {
+            // The current server response was pre-filtered by ?asset_scope=;
+            // reload without asset_scope so unified Fleet has all units loaded.
+            const url = new URL(window.location.href);
+
+            if (nextScope === 'all') {
+                url.searchParams.delete('asset_scope');
+            } else {
+                url.searchParams.set('asset_scope', nextScope);
+            }
+
+            router.get(
+                `${url.pathname}${url.search}${url.hash}`,
+                {},
+                {
+                    only: ['assets', 'assets_total', 'assets_pagination'],
+                    preserveState: true,
+                    preserveScroll: true,
+                    replace: true,
+                },
+            );
+        }
+    };
+
+    const scopeCounts = useMemo(() => {
+        let vehicles = 0;
+        let equipment = 0;
+
+        for (const a of assets) {
+            if (a.kind === 'truck' || a.kind === 'vehicle') {
+                vehicles += 1;
+            } else {
+                equipment += 1;
+            }
+        }
+
+        return {
+            all: assets.length,
+            fleet: vehicles,
+            equipment,
+        };
+    }, [assets]);
 
     const buildFleetFilterUrl = (
         nextSearch: string,
@@ -473,6 +524,23 @@ export function FleetSurface({
         const q = searchQuery.trim().toLowerCase();
 
         return assets.filter((asset) => {
+            if (
+                scopeParam === '' &&
+                scopeTab === 'fleet' &&
+                asset.kind !== 'truck' &&
+                asset.kind !== 'vehicle'
+            ) {
+                return false;
+            }
+
+            if (
+                scopeParam === '' &&
+                scopeTab === 'equipment' &&
+                (asset.kind === 'truck' || asset.kind === 'vehicle')
+            ) {
+                return false;
+            }
+
             const assetCategory = classifyFleetAsset(asset);
             const status = asset.status?.value;
             const isAvailable = asset.is_dispatchable === true;
@@ -557,7 +625,15 @@ export function FleetSurface({
 
             return true;
         });
-    }, [assets, categoryFilter, searchQuery, triageFilter, locations]);
+    }, [
+        assets,
+        categoryFilter,
+        searchQuery,
+        triageFilter,
+        locations,
+        scopeParam,
+        scopeTab,
+    ]);
 
     // Keep the selected asset stable while registry filters change. Map selection
     // is authoritative; filtering must not silently move the detail pane.
@@ -684,6 +760,38 @@ export function FleetSurface({
                         label="Fleet filters"
                         className="px-4 sm:px-5 lg:px-7"
                     >
+                        <SegmentedTabs<'all' | 'fleet' | 'equipment'>
+                            label="Fleet scope"
+                            mode="group"
+                            value={scopeTab}
+                            onChange={handleScopeTabChange}
+                            options={[
+                                {
+                                    value: 'all',
+                                    label: 'All',
+                                    count:
+                                        scopeParam === ''
+                                            ? scopeCounts.all
+                                            : undefined,
+                                },
+                                {
+                                    value: 'fleet',
+                                    label: 'Vehicles',
+                                    count:
+                                        scopeParam === ''
+                                            ? scopeCounts.fleet
+                                            : undefined,
+                                },
+                                {
+                                    value: 'equipment',
+                                    label: 'Cranes & equipment',
+                                    count:
+                                        scopeParam === ''
+                                            ? scopeCounts.equipment
+                                            : undefined,
+                                },
+                            ]}
+                        />
                         {chips.map((chip) => {
                             const selected = triageFilter === chip.value;
 
@@ -696,7 +804,10 @@ export function FleetSurface({
                                     className={cn(
                                         'h-9 text-xs font-medium',
                                         selected &&
-                                            'border-ink bg-surface-subtle font-semibold text-ink',
+                                            chip.value === 'needs_attention'
+                                            ? 'border-warning/50 bg-warning-soft font-semibold text-warning-strong'
+                                            : selected &&
+                                                  'border-ink bg-surface-subtle font-semibold text-ink',
                                     )}
                                     onClick={() => setTriageFilter(chip.value)}
                                 >
@@ -849,11 +960,11 @@ export function FleetSurface({
                         />
                     </SectionCard>
                 ) : (
-                    <div className="grid scroll-mt-24 gap-4 lg:h-[calc(100dvh-12rem)] lg:min-h-96 lg:grid-cols-12">
-                        {/* Queue Column */}
+                    <div className="grid scroll-mt-24 gap-4 lg:h-[calc(100dvh-12rem)] lg:min-h-96 lg:grid-cols-[minmax(0,1fr)_25.75rem]">
+                        {/* Fleet table column (Penpot M05 wide 3-col table) */}
                         <div
                             className={cn(
-                                'min-h-0 min-w-0 lg:col-span-5 xl:col-span-4',
+                                'min-h-0 min-w-0',
                                 isMobileDetailOpen && 'hidden lg:block',
                             )}
                         >
@@ -876,10 +987,10 @@ export function FleetSurface({
                             />
                         </div>
 
-                        {/* Detail Column */}
+                        {/* Docked right inspector column (Penpot M05 412px) */}
                         <div
                             className={cn(
-                                'min-h-0 min-w-0 lg:col-span-7 xl:col-span-8',
+                                'min-h-0 min-w-0',
                                 !isMobileDetailOpen && 'hidden lg:block',
                             )}
                         >

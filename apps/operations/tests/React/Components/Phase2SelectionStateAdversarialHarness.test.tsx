@@ -332,7 +332,9 @@ describe('Empirical Adversarial Stress Harness: Selection Invariants & State Iso
             });
 
             // The queue shows no matches while the active detail remains stable.
-            expect(screen.getByText('No matching assets')).toBeInTheDocument();
+            expect(
+                screen.getByText('No units match "ZERO_MATCH_QUERY_xyz"'),
+            ).toBeInTheDocument();
             expect(
                 screen.getByRole('heading', {
                     level: 2,

@@ -18,6 +18,7 @@ export interface ModalProps {
     open: boolean;
     onClose: () => void;
     title?: ReactNode;
+    ariaLabel?: string;
     description?: ReactNode;
     children: ReactNode;
     footer?: ReactNode;
@@ -35,8 +36,8 @@ export interface ModalProps {
 }
 
 const sizeClasses: Record<NonNullable<ModalProps['size']>, string> = {
-    sm: 'max-w-md',
-    md: 'max-w-lg',
+    sm: 'max-w-[520px]',
+    md: 'max-w-[560px]',
     lg: 'max-w-2xl',
     xl: 'max-w-4xl',
     full: 'max-w-[calc(100vw-2rem)] min-h-[calc(100vh-2rem)]',
@@ -48,6 +49,7 @@ export function Modal({
     open,
     onClose,
     title,
+    ariaLabel,
     description,
     children,
     footer,
@@ -186,6 +188,7 @@ export function Modal({
                     className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-(--z-modal) flex items-center justify-center p-4 sm:p-6"
                     role="dialog"
                     aria-modal="true"
+                    aria-label={!title ? ariaLabel : undefined}
                     aria-labelledby={title ? titleId : undefined}
                     aria-describedby={description ? descriptionId : undefined}
                 >
@@ -223,7 +226,7 @@ export function Modal({
                         }
                         transition={{ duration: 0.18, ease: 'easeOut' }}
                         className={cn(
-                            'relative z-10 w-full overflow-hidden rounded-xl border border-border-raised bg-surface text-ink elevation-4',
+                            'relative z-10 w-full overflow-hidden rounded-xl border border-border-control bg-surface text-ink shadow-(--shadow-modal)',
                             sizeClasses[size],
                             cardClassName,
                             className,
@@ -294,7 +297,7 @@ export function Modal({
 
                         {/* Footer */}
                         {footer && (
-                            <div className="flex items-center justify-end gap-3 border-t border-line bg-surface-subtle/50 px-6 py-4">
+                            <div className="flex items-center justify-end gap-2.5 border-t border-line bg-surface px-6 py-4">
                                 {footer}
                             </div>
                         )}

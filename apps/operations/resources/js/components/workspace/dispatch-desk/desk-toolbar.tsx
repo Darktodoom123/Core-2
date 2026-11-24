@@ -32,10 +32,10 @@ const SOURCE_FILTERS: Array<{ value: DispatchSourceFilter; label: string }> = [
 ];
 
 const SEGMENT =
-    'h-7 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring';
+    'h-7 rounded-[7px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring';
 const SEGMENT_ON =
-    'border border-line/50 bg-surface font-semibold text-ink shadow-2xs';
-const SEGMENT_OFF = 'text-ink-soft hover:bg-surface/60 hover:text-ink';
+    'border border-line bg-surface font-semibold text-ink shadow-(--shadow-seg-active)';
+const SEGMENT_OFF = 'border border-transparent text-ink-soft hover:text-ink';
 
 export interface DeskFilterState {
     query: string;
@@ -88,7 +88,7 @@ export function DateWordsInput({
     return (
         <label
             className={cn(
-                'relative inline-flex h-9 min-w-[10.5rem] cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-3 text-xs font-semibold text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus-ring hover:bg-surface-subtle',
+                'relative inline-flex h-9 min-w-[9.5rem] cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-xs font-semibold whitespace-nowrap text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus-ring hover:bg-surface-subtle',
                 className,
             )}
         >
@@ -135,7 +135,7 @@ function DeskDateControl({
         <div
             role="group"
             aria-label="Schedule date"
-            className="flex items-center gap-1"
+            className="flex shrink-0 items-center gap-1"
         >
             <Button
                 size="iconSm"
@@ -213,7 +213,7 @@ function ScheduleDisplay({
     // The calendar needs the width of a desktop screen.
     return (
         <div
-            className="hidden items-center gap-0.5 rounded-lg border border-line/80 bg-surface-subtle p-0.5 lg:flex"
+            className="hidden items-center gap-0.5 rounded-[10px] bg-surface-inset p-1 lg:flex"
             role="group"
             aria-label="Schedule display"
         >
@@ -291,11 +291,11 @@ export function DeskToolbar({
     return (
         <FilterBar
             label="Dispatch filters"
-            className="gap-y-2 px-4 sm:px-5 lg:px-7"
+            className="gap-x-2 gap-y-2 px-4 sm:px-5 lg:px-7 xl:flex-nowrap"
         >
             {!isCoverage && (
                 <>
-                    <label className="relative w-full sm:w-64">
+                    <label className="relative w-full sm:w-44 xl:max-w-56 xl:min-w-36 xl:flex-1">
                         <span className="sr-only">Search dispatches</span>
                         <Search
                             className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft"
@@ -317,7 +317,7 @@ export function DeskToolbar({
                             onDate={onDate}
                         />
                     )}
-                    <label>
+                    <label className="shrink-0">
                         <span className="sr-only">Filter by source</span>
                         <select
                             value={filters.source}
@@ -342,9 +342,12 @@ export function DeskToolbar({
                             aria-pressed={filters.attentionOnly}
                             onClick={() => onAttention(!filters.attentionOnly)}
                             className={cn(
-                                'h-9 gap-1.5 text-xs font-medium',
-                                filters.attentionOnly &&
-                                    'border-ink bg-surface-subtle font-semibold text-ink',
+                                'h-9 shrink-0 gap-1.5 text-xs font-semibold whitespace-nowrap',
+                                filters.attentionOnly
+                                    ? 'border-warning/40 bg-warning-soft text-warning-strong'
+                                    : attentionCount > 0
+                                      ? 'border-warning/30 bg-warning-soft/70 text-warning-strong hover:bg-warning-soft'
+                                      : undefined,
                             )}
                         >
                             <AlertTriangle
@@ -369,7 +372,7 @@ export function DeskToolbar({
                                 onNeedsAssignment(!filters.needsAssignmentOnly)
                             }
                             className={cn(
-                                'h-9 gap-1.5 text-xs font-medium',
+                                'h-9 shrink-0 gap-1.5 text-xs font-medium whitespace-nowrap',
                                 filters.needsAssignmentOnly &&
                                     'border-ink bg-surface-subtle font-semibold text-ink',
                             )}
@@ -389,14 +392,14 @@ export function DeskToolbar({
                             size="sm"
                             variant="quiet"
                             onClick={onReset}
-                            className="h-9 text-xs font-medium"
+                            className="h-9 shrink-0 text-xs font-medium whitespace-nowrap"
                         >
                             Clear filters
                         </Button>
                     )}
                 </>
             )}
-            <div className="ml-auto flex items-center gap-3">
+            <div className="ml-auto flex shrink-0 items-center gap-2">
                 {refreshing && (
                     <span
                         className="inline-flex items-center gap-1 text-xs text-info-strong"

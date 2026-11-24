@@ -41,23 +41,25 @@ describe('CVA UI Components & Design System', () => {
             expect(button).toHaveClass('min-h-11');
         });
 
-        it('renders primary variant with Golden Amber brand styling', () => {
+        it('renders primary variant with flat Penpot Gold brand styling', () => {
             render(<Button variant="primary">Confirm Order</Button>);
             const button = screen.getByRole('button', {
                 name: 'Confirm Order',
             });
             expect(button).toHaveClass('bg-brand');
-            expect(button).toHaveClass('border-brand-edge');
             expect(button).toHaveClass('text-brand-contrast');
             expect(button).toHaveClass('focus-visible:outline-focus-ring');
         });
 
-        it('renders danger variant', () => {
+        it('renders danger variant with solid crimson styling', () => {
             render(<Button variant="danger">Delete Dispatch</Button>);
             const button = screen.getByRole('button', {
                 name: 'Delete Dispatch',
             });
-            expect(button).toHaveClass('bg-danger');
+            expect(button).toHaveClass(
+                'bg-danger-solid',
+                'text-danger-contrast',
+            );
         });
 
         it('keeps locked buttons focusable with aria-disabled and blocks clicks', () => {
@@ -126,11 +128,13 @@ describe('CVA UI Components & Design System', () => {
             expect(badge).toHaveClass('bg-brand-soft');
         });
 
-        it('renders StatusBadge with dot indicator and non-gold status styling', () => {
+        it('renders StatusBadge with dot indicator and Penpot gold soft Scheduled styling', () => {
             const { container } = render(<StatusBadge status="Scheduled" />);
             expect(screen.getByText('Scheduled')).toBeInTheDocument();
-            expect(container.firstChild).toHaveClass('bg-info-soft');
-            expect(container.firstChild).not.toHaveClass('bg-brand-soft');
+            expect(container.firstChild).toHaveClass(
+                'bg-brand-soft',
+                'text-brand-strong',
+            );
             expect(container.firstChild).toHaveAttribute(
                 'data-status-pill',
                 'true',
@@ -223,8 +227,7 @@ describe('CVA UI Components & Design System', () => {
             expect(row).toHaveAttribute('data-state', 'selected');
             expect(row).toHaveAttribute('data-selected-row', 'true');
             expect(row).toHaveAttribute('aria-selected', 'true');
-            expect(row).toHaveClass('elevation-1', 'ui-table-row-selected');
-            expect(row).not.toHaveClass('bg-brand-soft/40');
+            expect(row).toHaveClass('bg-row-selected', 'ui-table-row-selected');
 
             const container = row?.closest('div');
             expect(container).toHaveClass('border-0');

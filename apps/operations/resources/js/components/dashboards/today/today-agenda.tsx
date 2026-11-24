@@ -83,17 +83,17 @@ export function TodayAgenda({
                 }
                 actions={
                     canOpenDispatch ? (
-                        <Button
-                            size="sm"
-                            variant="quiet"
+                        <button
+                            type="button"
                             onClick={onOpenSchedule}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         >
-                            Open schedule
+                            <span>Schedule</span>
                             <ArrowRight
                                 className="h-3.5 w-3.5"
                                 aria-hidden="true"
                             />
-                        </Button>
+                        </button>
                     ) : undefined
                 }
             />
@@ -153,13 +153,13 @@ export function TodayAgenda({
 function NowLine({ label }: { label: string }) {
     return (
         <li
-            className="flex items-center gap-2 px-4 py-1"
+            className="flex items-center gap-2.5 px-4 py-1.5"
             aria-label={`Now, ${label}`}
         >
-            <span className="text-[11px] font-semibold text-danger-strong tabular-nums">
-                {label}
+            <span className="inline-flex h-5 items-center rounded-full bg-ink px-2.5 text-[11px] font-semibold text-surface tabular-nums">
+                Now {label}
             </span>
-            <span className="h-px flex-1 bg-danger/60" aria-hidden="true" />
+            <span className="h-[1.5px] flex-1 bg-ink/80" aria-hidden="true" />
         </li>
     );
 }

@@ -1,6 +1,14 @@
 import { Head, router, usePage, usePoll } from '@inertiajs/react';
 import type { ConnectionStatus } from 'laravel-echo';
-import { AlertTriangle, Check, Info, LockKeyhole, Plus, X } from 'lucide-react';
+import {
+    AlertTriangle,
+    Check,
+    Download,
+    Info,
+    LockKeyhole,
+    Plus,
+    X,
+} from 'lucide-react';
 import {
     Suspense,
     lazy,
@@ -869,15 +877,8 @@ export default function Workspace(props: WorkspacePageProps) {
                 r.status.value === 'forwarded' ||
                 r.status.value === 'submitted',
         ).length;
-    // Sidebar items that share a section (Fleet / Cranes & equipment,
-    // Completion records / Reports) remount it so its view state starts fresh.
     const pageParams = new URLSearchParams(urlSearchOf(page.url));
-    const sectionViewKey =
-        availableSection === 'assets'
-            ? `assets-${pageParams.get('asset_scope') ?? 'all'}`
-            : availableSection === 'reports'
-              ? `reports-${pageParams.get('report') ?? 'jobs'}`
-              : (availableSection ?? 'none');
+    const sectionViewKey = availableSection ?? 'none';
     const dispatchClassic = pageParams.get('dispatch_workspace') === 'classic';
     const dispatchIncoming =
         pendingDispatchView === 'incoming' ||
@@ -888,7 +889,14 @@ export default function Workspace(props: WorkspacePageProps) {
         (availableSection === 'sos' && props.activeSosIncidents.length > 0
             ? true
             : hasSectionProps(props, availableSection));
-    // Header primary action: "New dispatch" on Today and Dispatch.
+    const isLiveTrackingView =
+        availableSection === 'tracking' ||
+        (availableSection === 'assets' &&
+            pageParams.get('asset_view') === 'map');
+    const liveTrackingTitle = isLiveTrackingView ? 'Live tracking' : undefined;
+    // Header primary action matching Penpot Pages 3:
+    // Today & Dispatch: gold "+ New dispatch"; Fleet: gold "+ Record inspection";
+    // Assign: white "+ New coverage plan"; Fuel: white "Export fuel"; Reports: white "Export list".
     const primaryAction =
         availableSection === 'overview' &&
         props.capabilities.create_dispatch &&
@@ -896,8 +904,7 @@ export default function Workspace(props: WorkspacePageProps) {
             ? {
                   label: 'New dispatch',
                   icon: Plus,
-                  // Today's gold goes to its most urgent Do now action.
-                  variant: 'secondary' as const,
+                  variant: 'primary' as const,
                   onClick: () => {
                       const url = new URL(window.location.href);
                       clearOtherSectionParams(
@@ -940,32 +947,122 @@ export default function Workspace(props: WorkspacePageProps) {
                         }
                     },
                 }
-              : null;
+              : availableSection === 'assets' &&
+                  !isLiveTrackingView &&
+                  sectionReady &&
+                  props.capabilities.inspect_asset
+                ? {
+                      id: 'fleet-record-inspection-trigger',
+                      label: 'Record inspection',
+                      icon: Plus,
+                      variant: 'primary' as const,
+                      onClick: () => {
+                          window.dispatchEvent(
+                              new CustomEvent('core2:fleet-record-inspection'),
+                          );
+                      },
+                  }
+                : availableSection === 'assign' &&
+                    sectionReady &&
+                    props.projectPlanning?.can_edit
+                  ? {
+                        id: 'assign-new-coverage-trigger',
+                        label: 'New coverage plan',
+                        icon: Plus,
+                        variant: 'secondary' as const,
+                        onClick: () => {
+                            window.dispatchEvent(
+                                new CustomEvent('core2:assign-new-coverage'),
+                            );
+                        },
+                    }
+                  : availableSection === 'fuel' &&
+                      sectionReady &&
+                      props.capabilities.export_reports
+                    ? {
+                          id: 'fuel-export-trigger',
+                          label: 'Export fuel',
+                          icon: Download,
+                          variant: 'secondary' as const,
+                          onClick: () => {
+                              window.dispatchEvent(
+                                  new CustomEvent('core2:fuel-export'),
+                              );
+                          },
+                      }
+                    : availableSection === 'reports' &&
+                        sectionReady &&
+                        pageParams.get('report') !== 'exports' &&
+                        props.capabilities.export_reports
+                      ? {
+                            id: 'reports-export-trigger',
+                            label: 'Export list',
+                            icon: Download,
+                            variant: 'secondary' as const,
+                            onClick: () => {
+                                window.dispatchEvent(
+                                    new CustomEvent('core2:reports-export'),
+                                );
+                            },
+                        }
+                      : null;
     const inlineFlash = flash?.tone === 'success' ? null : flash;
     const hasInlineNotices = Boolean(inlineFlash || showStaleNotice);
-    const isLiveTrackingView =
-        availableSection === 'tracking' ||
-        (availableSection === 'assets' &&
-            pageParams.get('asset_view') === 'map');
-    const liveTrackingTitle = isLiveTrackingView ? 'Live tracking' : undefined;
+    const headerBadge =
+        availableSection === 'overview' ? (
+            <span
+                className={cn(
+                    'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold',
+                    wsState === 'connected'
+                        ? 'bg-success-soft text-success-strong'
+                        : 'bg-pill-neutral text-ink-soft',
+                )}
+            >
+                <span
+                    className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        wsState === 'connected' ? 'bg-success' : 'bg-muted',
+                    )}
+                    aria-hidden="true"
+                />
+                {wsState === 'connected' ? 'Live' : 'Auto-refresh'}
+            </span>
+        ) : undefined;
     const workspaceSubtitle = (() => {
         if (isLiveTrackingView) {
-            return 'Crew & equipment positions';
+            const totalUnits =
+                props.assets_total ?? (props.assets ?? []).length;
+            const trackingState =
+                props.workspace.tracking?.service_available === false
+                    ? 'tracking service offline'
+                    : 'tracking service online';
+
+            return `${totalUnits} units · ${trackingState}`;
         }
+
         switch (availableSection) {
-            case 'overview':
-                return new Intl.DateTimeFormat('en-GB', {
+            case 'overview': {
+                const nowDate = new Date(currentTime);
+                const datePart = new Intl.DateTimeFormat('en-GB', {
                     weekday: 'short',
                     day: 'numeric',
                     month: 'short',
-                }).format(new Date());
+                }).format(nowDate);
+                const timePart = new Intl.DateTimeFormat('en-US', {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                }).format(nowDate);
+
+                return `${datePart} · ${timePart}`;
+            }
             case 'dispatch': {
                 if (dispatchIncoming) {
                     return 'Core 1 handoff queue';
                 }
+
                 const jobs = props.jobs ?? [];
                 const running = jobs.filter((job) =>
-                    ['dispatched', 'en_route', 'on_site', 'working'].includes(
+                    ['dispatched', 'en_route', 'arrived', 'working'].includes(
                         job.status.value,
                     ),
                 ).length;
@@ -974,31 +1071,25 @@ export default function Workspace(props: WorkspacePageProps) {
                         job.status.value,
                     ),
                 ).length;
-                return `${running} running · ${scheduled} scheduled`;
+
+                return `${running} active · ${scheduled} scheduled`;
             }
+            case 'assign':
+                return 'Operators, equipment & coverage';
             case 'assets': {
-                const scope = pageParams.get('asset_scope');
-                const assets = props.assets ?? [];
-                if (scope === 'equipment') {
-                    const count =
-                        assets.filter((asset) => asset.kind === 'crane')
-                            .length || assets.length;
-                    return `Cranes & lifting equipment · ${count} units`;
-                }
-                if (scope === 'fleet') {
-                    const count =
-                        assets.filter((asset) => asset.kind !== 'crane')
-                            .length || assets.length;
-                    return `Trucks & vehicles · ${count} units`;
-                }
-                return `${props.assetsTotal ?? assets.length} units`;
+                const total = props.assets_total ?? (props.assets ?? []).length;
+                const blocked = props.badges?.blocking_assets ?? 0;
+
+                return `${total} assets · ${blocked} blocked · register from Core 3`;
             }
             case 'fuel':
-                return `${pendingFuelCount} pending review`;
+                return 'Requests, logs & variance review';
             case 'reports':
-                return pageParams.get('report') === 'exports'
-                    ? 'Operational & compliance exports'
-                    : 'Field job completion reports';
+                return 'All operational reports & exports';
+            case 'notifications':
+                return 'Safety, dispatch, fuel & system alerts';
+            case 'sos':
+                return 'Active triage & 30-day incident history';
             case 'users':
                 return pageParams.get('tab') === 'credentials'
                     ? 'Operator licenses & safety cards'
@@ -1016,6 +1107,7 @@ export default function Workspace(props: WorkspacePageProps) {
                 section={availableSection}
                 title={liveTrackingTitle}
                 subtitle={workspaceSubtitle}
+                headerBadge={headerBadge}
                 allowTracking={props.capabilities.view_tracking}
                 stale={showStaleNotice}
                 refreshing={refreshing}
