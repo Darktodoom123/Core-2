@@ -126,7 +126,7 @@ describe('Samsara-Style Heavy Equipment Launcher & Safety Gauntlets', () => {
 
             expect(view.getByText('On duty · Crane operating')).toBeTruthy();
             expect(view.getByTestId('shift-hours')).toHaveTextContent('3h 00m');
-            expect(view.getByText('of 10h')).toBeTruthy();
+            expect(view.getByText('of 10h operating + driving')).toBeTruthy();
 
             await fireEvent.press(view.getByTestId('hero-duty-status-bar'));
             expect(onOpenHos).toHaveBeenCalled();
@@ -226,7 +226,7 @@ describe('Samsara-Style Heavy Equipment Launcher & Safety Gauntlets', () => {
                         borderRadius: 12,
                     }),
                 );
-                expect(tileStyle.elevation ?? 0).toBe(0);
+                expect(tileStyle.elevation).toBe(1);
                 expect(tileStyle.boxShadow).toBeUndefined();
             }
 

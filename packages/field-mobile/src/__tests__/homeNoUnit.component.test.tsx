@@ -29,7 +29,7 @@ const textColor = (view: View, text: string) =>
     StyleSheet.flatten(view.getByText(text).props.style).color;
 
 describe.each(MODES)('Home no-unit state (%s)', (mode, theme: ThemeColors) => {
-    it('states plainly that no unit is assigned, as a neutral resting card', async () => {
+    it('states plainly that no unit is assigned, with the seamless empty-bay illustration', async () => {
         const view = await inTheme(
             mode,
             <NoUnitCard onClaimRelief={jest.fn()} />,
@@ -38,7 +38,8 @@ describe.each(MODES)('Home no-unit state (%s)', (mode, theme: ThemeColors) => {
 
         expect(card.backgroundColor).toBe(theme.surface);
         expect(card.borderColor).toBe(theme.border);
-        expect(card.elevation).toBeUndefined();
+        expect(card.elevation).toBe(1);
+        expect(view.getByTestId('no-unit-illustration')).toBeTruthy();
         expect(textColor(view, 'No unit assigned')).toBe(theme.textPrimary);
         expect(view.getByText(/Pull down to refresh/)).toBeTruthy();
 
@@ -47,7 +48,7 @@ describe.each(MODES)('Home no-unit state (%s)', (mode, theme: ThemeColors) => {
         expect(view.queryByText(/Standby/)).toBeNull();
     });
 
-    it('offers the relief claim as a neutral secondary action inside the card', async () => {
+    it('offers the relief claim as an outlined 3:1 secondary action inside the card', async () => {
         const onClaim = jest.fn();
         const view = await inTheme(
             mode,
@@ -55,9 +56,10 @@ describe.each(MODES)('Home no-unit state (%s)', (mode, theme: ThemeColors) => {
         );
         const button = flat(view, 'incoming-handover-claim-btn');
 
-        // Frame 3: a plain text button, never a filled or gold action.
-        expect(button.backgroundColor).toBeUndefined();
-        expect(button.borderWidth).toBeUndefined();
+        // Outlined secondary action on NoUnitCard, never filled gold.
+        expect(button.backgroundColor).toBe(theme.surface);
+        expect(button.borderColor).toBe(theme.borderStrong);
+        expect(button.borderWidth).toBe(1);
         expect(button.minHeight).toBeGreaterThanOrEqual(48);
         expect(textColor(view, 'Relief handover — claim a unit')).toBe(
             theme.textPrimary,

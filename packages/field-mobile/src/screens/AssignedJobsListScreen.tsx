@@ -659,7 +659,37 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
                     </View>
                 ) : null}
 
-                <HomeSection testID="home-unit-section" title="Your unit">
+                <HomeSection
+                    actionAccessibilityHint={
+                        !hasNoUnit && !isDefectLockout && !isLinked
+                            ? 'Opens the relief handover to take over a running unit'
+                            : undefined
+                    }
+                    actionAccessibilityLabel={
+                        !hasNoUnit && !isDefectLockout && !isLinked
+                            ? effectiveAssetCode
+                                ? `Claim equipment handover for ${effectiveAssetCode}`
+                                : 'Claim equipment handover for relief'
+                            : undefined
+                    }
+                    actionLabel={
+                        !hasNoUnit && !isDefectLockout && !isLinked
+                            ? 'Relief handover'
+                            : undefined
+                    }
+                    actionTestID={
+                        !hasNoUnit && !isDefectLockout && !isLinked
+                            ? 'incoming-handover-claim-btn'
+                            : undefined
+                    }
+                    onPressAction={
+                        !hasNoUnit && !isDefectLockout && !isLinked
+                            ? openReliefClaim
+                            : undefined
+                    }
+                    testID="home-unit-section"
+                    title="Your unit"
+                >
                     {/* Assigned Vehicle & Rigging Hero Card */}
                     {hasNoUnit && !isDefectLockout ? (
                         <NoUnitCard onClaimRelief={openReliefClaim} />
@@ -690,6 +720,7 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
                                 <UnitActions
                                     assetCode={effectiveAssetCode}
                                     hasWork={jobs.length > 0}
+                                    hideReliefAction={!isLinked}
                                     locationSharing={Boolean(
                                         locationSharingActive,
                                     )}

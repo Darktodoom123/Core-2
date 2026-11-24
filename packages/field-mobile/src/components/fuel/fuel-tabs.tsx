@@ -44,11 +44,13 @@ export const FuelTabs: React.FC<FuelTabsProps> = ({
                         >
                             {tab.label}
                         </Text>
-                        <View style={styles.count}>
-                            <Text style={styles.countText}>
-                                {counts[tab.value]}
-                            </Text>
-                        </View>
+                        {counts[tab.value] > 0 ? (
+                            <View style={styles.count}>
+                                <Text style={styles.countText}>
+                                    {counts[tab.value]}
+                                </Text>
+                            </View>
+                        ) : null}
                     </Pressable>
                 );
             })}

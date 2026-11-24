@@ -13,6 +13,8 @@ export interface UnitActionsProps {
     assetCode: string;
     /** Not started with no work: only the relief claim is offered. */
     hasWork: boolean;
+    /** When Relief handover lives in the HomeSection heading, omit the duplicate footer row. */
+    hideReliefAction?: boolean;
     locationSharing: boolean;
     onStartUnit: () => void;
     onClaimRelief: () => void;
@@ -31,6 +33,7 @@ export const UnitActions: React.FC<UnitActionsProps> = ({
     unitLabel,
     assetCode,
     hasWork,
+    hideReliefAction = false,
     locationSharing,
     onStartUnit,
     onClaimRelief,
@@ -67,10 +70,12 @@ export const UnitActions: React.FC<UnitActionsProps> = ({
                         </Text>
                     </Pressable>
                 ) : null}
-                <ReliefClaimButton
-                    assetCode={assetCode}
-                    onPress={onClaimRelief}
-                />
+                {!hideReliefAction ? (
+                    <ReliefClaimButton
+                        assetCode={assetCode}
+                        onPress={onClaimRelief}
+                    />
+                ) : null}
             </View>
         );
     }
@@ -147,8 +152,8 @@ export const UnitActions: React.FC<UnitActionsProps> = ({
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         stack: {
-            gap: 12,
-            marginTop: 16,
+            gap: 10,
+            marginTop: 12,
         },
         note: {
             color: theme.textSecondary,
@@ -157,6 +162,8 @@ const createStyles = (theme: ThemeColors) =>
         primary: {
             alignItems: 'center',
             backgroundColor: theme.brandAmber,
+            borderBottomColor: theme.brandAmberLip,
+            borderBottomWidth: 3,
             borderRadius: 12,
             justifyContent: 'center',
             minHeight: 56,

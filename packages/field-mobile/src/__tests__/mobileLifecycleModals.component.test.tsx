@@ -1,4 +1,9 @@
-import { cleanup, fireEvent, render } from '@testing-library/react-native/pure';
+import {
+    cleanup,
+    fireEvent,
+    render,
+    within,
+} from '@testing-library/react-native/pure';
 import '@testing-library/react-native/matchers';
 import React from 'react';
 import { StyleSheet } from 'react-native';
@@ -370,7 +375,11 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
                     view.getByTestId('dole-handover-trigger-btn').props.style,
                 ).minHeight,
             ).toBeGreaterThanOrEqual(48);
-            expect(view.getByText('Relief handover')).toBeTruthy();
+            expect(
+                within(view.getByTestId('dole-shift-limit-banner')).getByText(
+                    'Relief handover',
+                ),
+            ).toBeTruthy();
 
             // Press Relief Handover button in banner
             await fireEvent.press(

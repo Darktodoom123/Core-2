@@ -107,12 +107,16 @@ const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         button: {
             backgroundColor: theme.hazardRed,
+            borderBottomColor: theme.hazardRedLip,
+            borderBottomWidth: 3,
             borderRadius: 12,
             minHeight: 72,
             overflow: 'hidden',
         },
         darkButton: {
             backgroundColor: theme.hazardRedLight,
+            borderBottomColor: theme.hazardRedLip,
+            borderBottomWidth: 3,
             borderColor: theme.hazardRed,
             borderWidth: 1,
         },

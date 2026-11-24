@@ -82,7 +82,7 @@ describe.each(MODES)(
             expect(view.queryByText('No work assigned yet')).toBeNull();
         });
 
-        it('rests as a bordered card when there is work', async () => {
+        it('rests as a bordered card with whisper elevation when there is work', async () => {
             const view = await inTheme(
                 mode,
                 <AssignmentSummaryCard {...baseProps} jobs={[job]} />,
@@ -91,7 +91,7 @@ describe.each(MODES)(
 
             expect(card.backgroundColor).toBe(theme.surface);
             expect(card.borderColor).toBe(theme.border);
-            expect(card.elevation).toBeUndefined();
+            expect(card.elevation).toBe(1);
         });
 
         it('shows loading inside the same card', async () => {
@@ -106,7 +106,7 @@ describe.each(MODES)(
             expect(view.queryByText('No work assigned yet')).toBeNull();
         });
 
-        it('offers View orders as a full-width 48dp row under a divider, not a cobalt link', async () => {
+        it('offers View orders in the section heading with a chevron, not a cobalt link', async () => {
             const onViewOrders = jest.fn();
             const view = await inTheme(
                 mode,
@@ -118,9 +118,7 @@ describe.each(MODES)(
             );
             const button = flat(view, 'home-view-orders-btn');
 
-            expect(button.borderTopColor).toBe(theme.border);
             expect(button.backgroundColor).not.toBe(theme.actionCobalt);
-            expect(button.minHeight).toBeGreaterThanOrEqual(48);
             expect(view.getByText('1 active · 1 response needed')).toBeTruthy();
 
             await fireEvent.press(view.getByTestId('home-view-orders-btn'));

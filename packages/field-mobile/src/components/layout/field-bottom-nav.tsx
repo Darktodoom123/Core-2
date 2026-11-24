@@ -74,7 +74,7 @@ export const FieldBottomNav: React.FC<FieldBottomNavProps> = ({
     return (
         <View
             accessibilityLabel="Field mobile navigation"
-            style={[styles.bar, { paddingBottom: Math.max(8, bottomInset) }]}
+            style={[styles.bar, { paddingBottom: Math.max(12, bottomInset) }]}
             testID="field-bottom-nav-dock"
         >
             <View style={styles.row} testID="bottom-nav-bar">
@@ -108,10 +108,15 @@ export const FieldBottomNav: React.FC<FieldBottomNavProps> = ({
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         bar: {
-            backgroundColor: theme.surface,
+            backgroundColor: theme.surfaceDock,
             borderTopColor: theme.border,
             borderTopWidth: 1,
+            elevation: 6,
             overflow: 'visible',
+            shadowColor: theme.surfaceShadow,
+            shadowOffset: { width: 0, height: -2 },
+            shadowOpacity: 0.08,
+            shadowRadius: 6,
         },
         row: {
             alignItems: 'flex-start',

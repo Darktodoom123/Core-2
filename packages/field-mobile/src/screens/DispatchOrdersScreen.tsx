@@ -4,14 +4,14 @@ import { JobActionBar } from '../components/cards/job-card/job-action-bar';
 import { hasPrimaryAction } from '../components/cards/job-card/job-primary-action';
 import { JobReplyBar } from '../components/cards/job-card/job-reply-bar';
 import { JobListItemCard } from '../components/cards/JobListItemCard';
-import { Icon } from '../components/common/Icon';
+import { EmptyStateIllustration } from '../components/common/empty-state-illustration';
 import { SkeletonList } from '../components/common/skeleton-list';
 import { TileScreenHeader } from '../components/layout/tile-screen-header';
 import { ReportDelayModal } from '../components/sheets/ReportDelayModal';
 import { DigitalSignatureModal } from '../components/signature/DigitalSignatureModal';
 import type { DigitalSignatureData } from '../components/signature/DigitalSignatureModal';
 import type { FieldApiClient } from '../services/apiClient';
-import { useTheme, useThemedStyles } from '../theme';
+import { useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
 import type {
     DispatchJob,
@@ -96,7 +96,6 @@ export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
     testID = 'dispatch-orders-screen',
     backTestID = 'dispatch-back-btn',
 }) => {
-    const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
 
     // Each live job sits in one tab; History loads finished jobs separately.
@@ -213,12 +212,11 @@ export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
                             >
                                 {tab.label}
                             </Text>
-                            {tab.count !== undefined ? (
+                            {tab.count !== undefined && tab.count > 0 ? (
                                 <View
                                     style={[
                                         styles.tabCountPill,
                                         tab.id === 'pending' &&
-                                            tab.count > 0 &&
                                             styles.tabCountPillAttention,
                                     ]}
                                     testID={`intake-tab-count-${tab.id}`}
@@ -227,7 +225,6 @@ export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
                                         style={[
                                             styles.tabCountText,
                                             tab.id === 'pending' &&
-                                                tab.count > 0 &&
                                                 styles.tabCountTextAttention,
                                         ]}
                                     >
@@ -263,11 +260,12 @@ export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
                         style={styles.emptyCard}
                         testID="dispatch-intake-empty"
                     >
-                        <View style={styles.emptyIconCircle}>
-                            <Icon
-                                color={theme.textSecondary}
-                                name="clipboard"
-                                size={40}
+                        <View style={styles.emptyIllustration}>
+                            <EmptyStateIllustration
+                                height={104}
+                                testID="dispatch-empty-illustration"
+                                variant="empty-dispatch"
+                                width={156}
                             />
                         </View>
                         <Text style={styles.emptyTitle}>
@@ -511,16 +509,10 @@ const createStyles = (theme: ThemeColors) =>
         emptyCard: {
             alignItems: 'center',
             paddingHorizontal: 29,
-            paddingVertical: 64,
+            paddingVertical: 56,
         },
-        emptyIconCircle: {
-            alignItems: 'center',
-            backgroundColor: theme.border,
-            borderRadius: 40,
-            height: 80,
-            justifyContent: 'center',
-            marginBottom: 16,
-            width: 80,
+        emptyIllustration: {
+            marginBottom: 12,
         },
         emptyTitle: {
             color: theme.textPrimary,

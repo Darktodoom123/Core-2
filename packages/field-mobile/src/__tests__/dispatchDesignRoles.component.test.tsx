@@ -86,28 +86,30 @@ describe.each(MODES)(
             expect(pending.queryByText('1 PENDING')).toBeNull();
         });
 
-        it('puts tab counts in pills, orange on Respond when replies are waiting', async () => {
+        it('puts non-zero tab counts in pills (orange on Respond) and hides zero-count pills', async () => {
             const waiting = await inTheme(
                 mode,
                 <DispatchOrdersScreen jobs={[pendingJob]} />,
             );
 
-            // Frame 19: an orange ring around the count.
+            // Frame 19: an orange ring around the non-zero Respond count; 0-count tabs omit the pill.
             expect(flat(waiting, 'intake-tab-count-pending').borderColor).toBe(
                 theme.warningOrange,
             );
             expect(
-                flat(waiting, 'intake-tab-count-scheduled').backgroundColor,
-            ).toBe(theme.border);
+                waiting.queryByTestId('intake-tab-count-scheduled'),
+            ).toBeNull();
+            expect(waiting.queryByTestId('intake-tab-count-active')).toBeNull();
 
             const clear = await inTheme(
                 mode,
                 <DispatchOrdersScreen jobs={[]} />,
             );
 
+            expect(clear.queryByTestId('intake-tab-count-pending')).toBeNull();
             expect(
-                flat(clear, 'intake-tab-count-pending').backgroundColor,
-            ).toBe(theme.border);
+                clear.getByTestId('dispatch-empty-illustration'),
+            ).toBeTruthy();
         });
 
         it('marks the selected filter tab with an ink underline, not gold or cobalt', async () => {

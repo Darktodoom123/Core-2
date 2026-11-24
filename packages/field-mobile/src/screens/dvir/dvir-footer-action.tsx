@@ -95,11 +95,16 @@ export const DvirFooterAction: React.FC<DvirFooterActionProps> = ({
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         footerContainer: {
-            backgroundColor: theme.surface,
+            backgroundColor: theme.surfaceDock,
             borderTopColor: theme.border,
             borderTopWidth: 1,
+            elevation: 6,
             gap: 10,
             padding: 16,
+            shadowColor: theme.surfaceShadow,
+            shadowOffset: { width: 0, height: -2 },
+            shadowOpacity: 0.08,
+            shadowRadius: 6,
         },
         missing: {
             alignItems: 'flex-start',
@@ -120,6 +125,8 @@ const createStyles = (theme: ThemeColors) =>
         nextButton: {
             alignItems: 'center',
             backgroundColor: theme.brandAmber,
+            borderBottomColor: theme.brandAmberLip,
+            borderBottomWidth: 3,
             borderRadius: 12,
             justifyContent: 'center',
             minHeight: 52,

@@ -134,7 +134,8 @@ describe('Emergency SOS sheet', () => {
         const styles = Array.isArray(btn.props.style)
             ? Object.assign({}, ...btn.props.style.filter(Boolean))
             : btn.props.style;
-        expect(styles.borderColor).toBe('#1E293B');
+        expect(styles.borderColor).toBe('#2A3950');
+        expect(styles.shadowColor).toBe('#000000');
     });
 
     it('renders FieldBottomNav with clean SOS dock without artificial cutout background disc', async () => {

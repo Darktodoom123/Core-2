@@ -75,6 +75,14 @@ export function FuelButton({
                         : filled
                           ? backgroundColor
                           : theme.borderStrong,
+                    borderBottomColor: primary
+                        ? theme.brandAmberLip
+                        : danger
+                          ? theme.hazardRedLip
+                          : selected
+                            ? theme.brandAmber
+                            : theme.borderStrong,
+                    borderBottomWidth: filled ? 3 : selected ? 2 : 1,
                     borderWidth: selected ? 2 : 1,
                     backgroundColor,
                 },

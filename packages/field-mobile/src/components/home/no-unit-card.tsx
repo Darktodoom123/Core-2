@@ -1,8 +1,8 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useTheme, useThemedStyles } from '../../theme';
+import { useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
-import { Icon } from '../common/Icon';
+import { EmptyStateIllustration } from '../common/empty-state-illustration';
 import { ReliefClaimButton } from './relief-claim-button';
 
 export interface NoUnitCardProps {
@@ -10,73 +10,69 @@ export interface NoUnitCardProps {
 }
 
 /**
- * The assigned-vehicle slot when the shift has no unit. Nothing is wrong, so
- * it is a neutral card, not a warning. It makes no inspection claim and uses
- * no duty-status wording (the duty bar above already shows the duty status).
+ * The assigned-vehicle slot when the shift has no unit. Uses the seamless V1
+ * empty equipment bay illustration directly on the resting card surface, with
+ * a high-contrast outlined Relief handover CTA below.
  */
 export const NoUnitCard: React.FC<NoUnitCardProps> = ({ onClaimRelief }) => {
-    const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
 
     return (
         <View style={styles.card} testID="no-unit-card">
-            <View style={styles.row}>
-                <View style={styles.iconWrap}>
-                    <Icon color={theme.textSecondary} name="crane" size={22} />
-                </View>
-                <View style={styles.copy}>
-                    <Text style={styles.title}>No unit assigned</Text>
-                    <Text style={styles.body} testID="empty-assignments-msg">
-                        Waiting for dispatch to assign a unit or work.
-                    </Text>
-                    <Text style={styles.hint}>Pull down to refresh.</Text>
-                </View>
+            <View style={styles.emptyBlock}>
+                <EmptyStateIllustration
+                    height={96}
+                    testID="no-unit-illustration"
+                    variant="empty-bay"
+                    width={148}
+                />
+                <Text style={styles.title}>No unit assigned</Text>
+                <Text style={styles.body} testID="empty-assignments-msg">
+                    Waiting for dispatch to assign a unit or work.
+                </Text>
+                <Text style={styles.hint}>Pull down to refresh.</Text>
             </View>
-            <ReliefClaimButton onPress={onClaimRelief} />
+            <ReliefClaimButton onPress={onClaimRelief} outlined />
         </View>
     );
 };
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
-        // Resting card: border only, no shadow.
         card: {
             backgroundColor: theme.surface,
             borderColor: theme.border,
             borderRadius: 16,
             borderWidth: 1,
-            gap: 14,
-            padding: 16,
-        },
-        row: {
-            alignItems: 'flex-start',
-            flexDirection: 'row',
+            elevation: 1,
             gap: 12,
+            padding: 16,
+            shadowColor: theme.surfaceShadow,
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.06,
+            shadowRadius: 3,
         },
-        iconWrap: {
+        emptyBlock: {
             alignItems: 'center',
-            backgroundColor: theme.surfaceHighlight,
-            borderRadius: 12,
-            height: 44,
-            justifyContent: 'center',
-            width: 44,
-        },
-        copy: {
-            flex: 1,
             gap: 4,
         },
         title: {
             color: theme.textPrimary,
             fontSize: 18,
             fontWeight: '700',
+            marginTop: 2,
+            textAlign: 'center',
         },
         body: {
             color: theme.textSecondary,
             fontSize: 14,
             lineHeight: 20,
+            textAlign: 'center',
         },
         hint: {
             color: theme.textSecondary,
             fontSize: 12,
+            marginTop: 2,
+            textAlign: 'center',
         },
     });

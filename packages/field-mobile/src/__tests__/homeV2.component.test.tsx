@@ -110,10 +110,9 @@ describe('Home v2 layout', () => {
         const card = within(view.getByTestId('shift-card'));
 
         expect(card.getByText('On duty · Crane operating')).toBeTruthy();
-        expect(card.getByText('Operating + driving today')).toBeTruthy();
         expect(card.getByText('Since 6:30 AM')).toBeTruthy();
         expect(card.getByTestId('shift-hours')).toHaveTextContent('3h 00m');
-        expect(card.getByText('of 10h')).toBeTruthy();
+        expect(card.getByText('of 10h operating + driving')).toBeTruthy();
         expect(style(card.getByTestId('shift-hours')).color).toBe(
             theme.textPrimary,
         );
@@ -215,7 +214,7 @@ describe('Home v2 second pass', () => {
         await cleanup();
     });
 
-    it('puts site weather on one line inside the Shift card', async () => {
+    it('puts site weather in a compact 52dp strip inside the Shift card', async () => {
         const view = await renderHome({
             isUnitLinked: true,
             dvirStatus: 'cleared',
@@ -224,22 +223,20 @@ describe('Home v2 second pass', () => {
         const card = within(view.getByTestId('shift-card'));
 
         expect(card.getByText('Wind 12 km/h')).toBeTruthy();
-        expect(card.getByText('Calamba · gusts 18 km/h · 29°C')).toBeTruthy();
+        expect(card.getByText('· 29°C')).toBeTruthy();
+        expect(
+            card.getByText('Calamba · gusts 18 km/h · Tap to refresh'),
+        ).toBeTruthy();
         expect(card.getByText('Safe lift')).toBeTruthy();
         expect(view.queryByTestId('location-weather-card')).toBeNull();
     });
 
-    it('tells the operator weather comes after they start the unit', async () => {
+    it('tells the operator in one compact line that weather comes after starting the unit', async () => {
         const view = await renderHome();
         const card = within(view.getByTestId('shift-card'));
 
         expect(
-            card.getByText('Site weather after you start your unit'),
-        ).toBeTruthy();
-        expect(
-            card.getByText(
-                'Start your unit to see wind and lifting conditions where it is.',
-            ),
+            card.getByText('Site weather shows after you start your unit.'),
         ).toBeTruthy();
     });
 
@@ -257,8 +254,9 @@ describe('Home v2 second pass', () => {
         expect(card.getByTestId('weather-retry-btn')).toBeTruthy();
     });
 
-    it('keeps the unit, its status chip and the start action in one card', async () => {
+    it('keeps the unit, status chip and start CTA in one compact card with Relief handover in the section header', async () => {
         const view = await renderHome();
+        const section = within(view.getByTestId('home-unit-section'));
         const card = within(view.getByTestId('hero-vehicle-card'));
 
         expect(card.getByTestId('vehicle-card-code')).toHaveTextContent(
@@ -267,7 +265,7 @@ describe('Home v2 second pass', () => {
         expect(card.getByText('Pre-trip due')).toBeTruthy();
         expect(card.getByText('Meter: no reading yet')).toBeTruthy();
         expect(card.getByText("I'm at CRN-2504 — start unit")).toBeTruthy();
-        expect(card.getByText('Relief handover — claim a unit')).toBeTruthy();
+        expect(section.getByText('Relief handover')).toBeTruthy();
         expect(
             style(card.getByTestId('start-unit-on-site-btn')).minHeight,
         ).toBe(56);

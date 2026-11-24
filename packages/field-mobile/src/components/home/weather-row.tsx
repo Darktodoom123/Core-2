@@ -104,11 +104,15 @@ function resolveFriendlyError(
 
 interface SafetyLook {
     label: string;
+    hint: string;
+    icon: IconName;
+    iconColor: string;
     surface: string;
     text: string;
+    isStopWork: boolean;
 }
 
-// The same wind bands as the weather service: safe, caution, stop work.
+// The same wind bands as the weather service: safe (<36), caution (36-44), stop work (>=45).
 const safetyLook = (
     theme: ThemeColors,
     level: WeatherTelemetry['safety_level'],
@@ -117,94 +121,136 @@ const safetyLook = (
         case 'critical_stop_work':
             return {
                 label: 'Stop work',
+                hint: 'Halt lifting',
+                icon: 'alert-circle',
+                iconColor: theme.hazardRedText,
                 surface: theme.hazardRedLight,
                 text: theme.hazardRedText,
+                isStopWork: true,
             };
         case 'warning_caution':
             return {
                 label: 'Caution',
+                hint: 'Watch boom load',
+                icon: 'alert',
+                iconColor: theme.warningOrangeText,
                 surface: theme.warningOrangeLight,
                 text: theme.warningOrangeText,
+                isStopWork: false,
             };
         case 'safe_normal':
         default:
             return {
                 label: 'Safe lift',
+                hint: 'Tap to refresh',
+                icon: 'check',
+                iconColor: theme.textPrimary,
                 surface: theme.successEmeraldLight,
                 text: theme.successEmeraldText,
+                isStopWork: false,
             };
     }
 };
 
-/** Site weather as one row inside Home's Shift card. */
+/**
+ * Compact site weather strip inside Home's Shift card:
+ * - Pre-start placeholder: single 38dp line so Tools Row 1 stays above the fold.
+ * - Live weather: 52dp two-line strip with wind/temp + safety pill on Line 1
+ *   and location/gusts on Line 2 (never wraps to 3 lines).
+ */
 export const WeatherRow: React.FC<WeatherRowProps> = ({
     weather,
     isLoading = false,
     error,
     canUseCurrentLocation,
-    hasNoUnit = false,
     onRefresh,
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
 
-    if (hasNoUnit && !canUseCurrentLocation) {
+    if (!canUseCurrentLocation) {
         return (
-            <Text style={styles.body} testID="home-weather-row">
-                Weather shows after you start your unit.
-            </Text>
+            <View style={styles.emptyRow} testID="home-weather-row">
+                <Icon color={theme.textSecondary} name="location" size={16} />
+                <Text numberOfLines={1} style={styles.emptyText}>
+                    Site weather shows after you start your unit.
+                </Text>
+            </View>
         );
     }
 
-    const iconCircle = (name: IconName) => (
-        <View style={styles.iconCircle}>
-            <Icon color={theme.textPrimary} name={name} size={20} />
-        </View>
-    );
-
-    if (weather && canUseCurrentLocation) {
+    if (weather) {
         const look = safetyLook(theme, weather.safety_level);
         const place = weather.location_name ?? 'Address unavailable';
-        const detail = `${place} · gusts ${Math.round(weather.wind_gusts_kmh)} km/h · ${Math.round(weather.temperature_celsius)}°C`;
+        const windText = `Wind ${Math.round(weather.wind_speed_kmh)} km/h`;
+        const tempText = `· ${Math.round(weather.temperature_celsius)}°C`;
+        const detail = `${place} · gusts ${Math.round(weather.wind_gusts_kmh)} km/h · ${look.hint}`;
 
         return (
             <Pressable
                 accessibilityHint="Refreshes site weather"
-                accessibilityLabel={`Site weather: wind ${Math.round(weather.wind_speed_kmh)} km/h, ${detail}, ${look.label}`}
+                accessibilityLabel={`Site weather: ${windText} ${tempText}, ${detail}, ${look.label}`}
                 accessibilityRole="button"
                 disabled={!onRefresh || isLoading}
                 onPress={onRefresh}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                style={({ pressed }) => [
+                    styles.liveRow,
+                    look.isStopWork && styles.stopWorkRow,
+                    pressed && styles.pressed,
+                ]}
                 testID="home-weather-row"
             >
-                {iconCircle('flag')}
-                <View style={styles.copy}>
-                    <Text style={styles.title}>
-                        {`Wind ${Math.round(weather.wind_speed_kmh)} km/h`}
-                    </Text>
-                    <Text style={styles.body}>{detail}</Text>
+                <View style={styles.liveIconWrap}>
+                    <Icon color={look.iconColor} name="wind" size={18} />
                 </View>
-                <View
-                    style={[styles.chip, { backgroundColor: look.surface }]}
-                    testID="weather-safety-chip"
-                >
-                    <Text style={[styles.chipText, { color: look.text }]}>
-                        {look.label}
+                <View style={styles.liveCopy}>
+                    <View style={styles.liveTopLine}>
+                        <View style={styles.windLine}>
+                            <Text style={styles.windSpeed}>{windText}</Text>
+                            <Text style={styles.tempText}>{tempText}</Text>
+                        </View>
+                        <View
+                            style={[
+                                styles.chip,
+                                { backgroundColor: look.surface },
+                            ]}
+                            testID="weather-safety-chip"
+                        >
+                            <Icon
+                                color={look.text}
+                                name={look.icon}
+                                size={12}
+                            />
+                            <Text
+                                style={[styles.chipText, { color: look.text }]}
+                            >
+                                {look.label}
+                            </Text>
+                        </View>
+                    </View>
+                    <Text
+                        numberOfLines={1}
+                        style={[
+                            styles.detailText,
+                            look.isStopWork && styles.stopWorkDetail,
+                        ]}
+                    >
+                        {detail}
                     </Text>
                 </View>
             </Pressable>
         );
     }
 
-    if (isLoading && canUseCurrentLocation) {
+    if (isLoading) {
         return (
             <View
                 accessibilityLiveRegion="polite"
-                style={styles.row}
+                style={styles.emptyRow}
                 testID="home-weather-row"
             >
-                {iconCircle('location')}
-                <Text style={[styles.body, styles.copy]}>
+                <Icon color={theme.textSecondary} name="location" size={16} />
+                <Text style={[styles.emptyText, styles.grow]}>
                     Checking site weather…
                 </Text>
                 <ActivityIndicator color={theme.textSecondary} size="small" />
@@ -213,18 +259,17 @@ export const WeatherRow: React.FC<WeatherRowProps> = ({
     }
 
     const info = resolveFriendlyError(error, canUseCurrentLocation);
-    const title = canUseCurrentLocation
-        ? info.title
-        : 'Site weather after you start your unit';
 
     return (
-        <View style={styles.row} testID="home-weather-row">
-            {iconCircle(info.icon)}
-            <View style={styles.copy}>
-                <Text style={styles.title}>{title}</Text>
-                <Text style={styles.body}>{info.message}</Text>
+        <View style={styles.errorRow} testID="home-weather-row">
+            <View style={styles.liveIconWrap}>
+                <Icon color={theme.textPrimary} name={info.icon} size={18} />
             </View>
-            {canUseCurrentLocation && onRefresh ? (
+            <View style={styles.liveCopy}>
+                <Text style={styles.windSpeed}>{info.title}</Text>
+                <Text style={styles.detailText}>{info.message}</Text>
+            </View>
+            {onRefresh ? (
                 <Pressable
                     accessibilityLabel="Retry site weather"
                     accessibilityRole="button"
@@ -244,42 +289,92 @@ export const WeatherRow: React.FC<WeatherRowProps> = ({
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
-        row: {
+        emptyRow: {
             alignItems: 'center',
             flexDirection: 'row',
-            gap: 12,
-            minHeight: 72,
+            gap: 8,
+            minHeight: 38,
             paddingHorizontal: 16,
-            paddingVertical: 12,
+            paddingVertical: 9,
         },
-        iconCircle: {
+        emptyText: {
+            color: theme.textSecondary,
+            flexShrink: 1,
+            fontSize: 12.5,
+            lineHeight: 18,
+        },
+        grow: {
+            flex: 1,
+        },
+        liveRow: {
+            alignItems: 'flex-start',
+            flexDirection: 'row',
+            gap: 10,
+            minHeight: 52,
+            paddingHorizontal: 16,
+            paddingVertical: 8,
+        },
+        stopWorkRow: {
+            backgroundColor: theme.hazardRedLight,
+        },
+        errorRow: {
             alignItems: 'center',
-            backgroundColor: theme.canvas,
-            borderRadius: 20,
-            height: 40,
-            justifyContent: 'center',
-            width: 40,
+            flexDirection: 'row',
+            gap: 10,
+            minHeight: 52,
+            paddingHorizontal: 16,
+            paddingVertical: 8,
         },
-        copy: {
+        liveIconWrap: {
+            marginTop: 2,
+            width: 20,
+        },
+        liveCopy: {
             flex: 1,
             gap: 2,
+            minWidth: 0,
         },
-        title: {
+        liveTopLine: {
+            alignItems: 'center',
+            flexDirection: 'row',
+            gap: 8,
+            justifyContent: 'space-between',
+        },
+        windLine: {
+            alignItems: 'baseline',
+            flexDirection: 'row',
+            flexShrink: 1,
+            gap: 5,
+        },
+        windSpeed: {
             color: theme.textPrimary,
-            fontSize: 16,
+            fontSize: 14,
+            fontVariant: ['tabular-nums'],
+            fontWeight: '700',
+        },
+        tempText: {
+            color: theme.textSecondary,
+            fontSize: 13,
+            fontVariant: ['tabular-nums'],
             fontWeight: '500',
         },
-        body: {
+        detailText: {
             color: theme.textSecondary,
-            fontSize: 14,
-            lineHeight: 19,
+            fontSize: 12,
+            lineHeight: 17,
+        },
+        stopWorkDetail: {
+            color: theme.hazardRedText,
+            fontWeight: '500',
         },
         chip: {
             alignItems: 'center',
             borderRadius: 999,
-            height: 28,
+            flexDirection: 'row',
+            gap: 4,
+            height: 22,
             justifyContent: 'center',
-            paddingHorizontal: 10,
+            paddingHorizontal: 8,
         },
         chipText: {
             fontSize: 12,

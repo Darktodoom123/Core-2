@@ -1,11 +1,9 @@
 # Core Transaction 2 — Field Mobile Design (Native Android)
 
-**Last updated:** 2026-09-26
+**Last updated:** 2026-11-25
 **Authority:** Canonical design specification for the native field client in
 `packages/field-mobile`. It extends [Design.md](Design.md); where the two differ
-for the native client, this file wins. The machine-readable token layer is
-`packages/field-mobile/DESIGN.md` (read by Impeccable); its colors mirror
-`src/theme/tokens.ts`.
+for the native client, this file wins. Its colors mirror `src/theme/tokens.ts`.
 
 ## Scope and precedence
 
@@ -86,8 +84,41 @@ defines behavior. It does not define colors or visual styling; this file does.
 - Radii: 8dp chips, badges, and small controls; 12dp buttons, inputs, and
   tiles; 16dp panels and cards; 24dp bottom-sheet top corners; pill shapes
   only for the bottom nav, sync pill, SOS button, and count badges.
-- Depth: resting surfaces (panels, cards, tiles) use a border, not a shadow.
-  Shadows are for floating layers only: bottom nav, sheets, sync pill, SOS.
+- Depth (Flat 2.0 tactile refinement): resting cards and tiles combine a 1dp
+  border with a whisper lift (`elevation: 1`, `0 1px 3px`, `surfaceShadow` at
+  6% opacity). Primary `#FFBF00` CTAs carry a subtle 3dp bottom lip
+  (`brandAmberLip` `#B48300`), and the hold-to-send SOS button carries a 3dp
+  matte red lip (`hazardRedLip` `#991B1B`). Floating layers (bottom nav dock,
+  sticky action trays, sheets) use `surfaceDock` with an upward shadow and
+  halo-free neutral shadows (no colored glow around SOS).
+- Non-text control borders (`borderStrong`) use `#64748B` in both modes to meet
+  WCAG 1.4.11 (`≥ 3.0:1` contrast on cards, inputs, walkaround photo slots, and
+  progress steppers).
+- Dark HUD elevation climbs monotonically from canvas (`#090D16`) → resting
+  surface (`#1E293B`) → elevated surface (`#243247`) → bottom dock and sticky
+  action trays (`#2A3950`).
+- Compact Home layout (above-the-fold Tools Row 1 on `844dp` screens):
+  - **Your unit** moves `Relief handover` into the section header (right-aligned
+    with a chevron) when a unit/job is assigned, keeping one primary CTA in the
+    card.
+  - **Shift** displays `24sp` tabular elapsed hours inline with `of 10h
+    operating + driving`, followed by a `38dp` 1-line pre-start weather notice
+    or a `52dp` 2-line live weather strip (`Wind · Temp + safety pill` on Line
+    1; `Location · gusts · guidance` on Line 2; soft hazard-red tint on `Stop
+    work ≥ 45 km/h`).
+  - **Your assignments** moves `View orders (N)` into the section header with a
+    chevron so the card stays a single tappable row.
+- Empty-state illustrations: seamless 30° isometric architectural PNGs (`@3x`,
+  transparent background, Light + Dark HUD pairs in `assets/illustrations/`) sit
+  directly on the card/canvas without a container box (`NoUnitCard`, Dispatch
+  empty queue, Outbox all synced, Fuel empty state).
+- Tab count badges: underline tabs (`Dispatch`, `Fuel`, `Saved actions`) hide
+  `0`-count badges visually while retaining full counts in `accessibilityLabel`.
+- DVIR attestation uses selection ink (`selectionFill` / `selectionText`),
+  matching Hours of Service certification and reserving brand gold strictly for
+  primary actions.
+- Hold-to-confirm dispatch transitions show a flat-right progress wipe and a
+  transient inline hint (`Hold for 0.5s to confirm`) when released early.
 - Touch targets:
   - **48dp minimum** for every interactive element. This is the Android
     baseline; the 44px figure in Design.md is the web minimum.

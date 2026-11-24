@@ -110,15 +110,15 @@ export const AssignmentSummaryCard: React.FC<AssignmentSummaryCardProps> = ({
 
     return (
         <View style={styles.section} testID="home-assignments-section">
-            <Text accessibilityRole="header" style={styles.heading}>
-                Your assignments
-            </Text>
-            <View style={styles.surface} testID="home-assignment-summary-card">
-                {renderBody()}
+            <View style={styles.headerRow}>
+                <Text accessibilityRole="header" style={styles.heading}>
+                    Your assignments
+                </Text>
                 {liveCount > 0 ? (
                     <Pressable
                         accessibilityLabel="View dispatch orders"
                         accessibilityRole="button"
+                        hitSlop={{ top: 12, bottom: 12, left: 12, right: 8 }}
                         onPress={onViewOrders}
                         style={({ pressed }) => [
                             styles.viewOrders,
@@ -129,8 +129,16 @@ export const AssignmentSummaryCard: React.FC<AssignmentSummaryCardProps> = ({
                         <Text style={styles.viewOrdersText}>
                             View orders ({liveCount})
                         </Text>
+                        <Icon
+                            color={theme.textSecondary}
+                            name="chevron-right"
+                            size={14}
+                        />
                     </Pressable>
                 ) : null}
+            </View>
+            <View style={styles.surface} testID="home-assignment-summary-card">
+                {renderBody()}
             </View>
         </View>
     );
@@ -139,22 +147,32 @@ export const AssignmentSummaryCard: React.FC<AssignmentSummaryCardProps> = ({
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         section: {
-            marginBottom: 24,
+            marginBottom: 16,
+        },
+        headerRow: {
+            alignItems: 'center',
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            marginBottom: 6,
+            minHeight: 22,
         },
         // Same heading as the other Home sections.
         heading: {
             color: theme.textSecondary,
             fontSize: 14,
             fontWeight: '700',
-            marginBottom: 8,
         },
-        // Resting card: border only, no shadow.
         surface: {
             backgroundColor: theme.surface,
             borderColor: theme.border,
             borderRadius: 16,
             borderWidth: 1,
+            elevation: 1,
             overflow: 'hidden',
+            shadowColor: theme.surfaceShadow,
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.06,
+            shadowRadius: 3,
         },
         row: {
             alignItems: 'center',
@@ -162,7 +180,7 @@ const createStyles = (theme: ThemeColors) =>
             gap: 12,
             minHeight: 72,
             paddingHorizontal: 16,
-            paddingVertical: 12,
+            paddingVertical: 10,
         },
         iconCircle: {
             alignItems: 'center',
@@ -174,28 +192,27 @@ const createStyles = (theme: ThemeColors) =>
         },
         jobText: {
             flex: 1,
-            gap: 4,
+            gap: 3,
         },
         jobTitle: {
             color: theme.textPrimary,
-            fontSize: 16,
-            fontWeight: '500',
+            fontSize: 15,
+            fontWeight: '600',
         },
         meta: {
             color: theme.textSecondary,
-            fontSize: 14,
+            fontSize: 13,
         },
         viewOrders: {
             alignItems: 'center',
-            borderTopColor: theme.border,
-            borderTopWidth: 1,
-            justifyContent: 'center',
-            minHeight: 48,
+            flexDirection: 'row',
+            gap: 2,
+            minHeight: 24,
         },
         viewOrdersText: {
             color: theme.textPrimary,
-            fontSize: 16,
-            fontWeight: '500',
+            fontSize: 13,
+            fontWeight: '600',
         },
         pressed: {
             opacity: 0.8,

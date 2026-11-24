@@ -24,6 +24,7 @@ import type {
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { OutboxCommand } from '../../types/index';
+import { EmptyStateIllustration } from '../common/empty-state-illustration';
 import { Icon } from '../common/Icon';
 import { ListRow, ListSurface } from '../common/list-row';
 import { OutboxDiscardDialog } from './outbox/outbox-discard-dialog';
@@ -317,10 +318,11 @@ export const OutboxStatusSheet: React.FC<OutboxStatusSheetProps> = ({
                                 style={styles.emptyState}
                                 testID="outbox-empty-state"
                             >
-                                <Icon
-                                    color={theme.successEmeraldText}
-                                    name="check-circle"
-                                    size={32}
+                                <EmptyStateIllustration
+                                    height={104}
+                                    testID="outbox-empty-illustration"
+                                    variant="synced-outbox"
+                                    width={156}
                                 />
                                 <Text style={styles.emptyTitle}>
                                     {emptyTitle}

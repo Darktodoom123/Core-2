@@ -140,8 +140,11 @@ describe('DispatchOrdersScreen', () => {
             'Scheduled1',
         );
         expect(view.getByTestId('intake-tab-active')).toHaveTextContent(
-            'Active0',
+            'Active',
         );
+        expect(
+            view.getByTestId('intake-tab-active').props.accessibilityLabel,
+        ).toContain('0 under way');
 
         // Pending job item visible with acceptance response actions
         expect(view.getByTestId('dispatch-intake-job-101')).toBeTruthy();

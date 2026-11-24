@@ -93,16 +93,6 @@ export const ShiftCard: React.FC<ShiftCardProps> = ({
                     <Text style={styles.note}>{statusNote}</Text>
                 ) : (
                     <>
-                        <View style={styles.metaRow}>
-                            <Text style={styles.meta}>
-                                Operating + driving today
-                            </Text>
-                            {startedAt ? (
-                                <Text style={styles.meta} testID="shift-since">
-                                    {`Since ${startedAt}`}
-                                </Text>
-                            ) : null}
-                        </View>
                         <View style={styles.keyRow}>
                             <Text
                                 style={[styles.keyNumber, { color: toneColor }]}
@@ -111,8 +101,14 @@ export const ShiftCard: React.FC<ShiftCardProps> = ({
                                 {hoursLabel}
                             </Text>
                             <Text
+                                numberOfLines={1}
                                 style={styles.keyOf}
-                            >{`of ${capHours}h`}</Text>
+                            >{`of ${capHours}h operating + driving`}</Text>
+                            {startedAt ? (
+                                <Text style={styles.since} testID="shift-since">
+                                    {`Since ${startedAt}`}
+                                </Text>
+                            ) : null}
                         </View>
                         <View style={styles.track}>
                             <View
@@ -141,16 +137,22 @@ const createStyles = (theme: ThemeColors) =>
             borderColor: theme.border,
             borderRadius: 16,
             borderWidth: 1,
+            elevation: 1,
             overflow: 'hidden',
+            shadowColor: theme.surfaceShadow,
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.06,
+            shadowRadius: 3,
         },
         duty: {
-            gap: 12,
-            padding: 16,
+            gap: 8,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
         },
         statusRow: {
             alignItems: 'center',
             flexDirection: 'row',
-            gap: 12,
+            gap: 10,
             minHeight: 28,
         },
         badge: {
@@ -169,40 +171,40 @@ const createStyles = (theme: ThemeColors) =>
         dutyLabel: {
             color: theme.textPrimary,
             flex: 1,
-            fontSize: 16,
+            fontSize: 15,
             fontWeight: '500',
         },
         note: {
             color: theme.textSecondary,
             fontSize: 14,
         },
-        metaRow: {
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-        },
-        meta: {
-            color: theme.textSecondary,
-            fontSize: 12,
-            fontWeight: '500',
-        },
         keyRow: {
             alignItems: 'baseline',
             flexDirection: 'row',
-            gap: 8,
+            flexWrap: 'wrap',
+            gap: 6,
         },
         keyNumber: {
-            fontSize: 32,
+            fontSize: 24,
             fontVariant: ['tabular-nums'],
             fontWeight: '700',
+            lineHeight: 28,
         },
         keyOf: {
             color: theme.textSecondary,
-            fontSize: 14,
+            flex: 1,
+            fontSize: 13,
+        },
+        since: {
+            color: theme.textSecondary,
+            fontSize: 12,
+            fontWeight: '500',
         },
         track: {
             backgroundColor: theme.border,
             borderRadius: 2,
             height: 4,
+            marginTop: 2,
             overflow: 'hidden',
         },
         fill: {

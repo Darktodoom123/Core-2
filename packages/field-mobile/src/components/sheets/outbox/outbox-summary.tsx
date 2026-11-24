@@ -167,7 +167,9 @@ export const OutboxFilterTabs: React.FC<OutboxFilterTabsProps> = ({
                                 selected && styles.tabTextSelected,
                             ]}
                         >
-                            {`${tab.label} ${tab.count}`}
+                            {tab.count > 0
+                                ? `${tab.label} ${tab.count}`
+                                : tab.label}
                         </Text>
                     </Pressable>
                 );
@@ -213,6 +215,8 @@ const createStyles = (theme: ThemeColors) =>
         syncButton: {
             alignItems: 'center',
             backgroundColor: theme.brandAmber,
+            borderBottomColor: theme.brandAmberLip,
+            borderBottomWidth: 3,
             borderRadius: 12,
             flexDirection: 'row',
             gap: 8,

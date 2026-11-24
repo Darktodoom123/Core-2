@@ -33,7 +33,7 @@ export const DvirAttestation: React.FC<DvirAttestationProps> = ({
                 <View style={[styles.box, attested && styles.boxChecked]}>
                     {attested ? (
                         <Icon
-                            color={theme.surfaceDark}
+                            color={theme.selectionText}
                             name="check"
                             size={16}
                         />
@@ -68,10 +68,10 @@ const createStyles = (theme: ThemeColors) =>
             paddingHorizontal: 16,
             paddingVertical: 14,
         },
-        // Selection role: Signal Gold Soft with a gold border.
+        // Selection role: ink checkbox and ring (matches HoS certification; brand gold stays reserved for actions).
         rowChecked: {
-            backgroundColor: theme.brandAmberLight,
-            borderColor: theme.brandAmber,
+            backgroundColor: theme.surfaceHighlight,
+            borderColor: theme.selectionFill,
         },
         box: {
             alignItems: 'center',
@@ -83,8 +83,8 @@ const createStyles = (theme: ThemeColors) =>
             width: 24,
         },
         boxChecked: {
-            backgroundColor: theme.brandAmber,
-            borderColor: theme.brandAmber,
+            backgroundColor: theme.selectionFill,
+            borderColor: theme.selectionFill,
         },
         label: {
             color: theme.textPrimary,

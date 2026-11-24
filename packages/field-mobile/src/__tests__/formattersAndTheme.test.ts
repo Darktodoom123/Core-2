@@ -352,3 +352,28 @@ test('Filled hazard/cobalt actions and dark HUD bands meet WCAG AA contrast', ()
         'light brandAmber fails text contrast on surface; use brandAmberText',
     );
 });
+
+test('Control borders meet WCAG 1.4.11 >= 3:1 non-text contrast and Dark HUD elevation stays monotonic', () => {
+    for (const theme of [lightThemeColors, darkHudThemeColors]) {
+        assert.ok(
+            contrastRatio(theme.borderStrong, theme.surface) >= 3.0,
+            `${theme.mode}: borderStrong on surface must be >= 3:1`,
+        );
+        assert.ok(
+            contrastRatio(theme.borderStrong, theme.canvas) >= 3.0,
+            `${theme.mode}: borderStrong on canvas must be >= 3:1`,
+        );
+        assert.match(theme.brandAmberLip, /^#[0-9A-F]{6}$/);
+        assert.match(theme.hazardRedLip, /^#[0-9A-F]{6}$/);
+        assert.match(theme.surfaceDock, /^#[0-9A-F]{6}$/);
+    }
+
+    // Dark HUD elevation climbs monotonically: canvas < surface < surfaceElevated < surfaceDock.
+    const lCanvas = relativeLuminance(darkHudThemeColors.canvas);
+    const lSurface = relativeLuminance(darkHudThemeColors.surface);
+    const lElevated = relativeLuminance(darkHudThemeColors.surfaceElevated);
+    const lDock = relativeLuminance(darkHudThemeColors.surfaceDock);
+    assert.ok(lCanvas < lSurface, 'dark_hud: canvas < surface');
+    assert.ok(lSurface < lElevated, 'dark_hud: surface < surfaceElevated');
+    assert.ok(lElevated < lDock, 'dark_hud: surfaceElevated < surfaceDock');
+});

@@ -126,7 +126,12 @@ const createStyles = (theme: ThemeColors) =>
             borderColor: theme.border,
             borderRadius: 16,
             borderWidth: 1,
-            padding: 16,
+            elevation: 1,
+            padding: 14,
+            shadowColor: theme.surfaceShadow,
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.06,
+            shadowRadius: 3,
         },
         header: {
             alignItems: 'flex-start',
@@ -165,7 +170,7 @@ const createStyles = (theme: ThemeColors) =>
             alignItems: 'center',
             flexDirection: 'row',
             gap: 8,
-            marginTop: 12,
+            marginTop: 8,
         },
         metaText: {
             color: theme.textSecondary,

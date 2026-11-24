@@ -96,4 +96,24 @@ describe('Dispatch bottom action bar', () => {
 
         expect(view.queryByTestId('dispatch-action-bar')).toBeNull();
     });
+
+    it('shows a brief-tap hold hint when Start transit is released early (V3-05H)', async () => {
+        const onTransitionStatus = jest.fn();
+        const view = await render(
+            <DispatchOrdersScreen
+                jobs={[jobWith(1, 'accepted')]}
+                onTransitionStatus={onTransitionStatus}
+            />,
+        );
+        const btn = view.getByTestId('action-en-route-btn-1');
+
+        await fireEvent(btn, 'pressIn');
+        await fireEvent(btn, 'pressOut');
+        await fireEvent.press(btn);
+
+        expect(onTransitionStatus).not.toHaveBeenCalled();
+        expect(view.getByTestId('hold-to-confirm-hint')).toHaveTextContent(
+            'Hold for 0.5s to confirm',
+        );
+    });
 });

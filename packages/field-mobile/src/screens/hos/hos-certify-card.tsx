@@ -190,12 +190,17 @@ const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         // Fixed under the scroll: the statement, then the change.
         bar: {
-            backgroundColor: theme.surface,
+            backgroundColor: theme.surfaceDock,
             borderTopColor: theme.border,
             borderTopWidth: 1,
+            elevation: 6,
             gap: 12,
             paddingHorizontal: 16,
             paddingVertical: 16,
+            shadowColor: theme.surfaceShadow,
+            shadowOffset: { width: 0, height: -2 },
+            shadowOpacity: 0.08,
+            shadowRadius: 6,
         },
         actionBtnText: {
             color: theme.surfaceDark,
@@ -205,6 +210,8 @@ const createStyles = (theme: ThemeColors) =>
         actionButton: {
             alignItems: 'center',
             backgroundColor: theme.brandAmber,
+            borderBottomColor: theme.brandAmberLip,
+            borderBottomWidth: 3,
             borderRadius: 12,
             justifyContent: 'center',
             minHeight: 56,

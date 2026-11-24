@@ -49,6 +49,7 @@ const tileAccessibilityLabel = (tile: HomeTile): string => {
 const surfaceStyle = (theme: ThemeColors, pressed: boolean) => ({
     backgroundColor: pressed ? theme.surfaceHighlight : theme.surface,
     borderColor: theme.border,
+    shadowColor: theme.surfaceShadow,
 });
 
 export function HomeTileGrid<Id extends string>({
@@ -192,11 +193,15 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         borderRadius: 12,
         borderWidth: 1,
+        elevation: 1,
         flex: 1,
         justifyContent: 'center',
         minHeight: 104,
         padding: 8,
         position: 'relative',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.06,
+        shadowRadius: 3,
     },
     spacer: {
         flex: 1,

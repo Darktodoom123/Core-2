@@ -51,13 +51,22 @@ export const HoldToConfirmTransitButton: React.FC<
     const styles = useThemedStyles(createStyles);
     const [progress, setProgress] = useState(0);
     const [isHolding, setIsHolding] = useState(false);
+    const [showBriefTapHint, setShowBriefTapHint] = useState(false);
     const [progressAnim] = useState(() => new Animated.Value(0));
     const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const isTouchActiveRef = useRef(false);
     const touchReleasedEarlyRef = useRef(false);
     const completedRef = useRef(false);
     const startTimeRef = useRef(0);
+
+    const clearHintTimer = useCallback(() => {
+        if (hintTimerRef.current) {
+            clearTimeout(hintTimerRef.current);
+            hintTimerRef.current = null;
+        }
+    }, []);
 
     const cleanupTimers = useCallback(() => {
         if (holdTimerRef.current) {
@@ -75,6 +84,8 @@ export const HoldToConfirmTransitButton: React.FC<
 
     const handlePressIn = useCallback(() => {
         cleanupTimers();
+        clearHintTimer();
+        setShowBriefTapHint(false);
         isTouchActiveRef.current = true;
         touchReleasedEarlyRef.current = false;
         completedRef.current = false;
@@ -110,7 +121,13 @@ export const HoldToConfirmTransitButton: React.FC<
 
             onConfirm();
         }, holdDurationMs);
-    }, [cleanupTimers, holdDurationMs, onConfirm, progressAnim]);
+    }, [
+        cleanupTimers,
+        clearHintTimer,
+        holdDurationMs,
+        onConfirm,
+        progressAnim,
+    ]);
 
     const handlePressOut = useCallback(() => {
         isTouchActiveRef.current = false;
@@ -119,13 +136,18 @@ export const HoldToConfirmTransitButton: React.FC<
 
         if (!completedRef.current) {
             touchReleasedEarlyRef.current = true;
+            setShowBriefTapHint(true);
+            clearHintTimer();
+            hintTimerRef.current = setTimeout(() => {
+                setShowBriefTapHint(false);
+            }, 2400);
             Animated.timing(progressAnim, {
                 toValue: 0,
                 duration: 150,
                 useNativeDriver: false,
             }).start(() => setProgress(0));
         }
-    }, [cleanupTimers, progressAnim]);
+    }, [cleanupTimers, clearHintTimer, progressAnim]);
 
     const handlePress = useCallback(() => {
         // Accidental brief glove tap (< 500ms): touch sequence was active but released early. Prevent transition!
@@ -167,14 +189,18 @@ export const HoldToConfirmTransitButton: React.FC<
         touchReleasedEarlyRef.current = false;
         completedRef.current = false;
         cleanupTimers();
+        clearHintTimer();
         setIsHolding(false);
         setProgress(0);
         progressAnim.setValue(0);
-    }, [cleanupTimers, progressAnim]);
+    }, [cleanupTimers, clearHintTimer, progressAnim]);
 
     useEffect(() => {
-        return () => cleanupTimers();
-    }, [cleanupTimers]);
+        return () => {
+            cleanupTimers();
+            clearHintTimer();
+        };
+    }, [cleanupTimers, clearHintTimer]);
 
     const progressWidth = useMemo(
         () =>
@@ -185,43 +211,64 @@ export const HoldToConfirmTransitButton: React.FC<
         [progressAnim],
     );
 
+    const holdSecondsLabel = (holdDurationMs / 1000)
+        .toFixed(1)
+        .replace(/\.0$/, '');
+
     return (
-        <Pressable
-            accessibilityHint="Hold for 0.5s to confirm dispatch status transition"
-            accessibilityLabel={accessibilityLabel}
-            accessibilityRole="button"
-            onPress={handlePress}
-            onPressIn={handlePressIn}
-            onPressOut={handlePressOut}
-            onResponderTerminate={handleResponderTerminate}
-            style={({ pressed }) => [
-                styles.button,
-                baseStyle,
-                pressed && styles.pressed,
-            ]}
-            testID={testID}
-        >
-            <Animated.View
-                style={[styles.progressFill, { width: progressWidth }]}
-                testID={progressTestID || `${testID}-progress`}
-            />
-            <View pointerEvents="none" style={styles.content}>
-                <Icon color={theme.surfaceDark} name={icon} size={16} />
-                <Text style={styles.label}>
-                    {isHolding && progress > 0.1
-                        ? `${label} (Holding ${Math.round(progress * 100)}%)`
-                        : label}
+        <View style={styles.wrap}>
+            <Pressable
+                accessibilityHint={`Hold for ${holdSecondsLabel}s to confirm dispatch status transition`}
+                accessibilityLabel={accessibilityLabel}
+                accessibilityRole="button"
+                onPress={handlePress}
+                onPressIn={handlePressIn}
+                onPressOut={handlePressOut}
+                onResponderTerminate={handleResponderTerminate}
+                style={({ pressed }) => [
+                    styles.button,
+                    baseStyle,
+                    pressed && styles.pressed,
+                ]}
+                testID={testID}
+            >
+                <Animated.View
+                    style={[styles.progressFill, { width: progressWidth }]}
+                    testID={progressTestID || `${testID}-progress`}
+                />
+                <View pointerEvents="none" style={styles.content}>
+                    <Icon color={theme.surfaceDark} name={icon} size={16} />
+                    <Text style={styles.label}>
+                        {isHolding && progress > 0.1
+                            ? `${label} (Holding ${Math.round(progress * 100)}%)`
+                            : label}
+                    </Text>
+                </View>
+            </Pressable>
+            {showBriefTapHint ? (
+                <Text
+                    accessibilityLiveRegion="polite"
+                    style={styles.briefTapHint}
+                    testID="hold-to-confirm-hint"
+                >
+                    {`Hold for ${holdSecondsLabel}s to confirm`}
                 </Text>
-            </View>
-        </Pressable>
+            ) : null}
+        </View>
     );
 };
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
+        wrap: {
+            gap: 6,
+            width: '100%',
+        },
         button: {
             alignItems: 'center',
             backgroundColor: theme.brandAmber,
+            borderBottomColor: theme.brandAmberLip,
+            borderBottomWidth: 3,
             borderRadius: 12,
             flexDirection: 'row',
             justifyContent: 'center',
@@ -233,9 +280,11 @@ const createStyles = (theme: ThemeColors) =>
         pressed: {
             transform: [{ scale: 0.985 }],
         },
-        // Darkens the gold as the hold fills, so progress reads on both themes.
+        // Darkens the gold with a crisp flat right edge as the hold fills.
         progressFill: {
             backgroundColor: theme.surfaceDark,
+            borderBottomRightRadius: 0,
+            borderTopRightRadius: 0,
             bottom: 0,
             left: 0,
             opacity: 0.18,
@@ -253,5 +302,11 @@ const createStyles = (theme: ThemeColors) =>
             color: theme.surfaceDark,
             fontSize: 15,
             fontWeight: '700',
+        },
+        briefTapHint: {
+            color: theme.textSecondary,
+            fontSize: 12,
+            fontWeight: '600',
+            textAlign: 'center',
         },
     });

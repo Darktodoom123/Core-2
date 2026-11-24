@@ -52,6 +52,7 @@ export type IconName =
     | 'sun'
     | 'moon'
     | 'cloud'
+    | 'wind'
     | 'download'
     | 'trash'
     | 'chevron-up'
@@ -261,6 +262,14 @@ export const Icon: React.FC<IconProps> = ({
             return <Ionicons name="moon-outline" size={size} color={color} />;
         case 'cloud':
             return <Ionicons name="cloud-outline" size={size} color={color} />;
+        case 'wind':
+            return (
+                <MaterialCommunityIcons
+                    name="weather-windy"
+                    size={size}
+                    color={color}
+                />
+            );
         case 'download':
             return (
                 <Ionicons
