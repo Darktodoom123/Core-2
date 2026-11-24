@@ -1,77 +1,77 @@
-# Graph Report - Core-2  (2026-11-24)
+# Graph Report - Core-2  (2026-11-25)
 
 ## Corpus Check
-- 1861 files · ~2,540,853 words
+- 1862 files · ~2,551,637 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 52 file(s) not represented in the graph (top: (none) 30, .xml 4, .excalidraw 3)
 
 ## Summary
-- 11435 nodes · 35533 edges · 490 communities (230 shown, 260 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 856 edges (avg confidence: 0.89)
+- 11449 nodes · 35554 edges · 499 communities (236 shown, 263 thin omitted)
+- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 857 edges (avg confidence: 0.89)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `a83ca3da`
+- Built from commit: `7f69030f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - Illuminate\Database\Eloquent\Builder
 - emergency-sos-sheet.tsx
-- Illuminate\Support\Collection
+- Illuminate\Database\Eloquent\Model
 - DispatchOutboxMessage
-- defect-sheet.tsx
+- FuelRequest
 - StorageFallbackServiceInterface
-- ref_react_native
-- WorkspaceResourceObserver
-- surface.tsx
+- ref_react
+- ReportFormat
+- SosIncidentViewModel
 - DispatchHandoff
 - live-dispatch-workspace.tsx
-- dvir-history-view.tsx
-- project-planning-workspace.tsx
-- AssignedJobsListScreen.tsx
-- useThemedStyles
-- asset-weekly-report.tsx
+- DispatchPersonnelAssignment
+- lucide-react
+- Icon.tsx
+- ProfileScreen.tsx
+- do-now-list.tsx
 - ReassignDispatchResources
 - useTheme
 - lib.cjs
 - Illuminate\Bus\Queueable
 - OutboxCommand
 - FieldApiClient
-- workspace.tsx
-- lucide-react
+- ref_vitest
+- reports-workspace-section.tsx
 - today-model.ts
 - TestCase
 - SosIncident
-- Controller
-- ref_react
+- Illuminate\Http\Request
+- useThemedStyles
 - Table catalog
 - ref_node_path
-- packages_field_mobile_src_theme_index_themecolors
+- AppNavigator.tsx
 - DispatchV2CommandService
 - ref_node_child_process
-- PushPayload
-- cn
-- browser-fixtures.ts
-- Icon.tsx
-- OutboxStatusSheet.tsx
-- canonical-status-badge.tsx
-- Whole-web sidebar and user flows
-- ref_vitest
 - DispatchJob
+- live-dispatch-intake.tsx
+- browser-fixtures.ts
+- Icon
+- OutboxStatusSheet.tsx
+- RentalHandoverScreen.tsx
+- Whole-web sidebar and user flows
+- fleet-detail-pane.tsx
+- types/index.ts
 - asset-trip-history-section.tsx
-- user-management-workspace-section.tsx
+- cn
 - apps_operations_bootstrap_ssr_assets_ui_cuoqgbio_a
 - PlaceName
-- durableAttachmentStorage.ts
-- JobReport
-- Illuminate\Http\Request
-- AuditCategory
+- use-direct-dispatch-form.ts
+- empty-state-illustration.tsx
+- Illuminate\Http\Resources\Json\JsonResource
+- Controller
 - DispatchV2CommandException
 - manager-dashboard-model.ts
 - DispatchPlanVersion
-- Illuminate\Foundation\Http\FormRequest
-- sos
+- PermissionName
+- AssignmentOfferV2Controller.php
 - outboxRepository.ts
 - dispatchplanapprovalresource
 - ComplianceDocument
@@ -80,12 +80,12 @@
 - scripts
 - Core Transaction 2 — Roadmap
 - web-mobile-roundtrip.e2e.test.js
-- SosIncidentRecipient
-- dispatch-detail.tsx
-- Milestone 7 — Field Mobile UI/UX Polish & Web Consistency
+- SosDeliveryAttempt
+- @inertiajs/react
+- AppNavigator
 - DispatchAssignmentOffer
-- Username
-- 4. System Administrator Capabilities for HR & Workforce Governance
+- DispatchResourceEligibility
+- .username
 - Carbon\CarbonImmutable
 - live-tracking-map.tsx
 - DocumentsWalletScreen.tsx
@@ -94,18 +94,18 @@
 - RecordAuditEvent
 - field-mobile/package.json
 - AssetUsageRequest
-- FuelRequest
+- DispatchPriority
 - locationAdapter.ts
 - AuthContext.tsx
 - apps_operations_bootstrap_ssr_assets_canonical_status_badge_d9jpjjoh_t
 - targets
 - Illuminate\Database\Migrations\Migration
-- Core Transaction 2 — HTTP API
-- SqliteFuelDraftStore
+- Operations endpoints
+- useFuelManagement.ts
 - operations/package.json
 - tracking/composer.json
 - package.json
-- useLastServerView.ts
+- DispatchReadinessResourceEvaluator.php
 - PushDelivery
 - SecureTokenStorage
 - audit-surface.tsx
@@ -118,32 +118,32 @@
 - field-mobile/project.json
 - OpenAiClientWrapper
 - run-lighthouse.cjs
-- SqliteActorJsonStore
+- placeNames.ts
 - EnforceSecurityHeaders
 - validator
 - devDependencies
 - ListDispatchCandidatesRequest
-- Symfony\Component\HttpFoundation\Response
-- types/index.ts
-- scripts
+- operations/bootstrap/app.php
+- apiClient.ts
+- ValidateServiceSignature
 - run-android.cjs
 - t3-setup-worktree.cjs
 - dependencies
-- ReliefHandoverModal.tsx
+- ref_react_native
 - gauntlet-audit.cjs
 - FieldDispatchJobController.php
 - build-capstone-erd.py
 - job-card-delay-banner.tsx
-- job-history-detail-sections.tsx
-- WorkspaceUpdated
+- tap-notice-banner.tsx
+- SosIncidentChanged.php
 - .submitted
 - workspace.ts
 - Decisions
 - Carbon\CarbonInterface
-- Operations endpoints
+- ProjectShift
 - Target architecture and shared invariants (Plan A: 2-Service Model)
 - 3. End-to-End Operational Lifecycle
-- PersonnelCredential
+- AssetDocument
 - Real-Time Workspace Architecture (Laravel Reverb & Echo)
 - jsonresponse
 - Authentication, Device Trust & Disaster Recovery Architecture
@@ -153,17 +153,17 @@
 - Illuminate\Support\ServiceProvider
 - User
 - dependencies
-- eslint.config.js
+- EmailOtpMail
 - PlaceNameResolver
 - ProjectPlan
-- RentalReservation
+- OperationalAsset
 - redis
 - BigDataCloudGeocoder
 - fleet-specifications.ts
 - expo
 - Design System: Dispatch Project Planning
-- SosEmergencyContact
-- IdempotentCommandService
+- ADR: Dispatch Backend V2 Domain Contract
+- V1/LocationController.php
 - compilerOptions
 - 1. Overview
 - Part A: Operations Manager (web)
@@ -171,14 +171,14 @@
 - build-service-erd.py
 - session1-native-external.ps1
 - FakeElement
-- DispatchJob
-- devDependencies
-- useTrackingPause.ts
+- RoleName
+- A. The 5 Main Operational Business Modules
+- useServerPostTrip.ts
 - DispatchV2TransactionEnvelope
 - compilerOptions
-- TransitionDispatchJob.php
+- DispatchScheduleWindow
 - DispatchEmergencyOverride
-- manager-dashboard-fixtures.ts
+- ManagerDashboardModel.test.ts
 - log
 - use-draft-autosave.ts
 - scripts
@@ -188,11 +188,11 @@
 - TestCase
 - Dispatch workspace design record
 - GenerateReportExportJob
-- Core Transaction 2 — Database
+- buildManagerQueue
 - BSIT Capstone System Requirements Questionnaire
 - blueprint
 - DESIGN AND IMPLEMENTATION OF A GPT MINI POWERED DISPATCH AND RESOURCE MANAGEMENT PLATFORM WITH MOBILE APPLICATION FOR REAL TIME TRACKING FOR FIELD SERVICE MONITORING
-- backgroundOutboxDrain.ts
+- .grantEmergencyOverride
 - build-simple-erd.py
 - StadiaGeocoder
 - Illuminate\Database\Eloquent\Relations\BelongsTo
@@ -200,7 +200,7 @@
 - AssetTripHistoryBuilder
 - 🧭 Navigation Index
 - Operations Manager web user flow
-- AssetLocationHistoryController.php
+- scripts
 - Alibaton website reference
 - Non-functional requirements
 - DispatchReadinessProjection
@@ -211,9 +211,9 @@
 - require
 - require-dev
 - Field Tracking & Asset Telemetry Architecture
-- EscalateUnacknowledgedSosIncident
+- .handle
 - command
-- AlibatonCraneFleetSeeder
+- session1-acceptance.e2e.test.js
 - 3. Production Environment Configuration
 - Docker operations
 - schema
@@ -262,7 +262,7 @@
 - databasetruncation
 - metro.config.js
 - application
-- GenerateReportExportJob.php
+- AssetWeeklyReportCsvWriter
 - db
 - targets
 - build
@@ -308,20 +308,25 @@
 - packages_field_mobile_src_screens_hosscreen_timelinedayhistory
 - gate
 - e2e/README.md
-- AssetCatalogController
+- Illuminate\Support\Facades\Route
 - assets.d.ts
 - run-workers.sh
+- echo.ts
 - packages_field_mobile_src_screens_hosscreen_timelinesegment
 - password
 - MaintenanceWorkOrderStatus
 - queryexception
 - queryexecuted
 - ratelimiter
+- ProjectPlanStatus
 - optionalDependencies
+- GptRecommendationPolicy
+- AssetLocationHistoryRequest
 - response
 - role
 - route
 - rule
+- formatClockTime
 - storage
 - str
 - testcase
@@ -337,6 +342,7 @@
 - apps_operations_resources_js_components_workspace_fleet_index_fleetmapfailurefallback
 - apps_operations_resources_js_components_workspace_fleet_index_fleetqueue
 - .count
+- notification-center.spec.ts
 - packages_field_mobile_src_components_inspection_index_handovertab
 - packages_field_mobile_src_components_inspection_index_inspectionchecklisttab
 - packages_field_mobile_src_components_inspection_index_maintenanceworkordertab
@@ -344,7 +350,10 @@
 - apps_operations_resources_js_components_workspace_fleet_index_fleettelemetrysection
 - apps_operations_resources_js_components_workspace_fleet_index_maperrorboundary
 - apps_operations_resources_js_components_workspace_fleet_index_safetylockoutbanner
+- FuelRequestStatusNotification
 - packages_field_mobile_src_components_fuel_fuel_controls_fuelstyles
+- GenerateReportExportJob.php
+- PruneExpiredExportsJob
 - apps_operations_resources_js_components_dispatch_detail_index_activationpanel
 - 2026_10_10_100000_make_job_reports_one_record_per_job.php
 - apps_operations_resources_js_components_dispatch_detail_index_fieldjobworkspace
@@ -425,264 +434,264 @@
 3. `cn()` - 336 edges
 4. `OperationalAsset` - 327 edges
 5. `useThemedStyles()` - 280 edges
-6. `useTheme()` - 267 edges
+6. `useTheme()` - 265 edges
 7. `RecordAuditEvent` - 253 edges
 8. `RoleName` - 246 edges
 9. `DispatchStatus` - 183 edges
 10. `FieldApiClient` - 181 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `2.1 Assigning resources` --references--> `DispatchResourceEligibility`  [INFERRED]
-  Docs/srs/m2-assignment.md → apps/operations/app/Modules/Assignment/Services/DispatchResourceEligibility.php
+- `2.3 Ending and reassigning` --references--> `ReassignDispatchResources`  [INFERRED]
+  Docs/srs/m2-assignment.md → apps/operations/app/Modules/Assignment/Actions/ReassignDispatchResources.php
+- `Context` --references--> `DispatchActivationReadinessQuery`  [INFERRED]
+  Docs/architecture/ADR-DISPATCH-BACKEND-V2-DOMAIN-CONTRACT.md → apps/operations/app/Modules/Assignment/Queries/DispatchActivationReadinessQuery.php
 - `4.3 Lifting data` --references--> `RecordTowerCraneShiftLog`  [INFERRED]
   Docs/srs/m4-crane-equipment.md → apps/operations/app/Modules/Dispatch/Actions/RecordTowerCraneShiftLog.php
 - `1.4 Activation` --references--> `DispatchReadinessBlockerCode`  [INFERRED]
   Docs/srs/m1-dispatch.md → apps/operations/app/Modules/Dispatch/Enums/DispatchReadinessBlockerCode.php
 - `Session 8 implementation evidence` --references--> `DispatchJobPolicy`  [INFERRED]
   Docs/plans/Roadmap.md → apps/operations/app/Modules/Dispatch/Policies/DispatchJobPolicy.php
-- `Tier 1: Dual-Custody Administrator Recovery (Web UI)` --references--> `RecordAuditEvent`  [INFERRED]
-  Docs/architecture/authentication-and-recovery.md → apps/operations/app/Platform/Audit/Actions/RecordAuditEvent.php
 
 ## Import Cycles
 - None detected.
 
-## Communities (490 total, 260 thin omitted)
+## Communities (499 total, 263 thin omitted)
 
 ### Community 0 - "Illuminate\Database\Eloquent\Builder"
-Cohesion: 0.05
-Nodes (9): FieldJobHistoryQuery, MobileFuelContexts, AuditEventQuery, DispatchDeskJobsQuery, WorkspaceAssetsQuery, WorkspaceFuelRequestsQuery, WorkspaceJobReportsQuery, Illuminate\Database\Eloquent\Builder (+1 more)
+Cohesion: 0.04
+Nodes (12): FuelReceiptState, AuditEventQuery, DispatchCompletionNotification, SubmitJobReport, JobReportSaveResult, JobReport, DispatchDeskJobsQuery, WorkspaceAssetsQuery (+4 more)
 
 ### Community 1 - "emergency-sos-sheet.tsx"
 Cohesion: 0.06
-Nodes (54): createStyles(), EmergencyContactActions(), EmergencyContactActionsProps, FALLBACK_EMERGENCY_ACTIONS, isAllowedEmergencyUri(), withEmergencyFallback(), createStyles(), EmergencySosSheet() (+46 more)
+Nodes (47): createStyles(), EmergencyContactActions(), EmergencyContactActionsProps, FALLBACK_EMERGENCY_ACTIONS, isAllowedEmergencyUri(), withEmergencyFallback(), createStyles(), EmergencySosButton() (+39 more)
 
-### Community 2 - "Illuminate\Support\Collection"
-Cohesion: 0.04
-Nodes (11): ServiceRequest, FuelWorkspaceViewModel, RentalHandoffViewModel, OperationsWorkspaceController, DispatchDeskIncomingQuery, OperationsWorkspaceViewModel, AssetCategory, self (+3 more)
+### Community 2 - "Illuminate\Database\Eloquent\Model"
+Cohesion: 0.03
+Nodes (24): ApprovalRequest, ApprovalRequestPolicy, FuelWorkspaceViewModel, CommandLog, Notification, NotificationPolicy, PlatformServiceProvider, SosIncidentRecipient (+16 more)
 
 ### Community 3 - "DispatchOutboxMessage"
 Cohesion: 0.08
-Nodes (14): DispatchV2RolloutStatusCommand, DispatchOutboxDeliveryHandler, DispatchOutboxRecorder, DispatchOutboxStatus, self, DispatchExecutionTransitioned, DispatchOutboxMessageDelivered, DispatchOutboxMessage (+6 more)
+Nodes (15): DispatchV2RolloutStatusCommand, DispatchOutboxDeliveryHandler, DispatchOutboxRecorder, DispatchOutboxStatus, self, DispatchExecutionTransitioned, DispatchOutboxMessageDelivered, DispatchOutboxMessage (+7 more)
 
-### Community 4 - "defect-sheet.tsx"
-Cohesion: 0.09
-Nodes (40): DVIR_DEFECT_CATEGORIES, createStyles(), DefectGroup(), DefectGroupProps, createStyles(), DefectQuickPicks(), DefectQuickPicksProps, createStyles() (+32 more)
+### Community 4 - "FuelRequest"
+Cohesion: 0.04
+Nodes (21): DispatchJobController, CalculateFuelVarianceAndBurnRate, FuelNotifier, FuelVarianceResult, ReviewFuelReceiptException, ReviewFuelRequest, SubmitMobileFuelRequest, TransitionFuelRequest (+13 more)
 
 ### Community 5 - "StorageFallbackServiceInterface"
 Cohesion: 0.05
-Nodes (15): DvirPhotoController, CreateDvirInspectionRequest, DvirPhotoValidator, RecordRentalHandoverEvidence, RentalHandoverApiController, RentalHandoverEvidenceController, SubmitRentalHandoverRequest, HandoverEvidenceMedia (+7 more)
+Nodes (13): DvirPhotoController, DvirPhotoValidator, RecordRentalHandoverEvidence, RentalHandoverApiController, RentalHandoverEvidenceController, SubmitRentalHandoverRequest, HandoverEvidenceMedia, ReportExportController (+5 more)
 
-### Community 6 - "ref_react_native"
+### Community 6 - "ref_react"
 Cohesion: 0.02
-Nodes (118): mockExpoNotifications, mockFileSystem, AssignmentResponseCard(), AssignmentResponseCardProps, createStyles(), createStyles(), HomeTopBar(), HomeTopBarProps (+110 more)
+Nodes (115): mockExpoNotifications, mockFileSystem, createStyles(), HomeTopBar(), FieldBottomNav(), statusBarAppearance, invite, MODES (+107 more)
 
-### Community 7 - "WorkspaceResourceObserver"
-Cohesion: 0.21
-Nodes (8): WorkspaceResourceObserver, Core 4 integration boundary (DRAFT — not implemented), Cutover and read-only Core 2, Direction and transport, How Core 2 applies an event, Office dispatch search (2026-09-06), Open questions for Core 4, Responses and retries
+### Community 7 - "ReportFormat"
+Cohesion: 0.12
+Nodes (9): ReportFormat, person(), Core 4 integration boundary (DRAFT — not implemented), Cutover and read-only Core 2, Direction and transport, Event payload, How Core 2 applies an event, Office dispatch search (2026-09-06) (+1 more)
 
-### Community 8 - "surface.tsx"
+### Community 8 - "SosIncidentViewModel"
 Cohesion: 0.04
-Nodes (90): formatPillAge(), leadSosIncident(), SOS_URGENCY, SosHeaderBadge(), SosHeaderBadgeProps, describeSosAccuracy(), describeSosEscalation(), describeSosStrip() (+82 more)
+Nodes (78): SosAcknowledgeControlProps, formatPillAge(), leadSosIncident(), SOS_URGENCY, SosHeaderBadge(), SosHeaderBadgeProps, describeSosAccuracy(), describeSosEscalation() (+70 more)
 
 ### Community 9 - "DispatchHandoff"
-Cohesion: 0.10
-Nodes (14): CreateDispatchFromSource, DispatchSourceType, DispatchHandoff, DispatchIdempotencyKey, DispatchPlanApproval, createV1CompatFixture(), v2Mutation(), v2ReadyAggregate() (+6 more)
+Cohesion: 0.13
+Nodes (12): DispatchPlanApprovalStatus, DispatchHandoff, DispatchIdempotencyKey, DispatchPlanApproval, createV1CompatFixture(), submittedPlanFixture(), v2Mutation(), v2ReadyAggregate() (+4 more)
 
 ### Community 10 - "live-dispatch-workspace.tsx"
 Cohesion: 0.02
-Nodes (221): DispatchDeskPage, fetchTodaySchedule(), isDispatchDeskPage(), ScheduleAccessDenied, TODAY_SCHEDULE_MAX_PAGES, TodayDispatches, TodayDispatchesState, TodayDispatchesStatus (+213 more)
+Nodes (193): PageHeading(), AssignTab, assignTabFromUrl(), AssignWorkspace(), DIRECT_DISPATCH_DISCARD_EVENT, crewLabel(), delayLabel(), DeskEmptyCause (+185 more)
 
-### Community 11 - "dvir-history-view.tsx"
-Cohesion: 0.14
-Nodes (18): createStyles(), DvirHistoryArchive(), DvirHistoryArchiveProps, createStyles(), DvirHistoryGroup(), DvirHistoryGroupProps, createStyles(), DvirHistoryLoadError() (+10 more)
-
-### Community 12 - "project-planning-workspace.tsx"
-Cohesion: 0.08
-Nodes (56): apps_operations_resources_js_components_ui_textarea, Candidate, CandidatePage, CoverageFetchAction, coverageFetchReducer(), CoverageFetchState, CoverageForm(), AllocationForm() (+48 more)
-
-### Community 13 - "AssignedJobsListScreen.tsx"
+### Community 11 - "DispatchPersonnelAssignment"
 Cohesion: 0.04
-Nodes (71): packages_field_mobile_assets_alibaton_mark, packages_field_mobile_assets_login_hero, AlibatonLockup(), styles, useAuth(), CodeBoxes(), CodeBoxesProps, styles (+63 more)
+Nodes (44): AssignmentResponse, DispatchAssetAssignment, DispatchPersonnelAssignment, DispatchPersonnelAssignmentPolicy, unitLinkRace(), unitLinkRaceCrane(), unitLinkRaceFinish(), unitLinkRaceJob() (+36 more)
 
-### Community 14 - "useThemedStyles"
+### Community 12 - "lucide-react"
 Cohesion: 0.03
-Nodes (97): createStyles(), JobReplyBar(), JobReplyBarProps, createSelectionStyles(), createStyles(), FuelTab, FuelTabs(), FuelTabsProps (+89 more)
+Nodes (116): PauseAiDialog(), ErrorBoundaryProps, ErrorBoundaryState, SosHistoryFilter, SosHistoryViewMode, SosQueueTab, Button, ButtonProps (+108 more)
 
-### Community 15 - "asset-weekly-report.tsx"
-Cohesion: 0.08
-Nodes (30): UtilizationMeter(), UtilizationMeterProps, apps_operations_resources_js_components_ui_utilizationmeter, AssetUtilization, assetUtilizationUrl(), formatUsageMinutes(), formatUtilizationPercent(), isAssetUtilization() (+22 more)
+### Community 13 - "Icon.tsx"
+Cohesion: 0.04
+Nodes (76): packages_field_mobile_assets_alibaton_mark, packages_field_mobile_assets_login_hero, AlibatonLockup(), styles, useAuth(), CodeBoxes(), CodeBoxesProps, styles (+68 more)
+
+### Community 14 - "ProfileScreen.tsx"
+Cohesion: 0.06
+Nodes (43): AccountUnavailable(), AccountUnavailableProps, createStyles(), ActivityTab(), createStyles(), getSessionIcon(), ConfirmPasswordModal(), ConfirmPasswordModalProps (+35 more)
+
+### Community 15 - "do-now-list.tsx"
+Cohesion: 0.09
+Nodes (26): DoNowAction(), DoNowList(), DoNowRow(), formatHistoryTime(), ICONS, iconTileClasses(), handledTodayTarget, SosAcknowledgeControl() (+18 more)
 
 ### Community 16 - "ReassignDispatchResources"
-Cohesion: 0.11
-Nodes (8): AssignDispatchResources, ReassignDispatchResources, 2.1 Assigning resources, 2.2 Assignment offers (Operator response), 2.3 Ending and reassigning, 2.4 Unit link and handover (field), Module 2 — Assign Driver/Operator and Equipment, Illuminate\Database\Eloquent\Collection
+Cohesion: 0.14
+Nodes (3): AssignDispatchResources, ReassignDispatchResources, Illuminate\Database\Eloquent\Collection
 
 ### Community 17 - "useTheme"
-Cohesion: 0.03
-Nodes (123): Sources, Icon(), createStyles(), ListRow(), ListSurface(), ListSurfaceProps, SelectionCheck(), SelectionCheckProps (+115 more)
+Cohesion: 0.06
+Nodes (60): BANNER_ICONS, BannerTone, FuelBanner(), FuelButton(), FuelConnectionPill(), FuelField(), FuelLogForm(), LogFieldErrors (+52 more)
 
 ### Community 18 - "lib.cjs"
 Cohesion: 0.08
 Nodes (52): describeFiles(), lib, main(), parseArgs(), path, runBackup(), runCheck(), runList() (+44 more)
 
 ### Community 19 - "Illuminate\Bus\Queueable"
-Cohesion: 0.10
-Nodes (24): DeliverDispatchOutboxMessage, PruneExpiredAttachmentsJob, ResolvePlaceNameJob, EmailOtpMail, NewDeviceSignInMail, ProcessPushReceiptsJob, SendPushNotificationJob, SendQueuedNotificationJob (+16 more)
+Cohesion: 0.20
+Nodes (15): DeliverDispatchOutboxMessage, PruneExpiredAttachmentsJob, ResolvePlaceNameJob, ProcessPushReceiptsJob, SendQueuedNotificationJob, DeliverSosEscalationJob, PruneSosIncidentCoordinatesJob, SweepSosEscalationsJob (+7 more)
 
 ### Community 20 - "OutboxCommand"
 Cohesion: 0.06
-Nodes (38): FailedCommandsListProps, CommandConflictBannerProps, SyncStatusPanelProps, OutboxStatusSheetProps, UnitLinkSync, SettingsSyncTabProps, LocationBatchResult, canRefreshToken() (+30 more)
+Nodes (41): FailedCommandsListProps, CommandConflictBannerProps, SyncStatusPanelProps, OutboxStatusSheetProps, UnitLinkSync, SettingsSyncTabProps, canRefreshToken(), CommandOutboxManager (+33 more)
 
 ### Community 21 - "FieldApiClient"
 Cohesion: 0.06
-Nodes (11): OutgoingHandoverProps, SosCancelDeps, EmailChangeModalProps, OtpSecurityModalProps, FieldApiClient, clientAnswering(), clientReturning(), OtpChallengeResponse (+3 more)
+Nodes (14): IncomingClaimProps, OutgoingHandoverProps, ReliefHandoverModalProps, SosCancelDeps, ActivityTabProps, EmailChangeModalProps, OtpSecurityModalProps, FieldApiClient (+6 more)
 
-### Community 22 - "workspace.tsx"
+### Community 22 - "ref_vitest"
 Cohesion: 0.02
-Nodes (146): ApplicationLogo(), ApplicationLogoProps, ApplicationMark(), ErrorBoundary, DateTimePicker(), DateTimePickerProps, DAYS_OF_WEEK, formatDisplayValue() (+138 more)
+Nodes (153): ApplicationLogo(), ApplicationLogoProps, ApplicationMark(), ErrorBoundary, apps_operations_resources_js_components_ui_label, RowActionItem, RowActions(), RowActionsProps (+145 more)
 
-### Community 23 - "lucide-react"
-Cohesion: 0.03
-Nodes (126): ApprovalCard(), ApprovalCardProps, ApprovalKindBadge(), getApprovalExecutiveSummary(), ApprovalGovernancePanel(), ApprovalGovernancePanelProps, ApprovalFilterType, ApprovalMetricsBar() (+118 more)
+### Community 23 - "reports-workspace-section.tsx"
+Cohesion: 0.06
+Nodes (54): ExportsSurface(), FleetQueue(), RecordButton(), elapsedLabel(), Files(), JobReportDetail(), JobReportDetailProps, SignOff() (+46 more)
 
 ### Community 24 - "today-model.ts"
-Cohesion: 0.15
-Nodes (27): dispatchDetailHref(), formatClockTime(), isUnresolvedSos(), jobInterval, summarizeSafety(), timestampOf(), AgendaItem(), ago() (+19 more)
+Cohesion: 0.16
+Nodes (25): dispatchDetailHref(), isUnresolvedSos(), jobInterval, ManagerQueueItem, AgendaItem(), ago(), aiItems(), assetScope() (+17 more)
 
 ### Community 25 - "TestCase"
-Cohesion: 0.11
-Nodes (4): TestCase, Illuminate\Support\Env, Illuminate\Support\Facades\Config, Illuminate\Support\Facades\Process
+Cohesion: 0.12
+Nodes (7): requirementDriver(), requirementJob(), TestCase, Illuminate\Support\Env, Illuminate\Support\Facades\Config, Illuminate\Support\Facades\Process, RuntimeException
 
 ### Community 26 - "SosIncident"
+Cohesion: 0.03
+Nodes (23): CancelSosIncident, ResolveSosIncident, SosEscalationDelivery, SosTriggerResult, SosIncidentCategory, SosResolutionCode, SosIncidentController, SosConfigurationController (+15 more)
+
+### Community 27 - "Illuminate\Http\Request"
 Cohesion: 0.04
-Nodes (23): AcknowledgeSosIncident, CancelSosIncident, ClassifySosIncident, ResolveSosIncident, TriggerSosIncident, UpdateSosIncidentLocation, SosTriggerResult, SosIncidentCategory (+15 more)
+Nodes (32): AccountSecurityController, AccountSettingsController, AccountApiController, AccountSecurityApiController, AuthController, DeviceTokenController, AuthenticatedSessionController, EmailVerificationController (+24 more)
 
-### Community 27 - "Controller"
+### Community 28 - "useThemedStyles"
 Cohesion: 0.03
-Nodes (35): Controller, AssignmentController, AssignDispatchResourcesRequest, ReassignDispatchResourcesRequest, ApprovalRequestController, ClientController, DispatchJobController, ServiceRequestController (+27 more)
-
-### Community 28 - "ref_react"
-Cohesion: 0.03
-Nodes (129): PhotoAttachment, PhotoAttachmentPicker(), PhotoAttachmentPickerProps, styles, createStyles(), DEFECT_ANGLES, DvirWalkaroundPhotos(), DvirWalkaroundPhotosProps (+121 more)
+Nodes (150): DVIR_DEFECT_CATEGORIES, createStyles(), DefectGroup(), DefectGroupProps, createStyles(), DefectQuickPicks(), DefectQuickPicksProps, createStyles() (+142 more)
 
 ### Community 29 - "Table catalog"
-Cohesion: 0.07
-Nodes (26): Dispatch Backend V2 REST API (`/api/v2`), Modules 1–2: Dispatch, approval, and assignment, Dispatch Project Planning tables (`app/Modules/Dispatch/Planning`), Dispatch V2, reference sequence, and Emergency SOS tables, Driver Vehicle Inspection Report (DVIR) tables (feature of Module 3: Fleet Management), Former Supabase hardening migrations, Identity and access, Module 5: Fuel management and shared platform records (+18 more)
+Cohesion: 0.06
+Nodes (30): Dispatch Backend V2 REST API (`/api/v2`), Modules 1–2: Dispatch, approval, and assignment, 5 Main Operational Business Modules, Core Transaction 2 — Database, Current caveats, Dispatch Project Planning tables (`app/Modules/Dispatch/Planning`), Dispatch V2, reference sequence, and Emergency SOS tables, Domain map (+22 more)
 
 ### Community 30 - "ref_node_path"
-Cohesion: 0.07
-Nodes (24): ALLOWED, REPO, ROOTS, SKIP_DIRS, sourceFiles(), ALL_STANDBY_REASON_CODES, MIGRATED, SRC (+16 more)
+Cohesion: 0.08
+Nodes (21): ALLOWED, REPO, ROOTS, SKIP_DIRS, sourceFiles(), ALL_STANDBY_REASON_CODES, MIGRATED, SRC (+13 more)
 
-### Community 31 - "packages_field_mobile_src_theme_index_themecolors"
+### Community 31 - "AppNavigator.tsx"
 Cohesion: 0.03
-Nodes (102): COPY, createStyles(), DoleLimitBanner(), DoleLimitBannerProps, calculateContinuousOperatingMinutes(), DoleContinuousBreakPrompt, HosComplianceResult, TimelineDayHistory (+94 more)
+Nodes (125): packages_field_mobile_src_components_sos_index_emergencysossheet, isFetchError(), calculateContinuousOperatingMinutes(), DoleContinuousBreakPrompt, HosComplianceResult, TimelineDayHistory, TimelineEvent, useHosCompliance() (+117 more)
 
 ### Community 32 - "DispatchV2CommandService"
-Cohesion: 0.10
-Nodes (7): DispatchAttemptStatus, self, DispatchPlanApprovalStatus, DispatchPlanVersionStatus, DispatchPlanRequirementSlot, DispatchV2CommandService, submittedPlanFixture()
+Cohesion: 0.11
+Nodes (6): CreateManualDispatchHandoff, DispatchAttemptStatus, self, DispatchPlanVersionStatus, DispatchV2CommandService, ManualDispatchReferenceGenerator
 
 ### Community 33 - "ref_node_child_process"
 Cohesion: 0.06
 Nodes (35): configureAndroidSdk(), fs, os, path, androidSdk, avdIniPath, avdPath, { configureAndroidSdk } (+27 more)
 
-### Community 34 - "PushPayload"
-Cohesion: 0.05
-Nodes (10): FuelRequestStatusNotification, FuelRequestSubmittedNotification, PushPayload, DispatchAssignmentNotification, DispatchCancellationNotification, DispatchDelayNotification, DispatchReassignmentNotification, DispatchScheduleChangeNotification (+2 more)
+### Community 34 - "DispatchJob"
+Cohesion: 0.02
+Nodes (30): ReassignmentResult, RescheduleDispatchJob, TransitionDispatchJob, ApprovalStatus, DispatchJob, ProjectPhase, DispatchPreTripGate, DispatchExecutionViewModel (+22 more)
 
-### Community 35 - "cn"
-Cohesion: 0.03
-Nodes (105): AdminAttentionList(), ResourceRequirementEditor(), ASSET_FIELDS, emptyResourceRequirements(), PERSONNEL_FIELDS, ResourceRequirementFields(), resourceRequirementTotals(), CompactMapToolbar() (+97 more)
+### Community 35 - "live-dispatch-intake.tsx"
+Cohesion: 0.06
+Nodes (44): apps_operations_resources_js_components_ui_detailpanel, apps_operations_resources_js_components_ui_segmentedtabs, describeItem(), FleetPermitChecklist(), RentalOrderDetail(), sentenceCase(), ServiceOrderDetail(), FILTERS (+36 more)
 
 ### Community 37 - "browser-fixtures.ts"
-Cohesion: 0.06
-Nodes (34): ExportFormat, ActiveOtpDetails, browserFetch(), browserFixtures, clearOtpCooldown(), countTrustedDevices(), getLatestOtp(), resetTestUser() (+26 more)
+Cohesion: 0.07
+Nodes (30): ExportFormat, ActiveOtpDetails, browserFetch(), browserFixtures, clearOtpCooldown(), countTrustedDevices(), getLatestOtp(), resetTestUser() (+22 more)
 
-### Community 38 - "Icon.tsx"
-Cohesion: 0.06
-Nodes (51): createStyles(), JobCardHeader(), JobCardHeaderProps, jobStatusTone, IconName, IconProps, ListRowProps, StatusVisual (+43 more)
+### Community 38 - "Icon"
+Cohesion: 0.04
+Nodes (76): Sources, Icon(), IconName, createStyles(), ListRow(), ListRowProps, ListSurface(), ListSurfaceProps (+68 more)
 
 ### Community 39 - "OutboxStatusSheet.tsx"
 Cohesion: 0.10
 Nodes (28): createStyles(), OutboxDiscardDialog(), OutboxDiscardDialogProps, createStyles(), Notice(), NoticeProps, OutboxItemCard(), OutboxItemCardProps (+20 more)
 
-### Community 40 - "canonical-status-badge.tsx"
-Cohesion: 0.10
-Nodes (19): BadgeSize, BadgeVariant, CanonicalStatusBadgeProps, liveStatuses, sizeClasses, statusIcons, StatusPresentation, StatusTone (+11 more)
+### Community 40 - "RentalHandoverScreen.tsx"
+Cohesion: 0.05
+Nodes (58): PhotoAttachment, PhotoAttachmentPicker(), PhotoAttachmentPickerProps, styles, createSelectionStyles(), SelectionCheck(), SelectionCheckProps, createStyles() (+50 more)
 
 ### Community 41 - "Whole-web sidebar and user flows"
-Cohesion: 0.18
-Nodes (11): Entry and navigation model, Evidence checked, Operations Manager, Operator, Riggers: removed, Role journeys across the sidebar, Screen paths for every destination, System Administrator (+3 more)
+Cohesion: 0.17
+Nodes (12): Entry and navigation model, Evidence checked, Operations Manager, Operator, Riggers: removed, Role journeys across the sidebar, Screen paths for every destination, System Administrator (+4 more)
 
-### Community 42 - "ref_vitest"
-Cohesion: 0.02
-Nodes (149): Mobile action → backend record → authorized web destination, CurrentAssignments(), averagePosition(), LiveTrackingMap(), apps_operations_resources_js_components_ui_breakglassdialog, BreakGlassDialog(), EmptyState(), apps_operations_resources_js_components_ui_sectioncard (+141 more)
+### Community 42 - "fleet-detail-pane.tsx"
+Cohesion: 0.03
+Nodes (122): apps_operations_resources_js_components_ui_breakglassdialog, BreakGlassDialog(), UtilizationMeter(), UtilizationMeterProps, AssetUtilization, assetUtilizationUrl(), formatUsageMinutes(), formatUtilizationPercent() (+114 more)
 
-### Community 43 - "DispatchJob"
-Cohesion: 0.04
-Nodes (80): createStyles(), HoldToConfirmTransitButton(), HoldToConfirmTransitButtonProps, createStyles(), JobActionBar(), JobActionBarProps, createStyles(), HEADING_TO_SITE (+72 more)
+### Community 43 - "types/index.ts"
+Cohesion: 0.03
+Nodes (119): AssignmentResponseCard(), AssignmentResponseCardProps, createStyles(), createStyles(), HoldToConfirmTransitButton(), HoldToConfirmTransitButtonProps, createStyles(), JobActionBar() (+111 more)
 
 ### Community 44 - "asset-trip-history-section.tsx"
 Cohesion: 0.11
 Nodes (25): AssetTripEndpoint, AssetTripHistory, AssetTripPoint, AssetTripStop, businessToday(), earliestTripDate(), formatStopDuration(), AssetTripHistoryMapProps (+17 more)
 
-### Community 45 - "user-management-workspace-section.tsx"
+### Community 45 - "cn"
 Cohesion: 0.02
-Nodes (120): CredentialIssue, Card, CardContent, CardDescription, CardFooter, CardHeader, CardProps, CardTitle (+112 more)
+Nodes (229): AdminAttentionList(), ReadinessPanel(), CandidateRowShell(), Card, CardContent, CardDescription, CardFooter, CardHeader (+221 more)
 
 ### Community 47 - "PlaceName"
-Cohesion: 0.14
+Cohesion: 0.13
 Nodes (5): ForwardGeocoder, ReverseGeocoder, GeocodedPoint, self, PlaceName
 
-### Community 48 - "durableAttachmentStorage.ts"
-Cohesion: 0.17
-Nodes (11): AttachmentStorageError, durableAttachmentStorage, FileSystemLike, isReactNativeRuntime(), loadModule(), modernFileSystem(), resolveFileSystem(), setFileSystemForTesting() (+3 more)
+### Community 48 - "use-direct-dispatch-form.ts"
+Cohesion: 0.10
+Nodes (36): formatScheduleValue(), PRIORITY_LABELS, projectDirectDispatchSummary(), REQUIRED_FIELDS, deriveDirectDispatchIntakeData(), DIRECT_DISPATCH_PROVENANCE, DIRECT_DISPATCH_SUBTYPES, DIRECT_DISPATCH_WORK_TYPES (+28 more)
 
-### Community 49 - "JobReport"
-Cohesion: 0.13
-Nodes (5): FieldDispatchJobHistoryController, DispatchCompletionNotification, SubmitJobReport, JobReportSaveResult, JobReport
-
-### Community 50 - "Illuminate\Http\Request"
-Cohesion: 0.02
-Nodes (48): ReadinessController, DispatchAssetAssignmentResource, DispatchPersonnelAssignmentResource, DispatchEmergencyOverrideResource, DispatchPlanVersionResource, DispatchReadinessResource, DvirInspectionController, DvirInspectionCheckResource (+40 more)
-
-### Community 51 - "AuditCategory"
+### Community 49 - "empty-state-illustration.tsx"
 Cohesion: 0.07
-Nodes (8): AuditCategory, AuditEventIndexController, AuditEventIndexRequest, DispatchDeskIncomingController, DispatchDeskJobsController, WorkspaceSearchController, DispatchDeskIncomingRequest, DispatchDeskJobsRequest
+Nodes (29): packages_field_mobile_assets_illustrations_empty_bay_dark, packages_field_mobile_assets_illustrations_empty_bay_light, packages_field_mobile_assets_illustrations_empty_dispatch_dark, packages_field_mobile_assets_illustrations_empty_dispatch_light, packages_field_mobile_assets_illustrations_empty_fuel_dark, packages_field_mobile_assets_illustrations_empty_fuel_light, packages_field_mobile_assets_illustrations_synced_outbox_dark, packages_field_mobile_assets_illustrations_synced_outbox_light (+21 more)
+
+### Community 50 - "Illuminate\Http\Resources\Json\JsonResource"
+Cohesion: 0.06
+Nodes (13): DispatchAssetAssignmentResource, DispatchPersonnelAssignmentResource, DispatchEmergencyOverrideResource, DispatchPlanVersionResource, DispatchReadinessResource, DvirInspectionController, CreateDvirInspectionRequest, DvirInspectionCheckResource (+5 more)
+
+### Community 51 - "Controller"
+Cohesion: 0.03
+Nodes (36): Controller, LinkUnit, ReleaseUnit, UnitLinkController, UnitLinkResource, AssetDvirHistoryController, MobileFuelContexts, FuelRequestController (+28 more)
 
 ### Community 52 - "DispatchV2CommandException"
-Cohesion: 0.11
-Nodes (7): ArchiveDispatchJob, RestoreDispatchJob, DispatchV2CommandCode, DispatchV2CommandException, DispatchWorkflowController, RestoreDispatchJobRequest, Illuminate\Http\Resources\Json\AnonymousResourceCollection
+Cohesion: 0.06
+Nodes (12): ArchiveDispatchJob, RestoreDispatchJob, DispatchV2CommandCode, DispatchV2CommandException, DispatchWorkflowController, ActivateDispatchJobRequest, ArchiveDispatchJobRequest, CancelDispatchJobRequest (+4 more)
 
 ### Community 53 - "manager-dashboard-model.ts"
-Cohesion: 0.05
-Nodes (64): approvalItem(), approvalTitle(), AuthorizationSummary, blockedAssetItem(), blockingOrderFor(), buildManagerQueue(), CATEGORY_LABELS, CATEGORY_ORDER (+56 more)
+Cohesion: 0.06
+Nodes (38): AuthorizationSummary, CATEGORY_LABELS, CATEGORY_ORDER, countBySource(), FLEET_BUCKET_LABELS, FLEET_BUCKET_ORDER, FleetCategorySummary, FleetSummary (+30 more)
 
 ### Community 54 - "DispatchPlanVersion"
 Cohesion: 0.11
 Nodes (8): DispatchReadinessBlocker, DispatchReadinessBlockerCode, DispatchReadinessSeverity, DispatchPlanVersion, DispatchReadinessEvaluator, DispatchReadinessResourceEvaluator, DispatchPlanMateriality, up()
 
-### Community 55 - "Illuminate\Foundation\Http\FormRequest"
+### Community 55 - "PermissionName"
 Cohesion: 0.02
-Nodes (33): EquipmentHandoverController, ClaimHandoverByUnitRequest, ClaimHandoverRequest, InitiateHandoverRequest, DesignateLeadV2Request, ProposeAssignmentOfferV2Request, WithdrawAssignmentOfferV2Request, ActivateDispatchJobRequest (+25 more)
+Nodes (37): AssignmentController, ClaimHandoverByUnitRequest, ClaimHandoverRequest, InitiateHandoverRequest, LinkUnitRequest, AssignDispatchResourcesRequest, ReassignDispatchResourcesRequest, ArchiveDispatchJobV2Request (+29 more)
 
-### Community 56 - "sos"
-Cohesion: 0.10
-Nodes (20): sos(), Canonical values, Production Accounts, Delivered foundation, A. Old documents disagreed with the code (SRS now follows the code), B. Claimed as Implemented, but not in the code (now Planned or Partial), C. Undecided policy, D. SRS disagrees with the code (found 2026-11-12) (+12 more)
+### Community 56 - "AssignmentOfferV2Controller.php"
+Cohesion: 0.14
+Nodes (7): AssignmentOfferV2Controller, DesignateLeadV2Request, ProposeAssignmentOfferV2Request, RespondAssignmentOfferV2Request, WithdrawAssignmentOfferV2Request, DispatchAssignmentOfferResource, DispatchJobV2Resource
 
 ### Community 57 - "outboxRepository.ts"
-Cohesion: 0.04
-Nodes (38): canTransitionOutboxState(), InvalidOutboxTransitionError, OUTBOX_TRANSITIONS, canonicalJson(), cloneCommand(), commandStates, commandTypes, createDefaultOutboxRepository() (+30 more)
+Cohesion: 0.03
+Nodes (39): readLocationBatchResults(), CommandOutboxOptions, canonicalJson(), cloneCommand(), commandStates, commandTypes, createDefaultOutboxRepository(), deserializeRow() (+31 more)
 
 ### Community 59 - "ComplianceDocument"
-Cohesion: 0.19
-Nodes (14): DocumentCardProps, DocumentViewerFileProps, DocumentViewerSheetProps, DocumentWallet, sameDocument(), useDocumentWallet(), getFs(), getMetadataPath() (+6 more)
+Cohesion: 0.09
+Nodes (23): DocumentCardProps, DocumentViewerFileProps, DocumentViewerSheetProps, DocumentWallet, AttachmentStorageError, durableAttachmentStorage, FileSystemLike, isReactNativeRuntime() (+15 more)
 
 ### Community 60 - "useUnitLink.ts"
-Cohesion: 0.13
-Nodes (19): LinkTarget, sameLink(), Tagged, UnitLinkState, useUnitLink(), hasPendingLinkChange(), isLinkCommand(), LINK_COMMANDS (+11 more)
+Cohesion: 0.05
+Nodes (47): defaultStores, LastServerView, LastServerViewHandlers, LastServerViewStores, useLastServerView(), pauseAppliesTo(), TrackingPauseState, useTrackingPause() (+39 more)
 
 ### Community 61 - "app.component.test.tsx"
-Cohesion: 0.03
-Nodes (39): App(), AppProps, packages_field_mobile_assets_launch_art, packages_field_mobile_assets_launch_plate, BEATS, LAUNCH_TIMING, LAUNCH_WAIT, LaunchScreen() (+31 more)
+Cohesion: 0.05
+Nodes (34): App(), AppProps, packages_field_mobile_assets_launch_art, packages_field_mobile_assets_launch_plate, BEATS, LAUNCH_TIMING, LAUNCH_WAIT, LaunchScreen() (+26 more)
 
 ### Community 62 - "scripts"
 Cohesion: 0.04
@@ -693,44 +702,44 @@ Cohesion: 0.06
 Nodes (34): 2 Inbound Business Flows (from Core 1), 5 Core Operational Modules, Accepted Module & Flow Structure, Core Transaction 2 — Roadmap, Current implementation evidence, Current implementation evidence, Deferred unless justified, Exit gate (+26 more)
 
 ### Community 64 - "web-mobile-roundtrip.e2e.test.js"
+Cohesion: 0.12
+Nodes (22): assert, assertWebAssignmentResponse(), assignmentSnapshot(), { chromium }, { execFileSync }, locationSnapshot(), otpHelper, path (+14 more)
+
+### Community 65 - "SosDeliveryAttempt"
 Cohesion: 0.11
-Nodes (23): assert, assertWebAssignmentResponse(), assignmentSnapshot(), { chromium }, { execFileSync }, locationSnapshot(), otpHelper, path (+15 more)
+Nodes (8): SosDeliveryAttemptStatus, SosDeliveryAttempt, SosDeliveryAttemptFactory, SosEmergencyContactFactory, SosIncidentFactory, static, UserFactory, Illuminate\Database\Eloquent\Factories\Factory
 
-### Community 65 - "SosIncidentRecipient"
-Cohesion: 0.07
-Nodes (13): SosEscalationDelivery, SosResponderDelivery, SosDeliveryAttemptStatus, SosDeliveryAttempt, SosIncidentRecipient, DatabaseSosResponderDelivery, NullSosEscalationDelivery, SosDeliveryAttemptFactory (+5 more)
+### Community 66 - "@inertiajs/react"
+Cohesion: 0.02
+Nodes (154): Mobile action → backend record → authorized web destination, Stat(), AssetCandidate(), AssetCandidates(), MobileAssignmentActionBar(), Activation, AssignmentSummary(), PrimaryAction() (+146 more)
 
-### Community 66 - "dispatch-detail.tsx"
-Cohesion: 0.03
-Nodes (114): FLEET_TONE, HOS_WARNING_STATUSES, ReadinessBar, ReadinessPanel(), SCHEDULE_TONE, AssetCandidate(), AssetCandidates(), MobileAssignmentActionBar() (+106 more)
-
-### Community 67 - "Milestone 7 — Field Mobile UI/UX Polish & Web Consistency"
-Cohesion: 0.17
-Nodes (11): Business-logic observations not changed for polish, Completion verdict, Evidence and gaps, Focused closure review outcome, Integration verification questions, Milestone 7 — Field Mobile UI/UX Polish & Web Consistency, Phase checkpoints, Prioritized implementation checklist (+3 more)
+### Community 67 - "AppNavigator"
+Cohesion: 0.06
+Nodes (44): Business-logic observations not changed for polish, Completion verdict, Evidence and gaps, Focused closure review outcome, Integration verification questions, Milestone 7 — Field Mobile UI/UX Polish & Web Consistency, Phase checkpoints, Prioritized implementation checklist (+36 more)
 
 ### Community 68 - "DispatchAssignmentOffer"
 Cohesion: 0.13
 Nodes (8): DispatchAssignmentOfferPolicy, DispatchAssignmentOfferCommandService, DispatchAssignmentOfferStatus, self, DispatchAssignmentOffer, createV2Fixture(), createV2User(), guardOffer()
 
-### Community 69 - "Username"
-Cohesion: 0.06
-Nodes (9): Username, DatabaseSeeder, LocalAccountOverrides, self, LocalDevelopmentSeeder, self, ProductionAccounts, Illuminate\Database\Console\Seeds\WithoutModelEvents (+1 more)
+### Community 69 - "DispatchResourceEligibility"
+Cohesion: 0.10
+Nodes (9): DispatchResourceEligibility, ActivateDispatchJob, DispatchResourceRequirements, DispatchAdvisoryNeed, 2.1 Assigning resources, 2.2 Assignment offers (Operator response), 2.3 Ending and reassigning, 2.4 Unit link and handover (field) (+1 more)
 
-### Community 70 - "4. System Administrator Capabilities for HR & Workforce Governance"
-Cohesion: 0.12
-Nodes (16): 1. Executive Summary & Integration Context, 1. Integration Health & Error Dead-Letter Queue (DLQ), 2. Job Title to Role Mapping Configuration, 2. Upstream Module Breakdown & System Boundaries, 3.1 Employee Provisioning Lifecycle, 3.2 Automated Offboarding & Emergency Kill-Switch, 3.3 Leave & Availability Synchronization, 3. Data Synchronization & Lifecycles (+8 more)
+### Community 70 - ".username"
+Cohesion: 0.09
+Nodes (24): Authentication and workspace, Login credential contract, Identity and access, Username migration and backfill, 1. Executive Summary & Integration Context, 1. Integration Health & Error Dead-Letter Queue (DLQ), 2. Job Title to Role Mapping Configuration, 2. Upstream Module Breakdown & System Boundaries (+16 more)
 
 ### Community 71 - "Carbon\CarbonImmutable"
-Cohesion: 0.02
-Nodes (64): DispatchScheduleWindow, EloquentDispatchScheduleReader, DispatchAdviceQualityGate, PruneLocationUpdatesCommand, TrackingClientInterface, LatestLocationDto, self, LocationSampleDto (+56 more)
+Cohesion: 0.03
+Nodes (48): GeocodedPlace, PruneLocationUpdatesCommand, TrackingClientInterface, LatestLocationDto, self, LocationSampleDto, self, Throwable (+40 more)
 
 ### Community 72 - "live-tracking-map.tsx"
-Cohesion: 0.03
-Nodes (148): ASSET_TYPE_FILTERS, AssetStatusFilter, AssetTypeMultiSelect(), AssetTypeMultiSelectProps, FilterCheck(), matchesStatus(), matchesType(), AssetIcon() (+140 more)
+Cohesion: 0.02
+Nodes (172): ASSET_TYPE_FILTERS, AssetStatusFilter, AssetTypeMultiSelect(), AssetTypeMultiSelectProps, FilterCheck(), matchesStatus(), matchesType(), AssetIcon() (+164 more)
 
 ### Community 73 - "DocumentsWalletScreen.tsx"
-Cohesion: 0.11
-Nodes (32): createStyles(), DocumentCard(), AssignedAsset, CATEGORIES, CategoryFilter, categoryLabel(), DOCUMENT_CATEGORY_LABELS, documentKey() (+24 more)
+Cohesion: 0.10
+Nodes (35): createStyles(), DocumentCard(), AssignedAsset, CATEGORIES, CategoryFilter, categoryLabel(), DOCUMENT_CATEGORY_LABELS, documentKey() (+27 more)
 
 ### Community 75 - "dependencies"
 Cohesion: 0.10
@@ -738,19 +747,19 @@ Nodes (21): dependencies, expo, expo-constants, expo-crypto, expo-dev-client, ex
 
 ### Community 76 - "RecordAuditEvent"
 Cohesion: 0.04
-Nodes (35): CancelDispatchJob, DecideApprovalRequest, ReopenDispatchJob, UpdateDispatchResourceRequirements, ProjectShiftLifecycle, CalculateFuelVarianceAndBurnRate, FuelNotifier, ReviewFuelReceiptException (+27 more)
+Nodes (29): RespondToDispatchAssignment, CancelDispatchJob, DecideApprovalRequest, ReopenDispatchJob, UpdateDispatchResourceRequirements, ApprovalRequestController, ClientController, ServiceRequestController (+21 more)
 
 ### Community 77 - "field-mobile/package.json"
-Cohesion: 0.06
-Nodes (30): expo, install, exclude, expo, react, react-native, @types/node, @types/react (+22 more)
+Cohesion: 0.03
+Nodes (57): devDependencies, detox, expo-doctor, jest, jest-expo, react-test-renderer, @testing-library/react-native, tsx (+49 more)
 
 ### Community 78 - "AssetUsageRequest"
-Cohesion: 0.02
-Nodes (52): AssetCandidateQuery, DispatchActivationReadinessQuery, DispatchAssetUsageConflictChecker, DispatchResourceEligibility, ActivateDispatchJob, ConvertServiceRequestToDispatch, CreateManualDispatchHandoff, DispatchScheduleReader (+44 more)
+Cohesion: 0.06
+Nodes (22): ProjectAssetConflictChecker, DispatchDeliveryAttemptGuard, ApproveRentalReservation, CheckoutRental, CreateRentalDispatchHandoff, CreateRentalReservation, RentalAssetUsageConflictChecker, RentalAuditSnapshot (+14 more)
 
-### Community 79 - "FuelRequest"
+### Community 79 - "DispatchPriority"
 Cohesion: 0.04
-Nodes (18): RescheduleDispatchJob, BusinessLine, ServiceRequestStatus, FuelBurnRateUnit, FuelReceiptState, FuelRequestStatus, self, FuelUrgency (+10 more)
+Nodes (15): ConvertServiceRequestToDispatch, CreateDispatchFromSource, BusinessLine, DispatchPriority, DispatchSourceType, ServiceRequestStatus, ServiceRequest, FuelBurnRateUnit (+7 more)
 
 ### Community 80 - "locationAdapter.ts"
 Cohesion: 0.12
@@ -758,7 +767,7 @@ Nodes (20): CURRENT_FIX_MAX_ACCURACY_METRES, CURRENT_FIX_MAX_CACHE_AGE_MS, CURRE
 
 ### Community 81 - "AuthContext.tsx"
 Cohesion: 0.05
-Nodes (32): AuthContext, AuthContextType, AuthProvider(), AuthProviderProps, AuthState, AuthStatus, LogoutOptions, offlineSessionVerificationError (+24 more)
+Nodes (33): AuthContext, AuthContextType, AuthProvider(), AuthProviderProps, AuthState, AuthStatus, LogoutOptions, offlineSessionVerificationError (+25 more)
 
 ### Community 83 - "targets"
 Cohesion: 0.08
@@ -768,53 +777,57 @@ Nodes (34): DB_CONNECTION, DB_DATABASE, cache, executor, options, name, command,
 Cohesion: 0.05
 Nodes (6): confirmSubmittedPlansMigration(), expireProposedOverridesMigration(), oneRecordMigration(), riggerRemovalMigration(), salesRemovalMigration(), Illuminate\Database\Migrations\Migration
 
-### Community 85 - "Core Transaction 2 — HTTP API"
-Cohesion: 0.12
-Nodes (18): flash(), Authentication and workspace, Authentication & Profiles, Conventions, Core 1 integration boundary, Core Transaction 2 — HTTP API, Driver Vehicle Inspection Report (DVIR) (`/api/v1/dvir`), Field Dispatch & Custody Handover (+10 more)
+### Community 85 - "Operations endpoints"
+Cohesion: 0.05
+Nodes (39): auth(), flash(), 5 Core Operational Modules, Admin Overrides and System Health, Authentication & Profiles, Canonical values, Conventions, Core 1 integration boundary (+31 more)
+
+### Community 86 - "useFuelManagement.ts"
+Cohesion: 0.07
+Nodes (34): FINISHED_FUEL_STATUSES, FuelSection, defaultFuelContext(), FUEL_COMMAND_TYPES, FuelCommandQueue, fuelErrorMessage(), FuelFieldErrors, FuelSubmitResult (+26 more)
 
 ### Community 87 - "operations/package.json"
-Cohesion: 0.04
-Nodes (48): @axe-core/playwright, babel-plugin-react-compiler, fontaine, image-size, jsdom, @laravel/vite-plugin-wayfinder, @playwright/test, react (+40 more)
+Cohesion: 0.06
+Nodes (32): @axe-core/playwright, babel-plugin-react-compiler, fontaine, image-size, jsdom, @laravel/vite-plugin-wayfinder, @playwright/test, react (+24 more)
 
 ### Community 88 - "tracking/composer.json"
 Cohesion: 0.06
 Nodes (32): pestphp/pest-plugin, autoload, autoload-dev, psr-4, psr-4, config, allow-plugins, description (+24 more)
 
 ### Community 89 - "package.json"
-Cohesion: 0.06
-Nodes (31): @axe-core/playwright, babel-plugin-react-compiler, expo, fontaine, image-size, jsdom, @laravel/vite-plugin-wayfinder, @playwright/test (+23 more)
+Cohesion: 0.05
+Nodes (42): controlStatements, paddingAroundControl, workspaceRoot, @axe-core/playwright, babel-plugin-react-compiler, expo, fontaine, image-size (+34 more)
 
-### Community 90 - "useLastServerView.ts"
-Cohesion: 0.20
-Nodes (16): defaultStores, LastServerView, LastServerViewHandlers, LastServerViewStores, useLastServerView(), hasSavedAt(), lastJobsStore, lastShiftStore (+8 more)
+### Community 90 - "DispatchReadinessResourceEvaluator.php"
+Cohesion: 0.17
+Nodes (4): AssetCandidateQuery, AssetPermitCompliance, AssetPreventiveMaintenance, AssetInspectionReadiness
 
 ### Community 91 - "PushDelivery"
-Cohesion: 0.13
-Nodes (4): self, PushDeliveryStatus, PushDelivery, PushNotificationService
+Cohesion: 0.14
+Nodes (5): self, PushDeliveryStatus, SendPushNotificationJob, PushDelivery, PushNotificationService
 
 ### Community 93 - "audit-surface.tsx"
 Cohesion: 0.03
-Nodes (102): AccessPanel(), credentialName(), IssueFilter, IssueRow, issueRows(), KIND, AccountSummary, AiGovernance (+94 more)
+Nodes (108): AccessPanel(), credentialName(), IssueFilter, IssueRow, issueRows(), KIND, AccountSummary, AiGovernance (+100 more)
 
 ### Community 94 - "palette"
 Cohesion: 0.06
 Nodes (33): design_system, accessibility, aesthetic, locale_context, palette, theme, touch_targets, typography (+25 more)
 
 ### Community 95 - "backgroundLocationTask.ts"
-Cohesion: 0.10
-Nodes (29): defaultTokenStorage, startBackgroundLocationUpdates(), stopBackgroundLocationUpdates(), BackgroundLocationContext, clearBackgroundLocationContext(), isValidContext(), loadBackgroundLocationContext(), saveBackgroundLocationContext() (+21 more)
+Cohesion: 0.12
+Nodes (27): startBackgroundLocationUpdates(), stopBackgroundLocationUpdates(), BackgroundLocationContext, clearBackgroundLocationContext(), isValidContext(), loadBackgroundLocationContext(), saveBackgroundLocationContext(), BackgroundLocationTaskData (+19 more)
 
 ### Community 97 - "test-integration-services.ts"
 Cohesion: 0.12
 Nodes (31): ref_node_util, CommandResult, compose(), composeFile, docker(), envFile, execFileAsync, exerciseMobileBoundary() (+23 more)
 
 ### Community 98 - "modal.tsx"
-Cohesion: 0.03
-Nodes (80): DispatchDetailHeader(), DetailLayoutContainer(), DetailPanel(), DetailPanelMode, DetailPanelMoreAction, DetailPanelPrimaryAction, DetailPanelProps, DetailPanelSecondaryAction (+72 more)
+Cohesion: 0.06
+Nodes (38): ResourceRequirementEditor(), ASSET_FIELDS, emptyResourceRequirements(), PERSONNEL_FIELDS, ResourceRequirementFields(), resourceRequirementTotals(), DateTimePicker(), DateTimePickerProps (+30 more)
 
 ### Community 99 - "DispatchV2Mutation"
-Cohesion: 0.09
-Nodes (9): AssignmentOfferV2Controller, RespondAssignmentOfferV2Request, DispatchAssignmentOfferResource, DispatchV2Commands, DispatchV2Mutation, self, DispatchJobV2Controller, DispatchPlanApprovalV2Controller (+1 more)
+Cohesion: 0.13
+Nodes (4): DispatchV2Commands, DispatchV2Mutation, self, DispatchJobV2Controller
 
 ### Community 100 - "field-mobile/project.json"
 Cohesion: 0.09
@@ -824,29 +837,29 @@ Nodes (28): cache, executor, options, implicitDependencies, name, command, cwd, 
 Cohesion: 0.10
 Nodes (26): ref_node_http, args, customUrl, ensureProductionBuild(), ensureServerRunning(), extractMetrics(), FIXTURES_PATH, fs (+18 more)
 
-### Community 103 - "SqliteActorJsonStore"
-Cohesion: 0.15
-Nodes (5): ActorJsonStoreOptions, ActorStore, SqliteActorJsonStore, openDefaultDatabase(), expo-sqlite
+### Community 103 - "placeNames.ts"
+Cohesion: 0.17
+Nodes (20): cache, configurePlaceLookup(), DevicePlaceLookup, getCachedPlaceLabel(), inflight, isCoordinate(), listeners, lookup() (+12 more)
 
 ### Community 106 - "devDependencies"
 Cohesion: 0.08
 Nodes (26): devDependencies, @axe-core/playwright, babel-plugin-react-compiler, eslint, eslint-config-prettier, eslint-import-resolver-typescript, @eslint/js, eslint-plugin-import (+18 more)
 
 ### Community 107 - "ListDispatchCandidatesRequest"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (5): CandidatePage, self, ListDispatchCandidatesRequest, PersonnelCandidateQuery, Illuminate\Contracts\Pagination\LengthAwarePaginator
 
-### Community 108 - "Symfony\Component\HttpFoundation\Response"
-Cohesion: 0.05
-Nodes (27): EnsurePersonalAccessToken, Response, EnsureUserIsActive, Response, EnsureWebWorkspaceRole, Response, AssignRequestId, CollectWorkspacePerformance (+19 more)
+### Community 108 - "operations/bootstrap/app.php"
+Cohesion: 0.03
+Nodes (46): SweepProactiveGptRecommendationsJob, EnsurePersonalAccessToken, Response, EnsureUserIsActive, Response, EnsureWebWorkspaceRole, Response, LoginRequest (+38 more)
 
-### Community 109 - "types/index.ts"
-Cohesion: 0.02
-Nodes (169): choiceHint(), CommandConflictBanner(), ConflictItem(), createStyles(), describeUpdate(), buildReplacementRequest(), REPLACEMENT_NOTE_PREFIX, REPLACEMENT_REASON (+161 more)
+### Community 109 - "apiClient.ts"
+Cohesion: 0.03
+Nodes (62): BACKGROUND_DRAIN_MIN_INTERVAL_MS, BackgroundDrainOutcome, BackgroundOutboxDrainDependencies, createBackgroundOutboxDrain(), dvirMissingItems(), plural(), ApiClientConfig, ApiClientError (+54 more)
 
-### Community 110 - "scripts"
-Cohesion: 0.12
-Nodes (16): scripts, android, build:android:debug, doctor, e2e:build:android, e2e:create-avd:android, e2e:test:android, emulator:location (+8 more)
+### Community 110 - "ValidateServiceSignature"
+Cohesion: 0.16
+Nodes (5): ReadinessController, LocationController, ReadinessController, ValidateServiceSignature, Illuminate\Routing\Controller
 
 ### Community 111 - "run-android.cjs"
 Cohesion: 0.21
@@ -860,65 +873,65 @@ Nodes (18): assertNoLinksIntoMain(), childProcess, copyEnvFiles(), ENV_FILES, fs
 Cohesion: 0.08
 Nodes (24): dependencies, class-variance-authority, clsx, concurrently, globals, image-size, @inertiajs/react, @inertiajs/vite (+16 more)
 
-### Community 114 - "ReliefHandoverModal.tsx"
-Cohesion: 0.17
-Nodes (18): IncomingClaim(), IncomingClaimProps, OutgoingHandover(), time(), createStyles(), PIN_LENGTH, PinBoxes(), PinBoxesProps (+10 more)
+### Community 114 - "ref_react_native"
+Cohesion: 0.11
+Nodes (25): IncomingClaim(), OutgoingHandover(), time(), createStyles(), PIN_LENGTH, PinBoxes(), PinBoxesProps, createReliefStyles() (+17 more)
 
 ### Community 115 - "gauntlet-audit.cjs"
 Cohesion: 0.10
 Nodes (21): ref_child_process, ref_fs, ref_path, auditResults, databaseAudit, deadCodeCandidates, duplicates, fs (+13 more)
 
 ### Community 116 - "FieldDispatchJobController.php"
-Cohesion: 0.08
-Nodes (12): RespondToDispatchAssignment, AssignmentResponseController, RespondToDispatchAssignmentRequest, DelayContext, DelayReason, self, FieldDispatchJobController, ReportDispatchJobDelayRequest (+4 more)
+Cohesion: 0.06
+Nodes (14): AssignmentResponseController, RespondToDispatchAssignmentRequest, DelayContext, DelayReason, self, FieldDispatchJobController, FieldDispatchJobHistoryController, ReportDispatchJobDelayRequest (+6 more)
 
 ### Community 117 - "build-capstone-erd.py"
 Cohesion: 0.11
 Nodes (16): dataclasses, build_drawing(), er_lines(), field_label(), glyph(), manifest(), port(), Build the five-module ERD from checked, migration-backed field selections.… (+8 more)
 
 ### Community 118 - "job-card-delay-banner.tsx"
-Cohesion: 0.14
-Nodes (20): asMinutes(), asText(), createStyles(), DelaySummary, JobCardDelayBanner(), JobCardDelayBannerProps, minutesSuffix(), summarize() (+12 more)
+Cohesion: 0.18
+Nodes (16): asMinutes(), asText(), createStyles(), DelaySummary, JobCardDelayBanner(), JobCardDelayBannerProps, minutesSuffix(), summarize() (+8 more)
 
-### Community 119 - "job-history-detail-sections.tsx"
-Cohesion: 0.21
-Nodes (14): createStyles(), Empty(), HistoryDelays(), HistoryReport(), historyTime(), HistoryTimeline(), meterValue(), Section() (+6 more)
+### Community 119 - "tap-notice-banner.tsx"
+Cohesion: 0.11
+Nodes (26): createStyles(), NoticeAction, TapNoticeBanner(), TapNoticeBannerProps, createStyles(), Empty(), HistoryDelays(), HistoryReport() (+18 more)
 
-### Community 120 - "WorkspaceUpdated"
-Cohesion: 0.23
-Nodes (6): WorkspaceUpdated, Illuminate\Broadcasting\Channel, Illuminate\Broadcasting\InteractsWithSockets, Illuminate\Broadcasting\PrivateChannel, Illuminate\Contracts\Broadcasting\ShouldBroadcastNow, Illuminate\Foundation\Events\Dispatchable
+### Community 120 - "SosIncidentChanged.php"
+Cohesion: 0.43
+Nodes (5): Illuminate\Broadcasting\Channel, Illuminate\Broadcasting\InteractsWithSockets, Illuminate\Broadcasting\PrivateChannel, Illuminate\Contracts\Broadcasting\ShouldBroadcastNow, Illuminate\Foundation\Events\Dispatchable
 
 ### Community 121 - ".submitted"
-Cohesion: 0.07
-Nodes (26): 1. Dispatch execution lifecycle, 2. Assignment offer lifecycle, 3. Dispatch plan lifecycle, Three separated state machines, Fuel & Telemetry, Module 5: Fuel Management and shared tracking, Current implementation evidence, Exit gate (+18 more)
+Cohesion: 0.09
+Nodes (21): Module 5: Fuel Management and shared tracking, Current implementation evidence, Exit gate, Outcomes, Phase 3 — Fleet, crane/equipment, maintenance, fuel, and records, Session 4 implementation evidence, 1.1 Intake, 1.2 Dispatch record (+13 more)
 
 ### Community 122 - "workspace.ts"
 Cohesion: 0.02
-Nodes (212): localDayBounds(), ManagerQueueInput, partitionTodayJobs(), summarizeFleet(), OperationsOverviewDashboard(), OperationsOverviewDashboardProps, AdminTodayProps, DoNowNavigate (+204 more)
+Nodes (192): ApprovalCard(), ApprovalCardProps, ApprovalKindBadge(), getApprovalExecutiveSummary(), ApprovalGovernancePanel(), ApprovalGovernancePanelProps, ApprovalFilterType, ApprovalMetricsBar() (+184 more)
 
 ### Community 123 - "Decisions"
-Cohesion: 0.08
-Nodes (24): Adopt Plan A (2-Service Model: Operations Monolith & BFF + Tracking Microservice), Converge progressively on the richer role experience, Core Transaction 2 — Architecture, Critical request flow, Current layers, Current risks and open decisions, Decisions, Develop responsive web and React Native in parallel (+16 more)
+Cohesion: 0.09
+Nodes (23): Adopt Plan A (2-Service Model: Operations Monolith & BFF + Tracking Microservice), Converge progressively on the richer role experience, Core Transaction 2 — Architecture, Critical request flow, Current layers, Current risks and open decisions, Decisions, Develop responsive web and React Native in parallel (+15 more)
 
 ### Community 124 - "Carbon\CarbonInterface"
-Cohesion: 0.03
-Nodes (46): CreateDvirInspectionAction, DvirCheckStatus, DvirInspectionOutcome, DvirInspectionType, DvirInspection, CertifyAndCompleteShiftAction, RecordDutyStatusTransitionAction, StartOperatorShiftAction (+38 more)
+Cohesion: 0.02
+Nodes (52): DvirCheckStatus, DvirInspectionOutcome, DvirInspectionType, DvirInspection, DvirInspectionCheck, DvirInspectionPhoto, CertifyAndCompleteShiftAction, RecordDutyStatusTransitionAction (+44 more)
 
-### Community 125 - "Operations endpoints"
-Cohesion: 0.17
-Nodes (13): auth(), 5 Core Operational Modules, Admin Overrides and System Health, Dispatch Project Planning (`/operations/project-plans`), Inbound Business Flow Adapters, Module 1: Dispatch Job and Scheduling — intake, Modules 3–4: Fleet and crane/equipment management, Operations endpoints (+5 more)
+### Community 125 - "ProjectShift"
+Cohesion: 0.18
+Nodes (5): ProjectShift, ProjectShiftReadiness, up(), clearPendingCrewChangesMigration(), pendingCrewShift()
 
 ### Community 126 - "Target architecture and shared invariants (Plan A: 2-Service Model)"
-Cohesion: 0.15
-Nodes (13): 1. Service Ownership & Boundaries, 2. Repository Layout & Isolated Storage, 3. Communication & Integration, 4. Security, Authorization & Privacy, 5. Failure Boundaries & Resiliency, 6. Reference Guidance, Authentication & Authorization Authority, Coordinate Privacy & Retention Rules (+5 more)
+Cohesion: 0.14
+Nodes (14): 1. Service Ownership & Boundaries, 2. Repository Layout & Isolated Storage, 3. Communication & Integration, 4. Security, Authorization & Privacy, 5. Failure Boundaries & Resiliency, 6. Reference Guidance, Authentication & Authorization Authority, Client Applications Topology (+6 more)
 
 ### Community 127 - "3. End-to-End Operational Lifecycle"
 Cohesion: 0.08
 Nodes (24): 1. Executive Summary & Objective, 2. Master System State Machine, 3. End-to-End Operational Lifecycle, 4.1. Shift & Order Lifecycle, 4.2. Linking & Equipment Operations, 4.3. Telemetry, App & Device Failures, 4.4. Handover & Shift Closure, 4. Edge Cases & System Guardrails (+16 more)
 
-### Community 128 - "PersonnelCredential"
-Cohesion: 0.04
-Nodes (23): AssetDocumentCategory, AssetDocumentStatus, self, AssetDocument, AssetDocumentPolicy, AuditSubjectMorphOne, PersonnelCredentialStatus, self (+15 more)
+### Community 128 - "AssetDocument"
+Cohesion: 0.05
+Nodes (10): AssetDocumentStatus, self, AssetDocument, AssetDocumentPolicy, AuditSubjectMorphOne, PersonnelCredentialStatus, self, DefensePresentationSeeder (+2 more)
 
 ### Community 129 - "Real-Time Workspace Architecture (Laravel Reverb & Echo)"
 Cohesion: 0.15
@@ -942,27 +955,27 @@ Nodes (7): StorageFallbackService, Illuminate\Contracts\Config\Repository, Illum
 
 ### Community 135 - "Illuminate\Support\ServiceProvider"
 Cohesion: 0.08
-Nodes (13): AssignmentServiceProvider, CraneEquipmentServiceProvider, DispatchServiceProvider, DvirServiceProvider, FleetServiceProvider, FuelServiceProvider, HoursOfServiceServiceProvider, RentalServiceProvider (+5 more)
+Nodes (12): AssignmentServiceProvider, CraneEquipmentServiceProvider, DispatchServiceProvider, DvirServiceProvider, FleetServiceProvider, FuelServiceProvider, HoursOfServiceServiceProvider, RentalServiceProvider (+4 more)
 
 ### Community 136 - "User"
-Cohesion: 0.01
-Nodes (76): ClaimEquipmentHandover, DispatchPersonnelAssignmentPolicy, DispatchExecutionViewModel, DvirInspectionPolicy, FuelRequestPolicy, AttachmentPolicy, Model, PermissionName (+68 more)
+Cohesion: 0.02
+Nodes (59): ClaimEquipmentHandover, DispatchJobPolicy, CreateDvirInspectionAction, DvirInspectionPolicy, AttachmentPolicy, Model, User, PersonnelCredentialPolicy (+51 more)
 
 ### Community 137 - "dependencies"
 Cohesion: 0.50
 Nodes (4): dependencies, expo, react, react-native
 
-### Community 138 - "eslint.config.js"
-Cohesion: 0.15
-Nodes (11): controlStatements, paddingAroundControl, workspaceRoot, eslint-config-prettier, @eslint/js, eslint-plugin-import, eslint-plugin-react, eslint-plugin-react-hooks (+3 more)
+### Community 138 - "EmailOtpMail"
+Cohesion: 0.19
+Nodes (5): EmailOtpMail, NewDeviceSignInMail, Illuminate\Mail\Mailable, Illuminate\Mail\Mailables\Content, Illuminate\Mail\Mailables\Envelope
 
 ### Community 140 - "ProjectPlan"
-Cohesion: 0.06
-Nodes (14): self, ProjectPlanStatus, PlanningRequest, ProjectPlanningController, ProjectPlan, ProjectShift, ProjectPlanningQuery, PlanningAccess (+6 more)
+Cohesion: 0.10
+Nodes (8): PlanningRequest, ProjectPlanningController, ProjectAllocation, ProjectPlan, ProjectPlanningQuery, PlanningAccess, ProjectPlanService, ProjectShiftService
 
-### Community 141 - "RentalReservation"
+### Community 141 - "OperationalAsset"
 Cohesion: 0.02
-Nodes (64): Client, RentalFulfillmentMode, self, RentalOperatorType, self, RentalReservationStatus, RentalReservation, RentalReservationItem (+56 more)
+Nodes (90): Client, RentalFulfillmentMode, self, RentalOperatorType, self, RentalReservationStatus, RentalReservation, RentalReservationItem (+82 more)
 
 ### Community 144 - "fleet-specifications.ts"
 Cohesion: 0.16
@@ -976,13 +989,13 @@ Nodes (23): backgroundColor, foregroundImage, adaptiveIcon, package, permissions
 Cohesion: 0.11
 Nodes (19): Buttons and fields, Colors, Components, Coverage editor, Design System: Dispatch Project Planning, Do:, Do's and Don'ts, Don't: (+11 more)
 
-### Community 147 - "SosEmergencyContact"
-Cohesion: 0.25
-Nodes (3): SosConfigurationController, StoreSosEmergencyContactRequest, SosEmergencyContact
+### Community 147 - "ADR: Dispatch Backend V2 Domain Contract"
+Cohesion: 0.12
+Nodes (15): 1. Dispatch execution lifecycle, 2. Assignment offer lifecycle, 3. Dispatch plan lifecycle, Actor and capability matrix, ADR: Dispatch Backend V2 Domain Contract, Cancellation, reopen, and archive policy, Context, Current implementation boundary (+7 more)
 
-### Community 148 - "IdempotentCommandService"
-Cohesion: 0.03
-Nodes (25): LinkUnit, ReleaseUnit, UnitLinkController, LinkUnitRequest, UnitLinkResource, FuelNoReceiptReason, StoreMobileFuelLog, FuelRequestResource (+17 more)
+### Community 148 - "V1/LocationController.php"
+Cohesion: 0.13
+Nodes (6): BroadcastTrackingWorkspaceUpdate, RecordLocationSample, LocationController, StoreLocationBatchRequest, StoreLocationUpdateRequest, LocationSampleRules
 
 ### Community 149 - "compilerOptions"
 Cohesion: 0.11
@@ -1008,33 +1021,33 @@ Nodes (12): build(), dashed_line(), draw(), field_label(), Build the simplified 
 Cohesion: 0.12
 Nodes (11): Get-HostLocation(), Set-EmulatorHostLocation(), Assert-LocalPortAvailable(), Invoke-Checked(), Measure-SecretPatternsInStream(), Prepare-AndroidDevice(), Set-NativeStage(), Test-LocalPort() (+3 more)
 
-### Community 156 - "DispatchJob"
+### Community 156 - "RoleName"
 Cohesion: 0.02
-Nodes (154): AssignmentResponse, DispatchAssetAssignment, DispatchPersonnelAssignment, DispatchPriority, DispatchStatus, self, DispatchJob, DispatchJobPolicy (+146 more)
+Nodes (98): DispatchStatus, self, DispatchFieldProgressionViewModel, AuditEvent, RoleName, PersonnelCredential, PersonnelProfile, Username (+90 more)
 
-### Community 157 - "devDependencies"
-Cohesion: 0.17
-Nodes (12): devDependencies, detox, expo-doctor, jest, jest-expo, react-test-renderer, @testing-library/react-native, tsx (+4 more)
+### Community 157 - "A. The 5 Main Operational Business Modules"
+Cohesion: 0.13
+Nodes (15): 1. Operations Monolith Backend Architecture (`apps/operations/app/`), 3. Web Frontend Architecture (`apps/operations/resources/js/`), 4. Crane and Equipment Management (`apps/operations/app/Modules/CraneEquipment/`), 4. Native Field Mobile Application (`packages/field-mobile/`), A. Navigation & Shell (`src/navigation/`, `src/components/layout/`), A. Pages (`apps/operations/resources/js/pages/`), A. The 5 Main Operational Business Modules, B. Core Screens & Workspaces (`packages/field-mobile/src/screens/`) (+7 more)
 
-### Community 158 - "useTrackingPause.ts"
-Cohesion: 0.31
-Nodes (6): pauseAppliesTo(), TrackingPauseState, useTrackingPause(), TrackingPause, trackingPauseStore, LINK
+### Community 158 - "useServerPostTrip.ts"
+Cohesion: 0.21
+Nodes (10): ServerPostTripInput, useServerPostTrip(), atOrAfter(), KEPT_STATES, PostTripCheck, postTripDoneThisShift(), ServerDvirRecord, base (+2 more)
 
 ### Community 160 - "compilerOptions"
 Cohesion: 0.13
 Nodes (14): compilerOptions, declaration, esModuleInterop, forceConsistentCasingInFileNames, jsx, module, moduleResolution, skipLibCheck (+6 more)
 
-### Community 161 - "TransitionDispatchJob.php"
-Cohesion: 0.31
-Nodes (3): TransitionDispatchJob, DispatchPreTripGate, 3.4 Driver Vehicle Inspection Report (DVIR)
+### Community 161 - "DispatchScheduleWindow"
+Cohesion: 0.21
+Nodes (4): DispatchAssetUsageConflictChecker, DispatchScheduleReader, DispatchScheduleWindow, EloquentDispatchScheduleReader
 
 ### Community 162 - "DispatchEmergencyOverride"
-Cohesion: 0.16
+Cohesion: 0.17
 Nodes (5): DispatchEmergencyOverrideStatus, DispatchEmergencyOverride, DispatchEmergencyOverrideCommandService, up(), emergencyOverrideFixture()
 
-### Community 163 - "manager-dashboard-fixtures.ts"
-Cohesion: 0.33
-Nodes (8): ALL_FUEL_CAPABILITIES, approval(), asset(), at(), fuel(), job(), minutesAgo(), NOW
+### Community 163 - "ManagerDashboardModel.test.ts"
+Cohesion: 0.17
+Nodes (18): countQueueCategories(), formatCountdown(), nowMarkerPercent(), timelineBar, timelineWindow, upcomingJobs(), visibleQueueItems(), ALL_FUEL_CAPABILITIES (+10 more)
 
 ### Community 165 - "use-draft-autosave.ts"
 Cohesion: 0.33
@@ -1053,8 +1066,8 @@ Cohesion: 0.18
 Nodes (7): browserFixturePath, directDispatchView(), discardDialog(), goToDispatch(), openDirectDispatch(), RuntimeErrors, triggerAndDiscard()
 
 ### Community 169 - "Core Transaction 2 — Product Design"
-Cohesion: 0.10
-Nodes (21): Accessibility acceptance, Assignment workspace flow, Color roles, Core Transaction 2 — Product Design, Density and type, Design QA checklist, Experience direction, Experience principles (+13 more)
+Cohesion: 0.09
+Nodes (22): Accessibility acceptance, Assignment workspace flow, Color roles, Component rules, Core Transaction 2 — Product Design, Density and type, Design QA checklist, Experience direction (+14 more)
 
 ### Community 170 - "TestCase"
 Cohesion: 0.15
@@ -1068,9 +1081,9 @@ Nodes (9): Colors, Components, Dispatch workspace design record, Do's and Don'ts
 Cohesion: 0.14
 Nodes (6): GenerateReportExportJob, FailingReportExportJob, FailingChecksumReportExportJob, FailingCsvReportExportJob, FailingPromotionReportExportJob, ObservingPromotionReportExportJob
 
-### Community 173 - "Core Transaction 2 — Database"
-Cohesion: 0.22
-Nodes (9): 5 Main Operational Business Modules, Core Transaction 2 — Database, Current caveats, Domain map, Follow-up, Inbound Flow Entities, Integrity and performance, Module ownership (+1 more)
+### Community 173 - "buildManagerQueue"
+Cohesion: 0.20
+Nodes (14): blockedAssetItem(), blockingOrderFor(), buildManagerQueue(), compareNullableTimestamps(), criticalDefectCount(), fleetBucket, fuelAnomalyItem(), fuelNextStep() (+6 more)
 
 ### Community 174 - "BSIT Capstone System Requirements Questionnaire"
 Cohesion: 0.22
@@ -1080,9 +1093,9 @@ Nodes (9): BSIT Capstone System Requirements Questionnaire, Overview, Section A:
 Cohesion: 0.11
 Nodes (19): 1. Clone the Repository, 1. Configure Environment, 2. Build & Launch Stack, 2. Environment Configuration, 3. Access Services & Health Checks, 3. Run Automated Project Setup, 4. Seed Database with Default Data, 5 Main Operational Modules (+11 more)
 
-### Community 177 - "backgroundOutboxDrain.ts"
-Cohesion: 0.33
-Nodes (7): BACKGROUND_DRAIN_MIN_INTERVAL_MS, BackgroundDrainOutcome, BackgroundOutboxDrainDependencies, createBackgroundOutboxDrain(), OutboxProcessResult, done, setup()
+### Community 177 - ".grantEmergencyOverride"
+Cohesion: 0.21
+Nodes (3): DispatchPlanApprovalV2Controller, GrantEmergencyOverrideV2Request, SubmitPlanV2Request
 
 ### Community 178 - "build-simple-erd.py"
 Cohesion: 0.15
@@ -1090,15 +1103,15 @@ Nodes (7): Core Operations page and entry point for the simplified two-service E
 
 ### Community 180 - "Illuminate\Database\Eloquent\Relations\BelongsTo"
 Cohesion: 0.02
-Nodes (32): ReassignmentResult, RecordTowerCraneShiftLog, ApprovalStatus, ApprovalRequest, DispatchAuditLineage, DispatchJobDelay, TowerCraneShiftLog, ProjectPhase (+24 more)
+Nodes (13): RecordTowerCraneShiftLog, DispatchAuditLineage, DispatchJobDelay, TowerCraneShiftLog, RentalCheckout, RentalHandoverEvidence, RentalOperatorAssignment, RentalReturnRecord (+5 more)
 
 ### Community 181 - "test-image-size-hardening.cjs"
 Cohesion: 0.25
 Nodes (7): assert, assertReturns(), main(), malformedFixtures, packageRoot, path, { spawn }
 
 ### Community 182 - "AssetTripHistoryBuilder"
-Cohesion: 0.23
-Nodes (3): AssetTripHistoryBuilder, builderBuild(), builderSample()
+Cohesion: 0.12
+Nodes (12): AssetTripHistoryBuilder, builderBuild(), builderSample(), S.1 Identity and access (IAM), S.2 Live tracking (TRK), S.4 AI advice (AI), S.5 Completion records and attachments (REC), S.6 Notifications, exports and reports (+4 more)
 
 ### Community 183 - "🧭 Navigation Index"
 Cohesion: 0.17
@@ -1108,9 +1121,9 @@ Nodes (12): 1. Architecture & Technical Specifications (`Docs/architecture/`), 2
 Cohesion: 0.15
 Nodes (13): A manager's day, end to end, Cross-cutting branches and recovery, Decision, loading and error-state coverage, Operations Manager web user flow, Permission boundary, Primary dispatch path, Release verification to perform after fixing A1–A4, Screen-level paths and return routes (+5 more)
 
-### Community 185 - "AssetLocationHistoryController.php"
-Cohesion: 0.25
-Nodes (3): AssetLocationHistoryController, LocationUpdateController, S.2 Live tracking (TRK)
+### Community 185 - "scripts"
+Cohesion: 0.15
+Nodes (13): scripts, build, build:ssr, dev, format, format:check, lint, lint:check (+5 more)
 
 ### Community 186 - "Alibaton website reference"
 Cohesion: 0.17
@@ -1125,8 +1138,8 @@ Cohesion: 0.25
 Nodes (8): 5 Main Operational Business Modules, Code boundary (`apps/operations/`), Core Transaction 2 — Operations Modular Monolith Architecture, Enforcement, Framework composition, Inbound Business Flow Adapters (Core 1 Ingestion), Routing and frontend, Shared Platforms & Kernels
 
 ### Community 190 - "fuel-workflow.e2e.test.js"
-Cohesion: 0.07
-Nodes (40): createDevClientLaunchOptions(), createDevClientUrl(), assert, { chromium }, { createDevClientLaunchOptions }, fuelRequestCount(), fuelRequestSnapshot(), otpHelper (+32 more)
+Cohesion: 0.08
+Nodes (30): createDevClientLaunchOptions(), createDevClientUrl(), assert, { chromium }, { createDevClientLaunchOptions }, fuelRequestCount(), fuelRequestSnapshot(), otpHelper (+22 more)
 
 ### Community 192 - "operations/composer.json"
 Cohesion: 0.18
@@ -1144,9 +1157,17 @@ Nodes (11): require-dev, fakerphp/faker, larastan/larastan, laravel/pail, larave
 Cohesion: 0.29
 Nodes (6): Core Domain Principles: Separation of Three Concepts, Field Tracking & Asset Telemetry Architecture, Interrupted Location Updates & Freshness Degradation, Overview, UI Counts and Map Deduplication, Unassigned Asset Telemetry Rules
 
+### Community 196 - ".handle"
+Cohesion: 0.16
+Nodes (4): EscalateUnacknowledgedSosIncident, SosResponderDelivery, DeliverSosResponderNotificationsJob, EscalateSosIncidentJob
+
 ### Community 197 - "command"
 Cohesion: 0.22
 Nodes (11): options, cache, executor, options, command, cwd, cache, executor (+3 more)
+
+### Community 201 - "session1-acceptance.e2e.test.js"
+Cohesion: 0.24
+Nodes (11): { createDevClientLaunchOptions }, openDispatchOrders(), path, readMobileOtp(), resetMobileOtp(), revealAboveBottomNav(), revealBySwiping(), runOtpHelper() (+3 more)
 
 ### Community 203 - "3. Production Environment Configuration"
 Cohesion: 0.10
@@ -1161,8 +1182,8 @@ Cohesion: 0.20
 Nodes (9): defaultBase, namedInputs, default, neverConnectToCloud, cache, parallel, $schema, targetDefaults (+1 more)
 
 ### Community 209 - "AssetWeeklyReportController.php"
-Cohesion: 0.16
-Nodes (6): AssetUtilizationController, AssetWeeklyReportController, JobReportDocumentController, AssetUtilizationRequest, PdfDocumentRenderer, Illuminate\Http\Response
+Cohesion: 0.10
+Nodes (9): JobReportController, AssetUtilizationController, AssetWeeklyReportController, JobReportController, JobReportDocumentController, AssetUtilizationRequest, StoreJobReportRequest, PdfDocumentRenderer (+1 more)
 
 ### Community 210 - "env"
 Cohesion: 0.22
@@ -1173,8 +1194,8 @@ Cohesion: 0.19
 Nodes (14): convertSaleSourcedDispatches(), normalizeSalesBusinessLine(), removeSalesMorphRows(), removeSalesPermissions(), up(), whereSalesType(), retireRiggerAccounts(), retireRiggerCertifications() (+6 more)
 
 ### Community 213 - "Attachment"
-Cohesion: 0.10
-Nodes (8): AttachmentController, UploadAttachmentRequest, Attachment, AttachmentOwnerResolver, Model, PersonnelController, AssetDocumentController, Illuminate\Validation\Rules\Unique
+Cohesion: 0.08
+Nodes (13): AssetDocumentCategory, UploadAttachmentAction, AttachmentController, UploadAttachmentRequest, Attachment, AttachmentOwnerResolver, Model, PersonnelController (+5 more)
 
 ### Community 214 - "DispatchExecutionAttempt"
 Cohesion: 0.14
@@ -1256,10 +1277,6 @@ Nodes (4): Monolog\Handler\NullHandler, Monolog\Handler\StreamHandler, Monolog\H
 Cohesion: 0.40
 Nodes (4): config, { getDefaultConfig }, ignoredPaths, ref_expo_metro_config
 
-### Community 258 - "GenerateReportExportJob.php"
-Cohesion: 0.17
-Nodes (7): AssetWeeklyReportCsvWriter, CsvFormulaGuard, Illuminate\Support\Facades\File, Mpdf\Config\ConfigVariables, Mpdf\Config\FontVariables, Mpdf\Mpdf, Mpdf\Output\Destination
-
 ### Community 260 - "targets"
 Cohesion: 0.50
 Nodes (4): cache, executor, targets, a11y-test
@@ -1310,8 +1327,8 @@ Cohesion: 0.25
 Nodes (8): 1. Level 0 DFD — Context Diagram, 2. Level 1 DFD — Decomposed Modular Data Flow, 3.1 Dispatch Lifecycle & Field Activation Flow, 3.2 Fuel Request, Authorization & Dispense Flow, 3. Level 2 DFD — Detailed Core Workflows, 4. DFD Element Legend & Conventions, 5. Architectural Data Flow Rules & Constraints, Core Transaction 2 — Data Flow Diagram (DFD)
 
 ### Community 275 - "Core Transaction 2 — Business Process Architecture (BPA)"
-Cohesion: 0.25
-Nodes (8): 1. End-to-End Enterprise Value Stream (Level 0 BPA), 2. Business Process Hierarchy (Level 1 BPA), 3. Detailed Process Swimlane Workflows (Level 2 BPA), 4. Organizational Governance & RACI Matrix, 5. Key Business Invariants & Policy Controls, BPA-1: End-to-End Dispatch Intake to Field Activation, BPA-2: Operational Asset Inspection, Maintenance & Safe Release Protocol, Core Transaction 2 — Business Process Architecture (BPA)
+Cohesion: 0.29
+Nodes (7): 1. End-to-End Enterprise Value Stream (Level 0 BPA), 3. Detailed Process Swimlane Workflows (Level 2 BPA), 4. Organizational Governance & RACI Matrix, 5. Key Business Invariants & Policy Controls, BPA-1: End-to-End Dispatch Intake to Field Activation, BPA-2: Operational Asset Inspection, Maintenance & Safe Release Protocol, Core Transaction 2 — Business Process Architecture (BPA)
 
 ### Community 276 - "Core Transaction 2 — Visual References"
 Cohesion: 0.25
@@ -1346,8 +1363,8 @@ Cohesion: 0.40
 Nodes (4): Answer, Outcome, Q: do you think we should rebuild this project  or we continue building it ?, Source Nodes
 
 ### Community 305 - "GptRecommendation"
-Cohesion: 0.03
-Nodes (36): AssetDvirHistoryController, AcceptGptRecommendation, GenerateGptRecommendation, RejectGptRecommendation, RetryGptRecommendation, SetGptCircuitBreaker, GptRecommendationStatus, self (+28 more)
+Cohesion: 0.04
+Nodes (26): DispatchActivationReadinessQuery, AcceptGptRecommendation, GenerateGptRecommendation, RejectGptRecommendation, RetryGptRecommendation, SetGptCircuitBreaker, GptRecommendationStatus, self (+18 more)
 
 ### Community 307 - "2026_09_17_100000_create_rental_and_sales_evidence_tables.php"
 Cohesion: 0.52
@@ -1357,41 +1374,57 @@ Nodes (5): currentUser(), identifier(), qualifiedIdentifier(), roleExists(), up(
 Cohesion: 0.33
 Nodes (6): Current release state, Enablement checklist, Field Emergency SOS runbook, Incident response checks, Operational behavior, Responder workflow
 
-### Community 320 - "AssetCatalogController"
-Cohesion: 0.12
-Nodes (4): AssetCatalogController, AssetCatalogController, AssetCatalogController, OperationalAssetResource
+### Community 320 - "Illuminate\Support\Facades\Route"
+Cohesion: 0.06
+Nodes (9): EquipmentHandoverController, AssetCatalogController, AssetCatalogController, PlaceLookupController, LocationWeatherController, LocationWeatherController, AssetCatalogController, OperationalAssetResource (+1 more)
+
+### Community 328 - "echo.ts"
+Cohesion: 0.33
+Nodes (6): getEcho(), reconnectEcho(), runtimeSetting(), Window, laravel-echo, pusher-js
 
 ### Community 356 - "optionalDependencies"
 Cohesion: 0.50
 Nodes (4): optionalDependencies, lightningcss-linux-x64-gnu, @rollup/rollup-linux-x64-gnu, @tailwindcss/oxide-linux-x64-gnu
 
+### Community 364 - "formatClockTime"
+Cohesion: 0.29
+Nodes (8): approvalItem(), approvalTitle(), formatClockTime(), formatLitres(), formatStartLabel(), fuelRequestItem(), isSameLocalDay(), timestampOf()
+
 ### Community 381 - ".count"
-Cohesion: 0.08
-Nodes (13): FuelVarianceResult, waitForBarrier(), assetWeeklyCsvValues(), ConsumeTelemetryStreamCommand, TelemetryIngestService, average(), executeBatchCurl(), percentile() (+5 more)
+Cohesion: 0.10
+Nodes (11): assetWeeklyCsvValues(), ConsumeTelemetryStreamCommand, TelemetryIngestService, average(), executeBatchCurl(), percentile(), printResults(), redactUrl() (+3 more)
+
+### Community 382 - "notification-center.spec.ts"
+Cohesion: 0.25
+Nodes (4): fixtureScript, SeededHistory, SeededNotification, ref_node_crypto
+
+### Community 399 - "GenerateReportExportJob.php"
+Cohesion: 0.48
+Nodes (5): Illuminate\Support\Facades\File, Mpdf\Config\ConfigVariables, Mpdf\Config\FontVariables, Mpdf\Mpdf, Mpdf\Output\Destination
 
 ### Community 406 - "2026_10_10_100000_make_job_reports_one_record_per_job.php"
 Cohesion: 0.60
 Nodes (3): auditRetiredReviewData(), keepOneReport(), up()
 
 ## Knowledge Gaps
-- **2046 isolated node(s):** `$schema`, `project`, `version`, `generated_at`, `aesthetic` (+2041 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 3537 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **260 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **2048 isolated node(s):** `$schema`, `project`, `version`, `generated_at`, `aesthetic` (+2043 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 3547 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **263 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `User` connect `User` to `Illuminate\Database\Eloquent\Builder`, `PersonnelCredential`, `GenerateReportExportJob.php`, `DispatchOutboxMessage`, `Illuminate\Support\Collection`, `StorageFallbackServiceInterface`, `DispatchHandoff`, `ProjectPlan`, `RentalReservation`, `ReassignDispatchResources`, `Illuminate\Bus\Queueable`, `IdempotentCommandService`, `SosEmergencyContact`, `SosIncident`, `Controller`, `DispatchJob`, `DispatchV2TransactionEnvelope`, `DispatchV2CommandService`, `TransitionDispatchJob.php`, `PushPayload`, `DispatchEmergencyOverride`, `JobReport`, `Illuminate\Http\Request`, `GptRecommendation`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `DispatchV2CommandException`, `DispatchPlanVersion`, `Illuminate\Foundation\Http\FormRequest`, `AuditCategory`, `DispatchReadinessProjection`, `AssetCatalogController`, `SosIncidentRecipient`, `DispatchAssignmentOffer`, `Username`, `Carbon\CarbonImmutable`, `RecordAuditEvent`, `AssetUsageRequest`, `FuelRequest`, `Attachment`, `DispatchExecutionAttempt`, `Core Transaction 2 — HTTP API`, `PushDelivery`, `DispatchV2Mutation`, `OpenAiClientWrapper`, `ListDispatchCandidatesRequest`, `Symfony\Component\HttpFoundation\Response`, `FieldDispatchJobController.php`, `.submitted`, `Carbon\CarbonInterface`, `.count`?**
-  _High betweenness centrality (0.153) - this node is a cross-community bridge._
-- **Why does `Communication Protocols` connect `Carbon\CarbonImmutable` to `GenerateReportExportJob`, `GptRecommendation`, `Illuminate\Bus\Queueable`, `outboxRepository.ts`, `Target architecture and shared invariants (Plan A: 2-Service Model)`?**
-  _High betweenness centrality (0.099) - this node is a cross-community bridge._
-- **Why does `SqliteOutboxRepository` connect `outboxRepository.ts` to `app.component.test.tsx`?**
-  _High betweenness centrality (0.095) - this node is a cross-community bridge._
+- **Why does `User` connect `User` to `Illuminate\Database\Eloquent\Builder`, `AssetDocument`, `Illuminate\Database\Eloquent\Model`, `DispatchOutboxMessage`, `FuelRequest`, `DispatchHandoff`, `EmailOtpMail`, `DispatchPersonnelAssignment`, `ProjectPlan`, `OperationalAsset`, `GenerateReportExportJob.php`, `ReassignDispatchResources`, `Illuminate\Bus\Queueable`, `V1/LocationController.php`, `TestCase`, `SosIncident`, `Illuminate\Http\Request`, `RoleName`, `DispatchV2TransactionEnvelope`, `DispatchV2CommandService`, `DispatchJob`, `DispatchEmergencyOverride`, `GptRecommendation`, `Illuminate\Http\Resources\Json\JsonResource`, `Controller`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `DispatchV2CommandException`, `DispatchPlanVersion`, `PermissionName`, `AssignmentOfferV2Controller.php`, `DispatchReadinessProjection`, `Illuminate\Support\Facades\Route`, `SosDeliveryAttempt`, `DispatchAssignmentOffer`, `DispatchResourceEligibility`, `.username`, `Carbon\CarbonImmutable`, `.handle`, `RecordAuditEvent`, `AssetUsageRequest`, `DispatchPriority`, `AssetWeeklyReportController.php`, `Attachment`, `DispatchExecutionAttempt`, `DispatchReadinessResourceEvaluator.php`, `PushDelivery`, `DispatchV2Mutation`, `GptRecommendationPolicy`, `OpenAiClientWrapper`, `ListDispatchCandidatesRequest`, `operations/bootstrap/app.php`, `FieldDispatchJobController.php`, `ProjectShift`, `.submitted`, `Carbon\CarbonInterface`, `.count`?**
+  _High betweenness centrality (0.156) - this node is a cross-community bridge._
+- **Why does `Communication Protocols` connect `PruneExpiredExportsJob` to `Carbon\CarbonImmutable`, `GenerateReportExportJob`, `operations/bootstrap/app.php`, `GptRecommendation`, `Illuminate\Bus\Queueable`, `outboxRepository.ts`, `Target architecture and shared invariants (Plan A: 2-Service Model)`?**
+  _High betweenness centrality (0.103) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `OperationalAsset` (e.g. with `Organize the product around 5 main operational modules and 2 inbound business flows` and `C. Shared Asset Kernel & Platform Services`) actually correct?**
   _`OperationalAsset` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `$schema`, `project`, `version` to the rest of the system?**
-  _2046 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _2048 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Illuminate\Database\Eloquent\Builder` be split into smaller, more focused modules?**
-  _Cohesion score 0.05336951605608322 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.04260946223920071 - nodes in this community are weakly interconnected._
 - **Should `emergency-sos-sheet.tsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.05654761904761905 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.06453634085213032 - nodes in this community are weakly interconnected._
+- **Should `Illuminate\Database\Eloquent\Model` be split into smaller, more focused modules?**
+  _Cohesion score 0.02738255033557047 - nodes in this community are weakly interconnected._
