@@ -3,6 +3,8 @@
 use App\Modules\Dvir\Http\Controllers\Web\AssetDvirHistoryController;
 use App\Modules\Dvir\Http\Controllers\Web\FleetDvirHistoryController;
 use App\Shared\Assets\Http\Controllers\AssetDocumentController;
+use App\Shared\Assets\Http\Controllers\FleetInspectionHistoryController;
+use App\Shared\Assets\Http\Controllers\FleetMaintenanceHistoryController;
 use App\Shared\Assets\Http\Controllers\InspectionController;
 use App\Shared\Assets\Http\Controllers\MaintenanceWorkOrderController;
 use App\Shared\Assets\Http\Controllers\OperationalAssetController;
@@ -14,6 +16,8 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
     Route::post('/assets/{operationalAsset}/inspections', [InspectionController::class, 'store']);
     Route::get('/assets/{operationalAsset}/dvir-history', [AssetDvirHistoryController::class, 'index'])->name('operations.fleet.dvir-history.index');
     Route::get('/dvir-history', [FleetDvirHistoryController::class, 'index'])->name('operations.fleet.dvir-history.fleet');
+    Route::get('/inspection-history', [FleetInspectionHistoryController::class, 'index'])->name('operations.fleet.inspection-history');
+    Route::get('/maintenance-history', [FleetMaintenanceHistoryController::class, 'index'])->name('operations.fleet.maintenance-history');
     Route::post('/assets/{operationalAsset}/documents', [AssetDocumentController::class, 'store'])->name('operations.fleet.documents.store');
     Route::patch('/assets/{operationalAsset}/documents/{document}', [AssetDocumentController::class, 'update'])->name('operations.fleet.documents.update');
     Route::post('/assets/{operationalAsset}/documents/{document}/replace', [AssetDocumentController::class, 'replace'])->name('operations.fleet.documents.replace');

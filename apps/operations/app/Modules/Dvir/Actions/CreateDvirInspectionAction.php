@@ -16,7 +16,10 @@ use App\Modules\Dvir\Policies\DvirInspectionPolicy;
 use App\Modules\Dvir\Support\DvirPhotoValidator;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Audit\Actions\RecordAuditEvent;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Notifications\Actions\NotifyOffice;
+use App\Platform\Notifications\OfficeAlertNotification;
 use App\Platform\Storage\Contracts\StorageFallbackServiceInterface;
 use App\Shared\Assets\Data\AssetUsageRequest;
 use App\Shared\Assets\Enums\AssetStatus;
@@ -463,6 +466,23 @@ class CreateDvirInspectionAction
             before: null,
             after: $workOrder->toArray(),
             reason: "Automatic dispatch-blocking work order generated from DVIR #{$inspection->reference}",
+        );
+
+        $isFleet = in_array($asset->kind, OperationalAsset::FLEET_KINDS, true);
+        app(NotifyOffice::class)->afterCommit(
+            [$isFleet ? PermissionName::FleetMaintain : PermissionName::EquipmentMaintain],
+            new OfficeAlertNotification(
+                event: 'inspection.dvir_lockout',
+                message: "{$asset->code} was locked out: {$user->name} flagged a critical defect on DVIR {$inspection->reference}. A blocking work order is open.",
+                context: [
+                    'asset_code' => $asset->code,
+                    'operational_asset_id' => (int) $asset->id,
+                    'maintenance_work_order_id' => (int) $workOrder->id,
+                    'dvir_reference' => $inspection->reference,
+                ],
+            ),
+            "inspection.dvir_lockout:{$inspection->id}",
+            exceptUserId: (int) $user->id,
         );
 
         return $workOrder;

@@ -413,7 +413,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
             ).toHaveAttribute('data-category-filter', 'mobile_cranes');
         });
 
-        it('switches to the fleet-wide DVIR history and back to an asset', async () => {
+        it('opens fleet history on field DVIRs and returns to an asset', async () => {
             const fetchMock = vi.fn(async () => ({
                 ok: true,
                 json: async () => ({
@@ -452,9 +452,7 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 />,
             );
 
-            fireEvent.click(
-                screen.getByRole('button', { name: 'DVIR history' }),
-            );
+            fireEvent.click(screen.getByRole('button', { name: 'History' }));
 
             expect(
                 await screen.findByRole('list', { name: 'DVIR records' }),

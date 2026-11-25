@@ -2,6 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { CalendarDays } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { SegmentedTabs } from '@/components/ui/surface';
+import { ShiftHistoryLog } from '@/components/workspace/assign/shift-history-log';
 import { formatDeskDate } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
 import { DispatchResources } from '@/components/workspace/dispatch-desk/dispatch-resources';
 import { ResourceCoverageWorkspace } from '@/components/workspace/project-planning-workspace';
@@ -13,7 +14,7 @@ import type {
     ProjectPlanningViewModel,
 } from '@/types/workspace';
 
-export type AssignTab = 'people' | 'equipment' | 'coverage';
+export type AssignTab = 'people' | 'equipment' | 'coverage' | 'hours';
 
 /** The tab named by `assign_tab`; Operators (`people`) by default. */
 export function assignTabFromUrl(url: string): AssignTab {
@@ -26,6 +27,10 @@ export function assignTabFromUrl(url: string): AssignTab {
 
     if (value === 'equipment') {
         return 'equipment';
+    }
+
+    if (value === 'hours') {
+        return 'hours';
     }
 
     return 'people';
@@ -71,10 +76,8 @@ export function AssignWorkspace({
         setTab(next);
         const current = new URL(window.location.href);
 
-        if (next === 'coverage') {
-            current.searchParams.set('assign_tab', 'coverage');
-        } else if (next === 'equipment') {
-            current.searchParams.set('assign_tab', 'equipment');
+        if (next !== 'people') {
+            current.searchParams.set('assign_tab', next);
         } else {
             current.searchParams.delete('assign_tab');
         }
@@ -138,6 +141,10 @@ export function AssignWorkspace({
                             label: 'Coverage plans',
                             count: coverageCount,
                         },
+                        {
+                            value: 'hours',
+                            label: 'Hours history',
+                        },
                     ]}
                 />
                 <div className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs font-medium text-ink-soft">
@@ -151,7 +158,18 @@ export function AssignWorkspace({
                 </div>
             </div>
 
-            {tab !== 'coverage' ? (
+            {tab === 'hours' ? (
+                <div
+                    role="tabpanel"
+                    id="assign-panel-hours"
+                    aria-labelledby="assign-tab-hours"
+                    className="p-4 md:p-6"
+                >
+                    <div className="mx-auto max-w-[1600px]">
+                        <ShiftHistoryLog />
+                    </div>
+                </div>
+            ) : tab !== 'coverage' ? (
                 <div
                     role="tabpanel"
                     id={`assign-panel-${tab}`}

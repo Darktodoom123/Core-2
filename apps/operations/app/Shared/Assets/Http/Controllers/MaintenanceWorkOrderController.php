@@ -323,6 +323,7 @@ final class MaintenanceWorkOrderController extends Controller
                     'completed_at' => $work->completed_at ?? (isset($validated['completed_at']) ? Carbon::parse($validated['completed_at']) : now()),
                     'released_at' => now(),
                     'release_verified_by' => $request->user()->id,
+                    'release_override_reason' => $isManagerOverride ? ($validated['override_reason'] ?? null) : null,
                 ];
 
                 if (isset($validated['release_checklist'])) {
@@ -350,6 +351,7 @@ final class MaintenanceWorkOrderController extends Controller
                     'status' => MaintenanceWorkOrderStatus::ReadyForService->value,
                     'released_at' => now()->toIso8601String(),
                     'release_verified_by' => $request->user()->id,
+                    'release_override_reason' => $isManagerOverride ? ($validated['override_reason'] ?? null) : null,
                 ];
                 if ($isManagerOverride) {
                     $auditPayload['managerial_override'] = true;

@@ -37,6 +37,7 @@ const SECTION_FILTER_PARAMS: Partial<Record<WorkspaceSection, string[]>> = {
         'asset_category',
         'asset_page',
         'asset_view',
+        'asset',
     ],
     assign: ['assign_tab'],
     dispatch: [
@@ -64,7 +65,7 @@ const SECTION_FILTER_PARAMS: Partial<Record<WorkspaceSection, string[]>> = {
         'report_page',
         'job_report',
     ],
-    sos: ['sos_tab'],
+    sos: ['sos_tab', 'sos_incident'],
 };
 
 export interface NavigationGroup {

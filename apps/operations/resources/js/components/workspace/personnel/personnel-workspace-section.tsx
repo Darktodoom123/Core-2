@@ -34,6 +34,10 @@ import {
     SectionCard,
     SectionCardHeader,
 } from '@/components/ui/surface';
+import {
+    AVAILABILITY_LABELS,
+    PersonnelProfileModal,
+} from '@/components/workspace/personnel/personnel-profile-modal';
 import { formatDate } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
@@ -138,6 +142,8 @@ export function PersonnelWorkspaceSection({
         useState<CredentialRowTarget | null>(null);
     const [deletingCred, setDeletingCred] = useState(false);
     const [modalTrigger, setModalTrigger] = useState<HTMLElement | null>(null);
+    const [profileTarget, setProfileTarget] =
+        useState<WorkspaceUserViewModel | null>(null);
 
     const allEntries = useMemo<ComplianceMatrixEntry[]>(() => {
         const entries: ComplianceMatrixEntry[] = [];
@@ -654,6 +660,20 @@ export function PersonnelWorkspaceSection({
                                                             Suspended
                                                         </span>
                                                     )}
+                                                    {user.profile
+                                                        ?.availability_status &&
+                                                        user.profile
+                                                            .availability_status !==
+                                                            'available' && (
+                                                            <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning-strong ring-1 ring-warning/30">
+                                                                {AVAILABILITY_LABELS[
+                                                                    user.profile
+                                                                        .availability_status
+                                                                ] ??
+                                                                    user.profile
+                                                                        .availability_status}
+                                                            </span>
+                                                        )}
                                                 </div>
                                                 <p className="mt-0.5 text-xs text-ink-soft">
                                                     {user.role_label ??
@@ -663,6 +683,27 @@ export function PersonnelWorkspaceSection({
                                                         ? ` · #${user.profile.employee_number}`
                                                         : ''}
                                                 </p>
+                                                {canManage && (
+                                                    <button
+                                                        type="button"
+                                                        className="mt-1 inline-flex min-h-9 items-center gap-1 rounded-md text-xs font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                                                        aria-label={`Edit personnel profile for ${user.name}`}
+                                                        onClick={(event) => {
+                                                            setModalTrigger(
+                                                                event.currentTarget,
+                                                            );
+                                                            setProfileTarget(
+                                                                user,
+                                                            );
+                                                        }}
+                                                    >
+                                                        <UserIcon
+                                                            className="h-3.5 w-3.5"
+                                                            aria-hidden="true"
+                                                        />
+                                                        Edit profile
+                                                    </button>
+                                                )}
                                             </div>
                                         </TableCell>
 
@@ -1512,6 +1553,14 @@ export function PersonnelWorkspaceSection({
                         </div>
                     </form>
                 </Modal>
+            )}
+
+            {profileTarget && (
+                <PersonnelProfileModal
+                    user={profileTarget}
+                    returnFocusTo={modalTrigger}
+                    onClose={() => setProfileTarget(null)}
+                />
             )}
 
             {/* Edit Metadata & Status Modal */}

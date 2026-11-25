@@ -52,7 +52,7 @@ export function NotificationCenterPopover({
     unreadCount?: number;
     loading?: boolean;
     onViewAll: () => void;
-    onNavigate?: (section: WorkspaceSection) => void;
+    onNavigate?: NotificationNavigate;
     onOpen?: () => void | Promise<void>;
 }) {
     const [open, setOpen] = useState(false);
@@ -295,10 +295,10 @@ export function NotificationCenterPopover({
 
         setOpen(false);
 
-        const destination = notificationDestination(notification);
+        const target = notificationTarget(notification);
         const navigate = () => {
-            if (destination) {
-                onNavigate?.(destination);
+            if (target) {
+                onNavigate?.(target.section, { params: target.params });
             }
         };
 
@@ -612,6 +612,65 @@ export function categorizeNotification(
     return 'system';
 }
 
+/** Opens a section, optionally with the URL params that select one record. */
+export type NotificationNavigate = (
+    section: WorkspaceSection,
+    options?: { params?: Record<string, string> },
+) => void;
+
+export interface NotificationTarget {
+    section: WorkspaceSection;
+    params?: Record<string, string>;
+}
+
+function positiveIdParam(value: unknown): string | null {
+    const id = Number(value);
+
+    return Number.isInteger(id) && id > 0 ? String(id) : null;
+}
+
+/** The section and record a notification opens: the job, fuel request, SOS incident or asset it names. */
+export function notificationTarget(
+    notification: NotificationViewModel,
+): NotificationTarget | null {
+    const section = notificationDestination(notification);
+
+    if (section === null) {
+        return null;
+    }
+
+    const data = notification.data;
+    const withParam = (name: string, value: string | null) =>
+        value === null ? { section } : { section, params: { [name]: value } };
+
+    switch (section) {
+        case 'sos':
+            return withParam(
+                'sos_incident',
+                stringValue(data.incident_id) ??
+                    positiveIdParam(data.incident_id),
+            );
+        case 'dispatch':
+            return withParam(
+                'dispatch_job',
+                positiveIdParam(
+                    notification.dispatch_job?.id ?? data.dispatch_job_id,
+                ),
+            );
+        case 'fuel':
+            return withParam(
+                'fuel_request',
+                positiveIdParam(data.fuel_request_id),
+            );
+        case 'assets':
+            return withParam('asset_search', stringValue(data.asset_code));
+        case 'assign':
+            return { section, params: { assign_tab: 'hours' } };
+        default:
+            return { section };
+    }
+}
+
 export function notificationDestination(
     notification: NotificationViewModel,
 ): WorkspaceSection | null {
@@ -626,6 +685,10 @@ export function notificationDestination(
         event.startsWith('safety.sos.')
     ) {
         return 'sos';
+    }
+
+    if (event.startsWith('safety.hos')) {
+        return 'assign';
     }
 
     if (notification.dispatch_job || category === 'dispatch') {
@@ -655,6 +718,36 @@ export function presentNotification(
         `There is an update for ${reference}.`;
 
     const category = categorizeNotification(notification);
+
+    if (event === 'inspection.dvir_lockout') {
+        return {
+            title: 'Unit locked out by DVIR',
+            message,
+            tone: 'critical',
+            category: 'safety',
+            Icon: ShieldAlert,
+        };
+    }
+
+    if (event === 'safety.hos_cap_reached') {
+        return {
+            title: '10-hour limit reached',
+            message,
+            tone: 'critical',
+            category: 'safety',
+            Icon: ShieldAlert,
+        };
+    }
+
+    if (event === 'dispatch.assignment_declined') {
+        return {
+            title: 'Assignment declined',
+            message,
+            tone: 'warning',
+            category: 'dispatch',
+            Icon: AlertTriangle,
+        };
+    }
 
     if (event === 'dispatch.delayed') {
         return {

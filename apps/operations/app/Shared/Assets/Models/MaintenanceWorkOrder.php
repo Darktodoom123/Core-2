@@ -22,7 +22,7 @@ use Illuminate\Support\Carbon;
  */
 class MaintenanceWorkOrder extends Model
 {
-    protected $fillable = ['operational_asset_id', 'technician_id', 'status', 'defect', 'work_performed', 'parts', 'dispatch_blocking', 'completed_at', 'released_at', 'scheduled_at', 'next_due_at', 'remarks', 'release_verified_by', 'release_checklist'];
+    protected $fillable = ['operational_asset_id', 'technician_id', 'status', 'defect', 'work_performed', 'parts', 'dispatch_blocking', 'completed_at', 'released_at', 'scheduled_at', 'next_due_at', 'remarks', 'release_verified_by', 'release_checklist', 'release_override_reason'];
 
     protected function casts(): array
     {
@@ -47,6 +47,12 @@ class MaintenanceWorkOrder extends Model
     public function asset(): BelongsTo
     {
         return $this->belongsTo(OperationalAsset::class, 'operational_asset_id');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function technician(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'technician_id');
     }
 
     /** @return BelongsTo<User, $this> */

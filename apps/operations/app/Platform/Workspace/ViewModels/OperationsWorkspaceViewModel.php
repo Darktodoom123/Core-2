@@ -693,6 +693,7 @@ final class OperationsWorkspaceViewModel
                     'checklist' => $inspection->checklist ?? [],
                     'findings' => $inspection->findings,
                     'completed_at' => $inspection->completed_at?->toIso8601String(),
+                    'technician_name' => $inspection->relationLoaded('technician') ? $inspection->technician?->name : null,
                 ])->values()->all(),
                 'maintenance_work_orders' => $maintenanceOrders->map(static fn ($order): array => [
                     'id' => (int) $order->getKey(),
@@ -707,6 +708,9 @@ final class OperationsWorkspaceViewModel
                     'parts' => $order->parts ?? [],
                     'released_at' => $order->released_at?->toIso8601String(),
                     'remarks' => $order->remarks,
+                    'technician_name' => $order->relationLoaded('technician') ? $order->technician?->name : null,
+                    'release_verified_by_name' => $order->relationLoaded('releaseVerifier') ? $order->releaseVerifier?->name : null,
+                    'release_override_reason' => $order->release_override_reason,
                 ])->values()->all(),
                 'documents' => ($asset->relationLoaded('documents') ? $asset->documents : collect())->map(static fn (AssetDocument $doc): array => [
                     'id' => (int) $doc->getKey(),

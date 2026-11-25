@@ -222,6 +222,9 @@ function fromQueueItem(
                               kind: 'section',
                               label: 'Review request',
                               section: 'fuel',
+                              params: {
+                                  fuel_request: String(item.request.id),
+                              },
                           }
                         : null,
                 },
@@ -241,6 +244,10 @@ function fromQueueItem(
                               kind: 'section',
                               label: 'Review fuel logs',
                               section: 'fuel',
+                              params: {
+                                  fuel_tab: 'consumption',
+                                  fuel_status: 'anomalies',
+                              },
                           }
                         : null,
                 },
@@ -560,6 +567,18 @@ export function handledTodayTarget(
     const id = item.subject_id;
     const canOpen = (section: WorkspaceSection) =>
         availableSections.includes(section);
+    const subjectId =
+        id !== null && id !== undefined && String(id).trim() !== ''
+            ? String(id).trim()
+            : null;
+    // Open the section with the record selected when the subject id is known.
+    const withSubject = (
+        section: WorkspaceSection,
+        param: string,
+    ): HandledTodayTarget =>
+        subjectId === null
+            ? { kind: 'section', section }
+            : { kind: 'section', section, params: { [param]: subjectId } };
 
     if (
         (type.endsWith('dispatchjob') || type === 'dispatch_job') &&
@@ -578,21 +597,21 @@ export function handledTodayTarget(
         (type.endsWith('fuelrequest') || type === 'fuel_request') &&
         canOpen('fuel')
     ) {
-        return { kind: 'section', section: 'fuel' };
+        return withSubject('fuel', 'fuel_request');
     }
 
     if (
         (type.endsWith('operationalasset') || type === 'asset') &&
         canOpen('assets')
     ) {
-        return { kind: 'section', section: 'assets' };
+        return withSubject('assets', 'asset');
     }
 
     if (
         (type.endsWith('sosincident') || type === 'sos_incident') &&
         canOpen('sos')
     ) {
-        return { kind: 'section', section: 'sos' };
+        return withSubject('sos', 'sos_incident');
     }
 
     if (
@@ -632,7 +651,7 @@ export function handledTodayTarget(
         (type.endsWith('jobreport') || type === 'job_report') &&
         canOpen('reports')
     ) {
-        return { kind: 'section', section: 'reports' };
+        return withSubject('reports', 'job_report');
     }
 
     return null;

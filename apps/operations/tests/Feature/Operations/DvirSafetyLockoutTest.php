@@ -5,6 +5,7 @@ use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Notifications\Models\Notification as AppNotification;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -92,6 +93,8 @@ it('verifies operational asset relationships to dvir inspections, active shift, 
 });
 
 it('automatically locks asset to UnderMaintenance and creates dispatch-blocking work order on critical DVIR defects', function (): void {
+    $manager = User::factory()->create(['is_active' => true]);
+    $manager->syncRoles([RoleName::OperationsManager->value]);
     $operator = User::factory()->create(['is_active' => true]);
     $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
@@ -157,6 +160,14 @@ it('automatically locks asset to UnderMaintenance and creates dispatch-blocking 
         'subject_id' => (string) $workOrder?->id,
         'action' => 'maintenance.opened',
     ]);
+
+    // The office hears about the lockout; the reporting operator does not.
+    $alerts = AppNotification::query()->where('notifiable_id', $manager->id)->get()
+        ->filter(fn (AppNotification $n): bool => ($n->data['event'] ?? null) === 'inspection.dvir_lockout');
+    expect($alerts)->toHaveCount(1)
+        ->and($alerts->first()->data['asset_code'])->toBe('CRN-LOCK-01');
+    expect(AppNotification::query()->where('notifiable_id', $operator->id)->get()
+        ->filter(fn (AppNotification $n): bool => ($n->data['event'] ?? null) === 'inspection.dvir_lockout'))->toBeEmpty();
 });
 
 it('resolves asset by asset_code fallback and triggers lockout when operational_asset_id is missing', function (): void {
@@ -303,6 +314,7 @@ it('requires post-repair verification to release a lockout even after a passing 
 
     expect($workOrder->refresh()->released_at)->not->toBeNull();
     expect($workOrder->dispatch_blocking)->toBeFalse();
+    expect($workOrder->release_override_reason)->toBeNull();
     expect($asset->refresh()->status)->toBe(AssetStatus::ReadyForService);
 
     $this->assertDatabaseHas('audit_events', [
@@ -347,6 +359,8 @@ it('allows authorized operations manager to clear lockout via managerial overrid
 
     expect($workOrder->refresh()->released_at)->not->toBeNull();
     expect($workOrder->dispatch_blocking)->toBeFalse();
+    expect($workOrder->release_override_reason)->toBe('Emergency daylight mobilization approved by Fleet Director.');
+    expect($workOrder->release_verified_by)->toBe($manager->id);
     expect($asset->refresh()->status)->toBe(AssetStatus::ReadyForService);
 
     $this->assertDatabaseHas('audit_events', [

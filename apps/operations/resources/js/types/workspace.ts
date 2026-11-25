@@ -257,6 +257,8 @@ export interface InspectionViewModel {
     checklist: Record<string, boolean>;
     findings: string | null;
     completed_at: string | null;
+    /** Who recorded the inspection, when known. */
+    technician_name?: string | null;
 }
 
 export interface MaintenanceWorkOrderViewModel {
@@ -272,6 +274,11 @@ export interface MaintenanceWorkOrderViewModel {
     parts: string[];
     released_at: string | null;
     remarks: string | null;
+    technician_name?: string | null;
+    /** Who released the unit back to service. */
+    release_verified_by_name?: string | null;
+    /** Set only when released by managerial override (BR-AST-005). */
+    release_override_reason?: string | null;
 }
 
 export type TelemetryFreshnessStatus =

@@ -115,7 +115,14 @@ Code: `app/Modules/HoursOfService/`.
 - **FR-HOS-002** · Implemented — Standby time may be marked as demurrage
   billable, and the clock shows when demurrage is accruing.
 - **FR-HOS-003** · Implemented — A shift can be certified by the Operator, and
-  the duty log keeps its history.
+  the duty log keeps its history. Office users see that history under
+  Assign → **Hours history** (`GET /operations/hos-shifts`,
+  `ShiftHistoryQuery`): every shift newest first with operating, driving,
+  standby and break time, counted time against the 9.0h warning and 10.0h cap
+  ([BR-HOS-002](#25-hours-of-service-hos)) and certification, filtered by
+  operator name, period and flag (reached 9h, hit 10h cap, not certified,
+  open). The Operations Manager is notified when a shift locks at the cap
+  (`safety.hos_cap_reached`).
 - **FR-HOS-004** · Deferred — outside capstone scope. Night Shift Differential
   (+10% for 22:00–06:00). _Reason:_ pay differentials are payroll, which
   Workforce Management owns; Core-2 records duty hours only and calculates no pay.

@@ -24,7 +24,7 @@ use Illuminate\Validation\ValidationException;
 
 final class PersonnelController extends Controller
 {
-    public function updateProfile(Request $request, User $user, RecordAuditEvent $audit): JsonResponse
+    public function updateProfile(Request $request, User $user, RecordAuditEvent $audit): JsonResponse|RedirectResponse
     {
         Gate::authorize(PermissionName::UsersManage->value);
         $validated = $request->validate([
@@ -34,11 +34,16 @@ final class PersonnelController extends Controller
             'emergency_contact_phone' => ['nullable', 'string', 'max:32'],
         ]);
         $profile = DB::transaction(function () use ($request, $user, $validated, $audit) {
+            $before = $user->personnelProfile()->lockForUpdate()->first()?->only(array_keys($validated));
             $profile = $user->personnelProfile()->updateOrCreate(['user_id' => $user->id], $validated);
-            $audit->handle($request->user(), $user, 'personnel.profile_updated', null, $profile->toArray());
+            $audit->handle($request->user(), $user, 'personnel.profile_updated', $before, $profile->only(array_keys($validated)));
 
             return $profile;
         });
+
+        if ($request->header('X-Inertia')) {
+            return back()->with('status', 'Personnel profile updated.');
+        }
 
         return response()->json(['data' => $profile]);
     }

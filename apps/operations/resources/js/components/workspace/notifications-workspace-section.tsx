@@ -8,15 +8,16 @@ import {
     exactTimestamp,
     formatRelativeTime,
     notificationDestination,
+    notificationTarget,
     presentNotification,
     toneClasses,
 } from '@/components/workspace/notification-center-popover';
-import type { NotificationCategory } from '@/components/workspace/notification-center-popover';
-import { cn } from '@/lib/utils';
 import type {
-    NotificationViewModel,
-    WorkspaceSection,
-} from '@/types/workspace';
+    NotificationCategory,
+    NotificationNavigate,
+} from '@/components/workspace/notification-center-popover';
+import { cn } from '@/lib/utils';
+import type { NotificationViewModel } from '@/types/workspace';
 
 function dayGroupHeading(value: string | null, category: string): string {
     if (!value) {
@@ -51,7 +52,7 @@ export function NotificationsSurface({
     total?: number;
     hasMore?: boolean;
     unreadCount?: number;
-    onNavigate?: (section: WorkspaceSection) => void;
+    onNavigate?: NotificationNavigate;
 }) {
     const searchInputId = useId();
     const [categoryFilter, setCategoryFilter] =
@@ -293,10 +294,10 @@ export function NotificationsSurface({
             return;
         }
 
-        const destination = notificationDestination(n);
+        const target = notificationTarget(n);
         const navigate = () => {
-            if (destination) {
-                onNavigate?.(destination);
+            if (target) {
+                onNavigate?.(target.section, { params: target.params });
             }
         };
 

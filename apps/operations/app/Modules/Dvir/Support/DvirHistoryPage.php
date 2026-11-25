@@ -4,7 +4,8 @@ namespace App\Modules\Dvir\Support;
 
 use App\Modules\Dvir\Models\DvirInspection;
 use App\Shared\Assets\Models\OperationalAsset;
-use Carbon\CarbonImmutable;
+use App\Shared\Assets\Support\FleetHistoryAssetFilter;
+use App\Shared\Support\KeysetPage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -21,14 +22,13 @@ final class DvirHistoryPage
     private const MAX_LIMIT = 25;
 
     /**
-     * Apply the status filter, day range and cursor, then return one page.
+     * Apply the status filter and day range, then return one keyset page.
      *
      * @param  Builder<DvirInspection>  $query
-     * @return array{data: list<array<string, mixed>>, meta: array<string, mixed>}
+     * @return array{data: list<array<string, mixed>>, meta: array{total: int, has_more: bool, next: array<string, int|string>|null}}
      */
     public static function respond(Builder $query, Request $request, bool $withAsset = false): array
     {
-        $limit = min(max($request->integer('limit', self::DEFAULT_LIMIT), 1), self::MAX_LIMIT);
         $filter = (string) $request->query('filter', 'all');
         abort_unless(in_array($filter, self::FILTERS, true), 422);
 
@@ -42,63 +42,17 @@ final class DvirHistoryPage
             })
             ->when(in_array($filter, ['pre_trip', 'post_trip'], true), function (Builder $query) use ($filter): void {
                 $query->where('inspection_type', $filter);
-            })
-            ->when($request->filled('days'), function (Builder $query) use ($request): void {
-                $days = min(max($request->integer('days'), 1), 365);
-                $query->where('completed_at', '>=', now()->subDays($days)->startOfDay());
             });
+        FleetHistoryAssetFilter::applyDays($query, $request, 'completed_at');
 
-        $total = (clone $query)->count();
-        $page = (clone $query)->orderByDesc('completed_at')->orderByDesc('id');
-        self::applyCursor($page, $request);
-
-        /** @var list<DvirInspection> $records */
-        $records = $page->limit($limit + 1)->get()->all();
-        $hasMore = count($records) > $limit;
-        if ($hasMore) {
-            $records = array_slice($records, 0, $limit);
-        }
-
-        $last = $records === [] ? null : $records[array_key_last($records)];
-
-        return [
-            'data' => array_map(
-                static fn (DvirInspection $inspection): array => self::serialize($inspection, $withAsset),
-                $records,
-            ),
-            'meta' => [
-                'total' => $total,
-                'has_more' => $hasMore,
-                'next' => $hasMore && $last !== null ? [
-                    'before_id' => (int) $last->getKey(),
-                    'before_completed_at' => $last->completed_at->toIso8601String(),
-                ] : null,
-            ],
-        ];
-    }
-
-    /** @param  Builder<DvirInspection>  $query */
-    private static function applyCursor(Builder $query, Request $request): void
-    {
-        $beforeId = $request->integer('before_id') ?: null;
-        $beforeCompletedAt = $request->query('before_completed_at');
-        if ($beforeId === null || ! is_string($beforeCompletedAt) || $beforeCompletedAt === '') {
-            return;
-        }
-
-        try {
-            $before = CarbonImmutable::parse($beforeCompletedAt);
-        } catch (\Throwable) {
-            abort(422, 'The DVIR history cursor is invalid.');
-        }
-
-        $query->where(function (Builder $query) use ($before, $beforeId): void {
-            $query->where('completed_at', '<', $before)
-                ->orWhere(function (Builder $query) use ($before, $beforeId): void {
-                    $query->where('completed_at', $before)
-                        ->where('id', '<', $beforeId);
-                });
-        });
+        return KeysetPage::respond(
+            $query,
+            $request,
+            'completed_at',
+            static fn (DvirInspection $inspection): array => self::serialize($inspection, $withAsset),
+            self::DEFAULT_LIMIT,
+            self::MAX_LIMIT,
+        );
     }
 
     /** @return array<string, mixed> */
@@ -140,13 +94,7 @@ final class DvirHistoryPage
 
         if ($withAsset) {
             $asset = $dvir->operationalAsset;
-            $record['asset'] = $asset instanceof OperationalAsset ? [
-                'id' => (int) $asset->id,
-                'code' => $asset->code,
-                'name' => $asset->name,
-                'kind' => $asset->kind,
-                'subtype' => $asset->subtype,
-            ] : null;
+            $record['asset'] = FleetHistoryAssetFilter::assetRef($asset instanceof OperationalAsset ? $asset : null);
         }
 
         return $record;

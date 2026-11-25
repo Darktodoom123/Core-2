@@ -28,8 +28,11 @@ Code: `app/Platform/Identity/`.
   be suspended or demoted.
 - **FR-IAM-003** · Implemented — A System Administrator manages users (create,
   edit, suspend, reactivate, role change) and personnel profiles
-  (availability, credentials). Users see and can revoke their own sessions
-  and mobile tokens.
+  (availability, credentials). Availability (available, unavailable, on
+  leave), employee number and emergency contact are set from **Edit profile**
+  on the Personnel row (`PATCH /operations/users/{user}/personnel-profile`,
+  audited with before and after values). Users see and can revoke their own
+  sessions and mobile tokens.
 - **FR-IAM-004** · Implemented — The mobile app uses Sanctum bearer tokens,
   stored in the phone's secure storage. A revoked token fails closed.
 - **FR-IAM-006** · Implemented — Two-step sign-in sends a 6-digit email code
@@ -195,7 +198,12 @@ The capstone title says "GPT Mini", but the model is whatever `OPENAI_MODEL` set
 
 - **FR-NTF-001** · Implemented — Users receive in-app notifications grouped by
   category (`dispatch.*`, `safety.*`, `fuel.*`, `system.*`). Field users
-  receive push notifications for new assignments.
+  receive push notifications for new assignments. Opening a notification goes
+  to its record (the dispatch job, fuel request, SOS incident or asset) when
+  the payload names one. Office users are also notified when an Operator
+  declines an assignment (`dispatch.assignment_declined`), a critical DVIR
+  locks out a unit (`inspection.dvir_lockout`) or a shift reaches the 10h
+  cap (`safety.hos_cap_reached`).
 - **FR-EXP-001** · Implemented — Users with `reports.export` export CSV or PDF
   in the background on the `reports` queue: `dispatches`, `job_reports`
   (completion records), `fuel_logs`, `weekly_fuel_consumption`,

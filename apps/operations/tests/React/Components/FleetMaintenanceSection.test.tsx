@@ -92,6 +92,44 @@ describe('FleetMaintenanceSection UI', () => {
         vi.clearAllMocks();
     });
 
+    it('shows who opened and released a work order and an override reason', () => {
+        const asset = createMockAsset({
+            maintenance_work_orders: [
+                {
+                    id: 102,
+                    defect: 'Beacon wire loose',
+                    status: 'ready_for_service',
+                    dispatch_blocking: false,
+                    scheduled_at: null,
+                    next_due_at: null,
+                    completed_at: '2026-11-20T08:00:00Z',
+                    work_performed: ['Tied down harness'],
+                    parts: [],
+                    released_at: '2026-11-20T09:00:00Z',
+                    remarks: null,
+                    technician_name: 'Shop Technician',
+                    release_verified_by_name: 'Office Manager',
+                    release_override_reason: 'Emergency mobilization approved.',
+                },
+            ],
+        });
+
+        render(<FleetMaintenanceSection asset={asset} canMaintain={true} />);
+
+        expect(
+            screen.getByText(
+                'Opened by Shop Technician · Released by Office Manager',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('Released by managerial override'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('Emergency mobilization approved.', {
+                exact: false,
+            }),
+        ).toBeInTheDocument();
+    });
     it.each([
         'safety',
         'maintenance',

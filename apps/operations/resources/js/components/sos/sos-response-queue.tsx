@@ -47,6 +47,19 @@ interface SosResponseQueueProps {
     onRefresh?: () => void;
 }
 
+/** The incident a notification or link asked for (?sos_incident=), if any. */
+function requestedIncidentId(): string | null {
+    if (typeof window === 'undefined') {
+        return null;
+    }
+
+    const value = new URLSearchParams(window.location.search).get(
+        'sos_incident',
+    );
+
+    return value && value.trim() !== '' ? value.trim() : null;
+}
+
 export function SosResponseQueue({
     incidents,
     history = [],
@@ -55,12 +68,20 @@ export function SosResponseQueue({
     refreshing = false,
     onRefresh,
 }: SosResponseQueueProps) {
-    const [activeTab, setActiveTab] = useState<SosQueueTab>(initialTab);
+    const [requestedId] = useState(requestedIncidentId);
+    const requestedIsActive =
+        requestedId !== null &&
+        incidents.some((incident) => incident.id === requestedId);
+    const [activeTab, setActiveTab] = useState<SosQueueTab>(
+        requestedId !== null && !requestedIsActive ? 'history' : initialTab,
+    );
     const [selectedActiveId, setSelectedActiveId] = useState<string | null>(
-        incidents[0]?.id ?? null,
+        requestedIsActive ? requestedId : (incidents[0]?.id ?? null),
     );
     const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(
-        history[0]?.id ?? null,
+        requestedId !== null && !requestedIsActive
+            ? requestedId
+            : (history[0]?.id ?? null),
     );
     const [historyFilter, setHistoryFilter] = useState<SosHistoryFilter>('all');
     const [historyQuery, setHistoryQuery] = useState('');

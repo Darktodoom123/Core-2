@@ -557,3 +557,47 @@ describe('SOS response queue tabs & closed incident history', () => {
         ).toBeInTheDocument();
     });
 });
+describe('SosResponseQueue deep links', () => {
+    it('opens the history tab on the incident named by ?sos_incident=', () => {
+        window.history.replaceState(
+            null,
+            '',
+            '/operations?view=sos&sos_incident=sos-3002-cancelled',
+        );
+        const resolved = createIncident({
+            id: 'sos-3001-resolved',
+            status: { value: 'resolved', label: 'Resolved' },
+            resolution_notes: 'First incident notes.',
+            can_acknowledge: false,
+            can_resolve: false,
+            can_cancel: false,
+        });
+        const cancelled = createIncident({
+            id: 'sos-3002-cancelled',
+            status: { value: 'cancelled', label: 'Cancelled' },
+            cancelled_at: '2026-09-08T14:10:00Z',
+            cancellation_reason: 'Requested incident reason.',
+            can_acknowledge: false,
+            can_resolve: false,
+            can_cancel: false,
+        });
+
+        try {
+            render(
+                <SosResponseQueue
+                    incidents={[]}
+                    history={[resolved, cancelled]}
+                />,
+            );
+
+            expect(
+                screen.getByRole('tab', { name: 'History' }),
+            ).toHaveAttribute('aria-selected', 'true');
+            expect(
+                screen.getByText('Requested incident reason.'),
+            ).toBeInTheDocument();
+        } finally {
+            window.history.replaceState(null, '', '/');
+        }
+    });
+});

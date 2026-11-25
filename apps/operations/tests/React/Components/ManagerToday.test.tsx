@@ -280,7 +280,7 @@ describe('ManagerToday HoS modal', () => {
                 name: 'Open Fuel request approved: FR-9',
             }),
         );
-        expect(onNavigate).toHaveBeenCalledWith('fuel', undefined);
+        expect(onNavigate).toHaveBeenCalledWith('fuel', { fuel_request: '9' });
     });
 
     it('keeps non-SOS Do now row actions calm secondary buttons and surfaces fleet readiness', () => {

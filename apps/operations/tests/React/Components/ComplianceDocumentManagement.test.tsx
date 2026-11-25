@@ -181,6 +181,73 @@ describe('Compliance Document Management & RBAC Gating', () => {
     });
 
     describe('PersonnelWorkspaceSection', () => {
+        it('shows leave status and lets an administrator change availability', () => {
+            render(
+                <PersonnelWorkspaceSection
+                    users={[
+                        {
+                            ...sampleUser,
+                            profile: {
+                                employee_number: 'EMP-7',
+                                availability_status: 'on_leave',
+                                emergency_contact_name: null,
+                                emergency_contact_phone: null,
+                            },
+                        },
+                    ]}
+                    capabilities={{
+                        ...defaultCapabilities,
+                        manage_users: true,
+                    }}
+                />,
+            );
+
+            expect(screen.getAllByText('On leave').length).toBeGreaterThan(0);
+
+            fireEvent.click(
+                screen.getAllByRole('button', {
+                    name: 'Edit personnel profile for Juan Dela Cruz',
+                })[0],
+            );
+            const dialog = screen.getByRole('dialog', {
+                name: /edit personnel profile/i,
+            });
+            expect(
+                within(dialog).getByRole('radio', { name: 'On leave' }),
+            ).toBeChecked();
+
+            fireEvent.click(
+                within(dialog).getByRole('radio', { name: 'Available' }),
+            );
+            fireEvent.click(
+                within(dialog).getByRole('button', { name: 'Save profile' }),
+            );
+
+            expect(mockPatch).toHaveBeenCalledWith(
+                '/operations/users/101/personnel-profile',
+                expect.objectContaining({
+                    data: expect.objectContaining({
+                        availability_status: 'available',
+                        employee_number: 'EMP-7',
+                    }),
+                }),
+            );
+        });
+
+        it('hides the profile editor from users who cannot manage personnel', () => {
+            render(
+                <PersonnelWorkspaceSection
+                    users={[sampleUser]}
+                    capabilities={defaultCapabilities}
+                />,
+            );
+
+            expect(
+                screen.queryByRole('button', {
+                    name: /edit personnel profile/i,
+                }),
+            ).not.toBeInTheDocument();
+        });
         it('restricts mutating management actions for view-only users', () => {
             render(
                 <PersonnelWorkspaceSection

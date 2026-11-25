@@ -29,6 +29,7 @@ use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Notifications\Models\Notification as AppNotification;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Models\UnitLink;
@@ -360,6 +361,9 @@ it('centralizes FuelRequestStatus transitions, avoids orphaned Verified FuelLog 
 it('aligns OperatorShift ON_BREAK start, OFF_DUTY unit release, DOLE LOCKED_OUT, and idempotent certification', function (): void {
     $this->travelTo(Carbon::parse('2026-10-01 08:00:00'));
 
+    $manager = User::factory()->create(['is_active' => true]);
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
     $operator = User::factory()->create(['is_active' => true]);
     $operator->syncRoles([RoleName::CraneOperator->value]);
 
@@ -425,6 +429,17 @@ it('aligns OperatorShift ON_BREAK start, OFF_DUTY unit release, DOLE LOCKED_OUT,
 
     expect($lockedShift->status)->toBe(ShiftStatus::LOCKED_OUT)
         ->and(OperatorShift::query()->active()->whereKey($opShift->id)->exists())->toBeTrue();
+
+    // Reaching the cap alerts the office once, even if the operator changes duty again.
+    app(RecordDutyStatusTransitionAction::class)->execute(
+        user: $operator,
+        nextStatus: DutyStatus::ON_BREAK,
+        operationalAssetId: $asset->id,
+    );
+    $capAlerts = AppNotification::query()->where('notifiable_id', $manager->id)->get()
+        ->filter(fn (AppNotification $n): bool => ($n->data['event'] ?? null) === 'safety.hos_cap_reached');
+    expect($capAlerts)->toHaveCount(1)
+        ->and($capAlerts->first()->data['operator_shift_id'])->toBe($opShift->id);
 
     expect(fn () => app(RecordDutyStatusTransitionAction::class)->execute(
         user: $operator,

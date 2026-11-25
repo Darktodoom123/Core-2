@@ -119,8 +119,8 @@ final class WorkspaceAssetsQuery
             ])
             ->with([
                 'documents.latestAttachment',
-                'inspections' => fn ($q) => $q->latest('completed_at')->limit(10),
-                'maintenanceWorkOrders' => fn ($q) => $q->latest('created_at')->limit(10),
+                'inspections' => fn ($q) => $q->with('technician:id,name')->latest('completed_at')->limit(10),
+                'maintenanceWorkOrders' => fn ($q) => $q->with(['technician:id,name', 'releaseVerifier:id,name'])->latest('created_at')->limit(10),
                 'activeOperatorShift.user:id,name',
                 'activeOperatorShift.activeDutyLog',
                 'activeOperatorShift.activeDutyLog.operationalAsset',

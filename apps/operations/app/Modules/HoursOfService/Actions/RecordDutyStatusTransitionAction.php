@@ -11,7 +11,10 @@ use App\Modules\HoursOfService\Services\DutyLocationSnapshotService;
 use App\Modules\HoursOfService\Support\AssertShiftAssignment;
 use App\Modules\HoursOfService\Support\DoleOperatingLimit;
 use App\Modules\HoursOfService\Support\DutyEventTime;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Notifications\Actions\NotifyOffice;
+use App\Platform\Notifications\OfficeAlertNotification;
 use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Services\UnitLinkReleaser;
 use Carbon\Carbon;
@@ -204,13 +207,27 @@ class RecordDutyStatusTransitionAction
                     ->forUser($user->id, UnitLinkReleaseReason::ShiftEnded);
             } else {
                 // Lock out the shift once the 10-hour DOLE cap has been reached; otherwise derive from duty status.
-                $shiftStatus = ($shift->status === ShiftStatus::LOCKED_OUT || DoleOperatingLimit::isReached($shift, null, $eventAt))
+                $wasLockedOut = $shift->status === ShiftStatus::LOCKED_OUT;
+                $shiftStatus = ($wasLockedOut || DoleOperatingLimit::isReached($shift, null, $eventAt))
                     ? ShiftStatus::LOCKED_OUT
                     : ShiftStatus::fromDutyStatus($nextStatus);
 
                 $shift->update([
                     'status' => $shiftStatus,
                 ]);
+
+                if (! $wasLockedOut && $shiftStatus === ShiftStatus::LOCKED_OUT) {
+                    app(NotifyOffice::class)->afterCommit(
+                        [PermissionName::DispatchViewAll],
+                        new OfficeAlertNotification(
+                            event: 'safety.hos_cap_reached',
+                            message: "{$user->name} reached the 10-hour DOLE-OSHC operating limit. Operating and driving are blocked for this shift.",
+                            context: ['operator_id' => (int) $user->id, 'operator_shift_id' => (int) $shift->id],
+                        ),
+                        "safety.hos_cap_reached:{$shift->id}",
+                        exceptUserId: (int) $user->id,
+                    );
+                }
 
                 // Create new duty log
                 $isBillable = $nextStatus === DutyStatus::STANDBY && $standbyReason !== null

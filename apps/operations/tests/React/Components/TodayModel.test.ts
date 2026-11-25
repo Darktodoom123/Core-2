@@ -429,6 +429,7 @@ describe('handledTodayTarget', () => {
         expect(handledTodayTarget(fuelItem, ['overview', 'fuel'])).toEqual({
             kind: 'section',
             section: 'fuel',
+            params: { fuel_request: '7' },
         });
         expect(handledTodayTarget(fuelItem, ['overview'])).toBeNull();
     });

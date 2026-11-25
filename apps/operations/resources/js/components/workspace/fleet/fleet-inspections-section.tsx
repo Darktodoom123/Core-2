@@ -482,6 +482,8 @@ export function FleetInspectionsSection({
                                                     ins.completed_at,
                                                     'Not recorded',
                                                 )}
+                                                {ins.technician_name &&
+                                                    ` · Recorded by ${ins.technician_name}`}
                                             </p>
                                         </div>
                                         {workshopResultPill(ins.result)}

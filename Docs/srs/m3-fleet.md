@@ -31,21 +31,30 @@ the **shared asset rules** that also apply to cranes and equipment
   (`fleet.view_all` / `equipment.view_all`) or only assets on the user's
   active assignments (`*.view_assigned`).
 - **FR-AST-003** · Implemented — An authorised user records an inspection with
-  type, result, checklist, findings, technician and completion time.
+  type, result, checklist, findings, technician and completion time. The asset
+  pane names who recorded each inspection; Fleet & Equipment → **History** →
+  Workshop inspections lists them across the fleet
+  (`GET /operations/inspection-history`), filtered by result, type, asset
+  group, equipment type, asset code or name and period.
 - **BR-AST-004** · Implemented — Inspection type is `pre_operation`,
   `post_operation`, `maintenance`, `safety` or `post_repair`. Result is
   `passed`, `failed` or `conditional`, with a non-empty checklist. `failed` or `conditional` moves
   the asset to `under_inspection`.
 - **FR-AST-004** · Implemented — An authorised user opens a maintenance work
   order (defect, whether it blocks dispatch, parts, work performed, next due
-  date). Opening it moves the asset to `under_maintenance`.
+  date). Opening it moves the asset to `under_maintenance`. Each order shows
+  who opened and who released it; History → Maintenance lists orders across
+  the fleet (`GET /operations/maintenance-history`), filtered by open,
+  blocking, released or released by override. A critical DVIR lockout
+  notifies users who maintain that asset class (`inspection.dvir_lockout`).
 - **BR-AST-005** · Implemented — Releasing maintenance needs a passing
   `post_repair` verification. For a blocking work order, repair completion is
   recorded first and the verification must be at or after it. Pre/post-trip
   DVIRs and general inspections never substitute for post-repair
   verification. A later failed/conditional inspection or defective DVIR
   invalidates the verification. A managerial override keeps its reason and
-  audit trail.
+  audit trail; the reason is stored on the work order
+  (`release_override_reason`) and shown with it.
 - **BR-AST-006** · Implemented — An asset becomes `ready_for_service` only with
   a passing inspection and no open dispatch-blocking work.
 - **BR-AST-007** · Implemented — Activation requires a completed, passing
@@ -137,7 +146,7 @@ DVIR is a feature of Fleet; it also covers cranes. Code: `app/Modules/Dvir/`.
   phone nor the server requires them.
 - **FR-DVR-003** · Implemented — Office users see each asset's DVIR history,
   filterable by all, needs attention, pre-trip and post-trip, with photos.
-  Fleet & Equipment → **DVIR history** lists the same records across every
+  Fleet & Equipment → **History** → Field DVIRs lists the same records across every
   vehicle, crane and equipment unit the user can see, newest first, narrowed
   by asset group, equipment type, asset code or name and period.
   `GET /operations/assets/{asset}/dvir-history`, `GET /operations/dvir-history`.

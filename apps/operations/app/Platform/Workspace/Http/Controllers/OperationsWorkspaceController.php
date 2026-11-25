@@ -941,8 +941,8 @@ final class OperationsWorkspaceController extends Controller
         $assets = (clone $query)
             ->withCount(['maintenanceWorkOrders as blocking_work_orders_count' => fn ($query) => $query->where('dispatch_blocking', true)->whereNull('released_at')])
             ->with([
-                'inspections' => fn ($query) => $query->latest('completed_at')->limit(10),
-                'maintenanceWorkOrders' => fn ($query) => $query->latest('created_at')->limit(10),
+                'inspections' => fn ($query) => $query->with('technician:id,name')->latest('completed_at')->limit(10),
+                'maintenanceWorkOrders' => fn ($query) => $query->with(['technician:id,name', 'releaseVerifier:id,name'])->latest('created_at')->limit(10),
                 'activeOperatorShift.user:id,name',
                 'activeOperatorShift.activeDutyLog',
                 'activeOperatorShift.activeDutyLog.operationalAsset',

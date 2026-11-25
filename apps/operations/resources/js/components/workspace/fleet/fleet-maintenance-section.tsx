@@ -578,6 +578,30 @@ export function FleetMaintenanceSection({
                                         </span>
                                     </div>
 
+                                    {(order.technician_name ||
+                                        order.release_verified_by_name) && (
+                                        <p className="text-xs text-ink-soft">
+                                            {[
+                                                order.technician_name &&
+                                                    `Opened by ${order.technician_name}`,
+                                                order.release_verified_by_name &&
+                                                    `Released by ${order.release_verified_by_name}`,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' · ')}
+                                        </p>
+                                    )}
+
+                                    {order.release_override_reason && (
+                                        <p className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-ink">
+                                            <span className="font-semibold text-warning-strong">
+                                                Released by managerial override
+                                            </span>
+                                            {' — '}
+                                            {order.release_override_reason}
+                                        </p>
+                                    )}
+
                                     <ol
                                         className="flex items-center gap-1.5"
                                         aria-label="Work order progress"

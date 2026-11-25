@@ -14,7 +14,11 @@ import {
     isFleetAssetCategory,
 } from '@/components/workspace/fleet/fleet-asset-classification';
 import { FleetDetailPane } from '@/components/workspace/fleet/fleet-detail-pane';
-import { FleetDvirLog } from '@/components/workspace/fleet/fleet-dvir-log';
+import {
+    FleetHistoryView,
+    isFleetHistoryView,
+} from '@/components/workspace/fleet/fleet-history-view';
+import type { FleetHistoryTab } from '@/components/workspace/fleet/fleet-history-view';
 import { FleetMapView } from '@/components/workspace/fleet/fleet-map-view';
 import type { FleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
 import { getFleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
@@ -76,8 +80,8 @@ const PERMIT_FILTER_ISSUE = {
 /** The exception menu's filters, plus the "Needs attention" chip. */
 type FleetAttentionFilter = FleetTriageException | 'needs_attention';
 
-/** dvir is the fleet-wide DVIR history log (FR-DVR-003). */
-type FleetViewMode = 'list' | 'map' | 'dvir';
+/** History views: fleet-wide DVIR, workshop inspection and maintenance logs. */
+type FleetViewMode = 'list' | 'map' | FleetHistoryTab;
 
 interface FleetFilterUrlState {
     search: string;
@@ -138,7 +142,7 @@ function readFleetFilterFromUrl(url: string | undefined): FleetFilterUrlState {
 
         return {
             view:
-                view === 'map' || view === 'list' || view === 'dvir'
+                view === 'map' || view === 'list' || isFleetHistoryView(view)
                     ? view
                     : null,
             search: parsed.searchParams.get('asset_search') ?? '',
@@ -218,7 +222,26 @@ export function FleetSurface({
             : 'all',
     );
     const [selectedAssetId, setSelectedAssetId] = useState<number | null>(
-        assets.length > 0 ? assets[0].id : null,
+        () => {
+            // `?asset=<id>` opens that unit, e.g. from a notification or Today.
+            const requested = Number(
+                new URLSearchParams(
+                    (typeof window === 'undefined'
+                        ? page.url
+                        : window.location.href
+                    ).split('?')[1] ?? '',
+                ).get('asset'),
+            );
+
+            if (
+                Number.isInteger(requested) &&
+                assets.some((asset) => asset.id === requested)
+            ) {
+                return requested;
+            }
+
+            return assets.length > 0 ? assets[0].id : null;
+        },
     );
     const [isMobileDetailOpen, setIsMobileDetailOpen] = useState(false);
 
@@ -743,18 +766,18 @@ export function FleetSurface({
             {viewMode === 'list' ? 'Show map' : 'Show list'}
         </Button>
     );
-    const dvirToggle =
-        viewMode === 'dvir' ? null : (
-            <Button
-                size="sm"
-                variant="secondary"
-                className="h-9 text-xs font-medium"
-                onClick={() => changeView('dvir')}
-            >
-                <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                DVIR history
-            </Button>
-        );
+    const isHistoryView = isFleetHistoryView(viewMode);
+    const historyToggle = isHistoryView ? null : (
+        <Button
+            size="sm"
+            variant="secondary"
+            className="h-9 text-xs font-medium"
+            onClick={() => changeView('dvir')}
+        >
+            <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            History
+        </Button>
+    );
     const handleOpenAssetFromLog = (assetId: number) => {
         setSelectedAssetId(assetId);
         setIsMobileDetailOpen(true);
@@ -779,7 +802,7 @@ export function FleetSurface({
             <h2 className="sr-only">{listTitle}</h2>
             {!showFilters && (
                 <div className="flex justify-end gap-2 border-b border-line bg-surface px-4 py-2 sm:px-5 lg:px-7">
-                    {dvirToggle}
+                    {historyToggle}
                     {viewToggle}
                 </div>
             )}
@@ -872,7 +895,7 @@ export function FleetSurface({
                             counts={triageCounts}
                         />
                         <div className="ml-auto flex gap-2">
-                            {dvirToggle}
+                            {historyToggle}
                             {viewToggle}
                         </div>
                     </FilterBar>
@@ -936,8 +959,10 @@ export function FleetSurface({
                 </>
             )}
             <div className="space-y-4 p-4 md:p-6">
-                {viewMode === 'dvir' && (
-                    <FleetDvirLog
+                {isFleetHistoryView(viewMode) && (
+                    <FleetHistoryView
+                        tab={viewMode}
+                        onTabChange={changeView}
                         initialScope={
                             scopeParam === 'fleet' || scopeParam === 'equipment'
                                 ? scopeParam

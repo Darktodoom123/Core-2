@@ -125,7 +125,10 @@ export function LiveWorkspaceShell({
     /** Exposes Live tracking inside Command Palette when tracking is permitted. */
     allowTracking?: boolean;
     onNavigate: (item: WorkspaceNavigationItem) => void;
-    onSectionChange: (section: WorkspaceSection) => void;
+    onSectionChange: (
+        section: WorkspaceSection,
+        options?: { params?: Record<string, string> },
+    ) => void;
     onRefresh: () => void;
     onRefreshNotifications: () => void | Promise<void>;
 }>) {
