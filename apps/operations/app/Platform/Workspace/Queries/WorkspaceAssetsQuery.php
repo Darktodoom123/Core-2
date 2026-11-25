@@ -91,8 +91,8 @@ final class WorkspaceAssetsQuery
         }
 
         $query = OperationalAsset::query()->visibleTo($user);
-        $this->applyScope($query, $filters['scope'] ?? null);
-        $this->applyCategoryFilter($query, $filters['category'] ?? 'all');
+        self::applyScope($query, $filters['scope'] ?? null);
+        self::applyCategoryFilter($query, $filters['category'] ?? 'all');
         $this->applyFreeInWindowFilter($query, $filters['free_from'] ?? null, $filters['free_until'] ?? null);
 
         $search = trim($filters['search'] ?? '');
@@ -160,8 +160,8 @@ final class WorkspaceAssetsQuery
         }
 
         $query = OperationalAsset::query()->visibleTo($user);
-        $this->applyScope($query, $filters['scope'] ?? null);
-        $this->applyCategoryFilter($query, $filters['category'] ?? 'all');
+        self::applyScope($query, $filters['scope'] ?? null);
+        self::applyCategoryFilter($query, $filters['category'] ?? 'all');
         $this->applyFreeInWindowFilter($query, $filters['free_from'] ?? null, $filters['free_until'] ?? null);
 
         $search = trim($filters['search'] ?? '');
@@ -253,7 +253,7 @@ final class WorkspaceAssetsQuery
     /**
      * @param  Builder<OperationalAsset>  $query
      */
-    private function applyScope(Builder $query, ?string $scope): void
+    public static function applyScope(Builder $query, ?string $scope): void
     {
         $kinds = self::SCOPE_KINDS[self::scope($scope) ?? ''] ?? null;
 
@@ -265,7 +265,7 @@ final class WorkspaceAssetsQuery
     /**
      * @param  Builder<OperationalAsset>  $query
      */
-    private function applyCategoryFilter(Builder $query, ?string $category): void
+    public static function applyCategoryFilter(Builder $query, ?string $category): void
     {
         match ($category ?? 'all') {
             'tower_cranes' => $query->where(function (Builder $q): void {

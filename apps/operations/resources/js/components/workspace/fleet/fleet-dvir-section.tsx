@@ -101,7 +101,7 @@ function cursorAfter(
         : null;
 }
 
-function isDvirAttention(dvir: DvirInspectionViewModel): boolean {
+export function isDvirAttention(dvir: DvirInspectionViewModel): boolean {
     return (
         dvir.has_defects ||
         dvir.critical_defects_count > 0 ||
@@ -110,7 +110,7 @@ function isDvirAttention(dvir: DvirInspectionViewModel): boolean {
     );
 }
 
-function dvirTypeLabel(dvir: DvirInspectionViewModel): string {
+export function dvirTypeLabel(dvir: DvirInspectionViewModel): string {
     return dvir.type === 'post_trip' || dvir.inspection_type === 'post_trip'
         ? 'Post-trip'
         : 'Pre-trip';

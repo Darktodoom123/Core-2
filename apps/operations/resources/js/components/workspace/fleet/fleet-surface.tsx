@@ -1,5 +1,11 @@
 import { router, usePage } from '@inertiajs/react';
-import { CalendarClock, List, Map as MapIcon, Truck } from 'lucide-react';
+import {
+    CalendarClock,
+    ClipboardCheck,
+    List,
+    Map as MapIcon,
+    Truck,
+} from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { Button, EmptyState, InlineNotice, SectionCard } from '@/components/ui';
 import { FilterBar, SegmentedTabs } from '@/components/ui/surface';
@@ -8,6 +14,7 @@ import {
     isFleetAssetCategory,
 } from '@/components/workspace/fleet/fleet-asset-classification';
 import { FleetDetailPane } from '@/components/workspace/fleet/fleet-detail-pane';
+import { FleetDvirLog } from '@/components/workspace/fleet/fleet-dvir-log';
 import { FleetMapView } from '@/components/workspace/fleet/fleet-map-view';
 import type { FleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
 import { getFleetPermitIssue } from '@/components/workspace/fleet/fleet-permit-status';
@@ -69,7 +76,8 @@ const PERMIT_FILTER_ISSUE = {
 /** The exception menu's filters, plus the "Needs attention" chip. */
 type FleetAttentionFilter = FleetTriageException | 'needs_attention';
 
-type FleetViewMode = 'list' | 'map';
+/** dvir is the fleet-wide DVIR history log (FR-DVR-003). */
+type FleetViewMode = 'list' | 'map' | 'dvir';
 
 interface FleetFilterUrlState {
     search: string;
@@ -129,7 +137,10 @@ function readFleetFilterFromUrl(url: string | undefined): FleetFilterUrlState {
         const view = parsed.searchParams.get('asset_view');
 
         return {
-            view: view === 'map' || view === 'list' ? view : null,
+            view:
+                view === 'map' || view === 'list' || view === 'dvir'
+                    ? view
+                    : null,
             search: parsed.searchParams.get('asset_search') ?? '',
             category: FLEET_FILTER_VALUES.includes(
                 category as FleetCategoryFilter,
@@ -732,6 +743,23 @@ export function FleetSurface({
             {viewMode === 'list' ? 'Show map' : 'Show list'}
         </Button>
     );
+    const dvirToggle =
+        viewMode === 'dvir' ? null : (
+            <Button
+                size="sm"
+                variant="secondary"
+                className="h-9 text-xs font-medium"
+                onClick={() => changeView('dvir')}
+            >
+                <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                DVIR history
+            </Button>
+        );
+    const handleOpenAssetFromLog = (assetId: number) => {
+        setSelectedAssetId(assetId);
+        setIsMobileDetailOpen(true);
+        changeView('list');
+    };
     const chips: Array<{
         label: string;
         value: FleetAttentionFilter | null;
@@ -750,7 +778,8 @@ export function FleetSurface({
             {/* The shell header names the page; the list name is for screen readers. */}
             <h2 className="sr-only">{listTitle}</h2>
             {!showFilters && (
-                <div className="flex justify-end border-b border-line bg-surface px-4 py-2 sm:px-5 lg:px-7">
+                <div className="flex justify-end gap-2 border-b border-line bg-surface px-4 py-2 sm:px-5 lg:px-7">
+                    {dvirToggle}
                     {viewToggle}
                 </div>
             )}
@@ -842,7 +871,10 @@ export function FleetSurface({
                             onFilterChange={setTriageFilter}
                             counts={triageCounts}
                         />
-                        <div className="ml-auto">{viewToggle}</div>
+                        <div className="ml-auto flex gap-2">
+                            {dvirToggle}
+                            {viewToggle}
+                        </div>
                     </FilterBar>
 
                     {windowOpen && (
@@ -904,6 +936,16 @@ export function FleetSurface({
                 </>
             )}
             <div className="space-y-4 p-4 md:p-6">
+                {viewMode === 'dvir' && (
+                    <FleetDvirLog
+                        initialScope={
+                            scopeParam === 'fleet' || scopeParam === 'equipment'
+                                ? scopeParam
+                                : scopeTab
+                        }
+                        onOpenAsset={handleOpenAssetFromLog}
+                    />
+                )}
                 {viewMode === 'map' && (
                     <FleetMapView
                         locations={locations}
@@ -951,7 +993,7 @@ export function FleetSurface({
                         </InlineNotice>
                     )}
 
-                {viewMode === 'map' ? null : assets.length === 0 ? (
+                {viewMode !== 'list' ? null : assets.length === 0 ? (
                     <SectionCard>
                         <EmptyState
                             icon={Truck}

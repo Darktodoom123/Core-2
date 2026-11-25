@@ -137,6 +137,10 @@ DVIR is a feature of Fleet; it also covers cranes. Code: `app/Modules/Dvir/`.
   phone nor the server requires them.
 - **FR-DVR-003** · Implemented — Office users see each asset's DVIR history,
   filterable by all, needs attention, pre-trip and post-trip, with photos.
+  Fleet & Equipment → **DVIR history** lists the same records across every
+  vehicle, crane and equipment unit the user can see, newest first, narrowed
+  by asset group, equipment type, asset code or name and period.
+  `GET /operations/assets/{asset}/dvir-history`, `GET /operations/dvir-history`.
 - **FR-DVR-004** · Planned — Post-trip DVIR required on completion, and the
   next Operator countersigning earlier defect resolutions. Neither is
   enforced by the server.

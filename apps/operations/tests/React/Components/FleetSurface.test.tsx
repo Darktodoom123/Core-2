@@ -413,6 +413,70 @@ describe('FleetSurface & Modular Fleet Components', () => {
             ).toHaveAttribute('data-category-filter', 'mobile_cranes');
         });
 
+        it('switches to the fleet-wide DVIR history and back to an asset', async () => {
+            const fetchMock = vi.fn(async () => ({
+                ok: true,
+                json: async () => ({
+                    data: [
+                        {
+                            id: 9,
+                            reference: 'DVIR-000009',
+                            type: 'pre_trip',
+                            status: 'passed',
+                            has_defects: false,
+                            critical_defects_count: 0,
+                            completed_at: '2026-11-20T08:00:00+08:00',
+                            photos: [],
+                            asset: {
+                                id: 2,
+                                code: 'MC-002',
+                                name: 'Mobile crane',
+                                kind: 'crane',
+                                subtype: null,
+                            },
+                        },
+                    ],
+                    meta: { total: 1, has_more: false, next: null },
+                }),
+            }));
+            vi.stubGlobal('fetch', fetchMock);
+
+            render(
+                <FleetSurface
+                    assets={[
+                        createAsset(1, 'TC-001', 'crane'),
+                        createAsset(2, 'MC-002', 'crane'),
+                    ]}
+                    locations={[]}
+                    capabilities={createCapabilities()}
+                />,
+            );
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'DVIR history' }),
+            );
+
+            expect(
+                await screen.findByRole('list', { name: 'DVIR records' }),
+            ).toBeInTheDocument();
+            expect(
+                new URL(window.location.href).searchParams.get('asset_view'),
+            ).toBe('dvir');
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Open MC-002 details' }),
+            );
+
+            expect(
+                screen.queryByRole('list', { name: 'DVIR records' }),
+            ).not.toBeInTheDocument();
+            expect(
+                new URL(window.location.href).searchParams.get('asset_view'),
+            ).toBeNull();
+
+            vi.unstubAllGlobals();
+        });
+
         it('distinguishes tower cranes, mobile cranes, and heavy equipment', () => {
             const assets = [
                 createAsset(1, 'TWR-001', 'tower_crane', 'available', {
