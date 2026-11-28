@@ -32,10 +32,8 @@ import {
 
 export function DirectDispatchView({
     clients,
-    capabilities,
     onBack,
     onClose,
-    onAddClient,
     onDirtyChange,
     onEntryFocus,
     onExitFocus,
@@ -322,16 +320,6 @@ export function DirectDispatchView({
                                             *
                                         </span>
                                     </label>
-                                    {capabilities?.create_client &&
-                                        onAddClient && (
-                                            <button
-                                                type="button"
-                                                onClick={onAddClient}
-                                                className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-semibold text-brand-strong underline decoration-brand/40 underline-offset-2 transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-hidden"
-                                            >
-                                                Client not found? Add client
-                                            </button>
-                                        )}
                                 </div>
                                 <input
                                     id="direct-dispatch-client"

@@ -554,7 +554,7 @@ function ProjectPlans({
                                                         className={cn(
                                                             'grid min-h-14 w-full grid-cols-[20rem_1fr] border-t border-line text-left focus-visible:outline-2 focus-visible:outline-focus-ring',
                                                             phaseId === phase.id
-                                                                ? 'bg-brand-soft'
+                                                                ? 'bg-row-selected'
                                                                 : 'bg-surface hover:bg-surface-subtle',
                                                         )}
                                                         onClick={() =>

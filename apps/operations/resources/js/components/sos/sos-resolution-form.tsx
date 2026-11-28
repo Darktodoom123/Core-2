@@ -289,7 +289,7 @@ export function SosResolveModal({
                 noValidate
             >
                 <fieldset className="space-y-2">
-                    <legend className="text-[11px] font-bold tracking-[0.06em] text-ink-soft uppercase">
+                    <legend className="text-xs font-semibold text-ink-soft">
                         Outcome{' '}
                         <span aria-hidden="true" className="text-danger">
                             *

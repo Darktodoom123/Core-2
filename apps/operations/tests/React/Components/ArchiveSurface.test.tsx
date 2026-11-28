@@ -15,8 +15,6 @@ import type {
 
 const baseCapabilities = {
     create_dispatch: false,
-    create_client: false,
-    create_service_request: false,
     convert_service_request: false,
     create_rental_dispatch: false,
     view_tracking: false,

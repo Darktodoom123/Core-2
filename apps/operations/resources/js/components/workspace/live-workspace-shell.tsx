@@ -114,7 +114,7 @@ export function LiveWorkspaceShell({
     headerBadge?: React.ReactNode;
     /** Optional extra controls right beside the bell button (e.g. Assign date stepper). */
     headerExtras?: React.ReactNode;
-    /** Kept for prop compatibility; Penpot keeps page header CTA styling consistent. */
+    /** Demotes the header CTA to secondary while a docked detail panel owns the primary gold CTA. */
     detailOpen?: boolean;
     /** For pages outside the workspace sections, such as Account. */
     title?: string;
@@ -249,7 +249,8 @@ export function LiveWorkspaceShell({
     );
 
     const PrimaryIcon = primaryAction?.icon;
-    void detailOpen;
+    const primaryActionVariant =
+        primaryAction?.variant ?? (detailOpen ? 'secondary' : 'primary');
 
     const shellStyle = { '--sos-strip-h': '0px' } as CSSProperties;
     const currentUrl =
@@ -410,7 +411,7 @@ export function LiveWorkspaceShell({
                             {primaryAction && (
                                 <Button
                                     id={primaryAction.id}
-                                    variant={primaryAction.variant ?? 'primary'}
+                                    variant={primaryActionVariant}
                                     onClick={primaryAction.onClick}
                                     aria-expanded={primaryAction.ariaExpanded}
                                     aria-controls={primaryAction.ariaControls}

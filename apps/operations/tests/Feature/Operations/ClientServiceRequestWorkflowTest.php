@@ -26,56 +26,20 @@ function intakeUser(RoleName $role): User
     return $user;
 }
 
-it('lets an authorized dispatcher create a client and service request through the browser contract', function () {
-    $dispatcher = intakeUser(RoleName::OperationsManager);
+it('has no local client or service request creation because Core 1 owns them', function () {
+    $manager = intakeUser(RoleName::OperationsManager);
 
-    $this->actingAs($dispatcher)
-        ->from('/')
-        ->post('/operations/clients', [
-            'code' => 'CLI-4001',
-            'company_name' => 'Arcwell Construction',
-            'contact_person' => 'Ana Reyes',
-            'phone' => '+63 900 000 0000',
-            'email' => 'ana@example.com',
-            'address' => 'Quezon City',
-        ])
-        ->assertRedirect('/')
-        ->assertSessionHas('flash', [
-            'tone' => 'success',
-            'message' => 'Client Arcwell Construction was created.',
-        ]);
+    $this->actingAs($manager)
+        ->postJson('/operations/clients', ['code' => 'CLI-4001', 'company_name' => 'Arcwell Construction'])
+        ->assertStatus(405);
 
-    $client = Client::query()->where('code', 'CLI-4001')->sole();
-    $scheduledDate = now()->addDays(2)->startOfHour();
+    $this->actingAs($manager)
+        ->postJson('/operations/service-requests', ['reference' => 'SR-4001'])
+        ->assertStatus(405);
 
-    $this->actingAs($dispatcher)
-        ->from('/')
-        ->post('/operations/service-requests', [
-            'reference' => 'SR-4001',
-            'client_id' => $client->id,
-            'project_name' => 'Plant lift',
-            'service_type' => 'crane_and_truck',
-            'location' => 'Pasig City',
-            'site_notes' => 'Coordinate with the plant safety officer.',
-            'scheduled_date' => $scheduledDate->toIso8601String(),
-            'priority' => DispatchPriority::Priority->value,
-            'requirements' => ['25t crane', 'flatbed truck'],
-        ])
-        ->assertRedirect('/')
-        ->assertSessionHas('flash', [
-            'tone' => 'success',
-            'message' => 'Service request SR-4001 was recorded.',
-        ]);
-
-    $serviceRequest = ServiceRequest::query()->where('reference', 'SR-4001')->sole();
-
-    expect($serviceRequest->client_id)->toBe($client->id)
-        ->and($serviceRequest->created_by)->toBe($dispatcher->id)
-        ->and($serviceRequest->status->value)->toBe('submitted')
-        ->and($serviceRequest->scheduled_date?->equalTo($scheduledDate))->toBeTrue()
-        ->and($serviceRequest->requirements)->toBe(['25t crane', 'flatbed truck'])
-        ->and(AuditEvent::query()->where('actor_id', $dispatcher->id)->where('action', 'client.created')->count())->toBe(1)
-        ->and(AuditEvent::query()->where('actor_id', $dispatcher->id)->where('action', 'service_request.created')->count())->toBe(1);
+    expect(Client::query()->count())->toBe(0)
+        ->and(ServiceRequest::query()->count())->toBe(0)
+        ->and(AuditEvent::query()->count())->toBe(0);
 });
 
 it('converts one service request into multiple distinct draft dispatches atomically and derives request-owned fields', function () {
@@ -305,55 +269,7 @@ it('rolls back the dispatch, request state, and audit history when conversion au
         ->and(AuditEvent::query()->count())->toBe(0);
 });
 
-it('validates intake boundaries and only accepts active clients', function () {
-    $dispatcher = intakeUser(RoleName::OperationsManager);
-    $inactiveClient = Client::query()->create([
-        'code' => 'CLI-4005',
-        'company_name' => 'Inactive Client',
-        'status' => 'inactive',
-    ]);
-
-    $this->actingAs($dispatcher)
-        ->from('/')
-        ->post('/operations/clients', [
-            'code' => '',
-            'company_name' => '',
-            'email' => 'not-an-email',
-        ])
-        ->assertRedirect('/')
-        ->assertSessionHasErrors(['code', 'company_name', 'email']);
-
-    $this->actingAs($dispatcher)
-        ->from('/')
-        ->post('/operations/service-requests', [
-            'reference' => '',
-            'client_id' => $inactiveClient->id,
-            'project_name' => '',
-            'service_type' => '',
-            'location' => '',
-            'scheduled_date' => 'not-a-date',
-            'priority' => 'urgent',
-            'requirements' => [str_repeat('x', 256)],
-            'site_notes' => str_repeat('x', 5001),
-        ])
-        ->assertRedirect('/')
-        ->assertSessionHasErrors([
-            'reference',
-            'client_id',
-            'project_name',
-            'service_type',
-            'location',
-            'scheduled_date',
-            'priority',
-            'requirements.0',
-            'site_notes',
-        ]);
-
-    expect(Client::query()->count())->toBe(1)
-        ->and(ServiceRequest::query()->count())->toBe(0);
-});
-
-it('forbids client, service request, and linked dispatch creation without dispatch create permission', function (string $path, array $payload) {
+it('forbids linked dispatch creation without dispatch create permission', function (string $path, array $payload) {
     $driver = intakeUser(RoleName::CraneOperator);
 
     $this->actingAs($driver)->post($path, $payload)->assertForbidden();
@@ -362,15 +278,6 @@ it('forbids client, service request, and linked dispatch creation without dispat
         ->and(ServiceRequest::query()->count())->toBe(0)
         ->and(DispatchJob::query()->count())->toBe(0);
 })->with([
-    'client creation' => ['/operations/clients', ['code' => 'CLI-X', 'company_name' => 'Forbidden']],
-    'service request creation' => ['/operations/service-requests', [
-        'reference' => 'SR-X',
-        'client_id' => 1,
-        'project_name' => 'Forbidden',
-        'service_type' => 'crane',
-        'location' => 'Manila',
-        'priority' => 'routine',
-    ]],
     'request conversion' => ['/operations/dispatch-jobs', [
         'service_request_id' => 1,
         'reference' => 'DSP-X',

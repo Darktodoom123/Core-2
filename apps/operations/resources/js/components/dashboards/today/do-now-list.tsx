@@ -125,6 +125,8 @@ export function DoNowList({
     void onOpenSchedule;
 
     const showHandledInline = handledToday !== undefined;
+    const sosCount = items.filter((item) => item.icon === 'sos').length;
+    const actionCount = items.length - sosCount;
 
     return (
         <SectionCard
@@ -140,8 +142,19 @@ export function DoNowList({
                 }
                 actions={
                     items.length > 0 ? (
-                        <span className="inline-flex h-6 items-center rounded-full bg-pill-neutral px-2.5 text-xs font-semibold text-ink-soft tabular-nums">
-                            {items.length} open
+                        <span
+                            className={cn(
+                                'inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold tabular-nums',
+                                sosCount > 0
+                                    ? 'bg-warning-soft text-warning-strong'
+                                    : 'bg-pill-neutral text-ink-soft',
+                            )}
+                        >
+                            {sosCount > 0
+                                ? actionCount > 0
+                                    ? `${sosCount} SOS · ${actionCount} action`
+                                    : `${sosCount} SOS`
+                                : `${items.length} open`}
                         </span>
                     ) : undefined
                 }
@@ -191,7 +204,7 @@ export function DoNowList({
                         <div className="flex items-center justify-between gap-2 px-5 pt-3.5 pb-2">
                             <h3
                                 id="handled-today-heading"
-                                className="text-xs font-semibold tracking-wide text-muted uppercase"
+                                className="text-xs font-semibold text-muted"
                             >
                                 Handled today
                             </h3>

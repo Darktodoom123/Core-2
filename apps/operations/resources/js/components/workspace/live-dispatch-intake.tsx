@@ -1,7 +1,7 @@
 import { useForm, router } from '@inertiajs/react';
 import { CalendarDays, CheckCircle2, Package, Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import {
     Button,
     DataPair,
@@ -23,14 +23,13 @@ import type {
 import { humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
-    AssetViewModel,
     ClientViewModel,
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
 
-export type IntakeMode = 'manual' | 'service' | 'rental' | 'client' | null;
+export type IntakeMode = 'manual' | 'service' | 'rental' | null;
 
 export function LiveDispatchIntake({
     clients,
@@ -231,7 +230,6 @@ export function LiveDispatchIntake({
     const [selectedItemKey, setSelectedItemKey] = useState<string | null>(
         initialRequestId ? `service-${initialRequestId}` : null,
     );
-    const [showClientIntake, setShowClientIntake] = useState(false);
 
     const changeQueuePage = (page: number) => {
         setSelectedItemKey(null);
@@ -241,7 +239,6 @@ export function LiveDispatchIntake({
     const closeWorkflow = () => {
         setMode(null);
         setSelectedItemKey(null);
-        setShowClientIntake(false);
     };
 
     if (mode === 'manual' && canCreateManual) {
@@ -253,9 +250,7 @@ export function LiveDispatchIntake({
                 <div className="workspace-width-contained mx-auto max-w-7xl">
                     <DirectDispatchView
                         clients={clients}
-                        capabilities={capabilities}
                         onBack={() => {
-                            setShowClientIntake(false);
                             onDirtyChange?.(false);
 
                             if (onBackToQueue) {
@@ -270,11 +265,9 @@ export function LiveDispatchIntake({
                             }
                         }}
                         onClose={() => {
-                            setShowClientIntake(false);
                             onDirtyChange?.(false);
                             onClose?.();
                         }}
-                        onAddClient={() => setShowClientIntake(true)}
                         onDirtyChange={onDirtyChange}
                         onExitFocus={(reason) => {
                             window.requestAnimationFrame(() => {
@@ -291,11 +284,6 @@ export function LiveDispatchIntake({
                             });
                         }}
                     />
-                    {showClientIntake && (
-                        <ClientIntakeForm
-                            onClose={() => setShowClientIntake(false)}
-                        />
-                    )}
                 </div>
             </section>
         );
@@ -322,24 +310,6 @@ export function LiveDispatchIntake({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        {capabilities.create_client && (
-                            <Button
-                                size="md"
-                                variant={
-                                    mode === 'client' ? 'primary' : 'secondary'
-                                }
-                                onClick={() => {
-                                    setSelectedItemKey(null);
-                                    setMode((cur) =>
-                                        cur === 'client' ? null : 'client',
-                                    );
-                                }}
-                                aria-expanded={mode === 'client'}
-                                aria-controls="client-intake-form"
-                            >
-                                Add client
-                            </Button>
-                        )}
                         {onClose && (
                             <Button
                                 size="md"
@@ -352,14 +322,6 @@ export function LiveDispatchIntake({
                         )}
                     </div>
                 </div>
-
-                {showClientIntake && capabilities.create_client && (
-                    <div className="mt-4">
-                        <ClientIntakeForm
-                            onClose={() => setShowClientIntake(false)}
-                        />
-                    </div>
-                )}
 
                 <div
                     className="mt-5 rounded-xl border border-line bg-surface-subtle p-4"
@@ -537,15 +499,9 @@ export function LiveDispatchIntake({
                     )}
                 </div>
 
-                {mode === 'client' && capabilities.create_client && (
-                    <ClientIntakeForm onClose={closeWorkflow} />
-                )}
-
                 {mode === 'service' && canReviewService && (
                     <ServiceIntakeSection
-                        clients={clients}
                         serviceRequests={visibleServiceRequests}
-                        capabilities={capabilities}
                         initialRequestId={initialRequestId}
                         onClose={closeWorkflow}
                     />
@@ -631,28 +587,14 @@ function IncomingWorkRow({
 }
 
 function ServiceIntakeSection({
-    clients,
     serviceRequests,
-    capabilities,
     initialRequestId,
     onClose,
 }: {
-    clients: ClientViewModel[];
     serviceRequests: ServiceRequestViewModel[];
-    capabilities: WorkspaceCapabilities;
     initialRequestId?: number | null;
     onClose: () => void;
 }) {
-    const canCreateRequest = capabilities.create_service_request;
-    const canConvertRequest = capabilities.convert_service_request;
-    const [subTab, setSubTab] = useState<'create' | 'convert'>(() =>
-        initialRequestId && canConvertRequest
-            ? 'convert'
-            : canCreateRequest
-              ? 'create'
-              : 'convert',
-    );
-
     return (
         <Panel className="mt-4 p-4 md:p-6">
             <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between">
@@ -663,275 +605,29 @@ function ServiceIntakeSection({
                         </span>
                     </div>
                     <h3 className="mt-2 text-lg font-semibold text-ink">
-                        Service requests
+                        Create dispatch ({serviceRequests.length})
                     </h3>
                     <p className="mt-1 max-w-3xl text-sm leading-6 text-ink-soft">
-                        Save the customer's request, then turn it into a draft
-                        dispatch. Work done in stages can have more than one
-                        dispatch from the same request.
+                        Turn a Core 1 service request into a draft dispatch.
+                        Work done in stages can have more than one dispatch from
+                        the same request.
                     </p>
                 </div>
-                <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
-                    <div className="flex max-w-full flex-wrap rounded-lg border border-line bg-surface p-1">
-                        {canCreateRequest && (
-                            <button
-                                type="button"
-                                aria-pressed={subTab === 'create'}
-                                onClick={() => setSubTab('create')}
-                                className={cn(
-                                    'inline-flex min-h-11 items-center rounded-md px-3 py-1 text-xs font-medium transition-colors',
-                                    subTab === 'create'
-                                        ? 'bg-brand-soft font-semibold text-brand-strong'
-                                        : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
-                                )}
-                            >
-                                New service request
-                            </button>
-                        )}
-                        {canConvertRequest && (
-                            <button
-                                type="button"
-                                aria-pressed={subTab === 'convert'}
-                                onClick={() => setSubTab('convert')}
-                                className={cn(
-                                    'inline-flex min-h-11 items-center rounded-md px-3 py-1 text-xs font-medium transition-colors',
-                                    subTab === 'convert'
-                                        ? 'bg-brand-soft font-semibold text-brand-strong'
-                                        : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
-                                )}
-                            >
-                                Create dispatch ({serviceRequests.length})
-                            </button>
-                        )}
-                    </div>
-                    <Button
-                        size="icon"
-                        variant="quiet"
-                        onClick={onClose}
-                        aria-label="Close service intake"
-                    >
-                        <X className="h-4 w-4" aria-hidden="true" />
-                    </Button>
-                </div>
-            </div>
-
-            {subTab === 'create' && canCreateRequest ? (
-                <ServiceRequestIntakeForm clients={clients} onClose={onClose} />
-            ) : canConvertRequest ? (
-                <DispatchConversion
-                    serviceRequests={serviceRequests}
-                    initialRequestId={initialRequestId}
-                />
-            ) : null}
-        </Panel>
-    );
-}
-
-export function ServiceRequestIntakeForm({
-    clients,
-    onClose,
-    defaultReference = '',
-    submitLabel = 'Save service request',
-    compact = false,
-    equipment,
-}: {
-    clients: ClientViewModel[];
-    onClose: () => void;
-    defaultReference?: string;
-    submitLabel?: string;
-    compact?: boolean;
-    /** When given, the order names one fleet unit instead of free-text needs. */
-    equipment?: AssetViewModel[];
-}) {
-    const [requirementsText, setRequirementsText] = useState('');
-    const [equipmentId, setEquipmentId] = useState('');
-    const [needsOperator, setNeedsOperator] = useState(true);
-    const selectedEquipment =
-        equipment?.find((asset) => String(asset.id) === equipmentId) ?? null;
-    const form = useForm({
-        reference: defaultReference,
-        client_id: '',
-        business_line: 'service',
-        project_name: '',
-        service_type: '',
-        location: '',
-        site_notes: '',
-        scheduled_date: '',
-        priority: 'routine',
-        requirements: [] as string[],
-    });
-
-    const complete =
-        [
-            form.data.reference,
-            form.data.client_id,
-            form.data.project_name,
-            form.data.service_type,
-            form.data.location,
-        ].every((value) => value.trim() !== '') &&
-        (equipment === undefined || selectedEquipment !== null);
-
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
-        form.transform((data) => ({
-            ...data,
-            requirements: selectedEquipment
-                ? fleetRequirements(selectedEquipment, needsOperator)
-                : linesFromText(requirementsText),
-        }));
-        form.post('/operations/service-requests', {
-            preserveScroll: true,
-            onSuccess: () => {
-                form.reset();
-                setRequirementsText('');
-                onClose();
-            },
-        });
-    };
-
-    return (
-        <form
-            className={cn(
-                'mt-4 grid gap-4 md:grid-cols-2',
-                !compact && 'xl:grid-cols-4',
-            )}
-            onSubmit={submit}
-            noValidate
-        >
-            <IntakeInput
-                id="request-reference"
-                label="Request reference"
-                value={form.data.reference}
-                error={form.errors.reference}
-                onChange={(value) => form.setData('reference', value)}
-                placeholder="e.g. SR-2026-0089"
-                required
-            />
-            <SelectField
-                id="request-client"
-                label="Client"
-                value={form.data.client_id}
-                error={form.errors.client_id}
-                onChange={(value) => form.setData('client_id', value)}
-                required
-            >
-                <option value="">Select an active client</option>
-                {clients.map((client) => (
-                    <option key={client.id} value={client.id}>
-                        {client.code} · {client.company_name}
-                    </option>
-                ))}
-            </SelectField>
-            <IntakeInput
-                id="request-project"
-                label="Project name"
-                value={form.data.project_name}
-                error={form.errors.project_name}
-                onChange={(value) => form.setData('project_name', value)}
-                placeholder="e.g. Tower B façade panel erection"
-                required
-            />
-            <IntakeInput
-                id="request-service-type"
-                label="Service type"
-                value={form.data.service_type}
-                error={form.errors.service_type}
-                onChange={(value) => form.setData('service_type', value)}
-                placeholder="e.g. Mobile crane lift"
-                required
-            />
-            <IntakeInput
-                id="request-location"
-                label="Site address"
-                value={form.data.location}
-                error={form.errors.location}
-                onChange={(value) => form.setData('location', value)}
-                placeholder="e.g. Roxas Blvd., Pasay City"
-                required
-            />
-            <DateTimePicker
-                id="request-schedule"
-                label="Requested schedule"
-                value={form.data.scheduled_date}
-                error={form.errors.scheduled_date}
-                onChange={(value) => form.setData('scheduled_date', value)}
-            />
-            <SelectField
-                id="request-priority"
-                label="Priority"
-                value={form.data.priority}
-                error={form.errors.priority}
-                onChange={(value) => form.setData('priority', value)}
-                required
-            >
-                <option value="routine">Routine</option>
-                <option value="priority">Priority</option>
-                <option value="emergency">Emergency</option>
-            </SelectField>
-            {!compact && <div className="hidden xl:block" aria-hidden="true" />}
-            {equipment ? (
-                <div className="grid gap-3 md:col-span-2">
-                    <SelectField
-                        id="request-equipment"
-                        label="Equipment"
-                        value={equipmentId}
-                        error={form.errors.requirements}
-                        onChange={setEquipmentId}
-                        required
-                    >
-                        <option value="">Select a unit from our fleet</option>
-                        {equipment.map((asset) => (
-                            <option key={asset.id} value={asset.id}>
-                                {asset.code} · {asset.name}
-                            </option>
-                        ))}
-                    </SelectField>
-                    <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
-                        <input
-                            type="checkbox"
-                            checked={needsOperator}
-                            onChange={(event) =>
-                                setNeedsOperator(event.target.checked)
-                            }
-                            className="h-4 w-4"
-                        />
-                        Include our operator for this unit
-                    </label>
-                </div>
-            ) : (
-                <TextAreaField
-                    id="request-requirements"
-                    label="Requirements"
-                    hint="One per line, e.g. 25T mobile crane"
-                    value={requirementsText}
-                    error={form.errors.requirements}
-                    onChange={setRequirementsText}
-                    className="md:col-span-2"
-                />
-            )}
-            <TextAreaField
-                id="request-site-notes"
-                label="Site notes"
-                value={form.data.site_notes}
-                error={form.errors.site_notes}
-                onChange={(value) => form.setData('site_notes', value)}
-                className="md:col-span-2"
-            />
-            <div
-                className={cn(
-                    'flex justify-end border-t border-line pt-4 md:col-span-2',
-                    !compact && 'xl:col-span-4',
-                )}
-            >
                 <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={form.processing || !complete}
+                    size="icon"
+                    variant="quiet"
+                    onClick={onClose}
+                    aria-label="Close service intake"
                 >
-                    {form.processing ? 'Saving request…' : submitLabel}
+                    <X className="h-4 w-4" aria-hidden="true" />
                 </Button>
             </div>
-        </form>
+
+            <DispatchConversion
+                serviceRequests={serviceRequests}
+                initialRequestId={initialRequestId}
+            />
+        </Panel>
     );
 }
 
@@ -1337,214 +1033,6 @@ function RentalIntakeSection({
     );
 }
 
-export function ClientIntakeForm({
-    onClose,
-    inModal = false,
-}: {
-    onClose: () => void;
-    inModal?: boolean;
-}) {
-    const form = useForm({
-        code: '',
-        company_name: '',
-        contact_person: '',
-        phone: '',
-        email: '',
-        address: '',
-    });
-
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
-        form.post('/operations/clients', {
-            preserveScroll: true,
-            onSuccess: () => {
-                form.reset();
-                onClose();
-            },
-        });
-    };
-
-    const formElement = (
-        <form
-            id="client-intake-modal-form"
-            className={cn(
-                'grid gap-4',
-                inModal
-                    ? 'sm:grid-cols-2'
-                    : 'mt-4 md:grid-cols-2 xl:grid-cols-3',
-            )}
-            onSubmit={submit}
-            noValidate
-        >
-            <IntakeInput
-                id="client-company-name"
-                label="Company name"
-                value={form.data.company_name}
-                error={form.errors.company_name}
-                onChange={(value) => form.setData('company_name', value)}
-                placeholder="e.g. Bayview Towers Development Corp."
-                required
-            />
-            <IntakeInput
-                id="client-code"
-                label="Client code"
-                value={form.data.code}
-                error={form.errors.code}
-                onChange={(value) => form.setData('code', value)}
-                placeholder="e.g. C1-CL-0012"
-                required
-            />
-            <IntakeInput
-                id="client-contact-person"
-                label="Contact person"
-                value={form.data.contact_person}
-                error={form.errors.contact_person}
-                onChange={(value) => form.setData('contact_person', value)}
-            />
-            <IntakeInput
-                id="client-phone"
-                label="Phone"
-                type="tel"
-                value={form.data.phone}
-                error={form.errors.phone}
-                onChange={(value) => form.setData('phone', value)}
-            />
-            <IntakeInput
-                id="client-email"
-                label="Email"
-                type="email"
-                value={form.data.email}
-                error={form.errors.email}
-                onChange={(value) => form.setData('email', value)}
-            />
-            <IntakeInput
-                id="client-address"
-                label="Billing / headquarters address"
-                value={form.data.address}
-                error={form.errors.address}
-                onChange={(value) => form.setData('address', value)}
-            />
-            {!inModal && (
-                <div className="flex items-center justify-between gap-3 border-t border-line pt-4 md:col-span-2 xl:col-span-3">
-                    <span className="text-xs text-ink-soft">
-                        The client code must be unique.
-                    </span>
-                    <div className="flex gap-2">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={onClose}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            type="submit"
-                            variant="primary"
-                            disabled={form.processing}
-                        >
-                            {form.processing ? 'Saving client…' : 'Save client'}
-                        </Button>
-                    </div>
-                </div>
-            )}
-            {inModal && (
-                <div className="flex items-center justify-between gap-3 border-t border-line pt-4 sm:col-span-2">
-                    <span className="text-xs text-ink-soft">
-                        The client code must be unique.
-                    </span>
-                    <div className="flex gap-2">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={onClose}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            type="submit"
-                            variant="primary"
-                            disabled={form.processing}
-                        >
-                            {form.processing ? 'Saving client…' : 'Save client'}
-                        </Button>
-                    </div>
-                </div>
-            )}
-        </form>
-    );
-
-    if (inModal) {
-        return formElement;
-    }
-
-    return (
-        <Panel id="client-intake-form" className="mt-4 p-4 md:p-6">
-            <div className="flex items-start justify-between gap-3 border-b border-line pb-4">
-                <div>
-                    <h3 className="text-lg font-semibold text-ink">
-                        New client
-                    </h3>
-                    <p className="mt-1 text-sm text-ink-soft">
-                        Manual client record · reconciled when linked to Core 1.
-                    </p>
-                </div>
-                <Button
-                    size="icon"
-                    variant="quiet"
-                    onClick={onClose}
-                    aria-label="Close client form"
-                >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                </Button>
-            </div>
-            {formElement}
-        </Panel>
-    );
-}
-
-function IntakeInput({
-    id,
-    label,
-    value,
-    error,
-    onChange,
-    className,
-    required,
-    ...props
-}: Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & {
-    id: string;
-    label: string;
-    value: string;
-    error?: string;
-    onChange: (value: string) => void;
-    required?: boolean;
-}) {
-    const errorId = `${id}-error`;
-
-    return (
-        <label className={cn('text-sm font-medium text-ink', className)}>
-            {label}
-            {required && <span className="ml-1 text-danger">*</span>}
-            <input
-                id={id}
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-                aria-invalid={error ? 'true' : undefined}
-                aria-describedby={error ? errorId : undefined}
-                className={cn(
-                    'mt-1 h-11 w-full rounded-lg border bg-surface px-3 text-sm transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
-                    error
-                        ? 'border-danger'
-                        : 'border-line-strong hover:border-ink-soft',
-                )}
-                required={required}
-                {...props}
-            />
-            <FieldError id={errorId} error={error} />
-        </label>
-    );
-}
-
 function SelectField({
     id,
     label,
@@ -1591,60 +1079,6 @@ function SelectField({
     );
 }
 
-function TextAreaField({
-    id,
-    label,
-    value,
-    error,
-    onChange,
-    hint,
-    className,
-}: {
-    id: string;
-    label: string;
-    value: string;
-    error?: string;
-    onChange: (value: string) => void;
-    hint?: string;
-    className?: string;
-}) {
-    const errorId = `${id}-error`;
-    const hintId = `${id}-hint`;
-
-    return (
-        <label className={cn('text-sm font-medium text-ink', className)}>
-            {label}
-            {hint && (
-                <span
-                    id={hintId}
-                    className="ml-2 text-xs font-normal text-ink-soft"
-                >
-                    {hint}
-                </span>
-            )}
-            <textarea
-                id={id}
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-                rows={3}
-                aria-invalid={error ? 'true' : undefined}
-                aria-describedby={
-                    [hint ? hintId : null, error ? errorId : null]
-                        .filter(Boolean)
-                        .join(' ') || undefined
-                }
-                className={cn(
-                    'mt-1 w-full resize-y rounded-lg border bg-surface px-3 py-2 text-sm transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
-                    error
-                        ? 'border-danger'
-                        : 'border-line-strong hover:border-ink-soft',
-                )}
-            />
-            <FieldError id={errorId} error={error} />
-        </label>
-    );
-}
-
 function FieldError({ id, error }: { id: string; error?: string }) {
     if (!error) {
         return null;
@@ -1661,24 +1095,4 @@ function FieldError({ id, error }: { id: string; error?: string }) {
             {error}
         </span>
     );
-}
-
-function fleetRequirements(
-    asset: AssetViewModel,
-    needsOperator: boolean,
-): string[] {
-    const unit = `${asset.code} · ${asset.name}`;
-
-    if (!needsOperator) {
-        return [unit];
-    }
-
-    return [unit, 'Operator'];
-}
-
-function linesFromText(value: string): string[] {
-    return value
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line !== '');
 }

@@ -14,7 +14,6 @@ export {
     useDirectDispatchForm,
 } from './use-direct-dispatch-form';
 export type {
-    DirectDispatchCapabilities,
     DirectDispatchEquipmentSubtype,
     DirectDispatchExitReason,
     DirectDispatchFormData,

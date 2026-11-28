@@ -10,12 +10,16 @@ readiness is in [Module 3](m3-fleet.md).
   (job orders and delivery rentals) in a server-paginated list (25 per page),
   sorted emergencies first and then by requested date, filterable by type.
   Opening an item shows its Core 1 details read-only. Core-2 does not guess
-  whether an order duplicates a manual draft; the dispatcher checks. *Gap:* Core 1 is not
-  connected; `Core1IncomingWorkSeeder` and **Simulate Core 1 order** stand in.
-- **FR-DSP-002** · Implemented (transitional) — Users with
-  `dispatch.create` may record a client and a service request (schedule,
-  priority, requirements, location, notes) locally. This path stays only
-  until the Core 1 receiving boundary exists ([IF-C1-001](interfaces.md)).
+  whether an order duplicates a manual draft; the Operations Manager checks. *Gap:* Core 1 is not
+  connected; `Core1IncomingWorkSeeder` stands in (decided 2026-11-25: seed
+  data only, no in-app order simulator).
+- **FR-DSP-002** · Retired (2026-11-25) — Core-2 does not record clients or
+  service requests locally; Core 1 owns both ([IF-C1-001](interfaces.md)).
+  The `POST /operations/clients` and `POST /operations/service-requests`
+  routes and their screens were removed; `GET` lists stay read-only. Until
+  Core 1 is connected, `Core1IncomingWorkSeeder` supplies them. A direct
+  dispatch (FR-DSP-003) names its client as free text and creates no client
+  record.
 - **FR-DSP-003** · Implemented — An authorised user shall create a
   **direct dispatch** with client, title, site and priority when no Core 1
   handoff exists. Its source is recorded as `manual`.

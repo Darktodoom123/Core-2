@@ -43,6 +43,7 @@ export interface FleetSurfaceProps {
     activeSosIncidents?: SosIncidentViewModel[];
     capabilities: WorkspaceCapabilities;
     onSectionChange?: (section: WorkspaceSection) => void;
+    onPrimaryBlockerChange?: (hasPrimaryBlocker: boolean) => void;
     initialViewMode?: 'list' | 'map';
     pagination?: PaginationMeta;
 }
@@ -172,6 +173,7 @@ export function FleetSurface({
     activeSosIncidents = [],
     capabilities,
     onSectionChange,
+    onPrimaryBlockerChange,
     initialViewMode = 'list',
 }: FleetSurfaceProps) {
     const page = usePage();
@@ -1092,6 +1094,9 @@ export function FleetSurface({
                                         }
                                         onBackToList={() =>
                                             setIsMobileDetailOpen(false)
+                                        }
+                                        onPrimaryBlockerChange={
+                                            onPrimaryBlockerChange
                                         }
                                     />
                                 </div>

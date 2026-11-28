@@ -236,4 +236,32 @@ describe('NotificationsSurface search accessibility', () => {
             expect(chip.className).not.toMatch(/\bbg-brand/);
         }
     });
+
+    it('uses solid SOS crimson for SOS View incident actions and sentence-case group headings', () => {
+        render(
+            <NotificationsSurface
+                notifications={[
+                    makeNotification('n-sos', {
+                        type: 'sos.raised',
+                        data: {
+                            event: 'sos.raised',
+                            message: 'SOS raised on DEF-CRN-5002',
+                        },
+                        created_at: '2026-11-09T13:28:00Z',
+                    }),
+                ]}
+                unreadCount={1}
+            />,
+        );
+
+        const viewIncident = screen.getByRole('button', {
+            name: 'View incident',
+        });
+        expect(viewIncident).toHaveClass('bg-danger-solid');
+        expect(viewIncident).not.toHaveClass('bg-brand');
+
+        const heading = screen.getByRole('heading', { level: 2 });
+        expect(heading.textContent).toMatch(/Safety$/);
+        expect(heading.className).not.toContain('uppercase');
+    });
 });

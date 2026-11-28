@@ -19,9 +19,8 @@ Creating a local coverage record does not create or synchronize a Core 1 project
    equipment assignment. **Create direct dispatch** covers work that did not
    come from Core 1; unsaved drafts retain exit protection.
    Core 1 is not connected yet. `Core1IncomingWorkSeeder` fills the list with
-   sample orders for real fleet units, and **Simulate Core 1 order** (users who
-   can create service requests) adds one through the existing service-request
-   route.
+   sample orders for real fleet units until it is; there is no in-app order
+   simulator.
 2. **Schedule:** the default view starts today. The date shows in words
    ("Today, Wed 7 Oct"), with previous and next buttons and the native date
    picker behind it. The list is a table of time, dispatch, crew, next step and

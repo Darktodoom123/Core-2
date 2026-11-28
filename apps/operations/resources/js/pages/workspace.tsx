@@ -352,6 +352,8 @@ export default function Workspace(props: WorkspacePageProps) {
         string | null
     >(null);
     const [currentTime, setCurrentTime] = useState(() => Date.now());
+    const [fleetDetailOwnsPrimaryCta, setFleetDetailOwnsPrimaryCta] =
+        useState(false);
     const availableSection =
         section === 'sos' &&
         (props.capabilities.view_sos ||
@@ -928,8 +930,9 @@ export default function Workspace(props: WorkspacePageProps) {
                         ? 'Back to schedule'
                         : 'New dispatch',
                     icon: dispatchIncoming ? X : Plus,
-                    variant: (dispatchIncoming ? 'secondary' : 'primary') as
-                        'primary' | 'secondary',
+                    variant: dispatchIncoming
+                        ? ('secondary' as const)
+                        : undefined,
                     ariaExpanded: dispatchIncoming,
                     ariaControls: dispatchIncoming
                         ? 'incoming-work-panel'
@@ -955,7 +958,6 @@ export default function Workspace(props: WorkspacePageProps) {
                       id: 'fleet-record-inspection-trigger',
                       label: 'Record inspection',
                       icon: Plus,
-                      variant: 'primary' as const,
                       onClick: () => {
                           window.dispatchEvent(
                               new CustomEvent('core2:fleet-record-inspection'),
@@ -1124,9 +1126,13 @@ export default function Workspace(props: WorkspacePageProps) {
                 }
                 primaryAction={primaryAction}
                 detailOpen={
-                    availableSection === 'dispatch' &&
-                    !dispatchClassic &&
-                    (dispatchDetailOpen || pageParams.has('dispatch_job'))
+                    (availableSection === 'dispatch' &&
+                        !dispatchClassic &&
+                        (dispatchDetailOpen ||
+                            pageParams.has('dispatch_job'))) ||
+                    (availableSection === 'assets' &&
+                        !isLiveTrackingView &&
+                        fleetDetailOwnsPrimaryCta)
                 }
                 onNavigate={openNavigationItem}
                 onSectionChange={changeSection}
@@ -1287,6 +1293,9 @@ export default function Workspace(props: WorkspacePageProps) {
                                 activeSosIncidents={props.activeSosIncidents}
                                 capabilities={props.capabilities}
                                 onSectionChange={changeSection}
+                                onPrimaryBlockerChange={
+                                    setFleetDetailOwnsPrimaryCta
+                                }
                                 initialViewMode={
                                     availableSection === 'tracking'
                                         ? 'map'

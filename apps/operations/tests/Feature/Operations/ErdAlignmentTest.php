@@ -65,29 +65,34 @@ it('contains the normalized physical mapping for every supplied ERD entity', fun
     }
 });
 
-it('creates a client request and linked dispatch without duplicating ERD identity records', function () {
+it('links a Core 1 client request to a dispatch without duplicating ERD identity records', function () {
     $dispatcher = User::factory()->create();
     $dispatcher->syncRoles([RoleName::OperationsManager->value]);
 
-    $clientId = $this->actingAs($dispatcher)->postJson('/operations/clients', [
+    // Clients and service requests come from Core 1 (seed data stands in), never local entry.
+    $clientId = Client::query()->create([
         'code' => 'CLI-001',
         'company_name' => 'Arcwell Construction',
         'contact_person' => 'Ana Reyes',
         'phone' => '+63 900 000 0000',
         'email' => 'ana@example.com',
         'address' => 'Quezon City',
-    ])->assertCreated()->json('data.id');
+        'status' => 'active',
+    ])->id;
 
-    $requestId = $this->actingAs($dispatcher)->postJson('/operations/service-requests', [
+    $requestId = ServiceRequest::query()->create([
         'reference' => 'SR-1001',
         'client_id' => $clientId,
         'project_name' => 'Plant lift',
         'service_type' => 'crane_and_truck',
         'location' => 'Pasig City',
-        'scheduled_date' => now()->addDay()->toIso8601String(),
+        'scheduled_date' => now()->addDay(),
         'priority' => 'routine',
         'requirements' => ['25t crane', 'flatbed truck'],
-    ])->assertCreated()->json('data.id');
+        'business_line' => 'service',
+        'status' => 'submitted',
+        'created_by' => $dispatcher->id,
+    ])->id;
 
     $this->actingAs($dispatcher)->post('/operations/dispatch-jobs', [
         'service_request_id' => $requestId,

@@ -144,8 +144,6 @@ function createCapabilities(
 ): WorkspaceCapabilities {
     return {
         create_dispatch: true,
-        create_client: true,
-        create_service_request: true,
         convert_service_request: true,
         create_rental_dispatch: true,
         view_tracking: true,
@@ -943,10 +941,46 @@ describe('FleetSurface & Modular Fleet Components', () => {
 
             // In detail pane: Safety Lockout Active banner
             expect(
-                screen.getByText('DISPATCH SAFETY LOCKOUT ACTIVE'),
+                screen.getByText('Dispatch safety lockout active'),
             ).toBeInTheDocument();
             expect(
                 screen.queryByText(/Safety hold.*Non-dispatchable/),
+            ).not.toBeInTheDocument();
+        });
+
+        it('hides redundant break-glass Safety lockdown action when an asset is already locked out', () => {
+            const lockedAsset = createAsset(
+                2,
+                'DEF-CRN-2501',
+                'crane',
+                'maintenance',
+                {
+                    blocking_work_orders_count: 1,
+                    lockout: {
+                        is_locked_out: true,
+                        lockout_reason: 'Boom cylinder leak detected in DVIR',
+                        locked_at: '2026-09-07T06:00:00Z',
+                        critical_defects_count: 1,
+                        can_override: false,
+                    },
+                },
+            );
+
+            render(
+                <FleetDetailPane
+                    asset={lockedAsset}
+                    capabilities={createCapabilities({
+                        safety_lockdown_asset: true,
+                        maintain_asset: false,
+                    })}
+                />,
+            );
+
+            expect(
+                screen.queryByRole('button', { name: 'More asset actions' }),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByRole('menuitem', { name: 'Safety lockdown…' }),
             ).not.toBeInTheDocument();
         });
 

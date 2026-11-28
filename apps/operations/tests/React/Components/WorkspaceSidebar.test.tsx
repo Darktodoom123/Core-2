@@ -526,7 +526,7 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         );
     });
 
-    it('renders the 24px Penpot page heading and keeps the header primary action gold', () => {
+    it('renders the 24px Penpot page heading and demotes the header primary CTA when detailOpen is true', () => {
         const primaryClick = vi.fn();
         const { rerender } = render(
             <LiveWorkspaceShell
@@ -569,9 +569,11 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
             </LiveWorkspaceShell>,
         );
 
-        expect(
-            screen.getByRole('button', { name: 'New dispatch' }),
-        ).toHaveClass('bg-brand');
+        const demotedAction = screen.getByRole('button', {
+            name: 'New dispatch',
+        });
+        expect(demotedAction).toHaveClass('bg-surface');
+        expect(demotedAction).not.toHaveClass('bg-brand');
     });
 
     it('renders SOS incidents under Records without a sidebar badge while SosTopStrip owns active urgency', () => {

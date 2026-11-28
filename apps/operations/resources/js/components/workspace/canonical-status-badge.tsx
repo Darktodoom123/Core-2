@@ -205,7 +205,7 @@ export function CanonicalStatusBadge({
                       }
                     : 'rounded-full',
                 variant === 'soft' && status.value === 'emergency'
-                    ? 'bg-danger-solid text-white'
+                    ? 'border border-danger/35 bg-warning-soft text-warning-strong'
                     : variant === 'soft' && status.value === 'routine'
                       ? 'border border-border-control bg-surface text-ink-soft'
                       : variantToneClasses[variant][tone],

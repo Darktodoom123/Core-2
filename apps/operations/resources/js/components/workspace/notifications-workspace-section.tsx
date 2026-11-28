@@ -19,26 +19,32 @@ import type {
 import { cn } from '@/lib/utils';
 import type { NotificationViewModel } from '@/types/workspace';
 
+function formatCategoryLabel(category: string): string {
+    return category
+        ? `${category.charAt(0).toUpperCase()}${category.slice(1)}`
+        : '';
+}
+
 function dayGroupHeading(value: string | null, category: string): string {
+    const categoryLabel = formatCategoryLabel(category);
+
     if (!value) {
-        return category.toUpperCase();
+        return categoryLabel;
     }
 
     const date = new Date(value);
 
     if (Number.isNaN(date.getTime())) {
-        return category.toUpperCase();
+        return categoryLabel;
     }
 
     const dayLabel = new Intl.DateTimeFormat('en-GB', {
         weekday: 'short',
         day: 'numeric',
         month: 'short',
-    })
-        .format(date)
-        .toUpperCase();
+    }).format(date);
 
-    return `${dayLabel} · ${category.toUpperCase()}`;
+    return `${dayLabel} · ${categoryLabel}`;
 }
 
 export function NotificationsSurface({
@@ -439,7 +445,7 @@ export function NotificationsSurface({
                                 aria-label={group.label}
                                 className="space-y-2"
                             >
-                                <h2 className="px-1 text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">
+                                <h2 className="px-1 text-xs font-semibold text-muted">
                                     {group.label}
                                 </h2>
                                 <SectionCard>
@@ -556,7 +562,7 @@ export function NotificationsSurface({
                                                                 size="sm"
                                                                 variant={
                                                                     isSosAlert
-                                                                        ? 'primary'
+                                                                        ? 'danger'
                                                                         : 'secondary'
                                                                 }
                                                                 disabled={

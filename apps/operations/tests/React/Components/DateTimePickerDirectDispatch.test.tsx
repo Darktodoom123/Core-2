@@ -11,13 +11,7 @@ describe('DateTimePicker inside DirectDispatchView', () => {
     it('closes only the DateTimePicker popover on Escape and restores focus without closing DirectDispatchView', async () => {
         const onClose = vi.fn();
 
-        render(
-            <DirectDispatchView
-                clients={[]}
-                capabilities={{ create_client: false }}
-                onClose={onClose}
-            />,
-        );
+        render(<DirectDispatchView clients={[]} onClose={onClose} />);
 
         const trigger = screen.getByRole('button', {
             name: /Scheduled start/i,
@@ -63,7 +57,6 @@ describe('DateTimePicker inside DirectDispatchView', () => {
         render(
             <DirectDispatchView
                 clients={[]}
-                capabilities={{ create_client: false }}
                 onBack={onBack}
                 onClose={vi.fn()}
             />,
@@ -103,13 +96,7 @@ describe('DateTimePicker inside DirectDispatchView', () => {
     it('keeps Escape-triggered Discard draft dialog open without self-closing on window propagation', async () => {
         const onClose = vi.fn();
 
-        render(
-            <DirectDispatchView
-                clients={[]}
-                capabilities={{ create_client: false }}
-                onClose={onClose}
-            />,
-        );
+        render(<DirectDispatchView clients={[]} onClose={onClose} />);
 
         const scopeInput = screen.getByLabelText(/Dispatch title \/ scope/i);
         fireEvent.change(scopeInput, {

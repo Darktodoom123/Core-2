@@ -161,7 +161,7 @@
     --color-line-strong: #b3b8be;
     --color-border-raised: #e6ecf2;
     --color-border-control: #d3d8de;
-    --color-focus-ring: #ffbf00;
+    --color-focus-ring: #0f172a;
     --color-brand: #ffbf00;
     --color-brand-hover: #f2b500;
     --color-brand-active: #e5ac00;
@@ -189,7 +189,7 @@
     --color-danger-soft: #ffeae5;
     --color-danger-row: #fff5f4;
     --color-danger-contrast: #ffffff;
-    /* Solid crimson fill for SOS header pill, Emergency badges, and destructive confirms. */
+    /* Solid crimson fill reserved strictly for active SOS surfaces and destructive confirms. */
     --color-danger-solid: #bb0916;
     --color-sos-final: #991b1b;
     --color-info: #1f74bf;
@@ -237,7 +237,7 @@
     --color-line-strong: #3b4b63;
     --color-border-raised: #253247;
     --color-border-control: #3b4b63;
-    --color-focus-ring: #ffbf00;
+    --color-focus-ring: #f8fafc;
     --color-brand: #ffbf00;
     --color-brand-hover: #f2b500;
     --color-brand-active: #e5ac00;

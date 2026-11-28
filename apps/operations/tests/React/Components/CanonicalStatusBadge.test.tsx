@@ -197,4 +197,20 @@ describe('CanonicalStatusBadge', () => {
         );
         expect(container.querySelector('.rounded-full.h-1\\.5')).toBeNull();
     });
+
+    it('keeps commercial Emergency priority off solid SOS crimson', () => {
+        const status: StatusViewModel<CanonicalStatusValue> = {
+            value: 'emergency',
+            label: 'Emergency',
+        };
+
+        const { container } = render(
+            <CanonicalStatusBadge status={status} variant="soft" />,
+        );
+        expect(container.firstChild).toHaveClass(
+            'bg-warning-soft',
+            'text-warning-strong',
+        );
+        expect(container.firstChild).not.toHaveClass('bg-danger-solid');
+    });
 });

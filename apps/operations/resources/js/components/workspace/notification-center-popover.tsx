@@ -597,6 +597,7 @@ export function categorizeNotification(
     }
 
     if (
+        event.startsWith('sos.') ||
         event.startsWith('safety.') ||
         event.startsWith('inspection.') ||
         event.startsWith('maintenance.') ||

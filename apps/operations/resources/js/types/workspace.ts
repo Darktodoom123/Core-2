@@ -1034,8 +1034,6 @@ export interface WorkspaceNavigationItem {
 
 export interface WorkspaceCapabilities {
     create_dispatch: boolean;
-    create_client: boolean;
-    create_service_request: boolean;
     convert_service_request: boolean;
     create_rental_dispatch: boolean;
     view_tracking: boolean;

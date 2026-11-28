@@ -1229,8 +1229,6 @@ final class OperationsWorkspaceViewModel
     {
         return [
             'create_dispatch' => $user->can(PermissionName::DispatchCreate->value),
-            'create_client' => $user->can(PermissionName::DispatchCreate->value),
-            'create_service_request' => $user->can(PermissionName::DispatchCreate->value),
             'convert_service_request' => $user->can(PermissionName::DispatchCreate->value),
             'create_rental_dispatch' => $user->can(PermissionName::DispatchCreate->value)
                 && $user->can(PermissionName::RentalView->value),

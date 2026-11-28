@@ -76,6 +76,7 @@ export interface FleetDetailPaneProps {
     capabilities: WorkspaceCapabilities;
     onViewFullTracking?: () => void;
     onBackToList?: () => void;
+    onPrimaryBlockerChange?: (hasPrimaryBlocker: boolean) => void;
 }
 
 const DETAIL_TABS = [
@@ -178,6 +179,7 @@ export function FleetDetailPane({
     capabilities,
     onViewFullTracking,
     onBackToList,
+    onPrimaryBlockerChange,
 }: FleetDetailPaneProps) {
     const [activeTab, setActiveTab] = useState<DetailTab>('overview');
     const [inspectionRequest, setInspectionRequest] = useState(0);
@@ -442,6 +444,14 @@ export function FleetDetailPane({
                 handleHeaderInspection,
             );
     }, [capabilities.inspect_asset]);
+
+    const hasPrimaryBlocker = primaryBlockerAction !== null;
+
+    useEffect(() => {
+        onPrimaryBlockerChange?.(hasPrimaryBlocker);
+
+        return () => onPrimaryBlockerChange?.(false);
+    }, [hasPrimaryBlocker, onPrimaryBlockerChange]);
 
     useEffect(() => {
         const list = tabListRef.current;

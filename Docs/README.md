@@ -76,6 +76,7 @@ How the screens and journeys work. Rules come from the SRS; these documents desc
 | [dispatch-project-planning.md](product/dispatch-project-planning.md) | Resource coverage screens, demo seeder and local preview steps. |
 | [operations-manager-web-user-flow.md](product/operations-manager-web-user-flow.md) | Operations Manager journey across the web workspace, with audit findings A1–A5. |
 | [click-by-click-user-flows.md](product/click-by-click-user-flows.md) | Step-by-step clicks for the Operations Manager (web) and Operator (mobile), using the app's button labels. |
+| [manager-task-map.md](product/manager-task-map.md) | Proposal: one home screen per Operations Manager task, the proposed sidebar, one word per state, and contradictions found in the 2026-11-26 walkthrough. |
 | [web-sidebar-user-flows.md](product/web-sidebar-user-flows.md) | Whole routed web sidebar for Administrator and Manager, with cross-role audit findings and the planned v2 navigation. |
 
 ### 3. Native Field Mobile Client (`Docs/prds/`)

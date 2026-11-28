@@ -370,6 +370,71 @@ describe('ManagerToday HoS modal', () => {
         expect(
             screen.getByRole('region', { name: 'Readiness' }),
         ).toHaveTextContent('Cranes cleared to work');
+        expect(
+            screen.getByRole('region', { name: 'Readiness' }),
+        ).toHaveTextContent('1 / 1');
+    });
+
+    it('renders a tiered SOS breakdown pill on Do now and sentence-case Handled today heading', () => {
+        render(
+            <ManagerToday
+                assets={[hosAsset]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                handledToday={[]}
+                activeSosIncidents={[
+                    {
+                        id: 'sos-1',
+                        status: { value: 'active', label: 'Active' },
+                        category: {
+                            value: 'critical_asset_malfunction',
+                            label: 'Critical asset malfunction',
+                        },
+                        note: null,
+                        worker: { id: 8, name: 'Alex Reyes', phone: null },
+                        asset: {
+                            id: 9,
+                            code: 'DEF-CRN-5002',
+                            name: '70T Crane',
+                        },
+                        dispatch: {
+                            id: 10,
+                            reference: 'DSP-2026-0106',
+                            title: 'Chiller lift',
+                            site: 'Warehouse 3',
+                        },
+                        received_at: '2026-11-10T13:28:00Z',
+                        device_activated_at: null,
+                        acknowledged_at: null,
+                        acknowledged_by: null,
+                        escalated_at: null,
+                        escalation_due_at: '2026-11-10T13:31:00Z',
+                        resolved_at: null,
+                        resolved_by: null,
+                        resolution_code: null,
+                        resolution_notes: null,
+                        cancelled_at: null,
+                        cancellation_reason: null,
+                        location: null,
+                        delivery_attempts: [],
+                        can_acknowledge: true,
+                        can_resolve: false,
+                        can_cancel: false,
+                    },
+                ]}
+                capabilities={{ ...capabilities, view_sos: true }}
+                availableSections={[...availableSections, 'sos']}
+                onNavigate={vi.fn()}
+            />,
+        );
+
+        const doNow = screen.getByRole('region', { name: 'Do now' });
+        expect(doNow).toHaveTextContent('1 SOS · 1 action');
+        const handledHeading = within(doNow).getByRole('heading', {
+            name: 'Handled today',
+        });
+        expect(handledHeading.className).not.toContain('uppercase');
     });
 });
 

@@ -10,7 +10,7 @@ The Core Transaction 2 Operations service (`apps/operations`) is structured as a
 ### 5 Main Operational Business Modules
 | Path | Ownership & Purpose |
 | --- | --- |
-| `apps/operations/app/Modules/Dispatch` | Client intake, service requests, project planning (`Planning/`), dispatch jobs, approvals, activation, and field progression |
+| `apps/operations/app/Modules/Dispatch` | Read-only clients and service requests (owned by Core 1), project planning (`Planning/`), dispatch jobs, approvals, activation, and field progression |
 | `apps/operations/app/Modules/Assignment` | Resource eligibility, personnel/asset assignment, assignment response, reassignment, and integrated Hours of Service (`app/Modules/HoursOfService`) compliance |
 | `apps/operations/app/Modules/Fleet` | Fleet-specific vehicle management, truck/trailer catalogs, roadworthiness, and integrated Driver Vehicle Inspection Reports (`app/Modules/Dvir`) |
 | `apps/operations/app/Modules/CraneEquipment` | Crane/equipment specifications, certifications, load capacities, rigging gear inspections, and pre-use safety |

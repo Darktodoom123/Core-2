@@ -359,7 +359,7 @@ export function useDirectDispatchForm({
             const visitUrl = visit.url.toString();
 
             // Ignore background partial reloads (e.g. workspace polling/Reverb),
-            // SOS emergency navigation, and the inline Add Client flow.
+            // SOS emergency navigation, and other in-place partial visits.
             if (
                 isSosNavigationUrl(visit.url) ||
                 visit.preserveUrl ||

@@ -127,8 +127,6 @@ function createCapabilities(
 ): WorkspaceCapabilities {
     return {
         create_dispatch: true,
-        create_client: true,
-        create_service_request: true,
         convert_service_request: true,
         create_rental_dispatch: true,
         view_tracking: true,

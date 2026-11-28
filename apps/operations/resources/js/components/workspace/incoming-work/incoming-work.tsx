@@ -1,10 +1,6 @@
-import { Building2, FlaskConical, Inbox, Plus, RefreshCw } from 'lucide-react';
+import { Inbox, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, EmptyState, Modal, SegmentedTabs } from '@/components/ui';
-import {
-    ClientIntakeForm,
-    ServiceRequestIntakeForm,
-} from '@/components/workspace/live-dispatch-intake';
+import { Button, EmptyState, SegmentedTabs } from '@/components/ui';
 import { useEscapeClose } from '@/hooks/use-escape-close';
 import { formatDate } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -26,8 +22,6 @@ const FILTERS: { value: IncomingFilter; label: string }[] = [
 ];
 
 export function IncomingWork({
-    clients,
-    assets = [],
     serviceRequests,
     rentalHandoffs,
     capabilities,
@@ -58,8 +52,6 @@ export function IncomingWork({
     const [selectedKey, setSelectedKey] = useState<string | null>(
         initialRequestId ? `service-${initialRequestId}` : null,
     );
-    const [simulating, setSimulating] = useState(false);
-    const [newClientOpen, setNewClientOpen] = useState(false);
     const detailRef = useRef<HTMLDivElement>(null);
     const lastTriggerRef = useRef<HTMLElement | null>(null);
 
@@ -102,12 +94,10 @@ export function IncomingWork({
             (document.activeElement instanceof HTMLElement
                 ? document.activeElement
                 : null);
-        setSimulating(false);
         setSelectedKey(key);
     };
 
     const closeDetail = () => {
-        setSimulating(false);
         setSelectedKey(null);
         const target = lastTriggerRef.current;
         lastTriggerRef.current = null;
@@ -153,34 +143,6 @@ export function IncomingWork({
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                        {capabilities.create_client && (
-                            <Button
-                                variant="secondary"
-                                onClick={() => setNewClientOpen(true)}
-                            >
-                                <Building2
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                />
-                                New client
-                            </Button>
-                        )}
-                        {capabilities.create_service_request && (
-                            <Button
-                                variant="secondary"
-                                onClick={(event) => {
-                                    lastTriggerRef.current =
-                                        event.currentTarget;
-                                    setSimulating(true);
-                                }}
-                            >
-                                <FlaskConical
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                />
-                                Simulate Core 1 order
-                            </Button>
-                        )}
                         {capabilities.create_dispatch && onCreateDirect && (
                             <Button
                                 id="create-direct-dispatch-trigger"
@@ -281,51 +243,6 @@ export function IncomingWork({
                     </div>
                 </div>
             </div>
-
-            {/* F10 · New client modal (520px) */}
-            <Modal
-                open={newClientOpen && capabilities.create_client}
-                onClose={() => setNewClientOpen(false)}
-                title="New client"
-                description="Manual client record · reconciled when linked to Core 1"
-                size="sm"
-                closeOnBackdrop={false}
-            >
-                <ClientIntakeForm
-                    inModal
-                    onClose={() => setNewClientOpen(false)}
-                />
-            </Modal>
-
-            {/* F11 · New service request / Simulate Core 1 order modal (520px) */}
-            <Modal
-                open={simulating && capabilities.create_service_request}
-                onClose={() => setSimulating(false)}
-                title="Simulate a Core 1 job order"
-                description="Manual service request · reconciled when linked to Core 1"
-                size="sm"
-                closeOnBackdrop={false}
-            >
-                <div className="space-y-3">
-                    <div className="flex items-center gap-2">
-                        <span className="rounded-full bg-info-soft px-2.5 py-0.5 text-xs font-semibold text-info-strong">
-                            Demo only
-                        </span>
-                        <span className="text-xs text-ink-soft">
-                            A dispatch made from it copies the client, site,
-                            notes and priority.
-                        </span>
-                    </div>
-                    <ServiceRequestIntakeForm
-                        clients={clients}
-                        onClose={() => setSimulating(false)}
-                        defaultReference={nextDemoReference()}
-                        submitLabel="Send to Incoming work"
-                        compact
-                        equipment={assets.filter(isFleetEquipment)}
-                    />
-                </div>
-            </Modal>
         </section>
     );
 }
@@ -450,7 +367,7 @@ function QueueList({
                                     className={cn(
                                         'w-full border-l-[3px] px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
                                         isSelected
-                                            ? 'border-l-brand bg-brand-soft'
+                                            ? 'border-l-brand bg-row-selected'
                                             : 'border-transparent hover:bg-canvas',
                                     )}
                                 >
@@ -479,8 +396,8 @@ function QueueList({
                                                 className={cn(
                                                     'rounded-md px-2 py-0.5 text-xs font-semibold',
                                                     priority === 'emergency'
-                                                        ? 'bg-danger-soft text-danger-strong'
-                                                        : 'bg-warning-soft text-warning-strong',
+                                                        ? 'border border-danger/35 bg-warning-soft text-warning-strong'
+                                                        : 'bg-brand-soft text-brand-strong',
                                                 )}
                                             >
                                                 {service?.priority.label}
@@ -580,25 +497,4 @@ function sortByUrgency(
 
         return a.priority - b.priority || a.time - b.time;
     });
-}
-
-/** Tower and mobile cranes, heavy equipment and trucks: all go out with an operator. */
-const OPERATED_KINDS = [
-    'tower_crane',
-    'crane',
-    'mobile_crane',
-    'equipment',
-    'truck',
-    'vehicle',
-];
-
-function isFleetEquipment(asset: AssetViewModel): boolean {
-    return OPERATED_KINDS.includes(asset.kind);
-}
-
-function nextDemoReference(): string {
-    const year = new Date().getFullYear();
-    const serial = String(Date.now() % 10_000).padStart(4, '0');
-
-    return `JO-${year}-D${serial}`;
 }

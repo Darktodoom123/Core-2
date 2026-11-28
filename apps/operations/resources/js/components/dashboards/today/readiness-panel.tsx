@@ -110,6 +110,7 @@ export function ReadinessPanel({
             asset.status.value !== 'unavailable',
     ).length;
 
+    const hosTrackedCount = assets.filter((asset) => Boolean(asset.hos)).length;
     const hosWarningCount = assets.filter(
         (asset) =>
             asset.hos &&
@@ -147,10 +148,21 @@ export function ReadinessPanel({
         {
             key: 'hos-warning',
             label: 'Operators past 9 h warning',
-            value: String(hosWarningCount),
+            value:
+                hosTrackedCount > 0
+                    ? `${hosWarningCount} / ${hosTrackedCount}`
+                    : String(hosWarningCount),
             percent:
                 hosWarningCount > 0
-                    ? Math.min(100, Math.max(18, hosWarningCount * 22))
+                    ? hosTrackedCount > 0
+                        ? Math.min(
+                              100,
+                              Math.max(
+                                  10,
+                                  (hosWarningCount / hosTrackedCount) * 100,
+                              ),
+                          )
+                        : Math.min(100, Math.max(18, hosWarningCount * 22))
                     : 0,
             barClass: 'bg-warning',
             valueClass: hosWarningCount > 0 ? 'text-warning' : 'text-ink-soft',

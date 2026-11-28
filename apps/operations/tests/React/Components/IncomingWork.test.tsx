@@ -2,7 +2,6 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IncomingWork } from '@/components/workspace/incoming-work/incoming-work';
 import type {
-    AssetViewModel,
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
     WorkspaceCapabilities,
@@ -91,7 +90,6 @@ function capabilities(
 ): WorkspaceCapabilities {
     return {
         create_dispatch: true,
-        create_service_request: false,
         convert_service_request: true,
         create_rental_dispatch: true,
         ...overrides,
@@ -205,56 +203,18 @@ describe('IncomingWork', () => {
         expect(needs).toHaveTextContent('Operator');
     });
 
-    it('offers the Core 1 simulator only to users who can create service requests', async () => {
-        const { unmount } = renderIncoming();
+    it('has no local client or order entry because Core 1 owns them', async () => {
+        renderIncoming({
+            capabilities: capabilities({ create_dispatch: true }),
+        });
 
         await screen.findByText('JO-2026-0201');
         expect(
             screen.queryByRole('button', { name: /Simulate Core 1 order/i }),
         ).not.toBeInTheDocument();
-        unmount();
-
-        renderIncoming({
-            capabilities: capabilities({ create_service_request: true }),
-            assets: [
-                {
-                    id: 1,
-                    code: 'TWR-301',
-                    name: 'JHD140N-8 Luffing Tower Crane',
-                    kind: 'tower_crane',
-                    subtype: 'Luffing Tower Crane',
-                },
-                {
-                    id: 27,
-                    code: 'MOB-CRN-401',
-                    name: 'XCMG XCT25L5_S1 Truck Crane',
-                    kind: 'crane',
-                    subtype: 'Truck Crane',
-                },
-            ] as AssetViewModel[],
-        });
-        fireEvent.click(
-            await screen.findByRole('button', {
-                name: /Simulate Core 1 order/i,
-            }),
-        );
-
         expect(
-            screen.getByRole('heading', {
-                name: 'Simulate a Core 1 job order',
-            }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Send to Incoming work' }),
-        ).toBeInTheDocument();
-
-        const units = screen.getByLabelText(/Equipment/);
-        expect(units).toHaveTextContent(
-            'TWR-301 · JHD140N-8 Luffing Tower Crane',
-        );
-        expect(units).toHaveTextContent(
-            'MOB-CRN-401 · XCMG XCT25L5_S1 Truck Crane',
-        );
+            screen.queryByRole('button', { name: /New client/i }),
+        ).not.toBeInTheDocument();
     });
 
     it('uses the v2 master-detail grid without the flow steps banner while keeping the duplicate-check note', async () => {

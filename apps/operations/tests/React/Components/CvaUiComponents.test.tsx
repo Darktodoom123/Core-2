@@ -143,6 +143,20 @@ describe('CVA UI Components & Design System', () => {
                 container.querySelector('.h-1\\.5.w-1\\.5'),
             ).toBeInTheDocument();
         });
+
+        it('reserves solid crimson for SOS while styling commercial Emergency in warning tones', () => {
+            const { rerender } = render(<StatusBadge status="Emergency" />);
+            const emergencyPill = screen.getByText('Emergency');
+            expect(emergencyPill).toHaveClass(
+                'bg-warning-soft',
+                'text-warning-strong',
+            );
+            expect(emergencyPill).not.toHaveClass('bg-danger-solid');
+
+            rerender(<StatusBadge status="SOS" />);
+            const sosPill = screen.getByText('SOS');
+            expect(sosPill).toHaveClass('bg-danger-solid', 'text-white');
+        });
     });
 
     describe('Stat Card', () => {

@@ -56,6 +56,7 @@ export function FleetQuickActionToolbar({
     const canLockdown = Boolean(
         capabilities.safety_lockdown_asset &&
         asset.status?.value !== 'unavailable' &&
+        !asset.lockout?.is_locked_out &&
         onOpenLockdown,
     );
     const canChangeStatus = Boolean(
@@ -219,7 +220,7 @@ export function FleetQuickActionToolbar({
                                 role="separator"
                                 className="my-1 border-t border-line first:hidden"
                             />
-                            <p className="px-2.5 py-1 text-[10px] font-bold tracking-[0.08em] text-ink-soft uppercase">
+                            <p className="px-2.5 py-1 text-[11px] font-semibold text-ink-soft">
                                 Break-glass
                             </p>
                             {canLockdown && (

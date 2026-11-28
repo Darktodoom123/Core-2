@@ -332,7 +332,7 @@ export function SosIncidentDetail({
 
                 {incident.note && (
                     <div className="border-b border-line px-4 py-3 md:px-5">
-                        <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                        <p className="text-xs font-semibold text-ink-soft">
                             Worker note
                         </p>
                         <p className="mt-1 text-sm leading-6 whitespace-pre-wrap text-ink">

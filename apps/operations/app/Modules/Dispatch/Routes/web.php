@@ -20,9 +20,7 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
     Route::post('/project-plans/{projectPlan}/shifts/{shift}/roster', [$planning, 'roster']);
     Route::get('/project-plans/{projectPlan}/shifts/{shift}/candidates', [$planning, 'candidates']);
     Route::get('/clients', [ClientController::class, 'index']);
-    Route::post('/clients', [ClientController::class, 'store']);
     Route::get('/service-requests', [ServiceRequestController::class, 'index']);
-    Route::post('/service-requests', [ServiceRequestController::class, 'store']);
     Route::get('/dispatch-jobs', [DispatchJobController::class, 'index']);
     Route::post('/dispatch-jobs', [DispatchJobController::class, 'store']);
     Route::get('/dispatch-jobs/{dispatchJob}', [DispatchJobController::class, 'show'])->name('dispatch-jobs.show');

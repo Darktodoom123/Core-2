@@ -226,7 +226,7 @@ export function DeskJobTable({
                                     className={cn(
                                         'cursor-pointer align-middle',
                                         selected &&
-                                            'bg-brand-soft [&_td:first-child]:shadow-[inset_3px_0_0_0_var(--color-brand)]',
+                                            'bg-row-selected [&_td:first-child]:shadow-[inset_3px_0_0_0_var(--color-brand)]',
                                     )}
                                     onClick={() => onSelectJob(job.id)}
                                 >
@@ -267,7 +267,7 @@ export function DeskJobTable({
                                                             job.priority
                                                                 .value ===
                                                                 'emergency'
-                                                                ? 'bg-danger-solid text-white'
+                                                                ? 'border border-danger/35 bg-warning-soft text-warning-strong'
                                                                 : 'bg-brand-soft text-brand-strong',
                                                         )}
                                                     >

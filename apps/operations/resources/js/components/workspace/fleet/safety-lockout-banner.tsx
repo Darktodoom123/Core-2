@@ -103,7 +103,7 @@ export function SafetyLockoutBanner({
                         <div>
                             <div className="flex items-center gap-2">
                                 <h4 className="text-xs font-semibold text-danger-strong">
-                                    DISPATCH SAFETY LOCKOUT ACTIVE
+                                    Dispatch safety lockout active
                                 </h4>
                                 <span className="rounded bg-danger-strong px-1.5 py-0.5 text-[10px] font-semibold text-white">
                                     Unavailable
