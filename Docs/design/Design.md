@@ -1,7 +1,7 @@
 # Core Transaction 2 — Product Design
 
-**Last updated:** 2026-11-24  
-**Authority:** Canonical product and interface design specification; web UI in `apps/operations/` follows **Penpot Pages 2–4 ("Linear + Fleetio Calm Light", Panel Feedback v2.1)** as specified in the active section below. The native Android field client follows [mobile.md](mobile.md), which extends this file and takes precedence for native-specific decisions.
+**Last updated:** 2026-11-29  
+**Authority:** Canonical product and interface design specification; web UI in `apps/operations/` follows **Penpot `v3 · All screens — prototype` (Web v3, Slices 0–10)** as specified in the active section below. The native Android field client follows [mobile.md](mobile.md), which extends this file and takes precedence for native-specific decisions.
 
 ## Experience direction
 
@@ -633,47 +633,6 @@ Before editing:
 4. Do not copy an older or supplemental stack, state, target, palette, or
    typeface unless the canonical documents explicitly accept it.
 
-## Web redesign — Penpot Pages 2–4 Calm Light 1:1 (2026-11-25, active canonical web spec)
-
-The web operations workspace (`apps/operations/`) matches **Penpot Pages 2–4** (`2 · Design system`, `3 · Screens & dialogs`, `4 · Loading, empty & error states (S08–S14)`) 1:1 while preserving all Laravel/SRS business rules, RBAC/PII privacy boundaries, live APIs, and dark-mode parity:
-
-- **Palette & typography (`resources/css/app.css`, `resources/views/app.blade.php`)**:
-  - Light-first **Calm Light** surfaces: canvas `#F8FAFC`, surface `#FFFFFF`, subtle surface `#F1F5F9`, rail `#FFFFFF` with `1px #E6ECF2` right divider, segmented inset `#EAEFF5`, hairline borders `#E6ECF2`, control borders `#D3D8DE`, primary ink `#0F172A`, secondary `#475569`, muted `#64748B`.
-  - Brand gold `#FFBF00` (`#F2B500` hover, `#E5AC00` active, `#FFF3C4` soft tint, `#806000` strong text on soft tint, `#0F172A` dark contrast ink) owns **at most one primary CTA per screen** (`variant="primary"` — demoted to `secondary` in the page header whenever a docked panel owns the primary gold CTA), active sidebar nav highlight (`#FFF3C4` + `3px #FFBF00` left accent bar), selected table rows (`#FFFBEB` warm wash `--color-row-selected` + `3px #FFBF00` left accent bar), and `Scheduled` / `Priority` status pills.
-  - Keyboard focus ring: neutral high-contrast `--color-focus-ring: #0F172A` in light mode and `#F8FAFC` in `.dark` (`2px solid`, `2px` offset, ≥ 3:1 non-text contrast per WCAG 2.2 SC 1.4.11; never low-contrast `#FFBF00` on white).
-  - Semantic tokens: Info `#1F74BF` / `#DDF1FF` (`#034477`), Success `#0A8842` / `#E2F9E6` (`#004C1D`), Warning `#C24700` / `#FFE5D7` (`#742304`), Danger `#BB0916` / `#FFEAE5` (`#991B1B`) with active SOS row tint `#FFF5F4`.
-  - **Crimson discipline (`#BB0916` solid)**: Reserved strictly for active SOS surfaces (header SOS pill, SOS incident banner, SOS `View incident` / `Acknowledge` actions) and Class C destructive confirmations (`variant="danger"`). Commercial `Emergency` job-order priority pills use warning-tinted `#FFE5D7` + `danger/35` border + `#742304` text so they never visually mimic an active life-safety SOS.
-  - Mapped `.dark` equivalents preserve semantic roles and contrast using `@custom-variant dark`.
-  - Typefaces: **Instrument Sans** (UI sans) and system monospace (`ui-monospace`) for references, IDs, coordinates, and checksums, matching Penpot Pages 2–3 and `resources/css/app.css`.
-- **Shell, unified sidebar, and SOS visibility**:
-  - `232px` white sidebar (`bg-rail`) with `Core 2` / `Operations` (or `Admin`) header, `Search or jump (Ctrl K)` button, sentence-case group headings (`Records`, `Administration` — no redundant `Operations` heading above the top block), and pinned `SidebarAccount` footer.
-  - **Unified navigation** (`OperationsWorkspaceViewModel.php`): `Today`, `Dispatch`, `Assign`, unified `Fleet` (Vehicles + Cranes & equipment inside segmented tabs), `Fuel`; under `Records`: unified `Reports` (4-tab hub: `Job reports`, `Asset weekly`, `Fuel summary`, `Exports`), `Archived dispatches` (admin), and **`SOS incidents`** (always visible without a sidebar counter badge for both Operations Managers and System Administrators, even at 0 active SOS); under `Administration`: `Users & access`, `AI advice`, `Audit trail`.
-  - **SOS surfaces**: Compact solid crimson header pill (`SOS · CODE · AGE` + `+N`) inside the page header bar (`#sos-alert-strip`, `Alt+S` shortcut, `Skip to active SOS` skip link, zero layout shift `--sos-strip-h: 0px`), Row #1 inside `Today → Do now` (`#FFF5F4`, `3px` crimson bar, solid crimson `Acknowledge` + `Open`), solid crimson `View incident` on SOS rows in Notifications (`M13`), and full crimson top banner on active SOS detail (`M12`) with honest escalation delivery state and collapsed Resolution card until acknowledged.
-- **Core screens & components**:
-  - **Segmented controls (`SegmentedTabs`)**: `#EAEFF5` rounded track with elevated white active pill (`#FFFFFF` + `#0F172A` text — never inverted dark fill), decorative `aria-hidden` count badges, and roving-tabindex arrow-key support.
-  - **Auth (`M00`) & Error (`M18`)**: Full-bleed crane hero (`public/images/auth-hero-crane.png`) split login/2FA shell; standalone and in-shell error cards with soft-tinted Lucide icon tiles (no legacy `/images/illustrations/*.svg`), Reference ID copy, and static emergency fallback line on `500`/`503`.
-  - **Today (`M01` / `A01`)**: Unified `Do now` card with tiered SOS summary pill (`{N} SOS · {M} action`), inline expanded `Handled today` (`{N} done` green pill), calm secondary row buttons on non-SOS items, `Today's schedule` agenda, and 3-bar `Readiness` card (`Operators past 9 h warning` with tracked denominator `N / M`, `Live GPS` footer + `Open map`).
-  - **Assign (`M15`, `M19–M20`)**: `Operators | Equipment | Coverage plans` segmented tabs; 3-column Operators table (`Operator` + availability pill, `Qualifications`, `HoS & today`) with `400px` docked inspector surfacing **strictly non-PII** `credential_summaries` and `hos_summary` (10h DOLE-OSHC meter) plus soft-blue privacy boundary callout.
-  - **Unified Fleet (`M05`, `T05–T08`, `S11`)**: `All | Vehicles | Cranes & equipment` scope tabs, neutral active filter chips, category icon tiles, warm `#FFFBEB` row selection, `No units match "…"` empty search state, and already-locked assets (`lockout.is_locked_out`) hiding the redundant break-glass `Safety lockdown…` trigger in favor of post-repair inspection/release workflows.
-  - **Fuel (`M07`, `S10`) & Unified Reports (`M08–M09`)**: Quiet inline weekly summary ribbon on Fuel; 4-tab Reports hub (`Job reports | Asset weekly | Fuel summary | Exports`) with URL `?report=` sync and Penpot `M09` 2-column export generator (7 datasets, `PDF`/`CSV` toggle, `Recent exports`).
-
-Canonical design direction (legacy v2/v3 notes retained below for historical reference):
-- Web UI uses Instrument Sans per the active 2026-11-25 Penpot Calm Light section above (native field mobile follows [mobile.md](mobile.md)).
-- Gold `#FFBF00` owns brand, at most one primary action per screen, selection,
-  and active navigation (plus mobile focus; web keyboard focus uses neutral
-  `--color-focus-ring`: `#0F172A` light / `#F8FAFC` dark). Semantic orange/amber
-  is reserved for warning, conflict, and commercial `Emergency` priority states.
-- Cobalt is informational, not the primary brand.
-- Warning/conflict states use explicit labels and icons with semantic
-  orange/amber tokens; solid crimson `#BB0916` remains reserved for active SOS
-  and Class C destructive confirms, while soft red marks blocked/failed states.
-- The interface is light-first, calm, dense where operations require it, and
-  organized around the next safe decision.
-- Use the 232px web sidebar from "Web redesign v2" and full-screen field layouts below
-  768px where the workflow requires them.
-- Use current tokens in resources/css/app.css; do not introduce a parallel
-  blue/Inter visual system.
-
 Required behavior:
 - Keep Laravel authoritative for permissions, validation, state transitions,
   safety rules, optimistic concurrency, transactions, and audit behavior.
@@ -693,7 +652,8 @@ Accessibility and responsive acceptance:
   restoration, reduced motion, and functional 200% zoom.
 - Pair status color with text and an icon or shape.
 - Provide a synchronized list alternative for maps.
-- Keep field targets at least 44px and safety/sync context visible.
+- Keep interactive touch targets at least 44px on mobile/coarse pointers and
+  safety/sync context visible.
 
 Implementation quality:
 - Reuse established Inertia, React, TypeScript, CSS, and mobile patterns.
@@ -707,6 +667,35 @@ Implementation quality:
 Before finishing, verify the relevant focused checks and report any check that
 could not run.
 ```
+
+## Web redesign — Penpot v3 (`v3 · All screens — prototype`, 2026-11-29, active canonical web spec)
+
+The web operations workspace (`apps/operations/`) implements **Penpot `v3 · All screens — prototype`** (Slices 0–10) while preserving all Laravel/SRS business rules, RBAC/PII privacy boundaries, live APIs, and dark-mode parity:
+
+- **Palette & typography (`resources/css/app.css`, `resources/views/app.blade.php`)**:
+    - Light-first **v3** surfaces: canvas and flat sidebar share `#EDF0F4` (`--surface-0`, `--color-rail`), cards `#FFFFFF` (`--surface-1`), subtle surface `#F5F7FA` (`--surface-2`), segmented inset `#E2E7ED` (`--surface-inset`), card/panel border `#DCE2E9` (`--color-line`), row divider `#EEF1F4` (`--color-divider`), control border `#7A8494` (`--color-border-control`, ≥ 3:1 on white), primary ink `#0F172A`, secondary `#475569`, muted `#64748B`.
+    - Zero-blur modal and drawer scrims (`--scrim: rgb(15 23 42 / 0.45)`, `--scrim-drawer: rgb(15 23 42 / 0.4)`).
+    - Brand gold `#FFBF00` (`#F2B500` hover, `#E5AC00` active, `#FFF3C4` soft tint, `#6B4E00` strong text on soft tint, `#1A1300` contrast ink) owns **at most one primary CTA per screen** (`variant="primary"` — demoted to `secondary` in the page header whenever a docked panel owns the primary gold CTA). Selected table rows use `#FEF3C7` (`--color-row-selected`) with `#B45309` inset border (`--color-row-selected-border`, no left accent bars).
+    - Keyboard focus ring: neutral high-contrast `--color-focus-ring: #0F172A` in light mode and `#F8FAFC` in `.dark` (`2px solid`, `2px` offset, ≥ 3:1 non-text contrast per WCAG 2.2 SC 1.4.11).
+    - Semantic tokens: Info `#175CD3` / `#E0EDFF` (`#1849A9`), Success `#067647` / `#DCFAE6` (`#054F31`), Warning `#B54708` / `#FEF0C7` (`#7A2E0E`), Danger `#B42318` / `#FEE4E2` (`#912018`, `#BB0916` solid in `.dark`, `#912018`/`#991B1B` final 30s) with active SOS row tint `#FEF3F2`.
+    - **Green-pill discipline on operational logs**: Read-only compliance and operational log views (`M09i`/`M09w`/`M09m` Inspections & maintenance, `M09h` Hours, `M09s` SOS incidents, `T06` Asset inspections, `T16` Operator shift history, `A05` Audit trail) render normal/passed states as calm text or neutral surfaces without `#DCFAE6` green pill clutter.
+    - **Crimson discipline**: Solid crimson (`bg-danger-solid`) is reserved strictly for active SOS surfaces (sticky SOS top strip, SOS incident banner, SOS acknowledge actions) and Class C destructive confirmations (`variant="danger"`). The white `Open SOS` pill button inside `SosTopStrip` uses fixed `#912018` ink (`8.32:1` contrast) in both light and dark modes. Commercial `Emergency` priority pills remain visually distinct from life-safety SOS.
+    - Mapped `.dark` equivalents preserve semantic roles and WCAG 2.2 AA contrast using `@custom-variant dark`.
+    - Typefaces: **Instrument Sans** (UI sans) and system monospace (`ui-monospace`) for references, IDs, coordinates, and checksums.
+- **Shell, flat sidebar, and SOS top strip**:
+    - `232px` flat `#EDF0F4` sidebar (`bg-rail`), `Search or jump (Ctrl K)` command palette trigger (`F20`), group headings (`Operations`, `Records`, `Administration`), and pinned `SidebarAccount` footer.
+    - Page header holds the title, optional breadcrumb/back control (`M14`), at most one primary action, the contextual Help drawer trigger (`?`, `H01`), and the Notifications bell popover. All interactive shell/toolbar controls maintain `>= 44px` targets at `<= 768px` (`max-md:min-h-11`) and on coarse pointers.
+    - **Sticky SOS top strip (`SosTopStrip`)**: Pinned `40px` full-width crimson strip (`--sos-strip-h` on `<html>`, `--z-sos: 60`) on every in-app page whenever an unresolved SOS incident exists, collapsing to `24px` once all active incidents are acknowledged, with `Alt+S` shortcut and `Skip to active SOS` skip link. `Records → SOS incidents` remains permanently visible without a counter badge.
+- **Core screens & responsive tables**:
+    - **Segmented controls (`SegmentedTabs`)**: `#E2E7ED` rounded track with elevated white active pill (`#FFFFFF` + `#0F172A` text), decorative `aria-hidden` count badges, roving-tabindex arrow-key support, and `>= 44px` mobile/coarse targets.
+    - **Auth (`M00`) & Error (`M18`)**: Split login/2FA shell (`public/images/auth-hero-crane.png`) with single-announcement `id="auth-error"` `role="alert"` wiring (no duplicate `sr-only` field error copy when matching `topError`); error cards with soft-tinted Lucide icon tiles, Reference ID copy, and static emergency fallback line on `500`/`503`.
+    - **Today (`M01` / `A01`)**: `Next decision` hero card (owning the single gold CTA while header `New dispatch` stays secondary), `Also waiting` queue, collapsible `Handled today` disclosure, `Today's dispatches`, and `Readiness` card (`Fleet →` opens Fleet / Live Tracking).
+    - **Notifications (`M13`)**: Category filter tabs only (`All`, `Safety`, `Dispatch`, `Fuel`, `System`; no free-text search) grouped under `Safety · Needs you`, `Dispatch`, `Fuel`, and `System`; calm secondary white row actions while the SOS strip owns emergency urgency.
+    - **Dispatch (`M02`/`M03`/`T01–T04`/`F01`/`M14`/`M04`)**: `Incoming | Schedule | In progress | History` tabs + `List | Day | Week | Month` switcher (`WeekBoard` & `MonthBoard`), `@container`-responsive `DeskJobTable` (preventing narrow-screen column collapse), wrapping `DeskToolbar` (keeping `Clear filters` visible beside docked panels), full-page `F01` Direct dispatch, and `M14` Dispatch Detail overview (`Assign crew & equipment` enters `M04` picker on the same page; `#assignment-summary`, `#crew-candidates`, `#equipment-candidates`, `#dispatch-context`, `#dispatch-details` deep-link directly into assign mode; `F07` Cancel modal with consequence copy `"All crew and equipment assignments end now."` and break-glass confirmation when in-field).
+    - **Assign (`M15`, `T14–T16`, `M19L`/`M20`)**: 2 scope tabs (`Operators · N`, `Coverage plans`) + `Fleet availability` link; 3-group full-page Operators roster (`Needs attention (blocked)`, `Ready to assign`, `On leave / vacation`) with unified `#EMP-{id} · Operator` labels, non-PII docked inspector with blue DOLE-OSHC meter (`bg-info`), and `Open full` opening `OperatorDetailModal` (`T14` Qualifications & licences, `T15` Leave & schedule, `T16` Hours & dispatches from `/operations/hos-shifts`); weekly shift matrix on `M20` `CoverageForm`.
+    - **Unified Fleet (`M05`, `T05–T08`, `M16`)**: `All | Vehicles | Cranes & equipment` tabs, zero left side accent bars, unified `Operator` copy, Class B `DestructiveDialog` for document removal (`T08`), fleet-wide history (`asset_view=dvir|inspections|maintenance`), and Live Tracking (`/?view=assets&asset_view=map`, `M16`).
+    - **Fuel (`M07`) & 7-Tab Reports Hub (`M08`, `M09i`/`M09w`/`M09m`, `M09h`, `M09s`, `M09b`, `M09f`, `M09`)**: Requests/Logs/Weekly summary on Fuel; 7 URL-synced (`?report=`) tabs on Reports (`Job reports`, `Inspections & maintenance` [Field DVIRs, Workshop inspections, Maintenance], `Hours`, read-only `SOS incidents`, `Asset weekly`, `Fuel summary`, and 7-dataset `Exports`).
+    - **Audit trail (`A05`)**: Server-filtered event log wrapped in `workspace-width-contained` with `@container`-responsive columns (`When`, `What happened`, `Details` on phones; `Who` at `@md`, `Record` at `@lg`), zero `#DCFAE6` green pills, and CSV/PDF export queue.
 
 An earlier blue/Inter component proposal was not adopted and is not part of
 the design system.
