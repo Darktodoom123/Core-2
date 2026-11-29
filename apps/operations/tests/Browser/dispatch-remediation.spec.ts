@@ -12,15 +12,15 @@ test('direct intake records typed crew and equipment quantities', async ({
         page.locator('meta[name="broadcasting-enabled"]'),
     ).toHaveAttribute('content', 'false');
     await page.getByRole('button', { name: /^New dispatch\b/i }).click();
-    await page.getByRole('button', { name: 'Create direct dispatch' }).click();
+    await page.locator('#new-dispatch-trigger').click();
 
+    const addRoleOrEquipment = page.getByLabel('Add a role or equipment type');
+    await addRoleOrEquipment.selectOption('personnel.driver');
+    await addRoleOrEquipment.selectOption('assets.truck');
     await page.getByRole('spinbutton', { name: 'Drivers' }).fill('2');
     await page.getByRole('spinbutton', { name: 'Trucks' }).fill('1');
     await expect(
-        page.getByText('Minimum plan: 2 crew · 1 equipment'),
-    ).toBeVisible();
-    await expect(
-        page.getByText('2 crew · 1 equipment', { exact: true }),
+        page.getByText(/Minimum plan: 2 crew · 1 equipment/),
     ).toBeVisible();
     expect(websocketUrls).toEqual([]);
 });
@@ -30,6 +30,14 @@ test('unpinned dispatch site does not show invented weather or lift clearance', 
 }) => {
     await signIn(page);
     await page.goto(`/operations/dispatch-jobs/${browserFixtures().job_id}`);
+    const openAssign = page.getByRole('button', {
+        name: 'Assign crew & equipment',
+    });
+
+    if (await openAssign.isVisible()) {
+        await openAssign.click();
+    }
+
     await page.locator('#dispatch-details > summary').click();
 
     await expect(page.getByText(/Site weather unavailable/)).toBeVisible();
@@ -49,6 +57,13 @@ test('inspection clearance is consistent from candidate selection to desk readin
 }) => {
     await signIn(page);
     await page.goto(`/operations/dispatch-jobs/${browserFixtures().job_id}`);
+    const openAssign = page.getByRole('button', {
+        name: 'Assign crew & equipment',
+    });
+
+    if (await openAssign.isVisible()) {
+        await openAssign.click();
+    }
 
     // An asset awaiting its first workshop inspection can be planned; the
     // inspection is shown as a constraint that blocks activation instead.
@@ -105,7 +120,7 @@ test('in-progress and terminal desk actions match what the Operations Manager ca
     const details = page.getByRole('region', { name: 'Dispatch details' });
     await expect(details.getByText('Monitor field acceptance')).toBeVisible();
     await expect(
-        details.getByRole('link', { name: 'Open dispatch' }),
+        details.getByRole('button', { name: 'Open dispatch' }),
     ).toBeVisible();
     await expect(
         page.getByRole('link', { name: 'Confirm field acceptance' }),
@@ -124,22 +139,12 @@ test('in-progress and terminal desk actions match what the Operations Manager ca
     await expect(
         history.locator('dt', { hasText: /^Completed$/ }),
     ).toBeVisible();
-    await expect(
-        page.getByRole('button', { name: 'AI suggestion' }),
-    ).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Review →' })).toHaveCount(0);
     await expect(page.getByText('Waiting for a suggestion')).toHaveCount(0);
     await expect(
         page.getByRole('link', { name: 'Review assignments' }),
     ).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'People & assets' }).click();
-    await expect(page.getByText('Historical dispatch context')).toBeVisible();
-    await expect(
-        page.getByRole('link', { name: /Assign resources to this job/ }),
-    ).toHaveCount(0);
-    await page
-        .getByRole('region', { name: 'Dispatch details' })
-        .getByRole('link', { name: 'Open dispatch' })
-        .click();
+    await history.getByRole('button', { name: 'Open dispatch' }).click();
     await expect(page.getByText('Completed at')).toBeVisible();
 });

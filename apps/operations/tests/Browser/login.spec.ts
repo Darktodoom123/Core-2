@@ -24,7 +24,7 @@ test.describe('Core 2 login responsive and keyboard behavior', () => {
         expect(bounds.gridWidth).toBeLessThanOrEqual(bounds.viewportWidth);
         expect(bounds.loginPanelWidth).toBeGreaterThanOrEqual(352);
         await expect(
-            page.getByRole('heading', { name: 'Welcome back.' }),
+            page.getByRole('heading', { name: 'Sign in' }),
         ).toBeVisible();
         await expect(
             page.getByRole('button', { name: 'Sign in' }),
@@ -68,9 +68,12 @@ test.describe('Core 2 login responsive and keyboard behavior', () => {
 
         await expect(page.getByLabel('Username')).toBeFocused();
         const expectedFocusOrder = [
+            page.getByRole('link', { name: 'Forgot?' }),
             page.getByRole('textbox', { name: 'Password' }),
             page.getByRole('button', { name: 'Show password' }),
-            page.getByRole('link', { name: 'Forgot password?' }),
+            page.getByRole('checkbox', {
+                name: 'Keep me signed in on this computer',
+            }),
             page.getByRole('button', { name: 'Sign in' }),
         ];
 

@@ -9,7 +9,7 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
         await page.goto('/');
         await expect(page).toHaveURL(/\/login$/);
         await expect(
-            page.getByRole('heading', { name: 'Welcome back.' }),
+            page.getByRole('heading', { name: 'Sign in' }),
         ).toBeVisible();
         await expect(page.getByLabel('Username')).toBeFocused();
         await expect(
@@ -59,7 +59,7 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
         await page.setViewportSize({ width: 320, height: 640 });
         await page.goto('/login');
         await expect(
-            page.getByRole('heading', { name: 'Welcome back.' }),
+            page.getByRole('heading', { name: 'Sign in' }),
         ).toBeVisible();
         const hasHorizontalScroll = await page.evaluate(
             () => document.documentElement.scrollWidth > window.innerWidth,
@@ -75,7 +75,7 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto('/login');
         await expect(
-            page.getByRole('heading', { name: 'Welcome back.' }),
+            page.getByRole('heading', { name: 'Sign in' }),
         ).toBeVisible();
         const hasHorizontalScroll = await page.evaluate(
             () => document.documentElement.scrollWidth > window.innerWidth,
@@ -108,6 +108,14 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
         await expect(
             page.getByRole('region', { name: 'Readiness checks' }),
         ).toBeVisible();
+        const overviewResults = await new AxeBuilder({ page })
+            .disableRules(['color-contrast'])
+            .analyze();
+        expect(overviewResults.violations).toEqual([]);
+
+        await page
+            .getByRole('button', { name: 'Assign crew & equipment' })
+            .click();
         await expect(
             page.getByRole('region', { name: 'Assignment summary' }),
         ).toBeVisible();
@@ -126,8 +134,8 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
         const fixtures = browserFixtures();
         await signIn(page, fixtures.users.manager, fixtures.password);
 
-        // Fuel shows the full shell, the fixture's active SOS and the tracking
-        // outage strip, with section content that already passes on its own.
+        // Check dark-mode contrast on Fuel (full shell + active SOS banner) and
+        // Live Tracking (where the tracking outage strip renders in v3).
         for (const width of [1366, 390]) {
             await page.setViewportSize({ width, height: 844 });
             await page.goto('/?view=fuel');
@@ -135,15 +143,26 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
             await expect(
                 page.getByRole('button', { name: /^SOS:.*Open incident/ }),
             ).toBeVisible();
+            const fuelResults = await new AxeBuilder({ page })
+                .withRules(['color-contrast'])
+                .analyze();
+            expect(
+                fuelResults.violations,
+                `dark fuel contrast at ${width}px`,
+            ).toEqual([]);
+
+            await page.goto('/?view=assets&asset_view=map');
+            await expect(page.locator('html')).toHaveClass(/dark/);
             await expect(
                 page.getByRole('status').filter({ hasText: 'Live tracking' }),
             ).toBeVisible();
-            const results = await new AxeBuilder({ page })
+            const trackingResults = await new AxeBuilder({ page })
                 .withRules(['color-contrast'])
                 .analyze();
-            expect(results.violations, `dark contrast at ${width}px`).toEqual(
-                [],
-            );
+            expect(
+                trackingResults.violations,
+                `dark tracking contrast at ${width}px`,
+            ).toEqual([]);
         }
     });
 
@@ -162,10 +181,10 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
         for (const viewport of viewports) {
             await page.setViewportSize(viewport);
 
-            // 1. Assign: People & assets tab
+            // 1. Assign: Operators tab (v3 M15)
             await page.goto('/?view=assign');
             const peopleTab = page.getByRole('tab', {
-                name: 'People & assets',
+                name: 'Operators',
             });
             await expect(peopleTab).toBeVisible({ timeout: 20_000 });
             await expect(peopleTab).toHaveAttribute('aria-selected', 'true');

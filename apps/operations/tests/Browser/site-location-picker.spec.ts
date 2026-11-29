@@ -128,7 +128,7 @@ test.describe('Pure Site-Based Location Picker & Pinning Workflow', () => {
         );
         expect(overflow).toBeLessThanOrEqual(0);
 
-        const backLink = page.getByRole('link', { name: 'Dispatch desk' });
+        const backLink = page.getByRole('link', { name: 'Back to dispatch' });
         const backBox = await backLink.boundingBox();
         expect(backBox).not.toBeNull();
         expect(backBox!.height).toBeGreaterThanOrEqual(44);

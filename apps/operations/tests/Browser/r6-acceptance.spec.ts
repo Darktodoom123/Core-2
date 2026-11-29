@@ -11,7 +11,7 @@ async function requestFreshDispatchRecommendation(
         waitUntil: 'domcontentloaded',
     });
     const requestButton = page.getByRole('button', {
-        name: 'Suggest a crew',
+        name: /^Suggest a crew/,
     });
     await expect(requestButton).toBeVisible();
 
@@ -171,15 +171,19 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await expect(
-            page.getByRole('heading', { name: 'Readiness', exact: true }),
-        ).toBeVisible();
-        await expect(page.getByText(/Live tracking ·/)).toBeVisible();
+        const readiness = page.getByRole('region', {
+            name: 'Readiness',
+            exact: true,
+        });
+        await expect(readiness).toBeVisible();
 
-        await page
-            .getByRole('button', { name: 'Open map', exact: true })
+        await readiness
+            .getByRole('button', { name: 'Fleet →', exact: true })
             .click();
         await expect(page).toHaveURL(/view=assets/);
+        await page
+            .getByRole('button', { name: 'Show map', exact: true })
+            .click();
         await expect(page).toHaveURL(/asset_view=map/);
 
         await page
@@ -211,23 +215,24 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         ).toBeVisible();
     });
 
-    test('manager Do now queue precedes readiness and tracking', async ({
+    test('manager decision queue precedes readiness at desktop and mobile', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.manager, fixtures.password);
 
-        const doNow = page.getByRole('region', { name: 'Do now', exact: true });
+        const decisionsHero = page
+            .locator('#today-hero-title')
+            .locator('xpath=ancestor::section[1]');
         const readiness = page.getByRole('region', {
             name: 'Readiness',
             exact: true,
         });
-        await expect(doNow).toBeVisible();
+        await expect(decisionsHero).toBeVisible();
         await expect(readiness).toBeVisible();
-        await expect(readiness.getByText(/Live tracking ·/)).toBeVisible();
 
-        const queueBox = await doNow.boundingBox();
+        const queueBox = await decisionsHero.boundingBox();
         const readinessBox = await readiness.boundingBox();
 
         if (!queueBox || !readinessBox) {
@@ -237,7 +242,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         expect(queueBox.x).toBeLessThan(readinessBox.x);
 
         await page.setViewportSize({ width: 390, height: 844 });
-        const mobileQueueBox = await doNow.boundingBox();
+        const mobileQueueBox = await decisionsHero.boundingBox();
         const mobileReadinessBox = await readiness.boundingBox();
 
         if (!mobileQueueBox || !mobileReadinessBox) {
@@ -632,7 +637,9 @@ test.describe('R6 deterministic authenticated acceptance', () => {
 
         await page.setViewportSize({ width: 390, height: 844 });
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto(`/operations/dispatch-jobs/${fixtures.job_id}`);
+        await page.goto(
+            `/operations/dispatch-jobs/${fixtures.job_id}#assignment-summary`,
+        );
 
         const readiness = page.getByRole('region', {
             name: 'Readiness checks',
@@ -693,7 +700,11 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await cancelTrigger.click();
         const cancelDialog = page.getByRole('dialog');
         await expect(cancelDialog).toBeVisible();
-        await expect(cancelDialog.getByText('THIS WILL')).toBeVisible();
+        await expect(
+            cancelDialog.getByText(
+                'All crew and equipment assignments end now.',
+            ),
+        ).toBeVisible();
         await expect(
             cancelDialog.getByRole('button', { name: 'Keep dispatch' }),
         ).toBeFocused();
@@ -716,7 +727,9 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto(`/operations/dispatch-jobs/${fixtures.job_id}`);
+        await page.goto(
+            `/operations/dispatch-jobs/${fixtures.job_id}#crew-candidates`,
+        );
 
         await expect(
             page
@@ -774,7 +787,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             page.getByRole('region', { name: 'Readiness checks' }),
         ).toBeVisible();
 
-        await page.getByRole('link', { name: 'Dispatch desk' }).click();
+        await page.getByRole('link', { name: 'Back to dispatch' }).click();
         await expect(page).toHaveURL(/dispatch_workspace=classic/);
         await expect(page).toHaveURL(/view=dispatch/);
     });
@@ -924,7 +937,9 @@ test.describe('R6 deterministic authenticated acceptance', () => {
 
         for (const width of [320, 390, 768, 1280]) {
             await page.setViewportSize({ width, height: 844 });
-            await page.goto(`/operations/dispatch-jobs/${fixtures.job_id}`);
+            await page.goto(
+                `/operations/dispatch-jobs/${fixtures.job_id}#assignment-summary`,
+            );
 
             await expect(
                 page.getByRole('region', { name: 'Readiness checks' }),
@@ -969,7 +984,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await page.setViewportSize({ width: 390, height: 844 });
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
         await page.goto(
-            `/operations/dispatch-jobs/${fixtures.activation_job_id}`,
+            `/operations/dispatch-jobs/${fixtures.activation_job_id}#assignment-summary`,
         );
 
         const summary = page.getByRole('region', {

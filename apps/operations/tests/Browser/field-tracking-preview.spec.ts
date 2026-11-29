@@ -8,9 +8,10 @@ test('field tracking keeps filters usable across Map and List at 320px', async (
     const fixtures = browserFixtures();
     await signIn(page, fixtures.users.manager, fixtures.password);
 
-    // Live tracking moved off Today to Fleet; Readiness opens the map directly.
-    await page.getByRole('button', { name: 'Open map', exact: true }).click();
+    // In v3, Today's Readiness card links to Fleet, and Show map opens Live tracking.
+    await page.getByRole('button', { name: 'Fleet →', exact: true }).click();
     await expect(page).toHaveURL(/view=assets/);
+    await page.getByRole('button', { name: 'Show map', exact: true }).click();
     await expect(page).toHaveURL(/asset_view=map/);
 
     const mapContainer = page.getByTestId('live-tracking-map');

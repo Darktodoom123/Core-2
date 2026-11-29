@@ -41,9 +41,9 @@ test('history searches beyond 100 records and restores mobile selection, focus a
     // The same return path survives visiting the separate detail page.
     await page.locator(`#${rowId}`).press('Enter');
     await page
-        .getByRole('link', { name: 'Open dispatch', exact: true })
+        .getByRole('button', { name: 'Open dispatch', exact: true })
         .click();
-    await page.getByRole('link', { name: 'Dispatch desk' }).click();
+    await page.getByRole('link', { name: 'Back to dispatch' }).click();
     await expect(
         page.getByRole('button', { name: 'Back to results' }),
     ).toBeVisible();
@@ -52,14 +52,16 @@ test('history searches beyond 100 records and restores mobile selection, focus a
     await expect
         .poll(() => page.evaluate(() => window.scrollY))
         .toBeCloseTo(originalScroll, 0);
-    await expect(page.getByLabel('Search dispatches')).toHaveValue(
+    await expect(page.getByLabel('Search dispatch history')).toHaveValue(
         'DESK-HISTORY',
     );
 
     await page.getByRole('button', { name: 'Next page', exact: true }).click();
     await expect(page.getByText('26–50 of 102', { exact: true })).toBeVisible();
     await expect(page.getByText('Page 2 of 5', { exact: true })).toBeVisible();
-    await page.getByLabel('Search dispatches').fill('DESK-HISTORY-OLDEST');
+    await page
+        .getByLabel('Search dispatch history')
+        .fill('DESK-HISTORY-OLDEST');
     await expect(page.getByText('1 dispatch', { exact: true })).toBeVisible();
     await expect(
         list.getByRole('button', { name: /DESK-HISTORY-OLDEST/ }),
@@ -92,12 +94,6 @@ test('resource inspection preserves desktop context and search recovers from fai
         name: 'Dispatch work views',
     });
     const before = await navigation.boundingBox();
-    await page
-        .getByRole('button', { name: 'People & assets', exact: true })
-        .click();
-    await expect(
-        page.getByRole('region', { name: 'People & assets' }),
-    ).toBeVisible();
     await expect(
         page.getByRole('heading', {
             name: 'Completed equipment delivery',
@@ -109,14 +105,10 @@ test('resource inspection preserves desktop context and search recovers from fai
         path: resolve(directory, 'dispatch-context-desktop.png'),
         fullPage: true,
     });
-    await page.getByRole('button', { name: 'Close people and assets' }).click();
-    await expect(
-        page.getByRole('button', { name: 'People & assets', exact: true }),
-    ).toBeFocused();
     await page.route('**/operations/dispatch-desk/jobs?**', (route) =>
         route.fulfill({ status: 503, body: '{}' }),
     );
-    await page.getByLabel('Search dispatches').fill('no match');
+    await page.getByLabel('Search dispatch history').fill('no match');
     await expect(
         page.getByText(
             'Dispatch search could not load. Retry to get complete results; the desk is showing its limited workspace snapshot.',

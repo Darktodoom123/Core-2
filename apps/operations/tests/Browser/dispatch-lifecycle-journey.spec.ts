@@ -22,7 +22,11 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
 
         const cancelDialog = page.getByRole('dialog');
         await expect(cancelDialog).toBeVisible();
-        await expect(cancelDialog.getByText('THIS WILL')).toBeVisible();
+        await expect(
+            cancelDialog.getByText(
+                'All crew and equipment assignments end now.',
+            ),
+        ).toBeVisible();
         await expect(
             cancelDialog.getByRole('button', { name: 'Keep dispatch' }),
         ).toBeFocused();
@@ -36,7 +40,7 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
         await expect(cancelDialog.getByRole('alert')).toBeVisible();
 
         // 3. Fill required reason and submit cancellation
-        const cancelReason = cancelDialog.getByLabel(/Reason/);
+        const cancelReason = cancelDialog.getByLabel(/Additional note/i);
         await expect(cancelReason).toBeVisible();
         await cancelReason.fill('Customer requested job schedule change');
         await confirmCancel.click();
@@ -75,7 +79,16 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
             `/operations/dispatch-jobs/${fixtures.lifecycle_job_id ?? fixtures.job_id}`,
         );
 
-        // 1. Readiness sits above the candidate lists and the summary.
+        // 1. Open Assign crew & equipment mode if the dispatch starts on the v3 overview.
+        const openAssign = page.getByRole('button', {
+            name: 'Assign crew & equipment',
+        });
+
+        if (await openAssign.isVisible()) {
+            await openAssign.click();
+        }
+
+        // Readiness sits above the candidate lists and the summary.
         await expect(
             page.getByRole('region', { name: 'Readiness checks' }),
         ).toBeVisible();

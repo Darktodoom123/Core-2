@@ -175,10 +175,9 @@ test.describe('responsive operations workspace contract', () => {
 
         await expect(page.locator('#workspace-content')).toBeVisible();
         await expect(
-            page.locator('#workspace-content').getByRole('heading', {
-                name: 'Do now',
-                exact: true,
-            }),
+            page
+                .locator('#workspace-content')
+                .getByRole('region', { name: 'Readiness', exact: true }),
         ).toBeVisible();
         await expect(
             page.getByRole('button', { name: 'Open navigation' }),
@@ -300,10 +299,9 @@ test.describe('responsive operations workspace contract', () => {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto('/?view=overview', { waitUntil: 'domcontentloaded' });
         await expect(
-            page.locator('#workspace-content').getByRole('heading', {
-                name: 'Do now',
-                exact: true,
-            }),
+            page
+                .locator('#workspace-content')
+                .getByRole('region', { name: 'Readiness', exact: true }),
         ).toBeVisible();
         await expect
             .poll(() =>

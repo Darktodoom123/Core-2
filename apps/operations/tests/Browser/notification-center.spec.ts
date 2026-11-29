@@ -164,7 +164,8 @@ test.describe('notification center E2E workflow', () => {
         await expect(page).toHaveURL(/view=notifications/, { timeout: 45_000 });
         await expect(
             page.getByRole('heading', {
-                name: 'System & dispatch notifications',
+                level: 1,
+                name: 'Notifications',
             }),
         ).toBeVisible();
         await expect(
@@ -241,7 +242,8 @@ test.describe('notification center E2E workflow', () => {
         await page.goto('/?view=notifications');
         await expect(
             page.getByRole('heading', {
-                name: 'System & dispatch notifications',
+                level: 1,
+                name: 'Notifications',
             }),
         ).toBeVisible();
         await expect(
@@ -307,31 +309,41 @@ test.describe('notification center E2E workflow', () => {
         await expect(dialog.getByRole('status')).toHaveCount(0);
     });
 
-    test('provides accessible search input and clear button on notifications page', async ({
+    test('filters notifications by category tabs with accessible mobile touch targets', async ({
         page,
     }) => {
         const fixtureId = randomUUID();
         seedNotification(manager, 'safety', fixtureId);
         fixtureIds.push(fixtureId);
 
+        await page.setViewportSize({ width: 390, height: 844 });
         await page.goto('/?view=notifications');
 
-        const searchInput = page.getByLabel('Search notifications');
-        await expect(searchInput).toBeVisible();
-        await searchInput.fill(fixtureId);
-
-        const clearButton = page.getByRole('button', {
-            name: 'Clear search',
+        const categoryGroup = page.getByRole('group', {
+            name: 'Filter notifications by category',
         });
-        await expect(clearButton).toBeVisible();
+        await expect(categoryGroup).toBeVisible();
 
-        const box = await clearButton.boundingBox();
+        const fuelTab = categoryGroup.getByRole('button', { name: /^Fuel/ });
+        await expect(fuelTab).toBeVisible();
+        const box = await fuelTab.boundingBox();
         expect(box).not.toBeNull();
         expect(box!.width).toBeGreaterThanOrEqual(44);
         expect(box!.height).toBeGreaterThanOrEqual(44);
 
-        await clearButton.click();
-        await expect(searchInput).toHaveValue('');
-        await expect(clearButton).toHaveCount(0);
+        await fuelTab.click();
+        await expect(
+            page.getByText('No notifications in this category'),
+        ).toBeVisible();
+
+        const safetyTab = categoryGroup.getByRole('button', {
+            name: /^Safety/,
+        });
+        await safetyTab.click();
+        await expect(
+            page.getByText(`E2E safety notification ${fixtureId}`, {
+                exact: true,
+            }),
+        ).toBeVisible();
     });
 });
