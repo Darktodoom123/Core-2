@@ -205,7 +205,7 @@ export function SosTopStrip({
                         type="button"
                         onClick={onOpen}
                         title={summary}
-                        aria-label={`${summary}. ${incidents.length === 1 ? 'Open incident' : `Open incidents (${incidents.length})`}`}
+                        aria-label={`${incidents.length > 1 ? `SOS ${incidents.length} · ` : ''}${summary}. ${incidents.length === 1 ? 'Open SOS incident' : `Open SOS incidents (${incidents.length})`}`}
                         className={cn(
                             'inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-white shadow-xs transition hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring min-[840px]:h-8 min-[840px]:min-h-8',
                             escalation?.phase === 'final-30s'
@@ -224,9 +224,12 @@ export function SosTopStrip({
                         />
                         <span>SOS</span>
                         {incidents.length > 1 && (
-                            <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-xs leading-none tabular-nums">
-                                {incidents.length}
-                            </span>
+                            <>
+                                {' '}
+                                <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-xs leading-none tabular-nums">
+                                    {incidents.length}
+                                </span>
+                            </>
                         )}
                     </button>
                 </div>
@@ -294,7 +297,7 @@ export function SosTopStrip({
                             type="button"
                             onClick={onOpen}
                             title={summary}
-                            aria-label={`${summary}. ${incidents.length === 1 ? 'Open incident' : `Open incidents (${incidents.length})`}`}
+                            aria-label={`${summary}. ${incidents.length === 1 ? 'Open SOS incident' : `Open SOS incidents (${incidents.length})`}`}
                             className={cn(
                                 'inline-flex shrink-0 items-center justify-center rounded-lg bg-white text-xs font-semibold text-[#912018] transition hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
                                 'min-h-11 min-w-11 px-3 min-[840px]:min-w-0',

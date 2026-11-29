@@ -297,7 +297,7 @@ final class ConsumeTelemetryStreamCommand extends Command
     private function claimPendingMessages(string $stream, string $group, string $consumer, int $minIdleMs, array $ids): array
     {
         try {
-            $claimedRaw = Redis::xclaim($stream, $group, $consumer, $minIdleMs, $ids);
+            $claimedRaw = Redis::xclaim($stream, $group, $consumer, $minIdleMs, $ids, []);
 
             return $this->normalizeClaimedEntries($claimedRaw);
         } catch (Throwable) {

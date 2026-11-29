@@ -158,7 +158,7 @@ export const WorkspaceSidebar = forwardRef<
                 <button
                     type="button"
                     onClick={() => onOpenCommandPalette?.()}
-                    aria-label="Search or jump (Ctrl K)"
+                    aria-keyshortcuts="Control+K"
                     className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border-control bg-surface-subtle pr-2.5 pl-2.5 text-left text-xs text-ink-soft transition-colors hover:border-ink-soft hover:text-ink [@media(pointer:coarse)]:h-11"
                 >
                     <span className="flex min-w-0 items-center gap-2">
@@ -169,9 +169,10 @@ export const WorkspaceSidebar = forwardRef<
                         <span className="truncate font-medium">
                             Search or jump
                         </span>
-                    </span>
+                    </span>{' '}
                     <kbd className="flex h-[22px] w-[46px] shrink-0 items-center justify-center rounded border border-line bg-surface font-sans text-xs font-semibold text-ink-soft">
-                        Ctrl K
+                        <span className="sr-only">(</span>Ctrl K
+                        <span className="sr-only">)</span>
                     </kbd>
                 </button>
             </div>
