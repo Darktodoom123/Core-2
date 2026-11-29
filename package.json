@@ -78,7 +78,7 @@
         "eslint-plugin-import": "^2.32.0",
         "eslint-plugin-react": "^7.37.3",
         "eslint-plugin-react-hooks": "^7.0.0",
-        "fontaine": "^0.8.0",
+        "fontaine": "^1.0.3",
         "image-size": "file:third_party/image-size",
         "jsdom": "^29.1.1",
         "nx": "24.0.6",
