@@ -22,6 +22,7 @@ final class CalculateFuelVarianceAndBurnRate
 
         $effectiveBurnRate = null;
         $burnRateUnit = null;
+        $burnRateAnomalyReason = null;
         $reasons = [];
 
         /** @var OperationalAsset|null $asset */
@@ -54,6 +55,25 @@ final class CalculateFuelVarianceAndBurnRate
             } elseif ($asset->burn_rate_unit !== null) {
                 $burnRateUnit = $asset->burn_rate_unit;
             }
+
+            if ($effectiveBurnRate !== null && $asset->baseline_burn_rate !== null) {
+                $baseline = (float) $asset->baseline_burn_rate;
+                if ($baseline > 0) {
+                    $burnRateExcessRatio = ($effectiveBurnRate - $baseline) / $baseline;
+                    if ($burnRateExcessRatio >= self::ANOMALY_BURN_RATE_EXCESS_RATIO) {
+                        $excessPct = round($burnRateExcessRatio * 100.0, 1);
+                        $unit = $burnRateUnit;
+                        $burnRateAnomalyReason = sprintf(
+                            'Effective burn rate (%.2f %s) exceeds baseline (%.2f %s) by +%.1f%%',
+                            $effectiveBurnRate,
+                            $unit,
+                            $baseline,
+                            $unit,
+                            $excessPct
+                        );
+                    }
+                }
+            }
         }
 
         // Anomaly Evaluation 1: Quantity Variance exceeds threshold
@@ -68,23 +88,8 @@ final class CalculateFuelVarianceAndBurnRate
         }
 
         // Anomaly Evaluation 2: Effective Burn Rate exceeds Asset Baseline by threshold
-        if ($effectiveBurnRate !== null && $asset !== null && $asset->baseline_burn_rate !== null) {
-            $baseline = (float) $asset->baseline_burn_rate;
-            if ($baseline > 0) {
-                $burnRateExcessRatio = ($effectiveBurnRate - $baseline) / $baseline;
-                if ($burnRateExcessRatio >= self::ANOMALY_BURN_RATE_EXCESS_RATIO) {
-                    $excessPct = round($burnRateExcessRatio * 100.0, 1);
-                    $unit = $burnRateUnit ?? 'units';
-                    $reasons[] = sprintf(
-                        'Effective burn rate (%.2f %s) exceeds baseline (%.2f %s) by +%.1f%%',
-                        $effectiveBurnRate,
-                        $unit,
-                        $baseline,
-                        $unit,
-                        $excessPct
-                    );
-                }
-            }
+        if ($burnRateAnomalyReason !== null) {
+            $reasons[] = $burnRateAnomalyReason;
         }
 
         $isAnomaly = count($reasons) > 0;

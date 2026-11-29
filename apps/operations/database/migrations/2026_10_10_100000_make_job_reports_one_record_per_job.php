@@ -52,9 +52,9 @@ return new class extends Migration
             ->lockForUpdate()
             ->get()
             ->sortBy([
-                fn ($a, $b) => (self::KEEP_ORDER[$a->status] ?? 9) <=> (self::KEEP_ORDER[$b->status] ?? 9),
-                fn ($a, $b) => strcmp((string) ($b->submitted_at ?? $b->created_at), (string) ($a->submitted_at ?? $a->created_at)),
-                fn ($a, $b) => $b->id <=> $a->id,
+                fn (stdClass $a, stdClass $b): int => (self::KEEP_ORDER[$a->status] ?? 9) <=> (self::KEEP_ORDER[$b->status] ?? 9),
+                fn (stdClass $a, stdClass $b): int => strcmp((string) ($b->submitted_at ?? $b->created_at), (string) ($a->submitted_at ?? $a->created_at)),
+                fn (stdClass $a, stdClass $b): int => $b->id <=> $a->id,
             ])
             ->values();
 
