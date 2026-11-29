@@ -81,7 +81,7 @@
         "fontaine": "^0.8.0",
         "image-size": "file:third_party/image-size",
         "jsdom": "^29.1.1",
-        "nx": "23.3.3",
+        "nx": "24.0.6",
         "prettier": "^3.4.2",
         "prettier-plugin-tailwindcss": "^0.6.11",
         "tsx": "^4.19.2",
