@@ -98,26 +98,25 @@ final class AssetUtilizationCalculator
         usort($intervals, fn (array $a, array $b): int => $a[0] <=> $b[0]);
 
         $total = 0;
-        $currentStart = null;
-        $currentEnd = null;
+        /** @var array{0: int, 1: int}|null $current */
+        $current = null;
 
         foreach ($intervals as [$start, $end]) {
-            if ($currentEnd === null || $start > $currentEnd) {
-                if ($currentEnd !== null && $currentStart !== null) {
-                    $total += $currentEnd - $currentStart;
+            if ($current === null || $start > $current[1]) {
+                if ($current !== null) {
+                    $total += $current[1] - $current[0];
                 }
 
-                $currentStart = $start;
-                $currentEnd = $end;
+                $current = [$start, $end];
 
                 continue;
             }
 
-            $currentEnd = max($currentEnd, $end);
+            $current[1] = max($current[1], $end);
         }
 
-        if ($currentEnd !== null && $currentStart !== null) {
-            $total += $currentEnd - $currentStart;
+        if ($current !== null) {
+            $total += $current[1] - $current[0];
         }
 
         return $total;

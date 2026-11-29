@@ -17,12 +17,13 @@ final class ProjectAssetConflictChecker implements AssetUsageConflictChecker
         if ($request->usageType === AssetUsageType::AssetStatusChange) {
             return [];
         }
+        $sourceType = $request->source?->aggregateType;
         $phaseId = null;
-        if ($request->source?->aggregateType === 'project_phase') {
+        if ($sourceType === 'project_phase') {
             $phaseId = $request->source->aggregateId;
-        } elseif ($request->source?->aggregateType === 'dispatch_job') {
+        } elseif ($sourceType === 'dispatch_job') {
             $phaseId = ProjectShift::query()->where('dispatch_job_id', $request->source->aggregateId)->value('project_phase_id');
-        } elseif ($request->source?->aggregateType === 'dispatch_asset_assignment') {
+        } elseif ($sourceType === 'dispatch_asset_assignment') {
             $jobId = DispatchAssetAssignment::query()->whereKey($request->source->aggregateId)->value('dispatch_job_id');
             $phaseId = ProjectShift::query()->where('dispatch_job_id', $jobId)->value('project_phase_id');
         }
@@ -38,7 +39,7 @@ final class ProjectAssetConflictChecker implements AssetUsageConflictChecker
             if ($phaseId === $allocation->project_phase_id && $allocation->kind === 'reservation') {
                 continue;
             }
-            if ($phaseId === $allocation->project_phase_id && $request->source?->aggregateType === 'project_phase') {
+            if ($phaseId === $allocation->project_phase_id && $sourceType === 'project_phase') {
                 continue;
             }
 

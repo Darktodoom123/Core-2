@@ -140,6 +140,17 @@ updates:
       - dependency-name: "@types/jest"
         update-types:
           - "version-update:semver-major"
+      # eslint-plugin-import@2.32 and eslint-plugin-react@7.37 do not support ESLint 10 yet.
+      - dependency-name: "eslint"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "@eslint/js"
+        update-types:
+          - "version-update:semver-major"
+      # Keep @types/node aligned with .nvmrc (Node 22.13.0) until an intentional Node upgrade.
+      - dependency-name: "@types/node"
+        update-types:
+          - "version-update:semver-major"
 
   - package-ecosystem: "github-actions"
     directories:

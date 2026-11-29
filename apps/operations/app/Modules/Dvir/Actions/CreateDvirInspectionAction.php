@@ -305,7 +305,9 @@ class CreateDvirInspectionAction
     }
 
     /**
-     * @param  Builder<Model>  $query
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
      */
     private function constrainOpenPersonnelAssignment(Builder $query, User $user): void
     {
@@ -319,7 +321,9 @@ class CreateDvirInspectionAction
     }
 
     /**
-     * @param  Builder<Model>  $query
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
      */
     private function constrainOpenRange(Builder $query): void
     {

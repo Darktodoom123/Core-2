@@ -81,9 +81,11 @@ final class WorkspaceJobReportsQuery
             return 0;
         }
 
+        $jobId = $filters['job_id'] ?? null;
+
         return JobReport::query()
             ->visibleTo($user)
-            ->when(! empty($filters['job_id']), fn (Builder $query) => $query->where('dispatch_job_id', (int) $filters['job_id']))
+            ->when($jobId !== null && $jobId !== 0, fn (Builder $query) => $query->where('dispatch_job_id', $jobId))
             ->count();
     }
 }

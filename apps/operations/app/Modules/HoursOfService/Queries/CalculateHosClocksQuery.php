@@ -76,6 +76,7 @@ class CalculateHosClocksQuery
                 ->first();
 
             $shiftStart = $lastShift?->started_at;
+            $shiftEndedAt = $lastShift?->ended_at;
             if ($lastShift !== null && $lastShift->dutyLogs->isNotEmpty()) {
                 $earliestDutyLog = $lastShift->dutyLogs->sortBy('started_at')->first();
                 if ($earliestDutyLog !== null && $earliestDutyLog->started_at->lt($shiftStart)) {
@@ -83,7 +84,7 @@ class CalculateHosClocksQuery
                 }
             }
 
-            $timelineStart = ($shiftStart !== null && ($lastShift?->ended_at === null || $lastShift->ended_at->gte($todayStart)) && $shiftStart->lt($todayStart))
+            $timelineStart = ($shiftStart !== null && ($shiftEndedAt === null || $shiftEndedAt->gte($todayStart)) && $shiftStart->lt($todayStart))
                 ? $shiftStart
                 : $todayStart;
 
@@ -247,8 +248,8 @@ class CalculateHosClocksQuery
             'limit_remaining_minutes' => max(0, self::DOLE_CAP_MINUTES - $driveOperatingTotal),
             'limit_warning_minutes' => self::DOLE_WARNING_MINUTES,
             'limit_cap_minutes' => self::DOLE_CAP_MINUTES,
-            'active_demurrage' => $currentDuty === DutyStatus::STANDBY
-                && $activeDutyLog !== null
+            'active_demurrage' => $activeDutyLog !== null
+                && $currentDuty === DutyStatus::STANDBY
                 && $activeDutyLog->is_demurrage_billable,
             'is_certified' => $activeShift->is_certified,
             'fatigue_status' => $fatigueStatus,
