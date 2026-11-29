@@ -461,104 +461,116 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         ).toHaveCount(1);
     });
 
-    test('schedule board identifies the selected day and filters navigation', async ({
-        page,
-    }) => {
-        const fixtures = browserFixtures();
+    test.describe('schedule board', () => {
+        test.use({ timezoneId: 'UTC' });
 
-        await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto('/?section=dispatch&dispatch_workspace=classic', {
-            waitUntil: 'domcontentloaded',
-        });
-        await page.getByRole('button', { name: 'Schedule board' }).click();
+        test('schedule board identifies the selected day and filters navigation', async ({
+            page,
+        }) => {
+            const fixtures = browserFixtures();
 
-        const board = page.getByRole('region', {
-            name: 'Schedule board section',
-        });
-        const dateHeading = board.getByRole('heading', { level: 2 });
+            await signIn(page, fixtures.users.dispatcher, fixtures.password);
+            await page.goto('/?section=dispatch&dispatch_workspace=classic', {
+                waitUntil: 'domcontentloaded',
+            });
+            await page.getByRole('button', { name: 'Schedule board' }).click();
 
-        await expect(board.getByText('Day view')).toBeVisible();
-        await expect(dateHeading).toContainText('Today');
-        await expect(
-            board.getByRole('button', { name: 'Show previous day' }),
-        ).toBeVisible();
-        await expect(
-            board.getByRole('button', { name: 'Show next day' }),
-        ).toBeVisible();
-        await expect(
-            board.getByRole('button', { name: 'Show today' }),
-        ).toBeVisible();
-        await expect(
-            board.getByText('0 scheduled jobs', { exact: true }),
-        ).toBeVisible();
+            const board = page.getByRole('region', {
+                name: 'Schedule board section',
+            });
+            const dateHeading = board.getByRole('heading', { level: 2 });
 
-        await board.getByRole('button', { name: 'Show next day' }).click();
+            await expect(board.getByText('Day view')).toBeVisible();
+            await expect(dateHeading).toContainText('Today');
+            await expect(
+                board.getByRole('button', { name: 'Show previous day' }),
+            ).toBeVisible();
+            await expect(
+                board.getByRole('button', { name: 'Show next day' }),
+            ).toBeVisible();
+            await expect(
+                board.getByRole('button', { name: 'Show today' }),
+            ).toBeVisible();
+            await expect(
+                board.getByText('1 scheduled job', { exact: true }),
+            ).toBeVisible();
 
-        await expect(dateHeading).not.toContainText('Today');
-        await expect(board.getByText(/^[34] scheduled jobs$/)).toBeVisible();
+            await board.getByRole('button', { name: 'Show next day' }).click();
 
-        await board
-            .getByRole('button', { name: 'personnel', exact: true })
-            .click();
-        await expect(
-            board.getByText(/Browser Crane Operator|Browser Driver/),
-        ).toBeVisible();
-        await expect(
-            board.getByText('Browser Dispatcher', { exact: true }),
-        ).toHaveCount(0);
-        await expect(
-            board.getByText('Browser Admin', { exact: true }),
-        ).toHaveCount(0);
+            await expect(dateHeading).not.toContainText('Today');
+            await expect(
+                board.getByText(/^[34] scheduled jobs$/),
+            ).toBeVisible();
 
-        await board.getByRole('button', { name: 'Show today' }).click();
-        await expect(dateHeading).toContainText('Today');
-        await expect(
-            board.getByText('0 scheduled jobs', { exact: true }),
-        ).toBeVisible();
-    });
+            await board
+                .getByRole('button', { name: 'personnel', exact: true })
+                .click();
+            await expect(
+                board.getByText(/Browser Crane Operator|Browser Driver/),
+            ).toBeVisible();
+            await expect(
+                board.getByText('Browser Dispatcher', { exact: true }),
+            ).toHaveCount(0);
+            await expect(
+                board.getByText('Browser Admin', { exact: true }),
+            ).toHaveCount(0);
 
-    test('schedule board provides week and month planning views', async ({
-        page,
-    }) => {
-        const fixtures = browserFixtures();
-
-        await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto('/?view=dispatch&dispatch_workspace=classic', {
-            waitUntil: 'domcontentloaded',
-        });
-        await page.getByRole('button', { name: 'Schedule board' }).click();
-
-        const board = page.getByRole('region', {
-            name: 'Schedule board section',
+            await board.getByRole('button', { name: 'Show today' }).click();
+            await expect(dateHeading).toContainText('Today');
+            await expect(
+                board.getByText('1 scheduled job', { exact: true }),
+            ).toBeVisible();
         });
 
-        await board.getByRole('button', { name: 'week', exact: true }).click();
-        await expect(board.getByText('Week view')).toBeVisible();
-        await expect(
-            board.getByRole('button', { name: 'Show current week' }),
-        ).toBeVisible();
-        await expect(
-            board.getByRole('grid', { name: 'Weekly resource schedule' }),
-        ).toBeVisible();
+        test('schedule board provides week and month planning views', async ({
+            page,
+        }) => {
+            const fixtures = browserFixtures();
 
-        await board.getByRole('button', { name: 'Show next week' }).click();
-        await expect(
-            board.getByRole('button', { name: 'Show previous week' }),
-        ).toBeVisible();
+            await signIn(page, fixtures.users.dispatcher, fixtures.password);
+            await page.goto('/?view=dispatch&dispatch_workspace=classic', {
+                waitUntil: 'domcontentloaded',
+            });
+            await page.getByRole('button', { name: 'Schedule board' }).click();
 
-        await board.getByRole('button', { name: 'month', exact: true }).click();
-        await expect(board.getByText('Month view')).toBeVisible();
-        await expect(
-            board.getByRole('button', { name: 'Show current month' }),
-        ).toBeVisible();
-        await expect(
-            board.getByRole('grid', { name: /dispatch schedule/ }),
-        ).toBeVisible();
+            const board = page.getByRole('region', {
+                name: 'Schedule board section',
+            });
 
-        await board.getByRole('button', { name: 'Show next month' }).click();
-        await expect(
-            board.getByRole('button', { name: 'Show previous month' }),
-        ).toBeVisible();
+            await board
+                .getByRole('button', { name: 'week', exact: true })
+                .click();
+            await expect(board.getByText('Week view')).toBeVisible();
+            await expect(
+                board.getByRole('button', { name: 'Show current week' }),
+            ).toBeVisible();
+            await expect(
+                board.getByRole('grid', { name: 'Weekly resource schedule' }),
+            ).toBeVisible();
+
+            await board.getByRole('button', { name: 'Show next week' }).click();
+            await expect(
+                board.getByRole('button', { name: 'Show previous week' }),
+            ).toBeVisible();
+
+            await board
+                .getByRole('button', { name: 'month', exact: true })
+                .click();
+            await expect(board.getByText('Month view')).toBeVisible();
+            await expect(
+                board.getByRole('button', { name: 'Show current month' }),
+            ).toBeVisible();
+            await expect(
+                board.getByRole('grid', { name: /dispatch schedule/ }),
+            ).toBeVisible();
+
+            await board
+                .getByRole('button', { name: 'Show next month' })
+                .click();
+            await expect(
+                board.getByRole('button', { name: 'Show previous month' }),
+            ).toBeVisible();
+        });
     });
 
     test('responsive navigation and skip-link focus remain accessible', async ({

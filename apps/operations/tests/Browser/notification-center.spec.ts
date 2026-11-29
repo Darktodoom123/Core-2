@@ -158,6 +158,11 @@ test.describe('notification center E2E workflow', () => {
 
         await page.goto('/?view=overview');
         await page.getByRole('button', { name: 'Notifications' }).click();
+        await expect(
+            page.getByText(`E2E system notification ${fixtureIdsForTest[0]}`, {
+                exact: true,
+            }),
+        ).toBeVisible();
         await page
             .getByRole('button', { name: 'View all notifications' })
             .click();
