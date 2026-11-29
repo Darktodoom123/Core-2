@@ -3569,14 +3569,21 @@ describe('Operational asset profile', () => {
         });
         fireEvent.click(screen.getByRole('button', { name: 'Apply window' }));
 
+        const expectedFrom = encodeURIComponent(
+            new Date(2026, 9, 1, 8, 0).toISOString(),
+        );
+        const expectedUntil = encodeURIComponent(
+            new Date(2026, 9, 1, 12, 0).toISOString(),
+        );
+
         expect(window.location.search).toContain(
-            'asset_free_from=2026-10-01T08%3A00',
+            `asset_free_from=${expectedFrom}`,
         );
         expect(window.location.search).toContain(
-            'asset_free_until=2026-10-01T12%3A00',
+            `asset_free_until=${expectedUntil}`,
         );
         expect(vi.mocked(router.get)).toHaveBeenCalledWith(
-            expect.stringContaining('asset_free_from=2026-10-01T08%3A00'),
+            expect.stringContaining(`asset_free_from=${expectedFrom}`),
             {},
             expect.objectContaining({
                 only: ['assets', 'assets_total', 'assets_pagination'],

@@ -2,6 +2,7 @@ import { router, useForm } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { emptyResourceRequirements } from '@/components/dispatch-resource-requirements/requirement-fields';
+import { localDateTimeToIso } from '@/lib/date-utils';
 import { isSosNavigationUrl } from '@/lib/workspace-navigation';
 import {
     deriveDirectDispatchIntakeData,
@@ -291,6 +292,13 @@ export function useDirectDispatchForm({
             }
 
             submittingRef.current = true;
+            // Send times with the browser's offset so the server stores the
+            // hour the dispatcher picked.
+            form.transform((data) => ({
+                ...data,
+                scheduled_start: localDateTimeToIso(data.scheduled_start),
+                scheduled_end: localDateTimeToIso(data.scheduled_end),
+            }));
             form.post('/operations/dispatch-jobs', {
                 preserveState: true,
                 preserveScroll: true,

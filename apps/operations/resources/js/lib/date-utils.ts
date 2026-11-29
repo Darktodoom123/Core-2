@@ -119,3 +119,46 @@ export function parseScheduleDate(value: string | null): Date | null {
 
     return Number.isNaN(date.getTime()) ? null : date;
 }
+
+const NAIVE_LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/;
+
+/**
+ * Converts a naive `YYYY-MM-DDTHH:mm` picker value, read in the browser's
+ * timezone, into a UTC ISO string so the server stores the hour the user
+ * picked. Anything else (empty, date-only, already offset-aware, invalid)
+ * passes through unchanged for server validation to handle.
+ */
+export function localDateTimeToIso(value: string): string {
+    if (!NAIVE_LOCAL_DATE_TIME.test(value)) {
+        return value;
+    }
+
+    const date = new Date(value.replace(' ', 'T'));
+
+    return Number.isNaN(date.getTime()) ? value : date.toISOString();
+}
+
+/**
+ * Converts an offset-aware ISO timestamp (e.g. from URL query params) into a
+ * browser-local `YYYY-MM-DDTHH:mm` value suitable for `<input type="datetime-local">`.
+ * Naive local values and empty strings pass through unchanged.
+ */
+export function toLocalDateTimeInput(value: string): string {
+    if (value === '' || NAIVE_LOCAL_DATE_TIME.test(value)) {
+        return value.replace(' ', 'T').slice(0, 16);
+    }
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return '';
+    }
+
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    const hours = String(date.getHours()).padStart(2, '0');
+    const minutes = String(date.getMinutes()).padStart(2, '0');
+
+    return `${year}-${month}-${day}T${hours}:${minutes}`;
+}

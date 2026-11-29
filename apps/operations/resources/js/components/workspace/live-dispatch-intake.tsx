@@ -20,6 +20,7 @@ import type {
     IncomingQueuePage,
     IncomingWorkItem,
 } from '@/components/workspace/incoming-work/incoming-work-helpers';
+import { localDateTimeToIso } from '@/lib/date-utils';
 import { humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
@@ -693,6 +694,11 @@ function DispatchConversion({
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        form.transform((data) => ({
+            ...data,
+            scheduled_start: localDateTimeToIso(data.scheduled_start),
+            scheduled_end: localDateTimeToIso(data.scheduled_end),
+        }));
         form.post('/operations/dispatch-jobs', {
             preserveScroll: true,
         });

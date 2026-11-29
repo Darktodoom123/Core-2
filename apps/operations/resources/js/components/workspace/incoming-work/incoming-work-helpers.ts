@@ -1,7 +1,10 @@
+import { localDateTimeToIso } from '@/lib/date-utils';
 import type {
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
 } from '@/types/workspace';
+
+export { localDateTimeToIso };
 
 export type IncomingWorkItem = {
     key: string;
@@ -62,13 +65,6 @@ export function toLocalDateTime(value: string | null): string {
     const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
 
     return local.toISOString().slice(0, 16);
-}
-
-/** `YYYY-MM-DDTHH:mm` in the browser's timezone to an unambiguous ISO string. */
-export function localDateTimeToIso(value: string): string {
-    const date = new Date(value);
-
-    return Number.isNaN(date.getTime()) ? value : date.toISOString();
 }
 
 export function addHours(value: string, hours: number): string {

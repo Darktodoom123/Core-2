@@ -26,6 +26,7 @@ import type { FleetCategoryFilter } from '@/components/workspace/fleet/fleet-que
 import { FleetQueue } from '@/components/workspace/fleet/fleet-queue';
 import { FleetTriageBar } from '@/components/workspace/fleet/fleet-triage-bar';
 import type { FleetTriageException } from '@/components/workspace/fleet/fleet-triage-bar';
+import { localDateTimeToIso, toLocalDateTimeInput } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 import type {
     AssetViewModel,
@@ -200,10 +201,10 @@ export function FleetSurface({
         Boolean(initialFleetFilter.freeFrom && initialFleetFilter.freeUntil),
     );
     const [freeFromDraft, setFreeFromDraft] = useState(
-        initialFleetFilter.freeFrom,
+        toLocalDateTimeInput(initialFleetFilter.freeFrom),
     );
     const [freeUntilDraft, setFreeUntilDraft] = useState(
-        initialFleetFilter.freeUntil,
+        toLocalDateTimeInput(initialFleetFilter.freeUntil),
     );
     const [appliedFreeFrom, setAppliedFreeFrom] = useState(
         initialFleetFilter.freeFrom,
@@ -402,7 +403,10 @@ export function FleetSurface({
         }
 
         setWindowError(null);
-        reloadAssetsWithWindow(trimmedFrom, trimmedUntil);
+        reloadAssetsWithWindow(
+            localDateTimeToIso(trimmedFrom),
+            localDateTimeToIso(trimmedUntil),
+        );
     };
 
     const handleClearWindow = () => {

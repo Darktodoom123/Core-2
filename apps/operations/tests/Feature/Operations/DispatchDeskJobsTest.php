@@ -135,3 +135,31 @@ it('rejects invalid query parameters', function (array $query, string $field): v
     [['view' => 'schedule', 'ends_after' => 'tomorrow', 'starts_before' => 'next week'], 'ends_after'],
     [['view' => 'schedule', 'ends_after' => '2026-09-06T00:00:00Z', 'starts_before' => '2026-09-05T00:00:00Z'], 'starts_before'],
 ]);
+
+it('shows a direct dispatch picked for a late local hour on that local day in the schedule', function (): void {
+    $user = deskJobsUser();
+
+    // The direct dispatch form picks 22:00-23:30 on 30 Sep in Asia/Manila and
+    // posts it with the browser offset applied (localDateTimeToIso).
+    $this->actingAs($user)->post('/operations/dispatch-jobs', [
+        'client' => 'Offset Client',
+        'title' => 'Late crane lift',
+        'site' => 'Pasay City',
+        'scheduled_start' => '2026-09-30T14:00:00.000Z',
+        'scheduled_end' => '2026-09-30T15:30:00.000Z',
+        'priority' => 'routine',
+        'requirements' => ['Require on-site ground bearing & soil stability check'],
+    ])->assertSessionHasNoErrors();
+
+    $job = DispatchJob::query()->where('title', 'Late crane lift')->sole();
+    expect($job->scheduled_start->toIso8601String())->toBe('2026-09-30T14:00:00+00:00');
+
+    // The Schedule requests browser-local day bounds as UTC instants.
+    $manilaDay = http_build_query(['view' => 'schedule', 'ends_after' => '2026-09-29T16:00:00.000Z', 'starts_before' => '2026-09-30T15:59:59.999Z']);
+    $response = $this->getJson('/operations/dispatch-desk/jobs?'.$manilaDay)->assertOk();
+    expect(array_column($response->json('jobs'), 'id'))->toContain($job->id);
+
+    $nextManilaDay = http_build_query(['view' => 'schedule', 'ends_after' => '2026-09-30T16:00:00.000Z', 'starts_before' => '2026-10-01T15:59:59.999Z']);
+    $response = $this->getJson('/operations/dispatch-desk/jobs?'.$nextManilaDay)->assertOk();
+    expect(array_column($response->json('jobs'), 'id'))->not->toContain($job->id);
+});

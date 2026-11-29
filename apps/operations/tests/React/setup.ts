@@ -97,6 +97,7 @@ vi.mock('@inertiajs/react', () => ({
             isDirty,
             processing,
             recentlySuccessful: false,
+            transform: vi.fn(),
             post: vi.fn(),
             patch: vi.fn(),
             put: vi.fn(),
