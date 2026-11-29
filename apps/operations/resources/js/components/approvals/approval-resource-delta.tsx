@@ -101,9 +101,9 @@ export function ApprovalResourceDelta({
 
                 {/* Proposed Replacement Allocations */}
                 {hasAdded ? (
-                    <div className="flex flex-col rounded-xl border border-success/30 bg-success-soft/20 p-3">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-success-strong">
-                            <UserPlus className="h-3.5 w-3.5 shrink-0 text-success" />
+                    <div className="flex flex-col rounded-xl border border-info/25 bg-info-soft/20 p-3">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-info-strong">
+                            <UserPlus className="h-3.5 w-3.5 shrink-0 text-info" />
                             <span>
                                 Proposed Allocations (
                                 {personnel.length + assets.length})
@@ -114,7 +114,7 @@ export function ApprovalResourceDelta({
                             {personnel.map((person) => (
                                 <li
                                     key={`personnel-${person.id}`}
-                                    className="flex items-center justify-between rounded-lg border border-success/25 bg-surface px-2.5 py-1.5 text-xs"
+                                    className="flex items-center justify-between rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs"
                                 >
                                     <div className="min-w-0 pr-2">
                                         <p className="truncate font-semibold text-ink">
@@ -124,7 +124,7 @@ export function ApprovalResourceDelta({
                                             {humanize(person.assignment_type)}
                                         </p>
                                     </div>
-                                    <span className="shrink-0 rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-bold text-success-strong">
+                                    <span className="shrink-0 rounded bg-info-soft px-1.5 py-0.5 text-[10px] font-bold text-info-strong">
                                         Proposed
                                     </span>
                                 </li>
@@ -133,7 +133,7 @@ export function ApprovalResourceDelta({
                             {assets.map((asset) => (
                                 <li
                                     key={`asset-${asset.id}`}
-                                    className="flex items-center justify-between rounded-lg border border-success/25 bg-surface px-2.5 py-1.5 text-xs"
+                                    className="flex items-center justify-between rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs"
                                 >
                                     <div className="min-w-0 pr-2">
                                         <p className="truncate font-semibold text-ink">
@@ -146,7 +146,7 @@ export function ApprovalResourceDelta({
                                             {humanize(asset.assignment_type)}
                                         </p>
                                     </div>
-                                    <span className="shrink-0 rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-bold text-success-strong">
+                                    <span className="shrink-0 rounded bg-info-soft px-1.5 py-0.5 text-[10px] font-bold text-info-strong">
                                         Proposed
                                     </span>
                                 </li>

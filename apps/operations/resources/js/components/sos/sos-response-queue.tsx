@@ -222,7 +222,7 @@ export function SosResponseQueue({
                 >
                     {incidents.length === 0 ? (
                         <SectionCard className="flex flex-col items-center justify-center p-12 text-center">
-                            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-success-soft text-success-strong">
+                            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-surface-subtle text-success-strong">
                                 <ShieldCheck
                                     className="h-7 w-7"
                                     aria-hidden="true"
@@ -285,15 +285,14 @@ export function SosResponseQueue({
                                                 <button
                                                     type="button"
                                                     className={cn(
-                                                        'min-h-11 w-full border-l-[3px] px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none focus-visible:ring-inset',
-                                                        awaitingAck
-                                                            ? 'border-l-danger-solid'
-                                                            : 'border-l-brand',
+                                                        'min-h-11 w-full px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none focus-visible:ring-inset',
                                                         selected
                                                             ? awaitingAck
-                                                                ? 'bg-danger-row'
-                                                                : 'bg-row-selected'
-                                                            : 'hover:bg-surface-subtle/60',
+                                                                ? 'bg-danger-row shadow-[inset_0_0_0_1px_var(--color-danger)]'
+                                                                : 'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
+                                                            : awaitingAck
+                                                              ? 'bg-danger-soft/20 hover:bg-danger-soft/35'
+                                                              : 'hover:bg-surface-subtle/60',
                                                     )}
                                                     onClick={() =>
                                                         setSelectedActiveId(
@@ -533,10 +532,10 @@ export function SosResponseQueue({
                                                 <button
                                                     type="button"
                                                     className={cn(
-                                                        'min-h-11 w-full border-l-4 px-4 py-3 text-left transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none focus-visible:ring-inset aria-pressed:bg-surface-subtle',
-                                                        isResolved
-                                                            ? 'border-l-success-strong'
-                                                            : 'border-l-line-strong',
+                                                        'min-h-11 w-full px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none focus-visible:ring-inset',
+                                                        selected
+                                                            ? 'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
+                                                            : 'hover:bg-surface-subtle',
                                                     )}
                                                     onClick={() =>
                                                         setSelectedHistoryId(

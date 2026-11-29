@@ -28,10 +28,10 @@ export function CandidateStateChip({
     return (
         <span
             className={cn(
-                'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold',
+                'inline-flex shrink-0 items-center gap-1 text-xs font-semibold',
                 warning
-                    ? 'bg-warning-soft text-warning-strong'
-                    : 'bg-success-soft text-success-strong',
+                    ? 'rounded-full bg-warning-soft px-2 py-0.5 text-warning-strong'
+                    : 'text-success-strong',
             )}
         >
             {warning ? (
@@ -55,7 +55,7 @@ export function RowTag({ state }: { state: 'selected' | 'saved' }) {
             Selected
         </span>
     ) : (
-        <span className="rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-semibold text-success-strong">
+        <span className="rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ink">
             Saved
         </span>
     );

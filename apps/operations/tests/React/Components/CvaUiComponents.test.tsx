@@ -37,8 +37,13 @@ describe('CVA UI Components & Design System', () => {
             render(<Button>Click me</Button>);
             const button = screen.getByRole('button', { name: 'Click me' });
             expect(button).toBeInTheDocument();
-            expect(button).toHaveClass('bg-surface');
-            expect(button).toHaveClass('min-h-11');
+            expect(button).toHaveClass('bg-surface', 'border-border-control');
+            // v3 md = 36px with 14/600 label; coarse pointers still get 44px.
+            expect(button).toHaveClass(
+                'h-9',
+                'text-sm',
+                '[@media(pointer:coarse)]:min-h-11',
+            );
         });
 
         it('renders primary variant with flat Penpot Gold brand styling', () => {
@@ -84,7 +89,13 @@ describe('CVA UI Components & Design System', () => {
                 name: 'Disabled Action',
             });
             expect(button).toBeDisabled();
-            expect(button).toHaveClass('disabled:opacity-50');
+            // v3 disabled is a flat grey control, not a faded one.
+            expect(button).toHaveClass(
+                'disabled:bg-disabled-bg',
+                'disabled:text-disabled-fg',
+                'disabled:border-disabled-border',
+            );
+            expect(button).not.toHaveClass('disabled:opacity-50');
         });
     });
 
@@ -149,13 +160,15 @@ describe('CVA UI Components & Design System', () => {
             const emergencyPill = screen.getByText('Emergency');
             expect(emergencyPill).toHaveClass(
                 'bg-warning-soft',
-                'text-warning-strong',
+                'text-warning',
             );
             expect(emergencyPill).not.toHaveClass('bg-danger-solid');
 
+            // v3 boards: an SOS status pill is soft red; solid crimson is the strip only.
             rerender(<StatusBadge status="SOS" />);
             const sosPill = screen.getByText('SOS');
-            expect(sosPill).toHaveClass('bg-danger-solid', 'text-white');
+            expect(sosPill).toHaveClass('bg-danger-soft', 'text-danger');
+            expect(sosPill).not.toHaveClass('bg-danger-solid');
         });
     });
 

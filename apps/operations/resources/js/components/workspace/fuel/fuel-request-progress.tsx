@@ -96,7 +96,7 @@ export function FuelRequestProgress({
                                               ? 'border-success-strong bg-success-strong text-white'
                                               : 'border-ink bg-ink text-white'
                                           : completed
-                                            ? 'border-success-strong bg-success-soft text-success-strong'
+                                            ? 'border-success-strong bg-surface text-success-strong'
                                             : 'border-line-strong text-ink-soft',
                                 )}
                             >

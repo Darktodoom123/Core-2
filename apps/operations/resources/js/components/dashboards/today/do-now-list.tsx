@@ -11,6 +11,7 @@ import {
     Hourglass,
     Siren,
     TrendingUp,
+    TriangleAlert,
     UserRoundCog,
     UsersRound,
 } from 'lucide-react';
@@ -35,7 +36,7 @@ export interface DoNowNavigate {
     (section: WorkspaceSection, params?: Record<string, string>): void;
 }
 
-const ICONS: Record<DoNowIcon, LucideIcon> = {
+export const ICONS: Record<DoNowIcon, LucideIcon> = {
     sos: Siren,
     blocked: Ban,
     readiness: UsersRound,
@@ -47,6 +48,7 @@ const ICONS: Record<DoNowIcon, LucideIcon> = {
     anomaly: TrendingUp,
     health: HeartPulse,
     access: UserRoundCog,
+    permit: TriangleAlert,
 };
 
 function iconTileClasses(icon: DoNowIcon, tone: DoNowTone): string {
@@ -163,7 +165,7 @@ export function DoNowList({
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 {items.length === 0 ? (
                     <div className="flex flex-col items-center justify-center gap-2 px-5 py-10 text-center">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-success-soft text-success">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface-subtle text-success-strong">
                             <CheckCircle2
                                 className="h-5 w-5"
                                 aria-hidden="true"
@@ -208,7 +210,7 @@ export function DoNowList({
                             >
                                 Handled today
                             </h3>
-                            <span className="inline-flex h-5 items-center rounded-full bg-success-soft px-2 text-[11px] font-semibold text-success-strong tabular-nums">
+                            <span className="inline-flex h-5 items-center rounded-full border border-line bg-surface-subtle px-2 text-[11px] font-semibold text-success-strong tabular-nums">
                                 {handledToday.length} done
                             </span>
                         </div>
@@ -240,7 +242,7 @@ export function DoNowList({
                                         >
                                             <div className="flex min-w-0 items-center gap-2.5">
                                                 <span
-                                                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-success-soft text-success"
+                                                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-line bg-surface-subtle text-success-strong"
                                                     aria-hidden="true"
                                                 >
                                                     <Check className="h-3 w-3" />
@@ -323,7 +325,7 @@ function DoNowRow({
             className={cn(
                 'grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2 px-5 py-3.5 transition-colors sm:grid-cols-[2.5rem_minmax(0,1fr)_auto]',
                 isSos
-                    ? 'border-l-[3px] border-l-danger-solid bg-danger-row pl-[17px]'
+                    ? 'bg-danger-row shadow-[inset_0_0_0_1px_var(--color-danger)]'
                     : 'hover:bg-canvas/70',
             )}
         >

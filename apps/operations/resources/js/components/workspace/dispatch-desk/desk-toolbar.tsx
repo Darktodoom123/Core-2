@@ -5,7 +5,6 @@ import {
     ChevronRight,
     RefreshCw,
     Search,
-    Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { FilterBar } from '@/components/ui/surface';
@@ -24,18 +23,11 @@ import type {
     DispatchSourceFilter,
 } from './types';
 
-const SOURCE_FILTERS: Array<{ value: DispatchSourceFilter; label: string }> = [
-    { value: 'all', label: 'All sources' },
-    { value: 'service_request', label: 'Service request' },
-    { value: 'rental_reservation', label: 'Rental delivery' },
-    { value: 'manual', label: 'Manual intake' },
-];
-
+/** v3 M02 view switch: 60 × 32 segments, 13 px label (700 selected, 500 rest). */
 const SEGMENT =
-    'h-7 rounded-[7px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring';
-const SEGMENT_ON =
-    'border border-line bg-surface font-semibold text-ink shadow-(--shadow-seg-active)';
-const SEGMENT_OFF = 'border border-transparent text-ink-soft hover:text-ink';
+    'h-8 w-[60px] rounded-lg text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring';
+const SEGMENT_ON = 'bg-surface font-bold text-ink shadow-(--shadow-seg-active)';
+const SEGMENT_OFF = 'font-medium text-ink-soft hover:text-ink';
 
 export interface DeskFilterState {
     query: string;
@@ -88,7 +80,7 @@ export function DateWordsInput({
     return (
         <label
             className={cn(
-                'relative inline-flex h-9 min-w-[9.5rem] cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-xs font-semibold whitespace-nowrap text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus-ring hover:bg-surface-subtle',
+                'relative inline-flex h-9 min-w-[9.5rem] cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-xs font-semibold whitespace-nowrap text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus-ring hover:bg-surface-subtle max-md:min-h-11',
                 className,
             )}
         >
@@ -135,29 +127,30 @@ function DeskDateControl({
         <div
             role="group"
             aria-label="Schedule date"
-            className="flex shrink-0 items-center gap-1"
+            className="flex shrink-0 items-center"
         >
-            <Button
-                size="iconSm"
-                variant="secondary"
+            <button
+                type="button"
                 aria-label={`Previous ${period}`}
                 onClick={() => onDate(shiftDate(date, period, -1))}
+                className="flex h-8 w-5 items-center justify-center rounded text-ink hover:bg-surface focus-visible:outline-2 focus-visible:outline-focus-ring max-md:h-11 max-md:w-11"
             >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </Button>
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
             <DateWordsInput
                 value={date}
                 label="Selected schedule date"
                 onChange={onDate}
+                className="h-8 min-w-0 border-0 bg-transparent px-1 text-[13px] hover:bg-surface max-md:min-h-11 [&>svg]:hidden"
             />
-            <Button
-                size="iconSm"
-                variant="secondary"
+            <button
+                type="button"
                 aria-label={`Next ${period}`}
                 onClick={() => onDate(shiftDate(date, period, 1))}
+                className="flex h-8 w-5 items-center justify-center rounded text-ink hover:bg-surface focus-visible:outline-2 focus-visible:outline-focus-ring max-md:h-11 max-md:w-11"
             >
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </Button>
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
             {date !== today && (
                 <Button
                     size="sm"
@@ -194,10 +187,10 @@ export function displayChoice(
 }
 
 /**
- * List, Day, Week and Month in one control (v2). Day, Week and Month are the
- * calendar at that period. Resource coverage is opened from Assign.
+ * List, Day, Week and Month in one control. Day, Week and Month are the
+ * calendar at that period. v3 M02 puts it at the top right, beside the tabs.
  */
-function ScheduleDisplay({
+export function ScheduleDisplay({
     mode,
     period,
     onMode,
@@ -213,7 +206,7 @@ function ScheduleDisplay({
     // The calendar needs the width of a desktop screen.
     return (
         <div
-            className="hidden items-center gap-0.5 rounded-[10px] bg-surface-inset p-1 lg:flex"
+            className="hidden h-10 items-center gap-1 rounded-lg bg-surface-inset p-1 lg:flex"
             role="group"
             aria-label="Schedule display"
         >
@@ -262,7 +255,22 @@ export interface DeskToolbarProps {
     onDate: (value: string) => void;
     onMode: (value: DispatchDeskMode) => void;
     onPeriod: (value: DispatchDeskPeriod) => void;
+    /** In progress (T03): jobs per stage for the stage chips. */
+    stageCounts?: ReadonlyArray<{
+        value: string;
+        label: string;
+        count: number;
+    }>;
+    stage?: string | null;
+    onStage?: (value: string | null) => void;
+    /** History (T04): outcome filter and how many records are listed. */
+    outcome?: 'all' | 'completed' | 'cancelled';
+    onOutcome?: (value: 'all' | 'completed' | 'cancelled') => void;
+    recordCount?: number;
 }
+
+export const CHIP =
+    'inline-flex h-9 shrink-0 items-center rounded-lg border px-3.5 text-[13px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11';
 
 /** One toolbar for the desk: what to look for, which day, and how to show it. */
 export function DeskToolbar({
@@ -283,22 +291,148 @@ export function DeskToolbar({
     onDate,
     onMode,
     onPeriod,
+    stageCounts = [],
+    stage = null,
+    onStage,
+    outcome = 'all',
+    onOutcome,
+    recordCount,
 }: DeskToolbarProps) {
+    if (view === 'in-progress') {
+        // v3 T03: one chip per stage, then "Delayed only".
+        return (
+            <FilterBar
+                label="Dispatch filters"
+                className="min-h-14 flex-wrap gap-2.5 border-b border-line bg-surface-subtle px-4 py-2 md:h-14 md:flex-nowrap md:overflow-x-auto md:py-0"
+            >
+                {stageCounts.map((item) => (
+                    <button
+                        key={item.value}
+                        type="button"
+                        aria-pressed={stage === item.value}
+                        onClick={() =>
+                            onStage?.(stage === item.value ? null : item.value)
+                        }
+                        className={cn(
+                            CHIP,
+                            stage === item.value
+                                ? 'border-neutral-fg bg-pill-neutral text-neutral-fg'
+                                : 'border-border-control bg-surface text-ink',
+                        )}
+                    >
+                        {item.label} · {item.count}
+                    </button>
+                ))}
+                <button
+                    type="button"
+                    aria-pressed={filters.attentionOnly}
+                    onClick={() => onAttention(!filters.attentionOnly)}
+                    className={cn(
+                        CHIP,
+                        filters.attentionOnly
+                            ? 'border-danger bg-danger-soft text-danger'
+                            : 'border-border-control bg-surface text-ink',
+                    )}
+                >
+                    Delayed only
+                </button>
+            </FilterBar>
+        );
+    }
+
+    if (view === 'history') {
+        // v3 T04: search, outcome, period, and the record count.
+        return (
+            <FilterBar
+                label="Dispatch filters"
+                className="min-h-14 flex-wrap gap-2.5 border-b border-line bg-surface-subtle px-4 py-2"
+            >
+                <label className="relative w-full shrink-0 sm:w-[240px]">
+                    <span className="sr-only">Search dispatch history</span>
+                    <Search
+                        className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft"
+                        aria-hidden="true"
+                    />
+                    <input
+                        type="search"
+                        maxLength={200}
+                        value={filters.query}
+                        onChange={(event) => onQuery(event.target.value)}
+                        placeholder="Search ID, client, reason…"
+                        className="h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:h-11"
+                    />
+                </label>
+                <label className="shrink-0">
+                    <span className="sr-only">Outcome</span>
+                    <select
+                        value={outcome}
+                        onChange={(event) =>
+                            onOutcome?.(
+                                event.target.value as
+                                    'all' | 'completed' | 'cancelled',
+                            )
+                        }
+                        className={cn(
+                            CHIP,
+                            'appearance-none',
+                            outcome === 'all'
+                                ? 'border-neutral-fg bg-pill-neutral text-neutral-fg'
+                                : 'border-border-control bg-surface text-ink',
+                        )}
+                    >
+                        <option value="all">All outcomes</option>
+                        <option value="completed">Completed</option>
+                        <option value="cancelled">Cancelled</option>
+                    </select>
+                </label>
+                <span
+                    className={cn(
+                        CHIP,
+                        'border-border-control bg-surface text-ink',
+                    )}
+                >
+                    Last 30 days
+                </span>
+                {recordCount !== undefined && (
+                    <span className="ml-1 text-[13px] font-semibold whitespace-nowrap text-ink-soft">
+                        {recordCount} {recordCount === 1 ? 'record' : 'records'}{' '}
+                        · newest first
+                    </span>
+                )}
+            </FilterBar>
+        );
+    }
+
     const isSchedule = view === 'schedule';
     const isCoverage = isSchedule && mode === 'resources';
     const scope = completeSearch ? '' : ' in loaded results';
 
+    // v3 M02 keeps three controls; source and "needs assignment" filters were cut
+    // (panel feedback: minimal design). The view switch lives beside the tabs.
+    void onSource;
+    void onNeedsAssignment;
+    void assignmentCount;
+    void onMode;
+    void onPeriod;
+
     return (
         <FilterBar
             label="Dispatch filters"
-            className="gap-x-2 gap-y-2 px-4 sm:px-5 lg:px-7 xl:flex-nowrap"
+            className="min-h-14 flex-wrap gap-2.5 border-b border-line bg-surface-subtle px-4 py-2 md:px-5"
         >
+            {isSchedule && !isCoverage && (
+                <DeskDateControl
+                    date={date}
+                    period={mode === 'list' ? 'day' : period}
+                    onDate={onDate}
+                />
+            )}
             {!isCoverage && (
                 <>
-                    <label className="relative w-full sm:w-44 xl:max-w-56 xl:min-w-36 xl:flex-1">
+                    <label className="relative w-full shrink-0 sm:w-[220px] xl:ml-3">
                         <span className="sr-only">Search dispatches</span>
                         <Search
-                            className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft"
+                            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft"
                             aria-hidden="true"
                         />
                         <input
@@ -306,121 +440,61 @@ export function DeskToolbar({
                             maxLength={200}
                             value={filters.query}
                             onChange={(event) => onQuery(event.target.value)}
-                            placeholder="Search job, site, client"
-                            className="focus-visible:border-border-focus h-9 w-full rounded-md border border-line bg-surface pr-3 pl-8.5 text-xs text-ink transition-colors placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            placeholder="Job, site or client"
+                            className="h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:h-11"
                         />
                     </label>
-                    {isSchedule && (
-                        <DeskDateControl
-                            date={date}
-                            period={mode === 'list' ? 'day' : period}
-                            onDate={onDate}
-                        />
-                    )}
-                    <label className="shrink-0">
-                        <span className="sr-only">Filter by source</span>
-                        <select
-                            value={filters.source}
-                            onChange={(event) =>
-                                onSource(
-                                    event.target.value as DispatchSourceFilter,
-                                )
-                            }
-                            className="focus-visible:border-border-focus h-9 rounded-md border border-line bg-surface px-2.5 text-xs text-ink transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                        >
-                            {SOURCE_FILTERS.map((item) => (
-                                <option key={item.value} value={item.value}>
-                                    {item.label}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    {view !== 'history' && (
-                        <Button
-                            size="sm"
-                            variant="secondary"
+                    {
+                        <button
+                            type="button"
                             aria-pressed={filters.attentionOnly}
                             onClick={() => onAttention(!filters.attentionOnly)}
                             className={cn(
-                                'h-9 shrink-0 gap-1.5 text-xs font-semibold whitespace-nowrap',
-                                filters.attentionOnly
-                                    ? 'border-warning/40 bg-warning-soft text-warning-strong'
-                                    : attentionCount > 0
-                                      ? 'border-warning/30 bg-warning-soft/70 text-warning-strong hover:bg-warning-soft'
-                                      : undefined,
+                                'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11',
+                                filters.attentionOnly || attentionCount > 0
+                                    ? 'border-warning bg-warning-soft text-warning'
+                                    : 'border-border-control bg-surface text-ink-soft',
                             )}
                         >
                             <AlertTriangle
-                                className="h-3.5 w-3.5"
+                                className="h-4 w-4"
                                 aria-hidden="true"
                             />
                             <span>
-                                Needs attention
+                                Needs attention{' '}
+                                <span className="tabular-nums">
+                                    {attentionCount}
+                                </span>
                                 {scope && (
                                     <span className="sr-only">{scope}</span>
                                 )}
-                                <span className="tabular-nums">{` (${attentionCount})`}</span>
                             </span>
-                        </Button>
-                    )}
-                    {isSchedule && assignmentCount > 0 && (
-                        <Button
-                            size="sm"
-                            variant="secondary"
-                            aria-pressed={filters.needsAssignmentOnly}
-                            onClick={() =>
-                                onNeedsAssignment(!filters.needsAssignmentOnly)
-                            }
-                            className={cn(
-                                'h-9 shrink-0 gap-1.5 text-xs font-medium whitespace-nowrap',
-                                filters.needsAssignmentOnly &&
-                                    'border-ink bg-surface-subtle font-semibold text-ink',
-                            )}
-                        >
-                            <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>
-                                Needs assignment
-                                {scope && (
-                                    <span className="sr-only">{scope}</span>
-                                )}
-                                <span className="tabular-nums">{` (${assignmentCount})`}</span>
-                            </span>
-                        </Button>
-                    )}
+                        </button>
+                    }
                     {hasActiveFilters(view, filters) && (
                         <Button
                             size="sm"
                             variant="quiet"
                             onClick={onReset}
-                            className="h-9 shrink-0 text-xs font-medium whitespace-nowrap"
+                            className="shrink-0"
                         >
                             Clear filters
                         </Button>
                     )}
                 </>
             )}
-            <div className="ml-auto flex shrink-0 items-center gap-2">
-                {refreshing && (
-                    <span
-                        className="inline-flex items-center gap-1 text-xs text-info-strong"
-                        role="status"
-                    >
-                        <RefreshCw
-                            className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
-                            aria-hidden="true"
-                        />
-                        <span className="sr-only">Refreshing</span>
-                    </span>
-                )}
-                {isSchedule && (
-                    <ScheduleDisplay
-                        mode={mode}
-                        period={period}
-                        onMode={onMode}
-                        onPeriod={onPeriod}
+            {refreshing && (
+                <span
+                    className="ml-auto inline-flex items-center text-xs text-info"
+                    role="status"
+                >
+                    <RefreshCw
+                        className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
+                        aria-hidden="true"
                     />
-                )}
-            </div>
+                    <span className="sr-only">Refreshing</span>
+                </span>
+            )}
         </FilterBar>
     );
 }

@@ -387,7 +387,7 @@ function FleetDvirLogRow({
                         'Completion time not recorded',
                     )}
                     {' · '}
-                    {record.inspector_name || 'Driver not recorded'}
+                    {record.inspector_name || 'Operator not recorded'}
                 </span>
             </button>
             <span className="flex shrink-0 flex-wrap items-center gap-2">

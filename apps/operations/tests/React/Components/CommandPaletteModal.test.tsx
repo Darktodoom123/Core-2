@@ -265,9 +265,11 @@ describe('CommandPaletteModal', () => {
         const options = screen.getAllByRole('option');
         expect(options.length).toBeGreaterThan(1);
         expect(options[0]).toHaveAttribute('aria-selected', 'true');
-        expect(options[0].className).toMatch(/\bbg-brand-soft\b/);
+        // v3: the active option uses the selected-row tint and full border, never a side bar.
+        expect(options[0].className).toMatch(/\bui-table-row-selected\b/);
 
         for (const option of options.slice(1)) {
+            expect(option.className).not.toMatch(/\bui-table-row-selected\b/);
             expect(option.className).not.toMatch(/\bbg-brand/);
         }
     });

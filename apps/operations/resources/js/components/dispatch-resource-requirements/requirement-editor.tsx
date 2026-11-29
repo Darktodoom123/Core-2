@@ -1,4 +1,5 @@
-import { useForm } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
+import { AlertTriangle, UserCheck } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, Modal } from '@/components/ui';
@@ -15,11 +16,24 @@ import {
 export function ResourceRequirementEditor({
     job,
     canEdit,
+    open,
+    onOpenChange,
+    modalOnly = false,
 }: {
     job: DispatchJobViewModel;
     canEdit: boolean;
+    /** Controls the F18 modal externally (v3 M14 action bar). */
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    /** Render only the F18 modal without the inline summary section. */
+    modalOnly?: boolean;
 }) {
-    const [editing, setEditing] = useState(false);
+    const [localEditing, setLocalEditing] = useState(false);
+    const [reloading, setReloading] = useState(false);
+    const editing = open ?? localEditing;
+    const setEditing = (next: boolean) => {
+        (onOpenChange ?? setLocalEditing)(next);
+    };
     const form = useForm<{
         version: number;
         resource_requirements: DispatchResourceRequirements;
@@ -31,15 +45,35 @@ export function ResourceRequirementEditor({
     const recorded = job.resource_requirements;
     const totals = recorded ? resourceRequirementTotals(recorded) : null;
     const formId = `dispatch-requirements-form-${job.id}`;
+    const versionConflict = Boolean(form.errors.version);
 
     const closeModal = () => {
-        form.reset();
+        form.setData({
+            version: job.version,
+            resource_requirements:
+                job.resource_requirements ?? emptyResourceRequirements(),
+        });
         form.clearErrors();
         setEditing(false);
     };
 
+    const reloadAndReapply = () => {
+        setReloading(true);
+        router.reload({
+            only: ['job', 'activation', 'capabilities'],
+            onSuccess: () => {
+                form.clearErrors('version');
+            },
+            onFinish: () => setReloading(false),
+        });
+    };
+
     const save = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        form.transform((data) => ({
+            ...data,
+            version: job.version,
+        }));
         form.patch(
             `/operations/dispatch-jobs/${job.id}/resource-requirements`,
             {
@@ -48,6 +82,124 @@ export function ResourceRequirementEditor({
             },
         );
     };
+
+    const editorModal = (
+        /* F18 / F18e · Edit resource requirements modal (540px) */
+        <Modal
+            open={editing && canEdit}
+            onClose={
+                form.processing || reloading ? () => undefined : closeModal
+            }
+            title="Edit resource requirements"
+            description={
+                versionConflict
+                    ? `${job.reference} · ${job.status.label}`
+                    : `${job.reference} · ${job.status.label} · Only Draft or Scheduled jobs can be edited.`
+            }
+            icon={
+                versionConflict ? (
+                    <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                    <UserCheck className="h-4 w-4" aria-hidden="true" />
+                )
+            }
+            iconTone={versionConflict ? 'warning' : 'neutral'}
+            cardClassName="max-w-[540px]"
+            closeOnBackdrop={false}
+            closeOnEscape={!form.processing && !reloading}
+            footer={
+                versionConflict ? (
+                    <>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="lg"
+                            disabled={reloading}
+                            onClick={closeModal}
+                        >
+                            Discard my edits
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="primary"
+                            size="lg"
+                            disabled={reloading}
+                            onClick={reloadAndReapply}
+                        >
+                            {reloading ? 'Reloading…' : 'Reload and reapply'}
+                        </Button>
+                    </>
+                ) : (
+                    <>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="lg"
+                            disabled={form.processing}
+                            onClick={closeModal}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="submit"
+                            form={formId}
+                            variant="primary"
+                            size="lg"
+                            disabled={form.processing}
+                        >
+                            {form.processing ? 'Saving…' : 'Save requirements'}
+                        </Button>
+                    </>
+                )
+            }
+        >
+            <form
+                id={formId}
+                onSubmit={save}
+                className="space-y-4"
+                aria-busy={form.processing || reloading}
+            >
+                <ResourceRequirementFields
+                    idPrefix="dispatch-detail"
+                    value={form.data.resource_requirements}
+                    onChange={(value) =>
+                        form.setData('resource_requirements', value)
+                    }
+                />
+                {versionConflict ? (
+                    <div
+                        role="alert"
+                        className="flex items-start gap-2.5 rounded-xl border border-warning-edge bg-warning-soft px-3.5 py-3 text-[13px] text-ink"
+                    >
+                        <AlertTriangle
+                            className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                            aria-hidden="true"
+                        />
+                        <p>
+                            {form.errors.version ||
+                                'Changed elsewhere. Your edits are kept — reload the latest dispatch and reapply your numbers, or discard your edits.'}
+                        </p>
+                    </div>
+                ) : Object.keys(form.errors).length > 0 ? (
+                    <p
+                        role="alert"
+                        className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger"
+                    >
+                        {Object.values(form.errors).join(' ')}
+                    </p>
+                ) : null}
+                <p className="text-xs text-muted">
+                    {versionConflict
+                        ? 'Reloading fetches the current dispatch without losing the values you typed above.'
+                        : 'Changing requirements does not remove saved crew automatically; Readiness rechecks on save.'}
+                </p>
+            </form>
+        </Modal>
+    );
+
+    if (modalOnly) {
+        return editorModal;
+    }
 
     return (
         <section
@@ -108,57 +260,7 @@ export function ResourceRequirementEditor({
                 </ul>
             )}
 
-            {/* F18 · Edit resource requirements modal (520px) */}
-            <Modal
-                open={editing && canEdit}
-                onClose={closeModal}
-                title="Edit resource requirements"
-                description={`${job.reference} · ${job.status.label} · minimum counts`}
-                size="sm"
-                closeOnBackdrop={false}
-                footer={
-                    <div className="flex w-full flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <p className="max-w-xs text-xs leading-5 text-ink-soft">
-                            Readiness is rechecked after saving. If someone
-                            saved first, you are asked to reload.
-                        </p>
-                        <div className="flex shrink-0 flex-col-reverse gap-2 sm:flex-row">
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={closeModal}
-                            >
-                                Cancel
-                            </Button>
-                            <Button
-                                type="submit"
-                                form={formId}
-                                variant="primary"
-                                disabled={form.processing}
-                            >
-                                {form.processing
-                                    ? 'Saving…'
-                                    : 'Save requirements'}
-                            </Button>
-                        </div>
-                    </div>
-                }
-            >
-                <form id={formId} onSubmit={save} className="space-y-4">
-                    <ResourceRequirementFields
-                        idPrefix="dispatch-detail"
-                        value={form.data.resource_requirements}
-                        onChange={(value) =>
-                            form.setData('resource_requirements', value)
-                        }
-                    />
-                    {Object.keys(form.errors).length > 0 && (
-                        <p role="alert" className="text-sm text-danger-strong">
-                            {Object.values(form.errors).join(' ')}
-                        </p>
-                    )}
-                </form>
-            </Modal>
+            {editorModal}
         </section>
     );
 }

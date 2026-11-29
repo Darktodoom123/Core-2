@@ -1,6 +1,16 @@
 import { router } from '@inertiajs/react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    ActivateConfirmDialog,
+    ActivationBlockedBanner,
+} from '@/components/dispatch-detail/activation-dialogs';
 import { CurrentAssignments } from '@/components/dispatch-detail/current-assignments';
 import { DispatchContext } from '@/components/dispatch-detail/dispatch-context';
 import { DispatchDetailHeader } from '@/components/dispatch-detail/dispatch-detail-header';
@@ -97,27 +107,12 @@ describe('dispatch-detail narrow viewport & touch target sizing', () => {
         expect(pinButton.parentElement?.className).toContain('flex-wrap');
     });
 
-    it('gives the Dispatch desk back link and ReadinessChecks links touch-compliant classes', () => {
+    it('shows the v3 identity card (back lives in the page header) and keeps ReadinessChecks links touch-compliant', () => {
         const job = sampleJob();
 
         render(
             <>
-                <DispatchDetailHeader
-                    job={job}
-                    capabilities={{
-                        assign_resources: false,
-                        reassign_resources: false,
-                        view_assignment_candidates: false,
-                        activate: false,
-                        cancel: false,
-                        reopen: false,
-                        archive: false,
-                        restore: false,
-                        request_gpt_assistance: false,
-                    }}
-                    returnTo="/?view=dispatch"
-                    onConfirmLeave={vi.fn()}
-                />
+                <DispatchDetailHeader job={job} />
                 <ReadinessChecks
                     checks={[
                         {
@@ -135,9 +130,15 @@ describe('dispatch-detail narrow viewport & touch target sizing', () => {
             </>,
         );
 
-        const backLink = screen.getByRole('link', { name: 'Dispatch desk' });
-        expect(backLink.className).toContain('min-h-11');
-        expect(backLink.className).toContain('lg:min-h-9');
+        const identity = screen.getByRole('region', {
+            name: 'Dispatch context',
+        });
+        expect(
+            within(identity).getByRole('heading', { level: 2 }),
+        ).toHaveTextContent(job.title);
+        expect(
+            within(identity).queryByRole('link', { name: 'Dispatch desk' }),
+        ).not.toBeInTheDocument();
 
         const crewLink = screen.getByRole('link', {
             name: /Crew\s*:\s*Not done/,
@@ -229,5 +230,111 @@ describe('CurrentAssignments Class B DestructiveDialog', () => {
             },
             expect.objectContaining({ preserveScroll: true }),
         );
+    });
+});
+
+describe('F34 ActivateConfirmDialog and F34b ActivationBlockedBanner', () => {
+    it('opens F34 confirmation with autofocus on Cancel, lists crew/equipment summary, and fires confirm', () => {
+        const onClose = vi.fn();
+        const onConfirm = vi.fn();
+        const job = sampleJob({
+            reference: 'DSP-2026-0103',
+            title: 'Transformer placement',
+            personnel_assignments: [
+                {
+                    id: 1,
+                    user_id: 10,
+                    name: 'Rodel Santos',
+                    type: 'crane_operator',
+                    response_status: { value: 'pending', label: 'Pending' },
+                    response_reason: null,
+                    responded_at: null,
+                    credential: null,
+                },
+            ],
+            asset_assignments: [
+                {
+                    id: 2,
+                    operational_asset_id: 20,
+                    code: 'CRN-101',
+                    name: 'Liebherr LTM 1050',
+                    type: 'mobile_crane',
+                },
+            ],
+        });
+
+        render(
+            <ActivateConfirmDialog
+                open
+                job={job}
+                processing={false}
+                onClose={onClose}
+                onConfirm={onConfirm}
+            />,
+        );
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Activate DSP-2026-0103?',
+        });
+        expect(
+            within(dialog).getByText(/Rodel Santos \(Operator\)/),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(/CRN-101 \(Liebherr LTM 1050\)/),
+        ).toBeInTheDocument();
+
+        const cancelButton = within(dialog).getByRole('button', {
+            name: 'Cancel',
+        });
+        expect(cancelButton).toHaveFocus();
+
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Activate' }),
+        );
+        expect(onConfirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('focuses F34b ActivationBlockedBanner on mount and routes crew vs equipment blockers', () => {
+        const onAssign = vi.fn();
+        const onClose = vi.fn();
+
+        render(
+            <>
+                <DispatchDetailHeader
+                    job={sampleJob({ reference: 'DSP-2026-0103' })}
+                    activationBlocked
+                />
+                <ActivationBlockedBanner
+                    reference="DSP-2026-0103"
+                    blockers={[
+                        'CRN-101: workshop inspection not completed',
+                        'Jomar Villanueva: operator certification expired',
+                    ]}
+                    onAssign={onAssign}
+                    onClose={onClose}
+                />
+            </>,
+        );
+
+        expect(screen.getByText('Activation blocked')).toBeInTheDocument();
+
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveFocus();
+        expect(
+            within(alert).getByText(
+                /Can't activate DSP-2026-0103 yet \(rechecked on server\)/,
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(alert).getByRole('link', { name: 'Fix in Fleet →' }),
+        ).toHaveAttribute('href', '/?view=assets');
+
+        fireEvent.click(
+            within(alert).getByRole('button', { name: 'Fix in Assign →' }),
+        );
+        expect(onAssign).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(within(alert).getByRole('button', { name: 'Close' }));
+        expect(onClose).toHaveBeenCalledTimes(1);
     });
 });

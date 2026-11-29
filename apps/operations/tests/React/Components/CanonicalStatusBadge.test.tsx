@@ -21,19 +21,32 @@ describe('CanonicalStatusBadge', () => {
         );
     });
 
-    it('renders different status tones', () => {
-        const dangerStatus: StatusViewModel<CanonicalStatusValue> = {
-            value: 'cancelled',
-            label: 'Cancelled',
-        };
-
-        const { container } = render(
-            <CanonicalStatusBadge status={dangerStatus} />,
+    it('renders v3 tones: cancelled is neutral grey, under maintenance is danger red', () => {
+        const { container: cancelled } = render(
+            <CanonicalStatusBadge
+                status={{ value: 'cancelled', label: 'Cancelled' }}
+            />,
         );
-        expect(container.firstChild).toHaveClass('text-danger-strong');
+        expect(cancelled.firstChild).toHaveClass(
+            'bg-pill-neutral',
+            'text-neutral-fg',
+        );
+
+        const { container: maintenance } = render(
+            <CanonicalStatusBadge
+                status={{
+                    value: 'under_maintenance',
+                    label: 'Under maintenance',
+                }}
+            />,
+        );
+        expect(maintenance.firstChild).toHaveClass(
+            'bg-danger-soft',
+            'text-danger',
+        );
     });
 
-    it('renders the new info tone for active transit and operational states', () => {
+    it('renders the info tone with the main info colour for active transit states', () => {
         const enRouteStatus: StatusViewModel<CanonicalStatusValue> = {
             value: 'en_route',
             label: 'En Route',
@@ -42,8 +55,8 @@ describe('CanonicalStatusBadge', () => {
         const { container } = render(
             <CanonicalStatusBadge status={enRouteStatus} />,
         );
-        expect(container.firstChild).toHaveClass('text-info-strong');
-        expect(container.firstChild).toHaveClass('bg-info-soft');
+        expect(container.firstChild).toHaveClass('text-info', 'bg-info-soft');
+        expect(container.firstChild).not.toHaveClass('text-info-strong');
     });
 
     it('renders soft variant with background tint', () => {
@@ -119,7 +132,8 @@ describe('CanonicalStatusBadge', () => {
         const { container: mdContainer } = render(
             <CanonicalStatusBadge status={status} size="md" />,
         );
-        expect(mdContainer.firstChild).toHaveClass('min-h-6');
+        // v3 pill: 22 px tall, 12/600 label.
+        expect(mdContainer.firstChild).toHaveClass('h-[22px]');
         expect(mdContainer.firstChild).toHaveClass('text-xs');
 
         const { container: lgContainer } = render(
@@ -129,16 +143,14 @@ describe('CanonicalStatusBadge', () => {
         expect(lgContainer.firstChild).toHaveClass('text-sm');
     });
 
-    it('renders live radar ping animation for active statuses', () => {
+    it('keeps v3 pills static for active statuses unless pulse is requested', () => {
         const liveStatus: StatusViewModel<CanonicalStatusValue> = {
             value: 'en_route',
             label: 'En Route',
         };
 
         render(<CanonicalStatusBadge status={liveStatus} />);
-        const pingElement = screen.getByTestId('status-badge-ping');
-        expect(pingElement).toBeInTheDocument();
-        expect(pingElement).toHaveClass('animate-ping');
+        expect(screen.queryByTestId('status-badge-ping')).toBeNull();
     });
 
     it('omits ping animation for static completed statuses', () => {

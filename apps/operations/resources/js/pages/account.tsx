@@ -869,7 +869,7 @@ export default function AccountSettings({
                                     className={cn(
                                         'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
                                         activeTab === 'profile'
-                                            ? 'bg-brand-soft font-semibold text-ink lg:shadow-[inset_3px_0_0_var(--color-brand)]'
+                                            ? 'bg-surface font-semibold text-ink shadow-2xs ring-1 ring-line'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
                                     )}
                                 >
@@ -901,7 +901,7 @@ export default function AccountSettings({
                                     className={cn(
                                         'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
                                         activeTab === 'security'
-                                            ? 'bg-brand-soft font-semibold text-ink lg:shadow-[inset_3px_0_0_var(--color-brand)]'
+                                            ? 'bg-surface font-semibold text-ink shadow-2xs ring-1 ring-line'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
                                     )}
                                 >
@@ -933,7 +933,7 @@ export default function AccountSettings({
                                     className={cn(
                                         'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-focus-ring sm:text-sm lg:w-full',
                                         activeTab === 'activity'
-                                            ? 'bg-brand-soft font-semibold text-ink lg:shadow-[inset_3px_0_0_var(--color-brand)]'
+                                            ? 'bg-surface font-semibold text-ink shadow-2xs ring-1 ring-line'
                                             : 'text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
                                     )}
                                 >

@@ -590,4 +590,69 @@ describe('Completion records workbench', () => {
         openReport('JOB-1001');
         expect(exportBtn.className).not.toMatch(/\bbg-brand\b/);
     });
+
+    it('exposes Inspections & maintenance, Hours, and read-only SOS incidents operational log tabs', () => {
+        renderReports(SAMPLE, {
+            sosHistory: [
+                {
+                    id: 'sos-9001-resolved',
+                    category: {
+                        value: 'vehicular_accident',
+                        label: 'Vehicular accident',
+                    },
+                    status: { value: 'resolved', label: 'Resolved' },
+                    note: 'Boom sensor fault.',
+                    worker: { id: 12, name: 'Rodel Santos', phone: null },
+                    received_at: '2026-11-10T08:00:00Z',
+                    device_activated_at: '2026-11-10T07:59:55Z',
+                    escalation_due_at: null,
+                    escalated_at: null,
+                    acknowledged_at: '2026-11-10T08:01:00Z',
+                    acknowledged_by: {
+                        id: 1,
+                        name: 'Elena Morales',
+                        phone: null,
+                    },
+                    resolved_at: '2026-11-10T08:15:00Z',
+                    resolved_by: { id: 1, name: 'Elena Morales', phone: null },
+                    resolution_code: 'worker_safe',
+                    resolution_code_label: 'Worker safe',
+                    resolution_notes: 'Area secured and unit locked out.',
+                    cancelled_at: null,
+                    cancellation_reason: null,
+                    dispatch: {
+                        id: 44,
+                        reference: 'DSP-0044',
+                        title: 'Pier 4 Lift',
+                        site: 'Manila North Harbor',
+                    },
+                    asset: { id: 5, code: 'CRN-101', name: 'Tadano 50T' },
+                    location: null,
+                    delivery_attempts: [],
+                    can_acknowledge: false,
+                    can_resolve: false,
+                    can_cancel: false,
+                },
+            ],
+        });
+
+        expect(
+            screen.getByRole('tab', { name: 'Inspections & maintenance' }),
+        ).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Hours' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('tab', { name: /SOS incidents/i }));
+
+        const log = screen.getByRole('region', { name: 'SOS incident log' });
+        expect(within(log).getByText('Rodel Santos')).toBeInTheDocument();
+        fireEvent.click(within(log).getByText('Rodel Santos'));
+
+        const detail = screen.getByRole('region', {
+            name: 'SOS incident record details',
+        });
+        expect(detail).toHaveTextContent('Area secured and unit locked out.');
+        expect(
+            within(detail).getByRole('link', { name: /Open full SOS record/i }),
+        ).toHaveAttribute('href', '/?view=sos&sos_incident=sos-9001-resolved');
+    });
 });

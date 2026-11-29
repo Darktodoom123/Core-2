@@ -1,8 +1,12 @@
+import { router } from '@inertiajs/react';
 import { ChevronLeft, Download, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui';
 import { FilterBar, SegmentedTabs } from '@/components/ui/surface';
+import { ShiftHistoryLog } from '@/components/workspace/assign/shift-history-log';
 import { ExportsSurface } from '@/components/workspace/exports-workspace-section';
+import { FleetHistoryView } from '@/components/workspace/fleet/fleet-history-view';
+import type { FleetHistoryTab } from '@/components/workspace/fleet/fleet-history-view';
 import type { WeeklyFuelSummaryData } from '@/components/workspace/fuel/fuel-helpers';
 import { WeeklyFuelSummaryPanel } from '@/components/workspace/fuel/fuel-records-panel';
 import { ListPager } from '@/components/workspace/list-pager';
@@ -14,6 +18,7 @@ import {
     JobReportListSkeleton,
     JobReportTable,
 } from '@/components/workspace/reports/job-report-table';
+import { SosIncidentsLog } from '@/components/workspace/reports/sos-incidents-log';
 import { useReportQuery } from '@/components/workspace/reports/use-report-query';
 import { useEscapeClose } from '@/hooks/use-escape-close';
 import { cn } from '@/lib/utils';
@@ -21,10 +26,12 @@ import type {
     JobReportViewModel,
     PaginationMeta,
     ReportExportViewModel,
+    SosIncidentViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
 
-type ReportView = 'jobs' | 'asset' | 'fuel' | 'exports';
+type ReportView =
+    'jobs' | 'inspections' | 'hours' | 'sos' | 'asset' | 'fuel' | 'exports';
 
 function readUrlParam(key: string): string | null {
     return typeof window === 'undefined'
@@ -33,8 +40,11 @@ function readUrlParam(key: string): string | null {
 }
 
 /**
- * Unified Reports Hub (Penpot M08, M09, M09b):
+ * Unified Reports Hub (Penpot M08, M09, M09b, M09i/w/m, M09h, M09s):
  * - Job reports (completion records)
+ * - Inspections & maintenance (Field DVIRs, Workshop inspections, Maintenance work orders)
+ * - Hours (DOLE-OSHC shift history)
+ * - SOS incidents (read-only incident log)
  * - Asset weekly
  * - Fuel summary
  * - Exports (7 datasets)
@@ -42,12 +52,16 @@ function readUrlParam(key: string): string | null {
 export function ReportsSurface({
     reports = [],
     exports = [],
+    activeSosIncidents = [],
+    sosHistory = [],
     capabilities,
     total,
     pagination,
 }: {
     reports?: JobReportViewModel[];
     exports?: ReportExportViewModel[];
+    activeSosIncidents?: SosIncidentViewModel[];
+    sosHistory?: SosIncidentViewModel[];
     capabilities: WorkspaceCapabilities;
     total?: number;
     pagination?: PaginationMeta;
@@ -56,10 +70,13 @@ export function ReportsSurface({
     const { state } = query;
     const [showExport, setShowExport] = useState(false);
     const [mobileDetail, setMobileDetail] = useState(state.selectedId !== null);
+    const [inspectionSubTab, setInspectionSubTab] =
+        useState<FleetHistoryTab>('dvir');
     const detailRef = useRef<HTMLDivElement>(null);
 
     const canViewAssetReports = capabilities.view_asset_reports;
     const canExportReports = capabilities.export_reports;
+    const canViewSos = capabilities.view_sos;
 
     const [initialAssetId] = useState<number | null>(() => {
         const id = Number(readUrlParam('asset_id'));
@@ -69,6 +86,18 @@ export function ReportsSurface({
 
     const [view, setView] = useState<ReportView>(() => {
         const param = readUrlParam('report');
+
+        if (param === 'inspections') {
+            return 'inspections';
+        }
+
+        if (param === 'hours') {
+            return 'hours';
+        }
+
+        if (param === 'sos' && canViewSos) {
+            return 'sos';
+        }
 
         if (param === 'asset' && canViewAssetReports) {
             return 'asset';
@@ -220,6 +249,8 @@ export function ReportsSurface({
 
     useEscapeClose(selected !== null && !showExport, closeDetail);
 
+    const sosTotalCount = activeSosIncidents.length + sosHistory.length;
+
     const reportTabs: Array<{
         value: ReportView;
         label: string;
@@ -230,6 +261,17 @@ export function ReportsSurface({
             label: 'Job reports',
             count: pagination?.total ?? total ?? reports.length,
         },
+        { value: 'inspections', label: 'Inspections & maintenance' },
+        { value: 'hours', label: 'Hours' },
+        ...(canViewSos
+            ? [
+                  {
+                      value: 'sos' as const,
+                      label: 'SOS incidents',
+                      count: sosTotalCount > 0 ? sosTotalCount : undefined,
+                  },
+              ]
+            : []),
         ...(canViewAssetReports
             ? [{ value: 'asset' as const, label: 'Asset weekly' }]
             : []),
@@ -257,7 +299,52 @@ export function ReportsSurface({
                 />
             </div>
 
-            {view === 'asset' ? (
+            {view === 'inspections' ? (
+                <div
+                    role="tabpanel"
+                    id="reports-panel-inspections"
+                    aria-labelledby="reports-tab-inspections"
+                    className="p-4 md:p-6"
+                >
+                    <div className="mx-auto max-w-[1600px]">
+                        <FleetHistoryView
+                            tab={inspectionSubTab}
+                            onTabChange={setInspectionSubTab}
+                            initialScope="all"
+                            onOpenAsset={(assetId) =>
+                                router.visit(
+                                    `/?view=assets&asset_id=${assetId}`,
+                                )
+                            }
+                        />
+                    </div>
+                </div>
+            ) : view === 'hours' ? (
+                <div
+                    role="tabpanel"
+                    id="reports-panel-hours"
+                    aria-labelledby="reports-tab-hours"
+                    className="p-4 md:p-6"
+                >
+                    <div className="mx-auto max-w-[1600px]">
+                        <ShiftHistoryLog />
+                    </div>
+                </div>
+            ) : view === 'sos' && canViewSos ? (
+                <div
+                    role="tabpanel"
+                    id="reports-panel-sos"
+                    aria-labelledby="reports-tab-sos"
+                    className="p-4 md:p-6"
+                >
+                    <div className="mx-auto max-w-[1600px]">
+                        <SosIncidentsLog
+                            activeIncidents={activeSosIncidents}
+                            history={sosHistory}
+                        />
+                    </div>
+                </div>
+            ) : view === 'asset' ? (
                 <div
                     role="tabpanel"
                     id="reports-panel-asset"

@@ -58,7 +58,8 @@ export function FleetAssetCard({
 
     const cardClasses = cn(
         'min-h-[68px] w-full px-4 py-3 text-left transition-colors hover:bg-surface-subtle/70 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
-        isSelected && 'border-l-[3px] border-l-brand bg-row-selected',
+        isSelected &&
+            'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]',
         className,
     );
 

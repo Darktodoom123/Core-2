@@ -90,10 +90,10 @@ export function EligibilityBadge({ eligible }: { eligible: boolean }) {
     return (
         <span
             className={cn(
-                'inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold shadow-2xs',
+                'inline-flex min-h-6 items-center gap-1.5 text-xs font-semibold',
                 eligible
-                    ? 'bg-success-soft text-success-strong'
-                    : 'bg-danger-soft text-danger',
+                    ? 'text-success-strong'
+                    : 'rounded-full bg-danger-soft px-2.5 py-0.5 text-danger',
             )}
         >
             {eligible ? (

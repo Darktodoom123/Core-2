@@ -20,7 +20,13 @@ import { describeNeeds } from './next-action';
 import type { NextAction } from './next-action';
 import type { useActivation } from './use-activation';
 
-type Activation = ReturnType<typeof useActivation>;
+type Activation = Omit<
+    ReturnType<typeof useActivation>,
+    'dismiss' | 'blockers'
+> & {
+    dismiss?: () => void;
+    blockers?: string[];
+};
 
 /** The page's one primary action, shared by the summary card and the phone bar. */
 export function PrimaryAction({
@@ -65,7 +71,13 @@ export function PrimaryAction({
                 className={className}
                 disabled={!action.enabled || activation.processing}
                 aria-busy={activation.processing}
-                onClick={onActivateRequest ?? activation.activate}
+                onClick={() => {
+                    if (onActivateRequest) {
+                        onActivateRequest();
+                    } else {
+                        activation.activate();
+                    }
+                }}
             >
                 {activation.processing ? 'Activating dispatch…' : action.label}
             </Button>

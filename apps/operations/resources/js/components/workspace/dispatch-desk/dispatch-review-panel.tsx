@@ -1,11 +1,9 @@
-import { Link } from '@inertiajs/react';
-import { AlertTriangle, Cpu } from 'lucide-react';
+import { Link, router } from '@inertiajs/react';
+import { AlertTriangle, CheckCircle2, Lock, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ReadinessChecks } from '@/components/dispatch-detail/readiness-checks';
-import { buttonVariants, DetailPanel } from '@/components/ui';
+import { DetailPanel } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { DispatchGptAdvisory } from '@/components/workspace/dispatch-gpt-advisory';
-import { DispatchStatusTracker } from '@/components/workspace/dispatch-status-tracker';
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
 import { formatWorkWindow } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -81,6 +79,41 @@ function useAdviceClock(advice: GptRecommendationViewModel | undefined) {
     }, [advice?.expires_at, advice?.status]);
 
     return now;
+}
+
+/** The seven lifecycle steps the v3 panel counts ("Draft · step 1 of 7 · next: Scheduled"). */
+const LIFECYCLE: ReadonlyArray<[string, string]> = [
+    ['draft', 'Draft'],
+    ['scheduled', 'Scheduled'],
+    ['dispatched', 'Dispatched'],
+    ['en_route', 'En route'],
+    ['arrived', 'Arrived'],
+    ['working', 'Working'],
+    ['completed', 'Completed'],
+];
+
+function lifecycleLine(value: string, label: string): string | null {
+    const lookup =
+        value === 'pending_approval'
+            ? 'draft'
+            : value === 'accepted'
+              ? 'dispatched'
+              : value;
+    const index = LIFECYCLE.findIndex(([step]) => step === lookup);
+
+    if (index === -1) {
+        return null;
+    }
+
+    const next = LIFECYCLE[index + 1];
+
+    return [
+        label,
+        `step ${index + 1} of ${LIFECYCLE.length}`,
+        next ? `next: ${next[1]}` : null,
+    ]
+        .filter(Boolean)
+        .join(' · ');
 }
 
 function Fact({ label, children }: { label: string; children: string }) {
@@ -164,6 +197,63 @@ export function DispatchReviewPanel({
     const accepted = job.personnel_assignments.filter(
         (person) => person.response_status.value === 'accepted',
     ).length;
+    const checks = group === 'preparation' ? deskReadiness(job, conflicts) : [];
+    const ready =
+        group === 'preparation' &&
+        checks.every(
+            (check) => check.state === 'done' || check.id === 'before',
+        );
+    const missingPeopleOrKit =
+        job.personnel_assignments.length === 0 ||
+        job.asset_assignments.length === 0;
+    const assignHref = `${pageHref}#assignment-summary`;
+    const lifecycle = lifecycleLine(job.status.value, job.status.label);
+
+    // v3 M02 action bar: one gold action, Activate locked with its reason, More.
+    const primaryAction =
+        group === 'preparation' && missingPeopleOrKit
+            ? {
+                  label: 'Assign crew & equipment',
+                  icon: <UserCheck className="h-4 w-4" aria-hidden="true" />,
+                  onClick: () => router.visit(assignHref),
+              }
+            : group === 'preparation' && ready
+              ? {
+                    label: 'Activate',
+                    onClick: () => router.visit(`${pageHref}#activate`),
+                }
+              : {
+                    label: 'Open dispatch',
+                    variant: terminal
+                        ? ('secondary' as const)
+                        : ('primary' as const),
+                    onClick: () => router.visit(href),
+                };
+    const secondaryActions =
+        group === 'preparation' && !ready
+            ? [
+                  {
+                      id: 'activate',
+                      label: 'Activate',
+                      icon: <Lock className="h-4 w-4" aria-hidden="true" />,
+                      locked: true,
+                      lockedReason: missingPeopleOrKit
+                          ? 'Activate locked until crew + crane are saved'
+                          : 'Activate locked until every check is cleared',
+                      onClick: () => undefined,
+                  },
+              ]
+            : [];
+    const moreActions =
+        group === 'preparation'
+            ? [
+                  {
+                      id: 'open',
+                      label: 'Open dispatch',
+                      onClick: () => router.visit(href),
+                  },
+              ]
+            : [];
 
     return (
         <DetailPanel
@@ -171,6 +261,10 @@ export function DispatchReviewPanel({
             aria-label="Dispatch details"
             referenceId={job.reference}
             status={<CanonicalStatusBadge status={job.status} />}
+            primaryAction={primaryAction}
+            secondaryActions={secondaryActions}
+            moreActions={moreActions}
+            moreButtonLabel={`More actions for ${job.reference}`}
             flags={
                 <>
                     {job.priority.value !== 'routine' && (
@@ -179,7 +273,7 @@ export function DispatchReviewPanel({
                                 'text-xs font-semibold',
                                 job.priority.value === 'emergency'
                                     ? 'text-danger'
-                                    : 'text-warning-strong',
+                                    : 'text-[#9a3412]',
                             )}
                         >
                             {job.priority.label}
@@ -205,91 +299,126 @@ export function DispatchReviewPanel({
             }
             title={job.title}
             subtitle={[
-                job.client,
-                job.site,
+                job.site.split(',')[0],
                 formatWorkWindow(job.scheduled_start, job.scheduled_end),
             ]
                 .filter(Boolean)
                 .join(' · ')}
             closeLabel="Close dispatch details"
             onClose={onClose}
-            customActions={
-                <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                        href={href}
-                        className={buttonVariants({
-                            variant: terminal ? 'secondary' : 'primary',
-                            size: 'sm',
-                        })}
-                    >
-                        Open dispatch
-                    </Link>
-                    {!terminal && (
-                        <span className="text-xs text-ink-soft">
-                            {step.label}
-                        </span>
-                    )}
-                </div>
-            }
-            readiness={
-                group === 'preparation' ? (
-                    <ReadinessChecks
-                        checks={deskReadiness(job, conflicts)}
-                        pageHref={pageHref}
-                        stacked
-                    />
-                ) : undefined
-            }
-            auditFooter={
-                job.updated_at
-                    ? `Updated ${formatWorkWindow(job.updated_at, null)}`
-                    : undefined
-            }
             className="lg:w-full"
         >
             <div className="space-y-4">
-                <DispatchStatusTracker
-                    status={job.status.value}
-                    statusLabel={job.status.label}
-                    compact
-                />
+                {group === 'preparation' && (
+                    <section
+                        aria-labelledby={`ready-${job.id}`}
+                        className="rounded-xl bg-surface-subtle p-4"
+                    >
+                        <h3
+                            id={`ready-${job.id}`}
+                            className="text-xs font-bold text-ink-soft"
+                        >
+                            Ready to activate?
+                        </h3>
+                        <ul className="mt-3 space-y-2.5">
+                            {checks
+                                .filter(
+                                    (check) =>
+                                        check.id !== 'before' ||
+                                        check.state === 'blocked',
+                                )
+                                .map((check) => (
+                                    <li key={check.id} className="flex gap-2.5">
+                                        {check.state === 'done' ? (
+                                            <CheckCircle2
+                                                className="mt-px h-4 w-4 shrink-0 text-success"
+                                                aria-hidden="true"
+                                            />
+                                        ) : (
+                                            <AlertTriangle
+                                                className={cn(
+                                                    'mt-px h-4 w-4 shrink-0',
+                                                    check.state === 'blocked'
+                                                        ? 'text-danger'
+                                                        : 'text-warning',
+                                                )}
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                        <span className="min-w-0">
+                                            <span className="block text-sm leading-[17px] font-semibold text-ink">
+                                                {check.title}
+                                            </span>
+                                            <span className="mt-0.5 block text-xs text-ink-soft">
+                                                {check.detail}
+                                            </span>
+                                        </span>
+                                    </li>
+                                ))}
+                        </ul>
+                        <a
+                            href={pageHref}
+                            className="sr-only focus:not-sr-only"
+                        >
+                            Open the readiness check on the dispatch page
+                        </a>
+                    </section>
+                )}
 
-                <dl className="divide-y divide-line/60 border-y border-line/60">
-                    <Fact label="When">
-                        {formatWorkWindow(
-                            job.scheduled_start,
-                            job.scheduled_end,
+                {lifecycle && (
+                    <section aria-label="Lifecycle">
+                        <h3 className="text-xs font-bold text-muted">
+                            Lifecycle
+                        </h3>
+                        <p className="mt-[17px] text-xs text-ink-soft">
+                            {lifecycle}
+                        </p>
+                    </section>
+                )}
+
+                {group !== 'preparation' && (
+                    <dl className="divide-y divide-divider border-y border-divider">
+                        <Fact label="When">
+                            {formatWorkWindow(
+                                job.scheduled_start,
+                                job.scheduled_end,
+                            )}
+                        </Fact>
+                        <Fact label="Site">{job.site || 'Not recorded'}</Fact>
+                        {group === 'execution' && (
+                            <Fact label="Crew">
+                                {job.personnel_assignments.length > 0
+                                    ? `${job.personnel_assignments.map((person) => person.name).join(', ')} (${accepted} of ${job.personnel_assignments.length} accepted)`
+                                    : 'None recorded'}
+                            </Fact>
                         )}
-                    </Fact>
-                    <Fact label="Site">{job.site || 'Not recorded'}</Fact>
-                    {group === 'execution' && (
-                        <Fact label="Crew">
-                            {job.personnel_assignments.length > 0
-                                ? `${job.personnel_assignments.map((person) => person.name).join(', ')} (${accepted} of ${job.personnel_assignments.length} accepted)`
-                                : 'None recorded'}
-                        </Fact>
-                    )}
-                    {group === 'execution' && (
-                        <Fact label="Equipment">
-                            {job.asset_assignments.length > 0
-                                ? job.asset_assignments
-                                      .map((asset) => asset.code)
-                                      .join(', ')
-                                : 'None recorded'}
-                        </Fact>
-                    )}
-                    {job.status.value === 'completed' && (
-                        <Fact label="Completed">
-                            {formatWorkWindow(job.completed_at ?? null, null)}
-                        </Fact>
-                    )}
-                    {job.status.value === 'cancelled' && (
-                        <Fact label="Cancelled">
-                            {`${formatWorkWindow(job.cancelled_at ?? null, null)}${job.cancellation_reason ? `. ${job.cancellation_reason}` : ''}`}
-                        </Fact>
-                    )}
-                    {!terminal && <Fact label="Next step">{step.label}</Fact>}
-                </dl>
+                        {group === 'execution' && (
+                            <Fact label="Equipment">
+                                {job.asset_assignments.length > 0
+                                    ? job.asset_assignments
+                                          .map((asset) => asset.code)
+                                          .join(', ')
+                                    : 'None recorded'}
+                            </Fact>
+                        )}
+                        {job.status.value === 'completed' && (
+                            <Fact label="Completed">
+                                {formatWorkWindow(
+                                    job.completed_at ?? null,
+                                    null,
+                                )}
+                            </Fact>
+                        )}
+                        {job.status.value === 'cancelled' && (
+                            <Fact label="Cancelled">
+                                {`${formatWorkWindow(job.cancelled_at ?? null, null)}${job.cancellation_reason ? `. ${job.cancellation_reason}` : ''}`}
+                            </Fact>
+                        )}
+                        {!terminal && (
+                            <Fact label="Next step">{step.label}</Fact>
+                        )}
+                    </dl>
+                )}
 
                 {conflicts.length > 0 && (
                     <details className="rounded-lg border border-line text-sm">
@@ -313,44 +442,54 @@ export function DispatchReviewPanel({
 
                 {!terminal && (
                     <div className="space-y-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <button
-                                type="button"
-                                aria-expanded={adviceOpen}
-                                aria-controls="dispatch-ai-assistance"
-                                onClick={() => {
-                                    setAdviceOpenFor(
-                                        adviceOpen ? null : job.id,
-                                    );
-
-                                    if (!adviceOpen) {
-                                        requestAnimationFrame(() =>
-                                            adviceRef.current?.focus({
-                                                preventScroll: true,
-                                            }),
-                                        );
-                                    }
-                                }}
-                                className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                            >
-                                <Cpu
-                                    className="h-3.5 w-3.5 text-ink-soft"
-                                    aria-hidden="true"
-                                />
-                                AI suggestion
-                            </button>
-                            <span className="text-[11px] text-ink-soft">
-                                Suggested · advisory only
-                            </span>
-                            {hint && (
-                                <span
-                                    role="status"
-                                    className="text-xs text-ink-soft"
-                                >
-                                    · {hint}
+                        {/* v3 M02 AI suggestion card: advisory only, opened with Review →. */}
+                        <section
+                            aria-label="AI suggestion"
+                            className="rounded-xl bg-surface px-3.5 py-3"
+                        >
+                            <div className="flex items-start gap-2.5">
+                                <span className="inline-flex h-[22px] shrink-0 items-center rounded-full bg-info-soft px-2 text-xs font-semibold text-info">
+                                    Suggested
                                 </span>
-                            )}
-                        </div>
+                                <p className="min-w-0 pt-0.5 text-[13px] leading-4 font-bold text-ink">
+                                    {latestAdvice?.response_summary ??
+                                        hint ??
+                                        'Crew and crane suggestion'}
+                                </p>
+                            </div>
+                            <div className="mt-2.5 flex items-end justify-between gap-3">
+                                <p className="text-xs leading-[15px] text-ink-soft">
+                                    Advisory only — nothing is applied. You
+                                    review and save.
+                                    {hint && (
+                                        <span role="status" className="sr-only">
+                                            {` ${hint}`}
+                                        </span>
+                                    )}
+                                </p>
+                                <button
+                                    type="button"
+                                    aria-expanded={adviceOpen}
+                                    aria-controls="dispatch-ai-assistance"
+                                    onClick={() => {
+                                        setAdviceOpenFor(
+                                            adviceOpen ? null : job.id,
+                                        );
+
+                                        if (!adviceOpen) {
+                                            requestAnimationFrame(() =>
+                                                adviceRef.current?.focus({
+                                                    preventScroll: true,
+                                                }),
+                                            );
+                                        }
+                                    }}
+                                    className="shrink-0 text-xs font-bold text-brand-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                >
+                                    Review →
+                                </button>
+                            </div>
+                        </section>
                         {adviceOpen && (
                             <div
                                 ref={adviceRef}

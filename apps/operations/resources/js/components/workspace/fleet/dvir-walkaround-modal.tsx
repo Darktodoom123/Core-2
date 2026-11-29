@@ -140,7 +140,7 @@ export function DvirWalkaroundModal({
                                 ? 'bg-danger-soft text-danger-strong'
                                 : isDefect
                                   ? 'bg-warning-soft text-warning-strong'
-                                  : 'bg-success-soft text-success-strong',
+                                  : 'border border-line bg-surface-subtle text-success-strong',
                         )}
                     >
                         {isCritical ? (
@@ -370,7 +370,7 @@ export function DvirWalkaroundModal({
                                                 ? 'border border-danger/20 bg-danger-soft text-danger-strong'
                                                 : isDefect
                                                   ? 'border border-warning/20 bg-warning-soft text-warning-strong'
-                                                  : 'border border-success/20 bg-success-soft text-success-strong',
+                                                  : 'border border-line bg-surface-subtle text-success-strong',
                                         )}
                                     >
                                         {isCritical

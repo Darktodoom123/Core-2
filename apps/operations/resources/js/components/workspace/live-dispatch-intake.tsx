@@ -244,10 +244,10 @@ export function LiveDispatchIntake({
     if (mode === 'manual' && canCreateManual) {
         return (
             <section
-                className="direct-dispatch-view border-b border-line bg-surface px-4 py-5 md:px-6"
+                className="direct-dispatch-view"
                 aria-labelledby="direct-dispatch-title"
             >
-                <div className="workspace-width-contained mx-auto max-w-7xl">
+                <div className="min-w-0">
                     <DirectDispatchView
                         clients={clients}
                         onBack={() => {
@@ -566,7 +566,7 @@ function IncomingWorkRow({
                 </div>
                 <div className="flex shrink-0 items-center gap-2.5">
                     {item.hasEvidence && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success-strong">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-[10px] font-semibold text-success-strong">
                             <CheckCircle2
                                 className="size-3"
                                 aria-hidden="true"
@@ -956,7 +956,7 @@ function RentalIntakeSection({
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
                                         {handoff.has_evidence && (
-                                            <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success-strong">
+                                            <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-[10px] font-semibold text-success-strong">
                                                 <CheckCircle2
                                                     className="size-3"
                                                     aria-hidden="true"

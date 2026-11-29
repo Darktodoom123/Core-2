@@ -11,40 +11,11 @@ import {
 import type { ReactNode } from 'react';
 import type { ReadinessCheck } from '@/components/dispatch-detail/next-action';
 import { Button, EmptyState, Skeleton } from '@/components/ui';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
 import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
-import {
-    deskNextStep,
-    deskReadiness,
-    formatDeskTime,
-    jobGroup,
-} from './dispatch-desk-helpers';
-import type { DeskNextStep } from './dispatch-desk-helpers';
-
-function crewLabel(job: DispatchJobViewModel): string | null {
-    const names = [
-        ...job.personnel_assignments.map((assignment) => assignment.name),
-        ...job.asset_assignments.map((assignment) => assignment.code),
-    ];
-
-    if (names.length === 0) {
-        return null;
-    }
-
-    return names.length <= 2
-        ? names.join(', ')
-        : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
-}
+import { formatDeskTime, jobGroup } from './dispatch-desk-helpers';
 
 function delayLabel(job: DispatchJobViewModel): string {
     const delay = job.latest_delay!;
@@ -52,36 +23,8 @@ function delayLabel(job: DispatchJobViewModel): string {
     return `View reported delay for ${job.reference}: ${delay.reason_label}${delay.estimated_minutes ? `, estimated impact ${delay.estimated_minutes} minutes` : ''}`;
 }
 
-function NextStepText({ step }: { step: DeskNextStep }) {
-    return (
-        <span
-            className={cn(
-                'inline-flex items-start gap-1.5 text-sm',
-                step.tone === 'attention' &&
-                    'font-medium text-warning-strong dark:text-warning-on-dark',
-                step.tone === 'ready' && 'font-medium text-success-strong',
-                step.tone === 'info' && 'text-ink',
-            )}
-        >
-            {step.tone === 'attention' && (
-                <AlertTriangle
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                    aria-hidden="true"
-                />
-            )}
-            {step.tone === 'ready' && (
-                <CheckCircle2
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                    aria-hidden="true"
-                />
-            )}
-            {step.label}
-        </span>
-    );
-}
-
 const CHIP_STYLE: Record<ReadinessCheck['state'], string> = {
-    done: 'border-success/30 bg-success-soft text-success-strong',
+    done: 'border-line bg-surface-subtle text-success-strong',
     missing:
         'border-warning/40 bg-warning-soft text-warning-strong dark:text-warning-on-dark',
     blocked: 'border-danger/30 bg-danger-soft text-danger-strong',
@@ -135,30 +78,6 @@ export function ReadinessChips({ checks }: { checks: ReadinessCheck[] }) {
     );
 }
 
-/**
- * Readiness chips for a job still being prepared, plus the next step when it
- * comes from a recorded issue (an approval, an overlap, declined crew) that
- * the chips alone do not name.
- */
-function PreparationReadiness({
-    job,
-    conflicts,
-}: {
-    job: DispatchJobViewModel;
-    conflicts: DerivedConflict[];
-}) {
-    const step = deskNextStep(job, conflicts);
-    const fromIssue =
-        step.tone === 'attention' && !step.label.startsWith('Needs');
-
-    return (
-        <div className="space-y-1">
-            <ReadinessChips checks={deskReadiness(job, conflicts)} />
-            {fromIssue && <NextStepText step={step} />}
-        </div>
-    );
-}
-
 export interface DeskJobTableProps {
     jobs: DispatchJobViewModel[];
     conflicts: DerivedConflict[];
@@ -169,12 +88,155 @@ export interface DeskJobTableProps {
     /** Shown in place of the rows when there are none. */
     empty: ReactNode;
     onSelectJob: (id: number) => void;
+    /** Group heading for `jobs` ("Today · Tue 10 Nov"); none hides the group row. */
+    groupLabel?: string | null;
+    /** Later dispatches shown as a second "Coming up" group (v3 M02). */
+    upcoming?: DispatchJobViewModel[];
+    onSelectUpcoming?: (job: DispatchJobViewModel) => void;
+    /** Dispatches with an unresolved SOS; their row is tinted and tagged. */
+    sosJobIds?: ReadonlySet<number>;
+    /** v3 column set: Schedule (M02), In progress (T03) or History (T04). */
+    variant?: 'schedule' | 'in-progress' | 'history';
+}
+
+const COLUMNS = {
+    schedule: [
+        ['Status', 'w-[116px] pl-3 @lg:w-[198px] @lg:pl-6'],
+        ['Dispatch', ''],
+        ['When', 'hidden @md:table-cell @md:w-[146px]'],
+    ],
+    'in-progress': [
+        ['Status', 'w-[124px] pl-3 @[680px]:w-[220px] @[680px]:pl-4'],
+        ['Dispatch', ''],
+        ['Crew & unit', 'hidden @[680px]:table-cell @[680px]:w-[170px]'],
+        ['Last event', 'hidden @md:table-cell @md:w-[116px]'],
+    ],
+    history: [
+        ['Outcome', 'w-[108px] pl-3 @lg:w-[148px] @lg:pl-4'],
+        ['Dispatch', ''],
+        ['Client & unit', 'hidden @[660px]:table-cell @[660px]:w-[206px]'],
+        ['Closed', 'hidden @md:table-cell @md:w-[120px]'],
+    ],
+} as const;
+
+/** T03 stage groups after "Needs attention", each with its tone dot. */
+const PROGRESS_GROUPS: ReadonlyArray<
+    [string, string, (value: string) => boolean]
+> = [
+    ['Working', 'bg-success', (value) => value === 'working'],
+    ['Arrived', 'bg-info', (value) => value === 'arrived'],
+    ['En route', 'bg-info', (value) => value === 'en_route'],
+    [
+        'Dispatched',
+        'bg-neutral-fg',
+        (value) => value === 'dispatched' || value === 'accepted',
+    ],
+];
+
+function clock(value: string | null | undefined): string {
+    const date = value ? new Date(value) : null;
+
+    return date && !Number.isNaN(date.getTime())
+        ? new Intl.DateTimeFormat('en-GB', {
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+          }).format(date)
+        : '—';
+}
+
+function closedDay(job: DispatchJobViewModel): string {
+    const value = job.completed_at ?? job.cancelled_at ?? job.updated_at;
+    const date = value ? new Date(value) : null;
+
+    return date && !Number.isNaN(date.getTime())
+        ? new Intl.DateTimeFormat('en-GB', {
+              weekday: 'short',
+              day: 'numeric',
+              month: 'short',
+          }).format(date)
+        : '—';
+}
+
+function crewAndUnit(
+    job: DispatchJobViewModel,
+    lead: 'crew' | 'client',
+): string {
+    const first =
+        lead === 'crew' ? job.personnel_assignments[0]?.name : job.client;
+    const unit = job.asset_assignments[0]?.code;
+
+    return [first, unit].filter(Boolean).join(' · ') || '—';
+}
+
+/** T03: delayed or clashing jobs first ("Needs attention"), then by stage. */
+function progressGroups(
+    jobs: DispatchJobViewModel[],
+    overlapIds: ReadonlySet<number>,
+): Array<{ label: string; dot: string; jobs: DispatchJobViewModel[] }> {
+    const attention = jobs.filter(
+        (job) => job.latest_delay || overlapIds.has(job.id),
+    );
+    const rest = jobs.filter((job) => !attention.includes(job));
+    const groups = [
+        { label: 'Needs attention', dot: 'bg-danger', jobs: attention },
+        ...PROGRESS_GROUPS.map(([label, dot, match]) => ({
+            label,
+            dot,
+            jobs: rest.filter((job) => match(job.status.value)),
+        })),
+    ];
+    const grouped = new Set(groups.flatMap((group) => group.jobs));
+
+    return [
+        ...groups,
+        {
+            label: 'Other',
+            dot: 'bg-neutral-fg',
+            jobs: rest.filter((job) => !grouped.has(job)),
+        },
+    ].filter((group) => group.jobs.length > 0);
+}
+
+const UPCOMING = Symbol('upcoming');
+
+/** v3 M02 "Coming up" time: "Wed 11 · 14:00". */
+function upcomingWhen(job: DispatchJobViewModel): string {
+    if (!job.scheduled_start) {
+        return '—';
+    }
+
+    const start = new Date(job.scheduled_start);
+    const day = new Intl.DateTimeFormat('en-GB', {
+        weekday: 'short',
+        day: 'numeric',
+    }).format(start);
+    const time = new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).format(start);
+
+    return `${day} · ${time}`;
+}
+
+/** "Needs crew" / "Needs equipment" while a draft is still missing people or kit. */
+function missingTag(job: DispatchJobViewModel): string | null {
+    if (jobGroup(job) !== 'preparation') {
+        return null;
+    }
+
+    if (job.personnel_assignments.length === 0) {
+        return 'Needs crew';
+    }
+
+    return job.asset_assignments.length === 0 ? 'Needs equipment' : null;
 }
 
 /**
- * The dispatch list: time, dispatch with its status, crew, and readiness
- * chips (or the next step once work is underway). Below 760px each row
- * stacks with its labels.
+ * v3 M02 dispatch list: Status · Dispatch · When, grouped by day, 64 px rows.
+ * The status pill is the lifecycle; SOS, missing crew, priority and overlap
+ * are separate tags beside it, never a status of their own.
  */
 export function DeskJobTable({
     jobs,
@@ -184,160 +246,235 @@ export function DeskJobTable({
     refreshing,
     empty,
     onSelectJob,
+    groupLabel = null,
+    upcoming = [],
+    onSelectUpcoming,
+    sosJobIds,
+    variant = 'schedule',
 }: DeskJobTableProps) {
-    return (
-        <section className="min-w-0 bg-surface" aria-label="Dispatch list">
-            {refreshing && jobs.length === 0 ? (
-                <DeskListSkeleton />
-            ) : jobs.length === 0 ? (
-                empty
-            ) : (
-                <Table
-                    density="compact"
-                    stack
-                    stickyHeader
-                    containerClassName="rounded-none border-0"
-                >
-                    <TableHeader>
-                        <TableRow hoverable={false}>
-                            <TableHead className="w-28 pl-4 text-[11px] font-semibold tracking-wider text-muted uppercase sm:pl-5">
-                                Time
-                            </TableHead>
-                            <TableHead className="text-[11px] font-semibold tracking-wider text-muted uppercase">
-                                Dispatch
-                            </TableHead>
-                            <TableHead className="w-36 text-[11px] font-semibold tracking-wider text-muted uppercase">
-                                Crew
-                            </TableHead>
-                            <TableHead className="w-56 pr-4 text-[11px] font-semibold tracking-wider text-muted uppercase sm:pr-5">
-                                Readiness
-                            </TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {jobs.map((job) => {
-                            const selected = selectedJobId === job.id;
-                            const crew = crewLabel(job);
+    const columns = COLUMNS[variant];
+    const idsOf = (type: DerivedConflict['type']) =>
+        new Set(
+            conflicts
+                .filter((conflict) => conflict.type === type)
+                .map((conflict) => conflict.jobId)
+                .filter((id): id is number => id !== undefined),
+        );
+    const overlapIds = idsOf('overlap');
+    const approvalIds = idsOf('approval');
 
-                            return (
-                                <TableRow
-                                    key={job.id}
-                                    selected={selected}
-                                    className={cn(
-                                        'cursor-pointer align-middle',
-                                        selected &&
-                                            'bg-row-selected [&_td:first-child]:shadow-[inset_3px_0_0_0_var(--color-brand)]',
-                                    )}
-                                    onClick={() => onSelectJob(job.id)}
-                                >
-                                    <TableCell
-                                        label="Time"
-                                        className="w-28 pl-4 font-mono text-xs font-medium whitespace-nowrap text-ink-soft tabular-nums sm:pl-5"
-                                    >
-                                        {formatDeskTime(job, dateKey)}
-                                    </TableCell>
-                                    <TableCell
-                                        label="Dispatch"
-                                        className="min-w-0 py-2.5"
-                                    >
-                                        <button
-                                            type="button"
-                                            id={`dispatch-row-${job.id}`}
-                                            aria-current={
-                                                selected ? 'true' : undefined
-                                            }
-                                            onClick={(event) => {
-                                                event.stopPropagation();
-                                                onSelectJob(job.id);
-                                            }}
-                                            className="block min-h-11 w-full min-w-0 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                                        >
-                                            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft">
-                                                <span className="font-mono text-xs font-semibold tracking-tight text-ink-soft">
-                                                    {job.reference}
-                                                </span>
-                                                <CanonicalStatusBadge
-                                                    status={job.status}
-                                                />
-                                                {job.priority.value !==
-                                                    'routine' && (
-                                                    <span
-                                                        className={cn(
-                                                            'rounded-full px-2 py-0.5 text-[11px] font-semibold',
-                                                            job.priority
-                                                                .value ===
-                                                                'emergency'
-                                                                ? 'border border-danger/35 bg-warning-soft text-warning-strong'
-                                                                : 'bg-brand-soft text-brand-strong',
-                                                        )}
-                                                    >
-                                                        {job.priority.label}
-                                                    </span>
-                                                )}
-                                            </span>
-                                            <span className="mt-0.5 block truncate text-sm font-semibold text-ink">
-                                                {job.title}
-                                            </span>
-                                            <span className="block truncate text-xs text-ink-soft">
-                                                {job.client}
-                                                {job.site
-                                                    ? ` · ${job.site}`
-                                                    : ''}
-                                            </span>
-                                        </button>
-                                    </TableCell>
-                                    <TableCell
-                                        label="Crew"
-                                        className={cn(
-                                            'w-36 text-xs',
-                                            crew === null
-                                                ? 'text-ink-soft'
-                                                : 'font-medium text-ink',
-                                        )}
-                                    >
-                                        {crew ?? 'None yet'}
-                                    </TableCell>
-                                    <TableCell
-                                        label="Readiness"
-                                        className="w-56 pr-4 sm:pr-5"
-                                    >
-                                        {jobGroup(job) === 'preparation' ? (
-                                            <PreparationReadiness
-                                                job={job}
-                                                conflicts={conflicts}
-                                            />
-                                        ) : (
-                                            <NextStepText
-                                                step={deskNextStep(
-                                                    job,
-                                                    conflicts,
-                                                )}
-                                            />
-                                        )}
-                                        {job.latest_delay && (
-                                            <Link
-                                                href={`/operations/dispatch-jobs/${job.id}#reported-delays`}
-                                                aria-label={delayLabel(job)}
-                                                onClick={(event) =>
-                                                    event.stopPropagation()
-                                                }
-                                                className="mt-1 flex w-fit items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning-strong hover:bg-warning-soft/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                                            >
-                                                <AlertTriangle
-                                                    className="size-3"
-                                                    aria-hidden="true"
-                                                />
-                                                Delay:{' '}
-                                                {job.latest_delay.reason_label}
-                                            </Link>
-                                        )}
-                                    </TableCell>
-                                </TableRow>
-                            );
-                        })}
-                    </TableBody>
-                </Table>
-            )}
+    if (refreshing && jobs.length === 0) {
+        return (
+            <section className="min-w-0 bg-surface" aria-label="Dispatch list">
+                <DeskListSkeleton />
+            </section>
+        );
+    }
+
+    if (jobs.length === 0 && upcoming.length === 0) {
+        return (
+            <section className="min-w-0 bg-surface" aria-label="Dispatch list">
+                {empty}
+            </section>
+        );
+    }
+
+    const row = (
+        job: DispatchJobViewModel,
+        onSelect: () => void,
+        rowDateKey: string | null | typeof UPCOMING,
+    ) => {
+        const selected = selectedJobId === job.id;
+        const sos = sosJobIds?.has(job.id) ?? false;
+        const missing = missingTag(job);
+
+        return (
+            <tr
+                key={job.id}
+                onClick={onSelect}
+                className={cn(
+                    'h-16 cursor-pointer border-b border-divider align-middle transition-colors',
+                    selected
+                        ? 'ui-table-row-selected shadow-(--shadow-panel)'
+                        : sos
+                          ? 'bg-danger-row'
+                          : 'hover:bg-surface-subtle',
+                )}
+            >
+                <td className={cn('pr-2', columns[0][1])}>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                        <CanonicalStatusBadge status={job.status} />
+                        {variant === 'in-progress' && job.latest_delay && (
+                            <span className="inline-flex h-[22px] items-center rounded-full bg-danger-soft px-2 text-xs font-semibold text-danger">
+                                Delayed
+                            </span>
+                        )}
+                        {sos && (
+                            <span className="inline-flex h-[22px] items-center rounded-full bg-danger-soft px-2 text-xs font-semibold text-danger">
+                                SOS
+                            </span>
+                        )}
+                        {missing && (
+                            <span className="inline-flex h-[22px] items-center rounded-full bg-warning-soft px-2 text-xs font-semibold text-warning">
+                                {missing}
+                            </span>
+                        )}
+                        {job.priority.value !== 'routine' && !missing && (
+                            <span className="text-xs font-semibold text-[#9a3412]">
+                                {job.priority.label}
+                            </span>
+                        )}
+                        {approvalIds.has(job.id) && (
+                            <span className="text-xs font-semibold text-info">
+                                Review approval
+                            </span>
+                        )}
+                        {overlapIds.has(job.id) && (
+                            <span className="text-xs font-semibold text-warning">
+                                Overlap
+                            </span>
+                        )}
+                        {variant === 'schedule' && job.latest_delay && (
+                            <Link
+                                href={`/operations/dispatch-jobs/${job.id}#reported-delays`}
+                                aria-label={delayLabel(job)}
+                                onClick={(event) => event.stopPropagation()}
+                                className="text-xs font-semibold text-warning hover:underline"
+                            >
+                                Delay
+                            </Link>
+                        )}
+                    </span>
+                </td>
+                <td className="min-w-0 pr-4">
+                    <button
+                        type="button"
+                        id={`dispatch-row-${job.id}`}
+                        aria-current={selected ? 'true' : undefined}
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            onSelect();
+                        }}
+                        className="block w-full min-w-0 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    >
+                        <span
+                            className={cn(
+                                'block text-xs leading-[15px] font-semibold',
+                                job.reference.includes('-PH-')
+                                    ? 'text-muted'
+                                    : 'text-ink-soft',
+                            )}
+                        >
+                            {job.reference}
+                        </span>
+                        <span className="mt-[3px] block truncate text-sm leading-[17px] font-semibold text-ink">
+                            {job.title}
+                        </span>
+                    </button>
+                </td>
+                {variant === 'schedule' ? (
+                    <td className="hidden pr-6 text-[13px] whitespace-nowrap text-ink-soft tabular-nums @md:table-cell">
+                        {rowDateKey === UPCOMING
+                            ? upcomingWhen(job)
+                            : formatDeskTime(job, rowDateKey)}
+                    </td>
+                ) : (
+                    <>
+                        <td
+                            className={cn(
+                                'hidden truncate pr-4 text-[13px] text-ink-soft',
+                                variant === 'history'
+                                    ? '@[660px]:table-cell'
+                                    : '@[680px]:table-cell',
+                            )}
+                        >
+                            {crewAndUnit(
+                                job,
+                                variant === 'history' ? 'client' : 'crew',
+                            )}
+                        </td>
+                        <td className="hidden pr-4 text-[13px] whitespace-nowrap text-ink-soft tabular-nums @md:table-cell">
+                            {variant === 'history'
+                                ? closedDay(job)
+                                : clock(job.updated_at)}
+                        </td>
+                    </>
+                )}
+            </tr>
+        );
+    };
+
+    const groupRow = (label: string, count: number, dot?: string) => (
+        <tr key={`group-${label}`} className="h-9 bg-surface-subtle">
+            <th
+                colSpan={columns.length}
+                scope="rowgroup"
+                className="pl-6 text-left text-[13px] font-bold text-ink"
+            >
+                {dot && (
+                    <span
+                        className={cn(
+                            'mr-2 inline-block h-2.5 w-2.5 rounded-full align-[-1px]',
+                            dot,
+                        )}
+                        aria-hidden="true"
+                    />
+                )}
+                {label}
+                <span className="ml-[35px] font-semibold text-ink-soft tabular-nums">
+                    {count}
+                </span>
+            </th>
+        </tr>
+    );
+
+    return (
+        <section
+            className="@container min-w-0 bg-surface"
+            aria-label="Dispatch list"
+        >
+            <table className="w-full table-fixed border-collapse">
+                <thead className="sticky top-0 z-[1] bg-surface shadow-[0_2px_4px_0_rgb(16_24_40/0.08)]">
+                    <tr className="h-9 border-b border-line text-left text-xs font-bold text-ink-soft">
+                        {columns.map(([label, width]) => (
+                            <th key={label} scope="col" className={width}>
+                                {label}
+                            </th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {groupLabel && groupRow(groupLabel, jobs.length)}
+                    {jobs.length === 0 ? (
+                        <tr>
+                            <td colSpan={columns.length}>{empty}</td>
+                        </tr>
+                    ) : variant === 'in-progress' ? (
+                        progressGroups(jobs, overlapIds).flatMap((group) => [
+                            groupRow(group.label, group.jobs.length, group.dot),
+                            ...group.jobs.map((job) =>
+                                row(job, () => onSelectJob(job.id), dateKey),
+                            ),
+                        ])
+                    ) : (
+                        jobs.map((job) =>
+                            row(job, () => onSelectJob(job.id), dateKey),
+                        )
+                    )}
+                    {upcoming.length > 0 &&
+                        groupRow('Coming up', upcoming.length)}
+                    {upcoming.map((job) =>
+                        row(
+                            job,
+                            () =>
+                                onSelectUpcoming
+                                    ? onSelectUpcoming(job)
+                                    : onSelectJob(job.id),
+                            UPCOMING,
+                        ),
+                    )}
+                </tbody>
+            </table>
         </section>
     );
 }

@@ -1,4 +1,4 @@
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, ShieldAlert } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
@@ -215,6 +215,8 @@ export interface BreakGlassDialogProps {
     title: ReactNode;
     consequence: ReactNode;
     impactItems: string[];
+    /** Heading over the impact list (v3 FA: "This stops active field execution"). */
+    impactTitle?: string;
     confirmIdentifier: string;
     identifierLabel?: string;
     reasonLabel?: string;
@@ -248,6 +250,7 @@ function BreakGlassDialogInner({
     title,
     consequence,
     impactItems,
+    impactTitle = 'What this does',
     confirmIdentifier,
     identifierLabel = 'Type identifier to confirm',
     reasonLabel = 'Reason',
@@ -332,49 +335,55 @@ function BreakGlassDialogInner({
         });
     };
 
+    const identifierMatches =
+        typedIdentifier.trim().toLowerCase() ===
+        confirmIdentifier.trim().toLowerCase();
+
     return (
         <Modal
             open={open}
             onClose={busy ? () => undefined : onClose}
             title={title}
+            description={consequence}
+            icon={<ShieldAlert className="h-4 w-4" aria-hidden="true" />}
             size={size}
             closeOnEscape={!busy}
             closeOnBackdrop={!busy}
             hasActiveSos={hasActiveSos}
             onSkipToSos={onSkipToSos}
-            cardClassName="border-t-4 border-t-danger-solid"
+            cardClassName="max-w-[580px] border-t-4 border-t-danger-solid"
+            contentClassName="pt-4"
             className={className}
             footer={
-                <div className="flex w-full flex-wrap items-center justify-between gap-3">
-                    <p className="text-xs font-medium text-ink-soft">
-                        {auditNote}
-                    </p>
-                    <div className="flex items-center gap-2">
-                        <Button
-                            variant="secondary"
-                            autoFocus
-                            disabled={busy}
-                            onClick={onClose}
-                        >
-                            {safeLabel}
-                        </Button>
-                        <Button
-                            type="submit"
-                            form={formId}
-                            variant="danger"
-                            disabled={busy}
-                        >
-                            {confirmLabel}
-                        </Button>
-                    </div>
-                </div>
+                <>
+                    <Button
+                        variant="secondary"
+                        size="lg"
+                        autoFocus
+                        disabled={busy}
+                        onClick={onClose}
+                    >
+                        {safeLabel}
+                    </Button>
+                    <Button
+                        type="submit"
+                        form={formId}
+                        variant="danger"
+                        size="lg"
+                        locked={!identifierMatches}
+                        aria-describedby={identifierHintId}
+                        disabled={busy}
+                    >
+                        {confirmLabel}
+                    </Button>
+                </>
             }
         >
             <form
                 id={formId}
                 onSubmit={handleSubmit}
                 noValidate
-                className="space-y-4"
+                className="space-y-3"
             >
                 <FormErrorSummary
                     errors={validationErrors}
@@ -384,23 +393,25 @@ function BreakGlassDialogInner({
                 {serverError && (
                     <div
                         role="alert"
-                        className="rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-strong"
+                        className="rounded-lg bg-danger-soft px-3.5 py-2.5 text-sm text-danger-strong"
                     >
                         {serverError}
                     </div>
                 )}
 
-                <p className="text-sm leading-6 text-ink">{consequence}</p>
-
                 {impactItems.length > 0 && (
-                    <div className="rounded-lg border border-line bg-surface-subtle p-3 text-xs text-ink">
-                        <p className="font-semibold text-ink">What this does</p>
-                        <ul className="mt-1.5 list-disc space-y-1 pl-4 leading-5 text-ink-soft">
+                    <section aria-label={impactTitle}>
+                        <p className="text-xs font-bold text-muted">
+                            {impactTitle}
+                        </p>
+                        <ul className="mt-[7px] space-y-[7px] text-sm text-ink">
                             {impactItems.map((item) => (
-                                <li key={item}>{item}</li>
+                                <li key={item}>
+                                    → <span>{item}</span>
+                                </li>
                             ))}
                         </ul>
-                    </div>
+                    </section>
                 )}
 
                 <FormField
@@ -422,7 +433,7 @@ function BreakGlassDialogInner({
                         id={reasonFieldId}
                         name="reason"
                         required
-                        rows={3}
+                        rows={2}
                         placeholder={reasonPlaceholder}
                         value={reason}
                         error={reasonError}
@@ -450,21 +461,14 @@ function BreakGlassDialogInner({
                     label={identifierLabel}
                     htmlFor={identifierFieldId}
                     required
-                    description={`Enter ${confirmIdentifier} (case-insensitive) to authorize this break-glass action.`}
-                    descriptionId={identifierHintId}
                     error={identifierError}
                     errorId={identifierError ? identifierErrorId : undefined}
                 >
-                    <div className="mb-1.5 flex items-center gap-2 text-xs text-ink-soft">
-                        <span>Expected identifier:</span>
-                        <code className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono font-semibold text-ink">
-                            {confirmIdentifier}
-                        </code>
-                    </div>
                     <Input
                         id={identifierFieldId}
                         name="confirm_identifier"
                         type="text"
+                        className={identifierError ? undefined : "border-2 border-ink"}
                         required
                         autoCorrect="off"
                         autoCapitalize="none"
@@ -491,6 +495,19 @@ function BreakGlassDialogInner({
                         }}
                     />
                 </FormField>
+
+                <p id={identifierHintId} className="text-xs text-muted">
+                    <span>{auditNote}</span>
+                    {!identifierMatches && (
+                        <>
+                            {' '}
+                            <span>
+                                {confirmLabel} unlocks once {confirmIdentifier}{' '}
+                                is typed above.
+                            </span>
+                        </>
+                    )}
+                </p>
             </form>
         </Modal>
     );

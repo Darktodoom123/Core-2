@@ -38,6 +38,8 @@ export interface OperationsOverviewDashboardProps {
     /** Workspace-level refresh state, used for the data freshness line. */
     workspaceRefresh?: ScopeRefreshState;
     realtimeConnected?: boolean;
+    /** Reports how many decisions need the manager, for the header ("4 need you"). */
+    onNeedCountChange?: (count: number) => void;
     onSectionChange: (
         section: WorkspaceSection,
         options?: {
@@ -94,6 +96,7 @@ export function OperationsOverviewDashboard(
             availableSections={props.availableSections}
             workspaceRefresh={props.workspaceRefresh}
             onNavigate={onNavigate}
+            onNeedCountChange={props.onNeedCountChange}
         />
     );
 }

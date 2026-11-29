@@ -25,6 +25,7 @@ use App\Platform\Workspace\Queries\DispatchDeskIncomingQuery;
 use App\Platform\Workspace\Queries\WorkspaceAssetsQuery;
 use App\Platform\Workspace\Queries\WorkspaceFuelRequestsQuery;
 use App\Platform\Workspace\Queries\WorkspaceJobReportsQuery;
+use App\Platform\Workspace\Support\ActiveSosIncidents;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetCategory;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -1335,38 +1336,7 @@ final class OperationsWorkspaceController extends Controller
     /** @return array<int, array<string, mixed>> */
     private function fetchActiveSosIncidents(User $user): array
     {
-        if (! $user->can('sos.view')) {
-            return [];
-        }
-
-        $modelClass = 'App\\Platform\\Safety\\Models\\SosIncident';
-
-        // The workspace can be deployed ahead of the safety migration. Keep
-        // the prop safely empty until that server boundary is available.
-        if (! class_exists($modelClass) || ! $this->hasSosIncidentsTable()) {
-            return [];
-        }
-
-        /** @var Collection<int, Model> $incidents */
-        $incidents = $modelClass::query()
-            ->whereIn('status', ['active', 'escalated', 'acknowledged'])
-            ->with([
-                'reporter:id,name,phone',
-                'dispatchJob:id,reference,title,site',
-                'operationalAsset:id,code,name',
-                'acknowledgedBy:id,name,phone',
-                'resolvedBy:id,name,phone',
-                'cancelledBy:id,name,phone',
-                'deliveryAttempts',
-            ])
-            ->latest('received_at')
-            ->limit(100)
-            ->get();
-
-        return OperationsWorkspaceViewModel::activeSosIncidents(
-            $incidents,
-            $user->can('sos.respond'),
-        );
+        return ActiveSosIncidents::for($user);
     }
 
     /** @return array<int, array<string, mixed>> */

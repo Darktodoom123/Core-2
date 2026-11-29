@@ -10,10 +10,23 @@ import type { DispatchDetailPageProps } from '@/types/workspace';
 
 export function DispatchContext({
     job,
+    pinOpen,
+    onPinOpenChange,
+    modalOnly = false,
 }: {
     job: DispatchDetailPageProps['job'];
+    /** Controls the F19 site-pin modal from outside (v3 M14 action bar). */
+    pinOpen?: boolean;
+    onPinOpenChange?: (open: boolean) => void;
+    /** Render only the site-pin modal; the page shows the facts itself. */
+    modalOnly?: boolean;
 }) {
-    const [isPickerOpen, setIsPickerOpen] = useState<boolean>(false);
+    const [localPickerOpen, setLocalPickerOpen] = useState<boolean>(false);
+    const isPickerOpen = pinOpen ?? localPickerOpen;
+    const setIsPickerOpen = (value: boolean | ((open: boolean) => boolean)) => {
+        const next = typeof value === 'function' ? value(isPickerOpen) : value;
+        (onPinOpenChange ?? setLocalPickerOpen)(next);
+    };
     const [isSaving, setIsSaving] = useState<boolean>(false);
     const [currentLat, setCurrentLat] = useState<number | null | undefined>(
         job.site_latitude,
@@ -116,6 +129,57 @@ export function DispatchContext({
             },
         );
     };
+
+    const pinModal = (
+        <>
+            {/* F19 · Set site pin modal */}
+            <Modal
+                open={isPickerOpen}
+                onClose={() => setIsPickerOpen(false)}
+                title="Set site pin"
+                description={`${job.reference} · Enables scheduled-window weather and site map preview.`}
+                icon={<MapPin className="h-4 w-4" aria-hidden="true" />}
+                iconTone="info"
+                size="lg"
+                contentClassName="p-4 sm:p-5"
+                footer={
+                    <div className="flex w-full flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-xs leading-5 text-ink-soft">
+                            Operators use it for the Directions button. Core 2
+                            does not plan routes.
+                        </p>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setIsPickerOpen(false)}
+                        >
+                            Close
+                        </Button>
+                    </div>
+                }
+            >
+                <SiteLocationPicker
+                    latitude={currentLat}
+                    longitude={currentLon}
+                    siteName={job.site}
+                    assignedCranes={job.asset_assignments}
+                    plannedSlots={job.planned_crane_slots}
+                    onChange={(coords) => {
+                        setCurrentLat(coords.latitude);
+                        setCurrentLon(coords.longitude);
+                    }}
+                    onSave={handleSaveCoordinates}
+                    onSaveSlots={handleSavePlannedSlots}
+                    onSaveCrane={handleSaveCraneCoordinates}
+                    isSaving={isSaving}
+                />
+            </Modal>
+        </>
+    );
+
+    if (modalOnly) {
+        return pinModal;
+    }
 
     return (
         <Panel id="dispatch-context" className="p-4">
@@ -222,46 +286,7 @@ export function DispatchContext({
                 />
             </dl>
 
-            {/* F19 · Set site pin modal */}
-            <Modal
-                open={isPickerOpen}
-                onClose={() => setIsPickerOpen(false)}
-                title="Set the site pin"
-                description={`${job.reference} · ${job.site}`}
-                size="lg"
-                contentClassName="p-4 sm:p-5"
-                footer={
-                    <div className="flex w-full flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <p className="text-xs leading-5 text-ink-soft">
-                            Operators use it for the Directions button. Core 2
-                            does not plan routes.
-                        </p>
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={() => setIsPickerOpen(false)}
-                        >
-                            Close
-                        </Button>
-                    </div>
-                }
-            >
-                <SiteLocationPicker
-                    latitude={currentLat}
-                    longitude={currentLon}
-                    siteName={job.site}
-                    assignedCranes={job.asset_assignments}
-                    plannedSlots={job.planned_crane_slots}
-                    onChange={(coords) => {
-                        setCurrentLat(coords.latitude);
-                        setCurrentLon(coords.longitude);
-                    }}
-                    onSave={handleSaveCoordinates}
-                    onSaveSlots={handleSavePlannedSlots}
-                    onSaveCrane={handleSaveCraneCoordinates}
-                    isSaving={isSaving}
-                />
-            </Modal>
+            {pinModal}
 
             {/* Hyper-local Site Environmental & Wind Safety Telemetry */}
             <WeatherSafetyTelemetry

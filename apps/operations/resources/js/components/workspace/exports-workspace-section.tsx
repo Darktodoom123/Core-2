@@ -180,7 +180,7 @@ export function ExportsSurface({
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                             {stats.completed > 0 && (
-                                <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-semibold text-success-strong tabular-nums">
+                                <span className="rounded-full border border-line bg-surface-subtle px-2.5 py-0.5 text-xs font-semibold text-success-strong tabular-nums">
                                     {stats.completed} ready
                                 </span>
                             )}
@@ -419,7 +419,7 @@ export function ExportsSurface({
                     <span className="rounded-full bg-surface-subtle px-2.5 py-1 text-ink-soft">
                         {stats.total} requested
                     </span>
-                    <span className="rounded-full bg-success-soft px-2.5 py-1 font-semibold text-success-strong">
+                    <span className="rounded-full border border-line bg-surface-subtle px-2.5 py-1 font-semibold text-success-strong">
                         {stats.completed} ready
                     </span>
                     {stats.processing > 0 && (

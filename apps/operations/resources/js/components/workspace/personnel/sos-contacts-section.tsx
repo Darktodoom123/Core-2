@@ -722,7 +722,7 @@ export function SosContactsSection() {
             {!loading && !loadError && activeContacts.length === 0 && (
                 <div
                     role="alert"
-                    className="flex items-start gap-3 rounded-xl border border-l-4 border-line border-l-danger-solid bg-surface p-4 text-sm text-ink shadow-2xs"
+                    className="flex items-start gap-3 rounded-xl border border-danger/40 bg-danger-soft/20 p-4 text-sm text-ink shadow-2xs"
                 >
                     <ShieldAlert
                         className="mt-0.5 h-4 w-4 shrink-0 text-danger-strong"
@@ -929,7 +929,7 @@ export function SosContactsSection() {
                                                 <span className="rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-soft">
                                                     Number saved
                                                 </span>
-                                                <span className="rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-semibold text-success-strong">
+                                                <span className="rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-success-strong">
                                                     Active
                                                 </span>
                                             </div>

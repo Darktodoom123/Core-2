@@ -241,7 +241,7 @@ describe('WorkspaceSidebar Penpot Calm Light specification', () => {
         setMatchMedia(true);
     });
 
-    it('renders Penpot gold-soft active pill with active bar and calm muted inactive text', () => {
+    it('renders the v3 white active pill with ink indicator and calm muted inactive text', () => {
         const navRef = createRef<HTMLElement>();
         const closeRef = createRef<HTMLButtonElement>();
 
@@ -283,11 +283,9 @@ describe('WorkspaceSidebar Penpot Calm Light specification', () => {
         const activeBtn = screen.getByRole('button', { name: 'Dispatch' });
         expect(activeBtn).toHaveAttribute('aria-current', 'page');
         expect(activeBtn).toHaveAttribute('data-sidebar-active', 'true');
-        expect(activeBtn).toHaveClass(
-            'bg-brand-soft',
-            'text-ink',
-            'ui-sidebar-active-pill',
-        );
+        expect(activeBtn).toHaveClass('text-ink', 'ui-sidebar-active-pill');
+        // v3: no gold on navigation; gold is reserved for the one main action.
+        expect(activeBtn).not.toHaveClass('bg-brand-soft');
 
         const inactiveBtn = screen.getByRole('button', { name: 'Today' });
         expect(inactiveBtn).not.toHaveAttribute('aria-current');
@@ -312,14 +310,18 @@ describe('WorkspaceSidebar Penpot Calm Light specification', () => {
             name: /Fuel\s*,\s*4 fuel requests waiting/i,
         });
         const fuelBadge = fuelBtn.querySelector('span[aria-hidden="true"]');
-        expect(fuelBadge).toHaveClass('bg-warning-soft', 'text-warning');
+        expect(fuelBadge).toHaveClass(
+            'bg-warning-soft',
+            'text-warning',
+            'border-warning-edge',
+        );
         expect(fuelBadge).toHaveTextContent('4');
 
         // Dispatch badge with count 0 stays hidden
         expect(activeBtn.textContent).toBe('Dispatch');
     });
 
-    it('renders Penpot Core 2 header, Admin subtitle, sentence-case group headings, and single Ctrl K button', () => {
+    it('renders the v3 Alibaton header, Core 2 · Admin subtitle, only the Administration heading, and single Ctrl K button', () => {
         mockState.roleLabel = 'System Administrator';
         mockState.userName = 'Carlo Reyes';
         const onOpenPalette = vi.fn();
@@ -338,8 +340,8 @@ describe('WorkspaceSidebar Penpot Calm Light specification', () => {
             />,
         );
 
-        expect(screen.getByText('Core 2')).toBeInTheDocument();
-        expect(screen.getByText('Admin')).toBeInTheDocument();
+        expect(screen.getByText('Alibaton')).toBeInTheDocument();
+        expect(screen.getByText('Core 2 · Admin')).toBeInTheDocument();
         expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
 
         const searchTrigger = screen.getByRole('button', {
@@ -348,9 +350,16 @@ describe('WorkspaceSidebar Penpot Calm Light specification', () => {
         fireEvent.click(searchTrigger);
         expect(onOpenPalette).toHaveBeenCalledTimes(1);
 
-        expect(screen.getByText('Records')).toHaveClass('text-xs');
-        expect(screen.getByText('Administration')).toHaveClass('text-xs');
-        expect(screen.getByText('Records')).not.toHaveClass('uppercase');
+        // v3: Records items join the top list without a heading; Administration keeps one.
+        expect(screen.queryByText('Records')).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Archived dispatches' }),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Administration')).toHaveClass(
+            'text-xs',
+            'font-semibold',
+        );
+        expect(screen.getByText('Administration')).not.toHaveClass('uppercase');
     });
 
     it('highlights Account footer with Penpot active pill on /account* and clears nav current state', () => {
@@ -374,10 +383,10 @@ describe('WorkspaceSidebar Penpot Calm Light specification', () => {
         expect(accountTrigger).toHaveAttribute('aria-current', 'page');
         expect(accountTrigger).toHaveAttribute('data-sidebar-active', 'true');
         expect(accountTrigger).toHaveClass(
-            'bg-brand-soft',
             'text-ink',
             'ui-sidebar-active-pill',
         );
+        expect(accountTrigger).not.toHaveClass('bg-brand-soft');
 
         expect(
             screen.getByRole('button', { name: 'Dispatch' }),
@@ -443,7 +452,7 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('renders the compact crimson SOS header pill with Skip to active SOS and opens the SOS queue', () => {
+    it('renders the 40px v3 SOS strip with Skip to active SOS and opens the SOS queue', () => {
         const onSectionChange = vi.fn();
         const { container } = render(
             <LiveWorkspaceShell
@@ -462,21 +471,26 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         );
 
         const rootGrid = container.firstElementChild as HTMLElement;
-        expect(rootGrid.style.getPropertyValue('--sos-strip-h')).toBe('0px');
+        expect(rootGrid.style.getPropertyValue('--sos-strip-h')).toBe('40px');
 
         const sosSkip = screen.getByRole('link', {
             name: 'Skip to active SOS',
         });
-        const sosPill = document.getElementById('sos-alert-strip');
+        const sosStrip = document.getElementById('sos-alert-strip');
         const workspaceSkip = screen.getByRole('link', {
             name: 'Skip to workspace',
         });
         const aside = container.querySelector('aside');
 
-        expect(sosPill).not.toBeNull();
-        expect(sosPill).toHaveAttribute('data-sos-pill', 'true');
-        expect(sosPill).toHaveAttribute('data-sos-phase', 'escalated');
-        expect(sosPill).toHaveClass('bg-danger-solid', 'text-white');
+        expect(sosStrip).not.toBeNull();
+        expect(sosStrip).toHaveAttribute('role', 'region');
+        expect(sosStrip).toHaveAttribute('data-sos-state', 'active');
+        expect(sosStrip).toHaveAttribute('data-sos-phase', 'escalated');
+        expect(sosStrip).toHaveClass('bg-danger-solid', 'text-white');
+        expect(sosStrip).toHaveTextContent('Escalated SOS');
+        expect(sosStrip).toHaveTextContent(
+            'Site accident · DSP-042 · Rico Mendoza · Pier 4',
+        );
         expect(
             Boolean(
                 sosSkip.compareDocumentPosition(workspaceSkip) &
@@ -494,12 +508,12 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         expect(nav).not.toBeNull();
         expect(nav).toBe(aside);
         fireEvent.click(
-            screen.getByRole('button', { name: /^SOS:.*Open SOS incident/i }),
+            screen.getByRole('button', { name: /^SOS:.*Open incident/i }),
         );
         expect(onSectionChange).toHaveBeenCalledWith('sos');
     });
 
-    it('keeps the crimson SOS header pill in acknowledged phase without layout shift', () => {
+    it('collapses the v3 SOS strip to 24px once acknowledged', () => {
         const { container } = render(
             <LiveWorkspaceShell
                 navigation={managerNav}
@@ -517,16 +531,69 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         );
 
         const rootGrid = container.firstElementChild as HTMLElement;
-        expect(rootGrid.style.getPropertyValue('--sos-strip-h')).toBe('0px');
-        const acknowledgedPill = document.getElementById('sos-alert-strip');
-        expect(acknowledgedPill).toHaveAttribute('data-sos-pill', 'true');
-        expect(acknowledgedPill).toHaveAttribute(
+        expect(rootGrid.style.getPropertyValue('--sos-strip-h')).toBe('24px');
+        const acknowledgedStrip = document.getElementById('sos-alert-strip');
+        expect(acknowledgedStrip).toHaveAttribute(
+            'data-sos-state',
+            'acknowledged',
+        );
+        expect(acknowledgedStrip).toHaveAttribute(
             'data-sos-phase',
             'acknowledged',
         );
+        expect(acknowledgedStrip).toHaveTextContent(
+            'SOS acknowledged · DSP-042 · resolve it in the incident',
+        );
     });
 
-    it('renders the 24px Penpot page heading and demotes the header primary CTA when detailOpen is true', () => {
+    it('hides Open SOS on the SOS page so the strip never links to itself', () => {
+        render(
+            <LiveWorkspaceShell
+                navigation={managerNav}
+                section="sos"
+                stale={false}
+                refreshing={false}
+                sosIncidents={[makeIncident('active')]}
+                onNavigate={vi.fn()}
+                onSectionChange={vi.fn()}
+                onRefresh={vi.fn()}
+                onRefreshNotifications={vi.fn()}
+            >
+                <div>Content</div>
+            </LiveWorkspaceShell>,
+        );
+
+        expect(document.getElementById('sos-alert-strip')).not.toBeNull();
+        expect(
+            screen.queryByRole('button', { name: /Open incident/i }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('opens the Help drawer from the ? button with page help and keyboard shortcuts', () => {
+        render(
+            <LiveWorkspaceShell
+                navigation={managerNav}
+                section="overview"
+                stale={false}
+                refreshing={false}
+                onNavigate={vi.fn()}
+                onSectionChange={vi.fn()}
+                onRefresh={vi.fn()}
+                onRefreshNotifications={vi.fn()}
+            >
+                <div>Content</div>
+            </LiveWorkspaceShell>,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+
+        const drawer = screen.getByRole('dialog', { name: 'Help' });
+        expect(drawer).toHaveTextContent('On this page');
+        expect(drawer).toHaveTextContent('Search or jump to any screen');
+        expect(drawer).toHaveTextContent('Go to the active SOS');
+    });
+
+    it('renders the 28px v3 page heading and demotes the header primary CTA when detailOpen is true', () => {
         const primaryClick = vi.fn();
         const { rerender } = render(
             <LiveWorkspaceShell
@@ -545,7 +612,7 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         );
 
         const heading = screen.getByRole('heading', { name: 'Dispatch' });
-        expect(heading).toHaveClass('sm:text-2xl');
+        expect(heading).toHaveClass('sm:text-[28px]', 'font-bold');
 
         const headerAction = screen.getByRole('button', {
             name: 'New dispatch',

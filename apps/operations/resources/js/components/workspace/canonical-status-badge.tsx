@@ -19,52 +19,53 @@ export type BadgeVariant = 'soft' | 'outline' | 'minimal';
 export type BadgeSize = 'sm' | 'md' | 'lg';
 export type StatusPresentation = 'pill' | 'inline';
 
+/** Status → tone, taken from the v3 boards' pills (census of all 150 boards, 2026-11-28). */
 export const statusTones: Record<CanonicalStatusValue, StatusTone> = {
-    // Neutral (Drafts, queues, logs)
+    // Neutral grey (#E4E7EC / #475467): drafts, closed or declined states
     draft: 'neutral',
     routine: 'neutral',
-    submitted: 'neutral',
     queued: 'neutral',
-    expired: 'danger',
     withdrawn: 'neutral',
+    cancelled: 'neutral',
+    accepted: 'neutral',
+    rejected: 'neutral',
 
-    // Brand Gold (Scheduled, Priority — exact Penpot Pages 2–4 mapping)
+    // Gold (#FFF3C4 / #6B4E00): scheduled dispatches, priority
     scheduled: 'brand',
     priority: 'brand',
 
-    // Info (En route, Arrived, Working, Verified, Processing)
+    // Info blue (#E0EDFF / #175CD3): moving, waiting on someone, approved for the next step
     assigned: 'info',
     dispatching: 'info',
     forwarded: 'info',
-    accepted: 'info',
     en_route: 'info',
     in_transit: 'info',
     arrived: 'info',
     working: 'info',
-    verified: 'info',
     processing: 'info',
+    pending_approval: 'info',
+    pending: 'info',
+    approved: 'info',
 
-    // Success (Dispatched, Completed, Approved, Available, Logged)
+    // Success green (#DCFAE6 / #067647)
     dispatched: 'success',
     completed: 'success',
-    approved: 'success',
+    verified: 'success',
     logged: 'success',
     available: 'success',
     on_site: 'success',
     ready_for_service: 'success',
 
-    // Warning (Pending review, Maintenance, Inspection)
-    pending_approval: 'warning',
-    pending: 'warning',
+    // Warning amber (#FEF0C7 / #B54708)
+    submitted: 'warning',
     maintenance: 'warning',
     under_inspection: 'warning',
-    under_maintenance: 'warning',
     awaiting_parts: 'warning',
 
-    // Danger (Cancelled, Emergency, Rejected, Blocked, Failed)
-    cancelled: 'danger',
+    // Danger red (#FEE4E2 / #B42318)
+    under_maintenance: 'danger',
+    expired: 'danger',
     emergency: 'danger',
-    rejected: 'danger',
     out_of_service: 'danger',
     unavailable: 'danger',
     failed: 'danger',
@@ -99,12 +100,12 @@ export const statusIcons: Partial<Record<CanonicalStatusValue, LucideIcon>> = {
 };
 
 export const toneClasses: Record<StatusTone, string> = {
-    neutral: 'bg-pill-neutral text-ink-soft',
+    neutral: 'bg-pill-neutral text-neutral-fg',
     brand: 'bg-brand-soft text-brand-strong',
-    info: 'bg-info-soft text-info-strong',
-    success: 'bg-success-soft text-success-strong',
-    warning: 'bg-warning-soft text-warning-strong',
-    danger: 'bg-danger-soft text-danger-strong',
+    info: 'bg-info-soft text-info',
+    success: 'bg-success-soft text-success',
+    warning: 'bg-warning-soft text-warning',
+    danger: 'bg-danger-soft text-danger',
 };
 
 export const variantToneClasses: Record<
@@ -135,8 +136,8 @@ export const variantToneClasses: Record<
 };
 
 export const toneDotClasses: Record<StatusTone, string> = {
-    neutral: 'bg-muted',
-    brand: 'bg-brand',
+    neutral: 'bg-neutral-fg',
+    brand: 'bg-brand-strong',
     info: 'bg-info',
     success: 'bg-success',
     warning: 'bg-warning',
@@ -153,7 +154,7 @@ export const sizeClasses: Record<
         icon: 'h-3 w-3',
     },
     md: {
-        badge: 'min-h-6 gap-1.5 px-2.5 py-0.5 text-xs',
+        badge: 'h-[22px] gap-[5px] px-2.5 text-xs',
         dot: 'h-1.5 w-1.5',
         icon: 'h-3.5 w-3.5',
     },
@@ -186,7 +187,8 @@ export function CanonicalStatusBadge({
     pulse,
 }: CanonicalStatusBadgeProps) {
     const tone = statusTones[status.value] ?? 'neutral';
-    const isLive = pulse ?? liveStatuses.has(status.value);
+    // v3 pills are static; a pulse is opt-in only.
+    const isLive = pulse ?? false;
     const Icon = showIcon ? statusIcons[status.value] : null;
     const sizeConfig = sizeClasses[size];
     const isInline = presentation === 'inline';
@@ -197,7 +199,7 @@ export function CanonicalStatusBadge({
             data-status-pill="true"
             aria-label={`Status: ${status.label}`}
             className={cn(
-                'inline-flex items-center font-semibold tracking-wide transition-colors select-none',
+                'inline-flex items-center font-semibold whitespace-nowrap transition-colors select-none',
                 isInline
                     ? {
                           'gap-1.5 text-xs': size === 'sm' || size === 'md',

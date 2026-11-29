@@ -49,7 +49,7 @@ const OVERALL: Record<
 > = {
     healthy: {
         label: 'Healthy',
-        className: 'bg-success-soft text-success-strong',
+        className: 'border border-line bg-surface-subtle text-success-strong',
     },
     degraded: {
         label: 'Degraded',
@@ -195,12 +195,8 @@ function SubsystemCard({
         <li
             className={cn(
                 'bg-surface p-4 sm:p-5',
-                highlight &&
-                    row.state === 'danger' &&
-                    'border-l-4 border-l-danger-solid',
-                highlight &&
-                    row.state === 'warning' &&
-                    'border-l-4 border-l-warning',
+                highlight && row.state === 'danger' && 'bg-danger-soft/25',
+                highlight && row.state === 'warning' && 'bg-warning-soft/25',
             )}
         >
             <div className="flex items-center justify-between gap-2 text-xs">

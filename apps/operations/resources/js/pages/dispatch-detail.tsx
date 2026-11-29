@@ -1,6 +1,16 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { ChevronDown } from 'lucide-react';
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import {
+    Check,
+    ChevronDown,
+    Lock,
+    MoreHorizontal,
+    UserCheck,
+} from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import {
+    ActivateConfirmDialog,
+    ActivationBlockedBanner,
+} from '@/components/dispatch-detail/activation-dialogs';
 import { AssetCandidates } from '@/components/dispatch-detail/asset-candidates';
 import { MobileAssignmentActionBar } from '@/components/dispatch-detail/assignment-action-bars';
 import { AssignmentSummary } from '@/components/dispatch-detail/assignment-summary';
@@ -27,12 +37,14 @@ import {
     SectionCardHeader,
 } from '@/components/ui';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
+import { formatWorkWindow } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { navigationUrl } from '@/lib/workspace-navigation';
 import type {
     CandidatePageViewModel,
     AssetCandidateViewModel,
     DispatchDetailPageProps,
+    DispatchTimelineEntry,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
 
@@ -65,6 +77,7 @@ export default function DispatchDetail({
     advice_prefill,
     advice_notice,
     navigation = [],
+    timeline = [],
 }: DispatchDetailPageProps) {
     const { flash, errors, auth } = usePage().props;
     const pageUrl = usePage().url;
@@ -132,6 +145,47 @@ export default function DispatchDetail({
     );
     const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
     const activationRequest = useActivation(job);
+    const [activateConfirmOpen, setActivateConfirmOpen] = useState(false);
+    const activationBlocked =
+        activationRequest.blockers.length > 0 && !activationRequest.stale;
+    // v3: the job opens on the M14 overview; "Assign crew & equipment" opens
+    // the picker (M04) on the same page, so the assignment form is unchanged.
+    const [assignMode, setAssignMode] = useState(
+        () =>
+            typeof window !== 'undefined' &&
+            [
+                '#assignment-summary',
+                '#crew-candidates',
+                '#equipment-candidates',
+                '#dispatch-context',
+                '#dispatch-details',
+            ].includes(window.location.hash),
+    );
+    const [pinOpen, setPinOpen] = useState(false);
+    const [requirementsOpen, setRequirementsOpen] = useState(false);
+    const openAssign = () => {
+        setAssignMode(true);
+        window.history.replaceState(
+            window.history.state,
+            '',
+            '#assignment-summary',
+        );
+        window.scrollTo({ top: 0 });
+    };
+    const closeAssign = () => {
+        setAssignMode(false);
+        window.history.replaceState(
+            window.history.state,
+            '',
+            window.location.pathname + window.location.search,
+        );
+    };
+    const requestSuggestion = () =>
+        router.post('/operations/gpt-recommendations', {
+            subject_type: 'dispatch_job',
+            subject_id: job.id,
+            purpose: 'dispatch_assignment',
+        });
 
     const contextKey = `dispatch-project-return:${job.id}`;
     let storedContext: string | null = null;
@@ -220,6 +274,7 @@ export default function DispatchDetail({
     const showRequirements =
         !project_context &&
         (job.source === null || ['manual', 'direct'].includes(job.source.type));
+    const canAssignHere = capabilities.assign_resources && !projectCoverageOnly;
 
     return (
         <>
@@ -231,8 +286,20 @@ export default function DispatchDetail({
                 section="dispatch"
                 stale={false}
                 refreshing={false}
-                title="Dispatch"
-                subtitle={`${job.reference} · ${job.status.label}`}
+                title={job.reference}
+                breadcrumb={`Dispatch / ${job.reference}`}
+                back={{
+                    href: backToOrigin,
+                    label: 'Back to dispatch',
+                    onClick: (event) => {
+                        if (!hasPendingSelections) {
+                            return;
+                        }
+
+                        event.preventDefault();
+                        setLeaveConfirmOpen(true);
+                    },
+                }}
                 showNotifications={false}
                 onNavigate={(item) =>
                     router.visit(
@@ -249,19 +316,6 @@ export default function DispatchDetail({
                 onRefresh={() => router.reload()}
                 onRefreshNotifications={() => undefined}
             >
-                <DispatchDetailHeader
-                    job={job}
-                    capabilities={capabilities}
-                    returnTo={backToOrigin}
-                    onConfirmLeave={(event) => {
-                        if (!hasPendingSelections) {
-                            return;
-                        }
-
-                        event.preventDefault();
-                        setLeaveConfirmOpen(true);
-                    }}
-                />
                 <DestructiveDialog
                     open={leaveConfirmOpen}
                     onClose={() => setLeaveConfirmOpen(false)}
@@ -279,8 +333,9 @@ export default function DispatchDetail({
                     id="dispatch-detail-main"
                     tabIndex={-1}
                     className={cn(
-                        'mx-auto max-w-[1600px] space-y-4 px-4 py-4 outline-none sm:px-5 lg:px-7',
+                        'space-y-3 px-4 pb-6 outline-none md:-mt-1 md:pr-6 md:pl-8',
                         showActionBar &&
+                            assignMode &&
                             'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6',
                     )}
                     style={
@@ -289,6 +344,10 @@ export default function DispatchDetail({
                             : undefined
                     }
                 >
+                    <DispatchDetailHeader
+                        job={job}
+                        activationBlocked={activationBlocked}
+                    />
                     <DispatchAlertBanners
                         flash={flash}
                         conflictMessage={conflictMessage}
@@ -342,8 +401,262 @@ export default function DispatchDetail({
                                 capabilities={capabilities}
                             />
                         </Suspense>
+                    ) : !assignMode ? (
+                        <>
+                            {/* v3 M14 / M14s action bar: one gold action, the rest calm. */}
+                            <div className="flex min-h-14 flex-wrap items-center gap-2.5">
+                                {capabilities.activate && activation.ready && (
+                                    <Button
+                                        variant="primary"
+                                        size="xl"
+                                        disabled={activationRequest.processing}
+                                        aria-describedby="activate-lock-reason"
+                                        onClick={() =>
+                                            setActivateConfirmOpen(true)
+                                        }
+                                    >
+                                        <Check
+                                            className="h-4 w-4"
+                                            aria-hidden="true"
+                                        />
+                                        Activate
+                                    </Button>
+                                )}
+                                {canAssignHere && (
+                                    <Button
+                                        variant={
+                                            activation.ready
+                                                ? 'secondary'
+                                                : 'primary'
+                                        }
+                                        size={activation.ready ? 'lg' : 'xl'}
+                                        className={cn(
+                                            !activation.ready &&
+                                                'w-[260px] justify-start px-3.5',
+                                        )}
+                                        onClick={openAssign}
+                                    >
+                                        <UserCheck
+                                            className="h-4 w-4"
+                                            aria-hidden="true"
+                                        />
+                                        Assign crew &amp; equipment
+                                    </Button>
+                                )}
+                                {showRequirements &&
+                                    capabilities.update_requirements && (
+                                        <Button
+                                            variant="quiet"
+                                            size="lg"
+                                            className="px-4"
+                                            onClick={() =>
+                                                setRequirementsOpen(true)
+                                            }
+                                        >
+                                            Edit requirements
+                                        </Button>
+                                    )}
+                                <Button
+                                    variant="secondary"
+                                    size="lg"
+                                    onClick={() => setPinOpen(true)}
+                                >
+                                    Set site pin
+                                </Button>
+                                {capabilities.activate && (
+                                    <>
+                                        {!activation.ready && (
+                                            <Button
+                                                variant="secondary"
+                                                size="lg"
+                                                locked
+                                                disabled={
+                                                    activationRequest.processing
+                                                }
+                                                aria-describedby="activate-lock-reason"
+                                                onClick={() =>
+                                                    setActivateConfirmOpen(true)
+                                                }
+                                            >
+                                                <Lock
+                                                    className="h-4 w-4"
+                                                    aria-hidden="true"
+                                                />
+                                                Activate
+                                            </Button>
+                                        )}
+                                        <p
+                                            id="activate-lock-reason"
+                                            role={
+                                                activationRequest.error
+                                                    ? 'alert'
+                                                    : undefined
+                                            }
+                                            className={cn(
+                                                'ml-1.5 text-xs',
+                                                activationRequest.error
+                                                    ? 'font-semibold text-danger'
+                                                    : 'text-ink-soft',
+                                            )}
+                                        >
+                                            {activationBlocked
+                                                ? `Fix the ${activationRequest.blockers.length === 1 ? 'blocker' : `${activationRequest.blockers.length} blockers`} below, then press Activate again.`
+                                                : (activationRequest.error ??
+                                                  (activation.ready
+                                                      ? 'Ready to activate'
+                                                      : (activation
+                                                            .blockers[0] ??
+                                                        ACTIVATE_LOCK_REASON)))}
+                                        </p>
+                                    </>
+                                )}
+                                <MoreMenu
+                                    items={[
+                                        ...(capabilities.request_gpt_assistance
+                                            ? [
+                                                  {
+                                                      label: 'Suggest a crew',
+                                                      onSelect:
+                                                          requestSuggestion,
+                                                  },
+                                              ]
+                                            : []),
+                                        {
+                                            label: 'Cancel dispatch…',
+                                            danger: true,
+                                            onSelect: () =>
+                                                document
+                                                    .getElementById(
+                                                        'lifecycle-controls',
+                                                    )
+                                                    ?.scrollIntoView({
+                                                        block: 'start',
+                                                    }),
+                                        },
+                                    ]}
+                                />
+                            </div>
+
+                            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start">
+                                <section
+                                    aria-labelledby="readiness-heading"
+                                    className="min-w-0 rounded-xl border border-line bg-surface px-5 pt-5 pb-6 shadow-(--shadow-panel)"
+                                >
+                                    <h2
+                                        id="readiness-heading"
+                                        className="mb-4 text-[15px] leading-[19px] font-bold text-ink"
+                                    >
+                                        Readiness
+                                    </h2>
+                                    {activationBlocked && (
+                                        <ActivationBlockedBanner
+                                            reference={job.reference}
+                                            blockers={
+                                                activationRequest.blockers
+                                            }
+                                            onAssign={openAssign}
+                                            onClose={activationRequest.dismiss}
+                                        />
+                                    )}
+                                    <ReadinessChecks checks={readiness} />
+                                    <RequirementFacts job={job} />
+                                    {capabilities.request_gpt_assistance && (
+                                        <section
+                                            aria-label="AI suggestion"
+                                            className="mt-4 rounded-xl px-3.5 py-3"
+                                        >
+                                            <span className="inline-flex h-[22px] items-center rounded-full bg-info-soft px-2 text-xs font-semibold text-info">
+                                                Suggested
+                                            </span>
+                                            <div className="mt-2.5 flex items-end justify-between gap-3">
+                                                <p className="text-xs text-ink-soft">
+                                                    Advisory only. Opens the
+                                                    picker pre-filled; nothing
+                                                    is saved until you press
+                                                    Save.
+                                                </p>
+                                                <button
+                                                    type="button"
+                                                    onClick={requestSuggestion}
+                                                    className="shrink-0 text-xs font-bold text-brand-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                                >
+                                                    Suggest a crew →
+                                                </button>
+                                            </div>
+                                        </section>
+                                    )}
+                                </section>
+                                <div className="min-w-0 space-y-4">
+                                    <DispatchTimelineCard events={timeline} />
+                                    <div id="lifecycle-controls">
+                                        <Suspense
+                                            fallback={<DeferredPanelFallback />}
+                                        >
+                                            <LifecycleControlsPanel
+                                                key={`lifecycle-${job.version}`}
+                                                job={job}
+                                                capabilities={capabilities}
+                                            />
+                                        </Suspense>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <ActivateConfirmDialog
+                                open={activateConfirmOpen}
+                                job={job}
+                                processing={activationRequest.processing}
+                                onClose={() => setActivateConfirmOpen(false)}
+                                onConfirm={() =>
+                                    activationRequest.activate({
+                                        onFinish: () =>
+                                            setActivateConfirmOpen(false),
+                                    })
+                                }
+                            />
+                            <DispatchContext
+                                job={job}
+                                modalOnly
+                                pinOpen={pinOpen}
+                                onPinOpenChange={setPinOpen}
+                            />
+                            {showRequirements &&
+                                capabilities.update_requirements && (
+                                    <Suspense fallback={null}>
+                                        <ResourceRequirementEditor
+                                            key={job.id}
+                                            job={job}
+                                            canEdit
+                                            modalOnly
+                                            open={requirementsOpen}
+                                            onOpenChange={setRequirementsOpen}
+                                        />
+                                    </Suspense>
+                                )}
+                        </>
                     ) : (
                         <>
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-subtle px-4 py-3">
+                                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-pill-neutral px-2.5 py-0.5 text-xs font-semibold text-ink-soft">
+                                        {job.status.label}
+                                    </span>
+                                    <p className="truncate text-sm font-bold text-ink">
+                                        {job.reference} · {job.title}
+                                    </p>
+                                    <p className="text-xs text-ink-soft">
+                                        Needs: {describeNeeds(job, 'personnel')}
+                                        , {describeNeeds(job, 'assets')}
+                                    </p>
+                                </div>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={closeAssign}
+                                >
+                                    ← Back to dispatch
+                                </Button>
+                            </div>
                             <ReadinessChecks checks={readiness} />
 
                             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
@@ -539,6 +852,244 @@ export default function DispatchDetail({
                 </div>
             </LiveWorkspaceShell>
         </>
+    );
+}
+
+/** Shown on the v3 M14 overview when nothing better is known about the lock. */
+const ACTIVATE_LOCK_REASON =
+    'Activate is locked until crew and crane are saved';
+
+const TIMELINE_DAY = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+});
+const TIMELINE_TIME = new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+});
+
+function timelineWhen(value: string | null): string {
+    const date = value ? new Date(value) : null;
+
+    return date && !Number.isNaN(date.getTime())
+        ? `${TIMELINE_DAY.format(date)} · ${TIMELINE_TIME.format(date)}`
+        : '—';
+}
+
+/** v3 M14 "Timeline & audit": what happened to this job, oldest first. */
+function DispatchTimelineCard({ events }: { events: DispatchTimelineEntry[] }) {
+    return (
+        <section
+            aria-labelledby="dispatch-timeline-heading"
+            className="rounded-xl border border-line bg-surface px-5 pt-[18px] pb-5 shadow-(--shadow-card)"
+        >
+            <h2
+                id="dispatch-timeline-heading"
+                className="text-[15px] leading-[18px] font-bold text-ink"
+            >
+                Timeline &amp; audit
+            </h2>
+            {events.length === 0 ? (
+                <p className="mt-4 text-[13px] text-ink-soft">
+                    Nothing recorded yet.
+                </p>
+            ) : (
+                <ol className="relative mt-5 space-y-3">
+                    {events.map((event, index) => (
+                        <li key={event.id} className="relative flex gap-3">
+                            <span
+                                aria-hidden="true"
+                                className="relative mt-[5px] flex w-2.5 shrink-0 justify-center"
+                            >
+                                <span
+                                    className={cn(
+                                        'h-2.5 w-2.5 rounded-full',
+                                        timelineDotTone(event.label),
+                                    )}
+                                />
+                                {index < events.length - 1 && (
+                                    <span className="absolute top-[13px] h-[30px] w-0.5 bg-divider" />
+                                )}
+                            </span>
+                            <span className="min-w-0">
+                                <span className="block text-[13px] leading-4 font-semibold text-ink">
+                                    {event.label}
+                                </span>
+                                <span className="mt-0.5 block text-xs text-muted">
+                                    {timelineWhen(event.occurred_at)} ·{' '}
+                                    {event.actor}
+                                </span>
+                            </span>
+                        </li>
+                    ))}
+                </ol>
+            )}
+        </section>
+    );
+}
+
+/** v3 M14 "Requirements · From Core 1" facts under the readiness box. */
+function RequirementFacts({ job }: { job: DispatchDetailPageProps['job'] }) {
+    const personnel = job.resource_requirements?.personnel ?? {};
+    const crewCount = (personnel.crane_operator ?? 0) + (personnel.driver ?? 0);
+    const start = job.scheduled_start ? new Date(job.scheduled_start) : null;
+    const end = job.scheduled_end ? new Date(job.scheduled_end) : null;
+    const hours =
+        start && end
+            ? Math.round(((end.getTime() - start.getTime()) / 3_600_000) * 10) /
+              10
+            : null;
+    const rows: Array<[string, string]> = [
+        [
+            'Source',
+            job.source?.reference
+                ? `${job.source.reference} · ${job.client}`
+                : job.client,
+        ],
+        ...job.requirements.map((requirement, index): [string, string] => [
+            index === 0 ? 'Needs' : '',
+            requirement,
+        ]),
+        ...(crewCount > 0
+            ? [
+                  [
+                      'Crew',
+                      `${crewCount} ${crewCount === 1 ? 'Operator' : 'Operators'}`,
+                  ] as [string, string],
+              ]
+            : []),
+        [
+            'Window',
+            `${formatWorkWindow(job.scheduled_start, job.scheduled_end)}${hours ? ` (${hours} h)` : ''}`,
+        ],
+    ];
+
+    return (
+        <section aria-labelledby="requirements-heading" className="mt-3.5">
+            <h3
+                id="requirements-heading"
+                className="text-xs font-bold text-muted"
+            >
+                Requirements
+                {job.source?.label ? ` · From ${job.source.label}` : ''}
+            </h3>
+            <dl className="mt-[7px] space-y-2.5">
+                {rows.map(([label, value], index) => (
+                    <div
+                        key={`${label}-${index}`}
+                        className="grid grid-cols-[140px_minmax(0,1fr)] text-[13px] leading-4"
+                    >
+                        <dt className="text-muted">{label}</dt>
+                        <dd className="font-medium text-ink">{value}</dd>
+                    </div>
+                ))}
+            </dl>
+        </section>
+    );
+}
+
+function timelineDotTone(label: string): string {
+    if (/refused|cancel|abort|block/i.test(label)) {
+        return 'bg-danger';
+    }
+
+    if (/activat|saved|complete/i.test(label)) {
+        return 'bg-success';
+    }
+
+    if (/assign|accept|en route|arrived|reopen/i.test(label)) {
+        return 'bg-info';
+    }
+
+    if (/delay|warn/i.test(label)) {
+        return 'bg-warning';
+    }
+
+    return 'bg-muted';
+}
+
+/** The More ⋯ menu on the M14 action bar. */
+function MoreMenu({
+    items,
+}: {
+    items: Array<{ label: string; onSelect: () => void; danger?: boolean }>;
+}) {
+    const [open, setOpen] = useState(false);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        if (!open) {
+            return;
+        }
+
+        const handlePointerDown = (event: PointerEvent) => {
+            if (
+                containerRef.current &&
+                !containerRef.current.contains(event.target as Node)
+            ) {
+                setOpen(false);
+            }
+        };
+
+        document.addEventListener('pointerdown', handlePointerDown);
+
+        return () =>
+            document.removeEventListener('pointerdown', handlePointerDown);
+    }, [open]);
+
+    if (items.length === 0) {
+        return null;
+    }
+
+    return (
+        <div ref={containerRef} className="relative ml-auto">
+            <Button
+                ref={triggerRef}
+                variant="secondary"
+                size="icon"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                aria-label="More dispatch actions"
+                onClick={() => setOpen((value) => !value)}
+            >
+                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            {open && (
+                <div
+                    role="menu"
+                    aria-label="More dispatch actions"
+                    className="absolute right-0 z-30 mt-1.5 min-w-56 rounded-lg border border-line bg-surface py-1 shadow-(--shadow-hero)"
+                    onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                            event.preventDefault();
+                            setOpen(false);
+                            triggerRef.current?.focus();
+                        }
+                    }}
+                >
+                    {items.map((item) => (
+                        <button
+                            key={item.label}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                                setOpen(false);
+                                item.onSelect();
+                            }}
+                            className={cn(
+                                'flex w-full px-3 py-2 text-left text-sm hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:outline-none',
+                                item.danger ? 'text-danger' : 'text-ink',
+                            )}
+                        >
+                            {item.label}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
     );
 }
 

@@ -13,6 +13,7 @@ import type { DispatchDetailPageProps } from '@/types/workspace';
 
 const inertiaMocks = vi.hoisted(() => ({
     post: vi.fn(),
+    transform: vi.fn(),
     routerPost: vi.fn(),
     reload: vi.fn(),
 }));
@@ -65,6 +66,7 @@ vi.mock('@inertiajs/react', () => ({
                 setErrors({});
             },
             post: inertiaMocks.post,
+            transform: inertiaMocks.transform,
         };
     },
 }));
@@ -139,25 +141,16 @@ describe('LifecycleControlsPanel (F07 Cancel dispatch modal)', () => {
         });
         expect(dialog).toBeInTheDocument();
         expect(
-            within(dialog).getByText(/Tower crane erection · Scheduled/),
-        ).toBeInTheDocument();
-        expect(within(dialog).getByText('THIS WILL')).toBeInTheDocument();
-        expect(
-            within(dialog).getByText('Set the status to Cancelled'),
-        ).toBeInTheDocument();
-        expect(
             within(dialog).getByText(
-                'End every crew and unit assignment on it',
+                'All crew and equipment assignments end now.',
             ),
         ).toBeInTheDocument();
         expect(
-            within(dialog).getByText(
-                'Record you and your reason in the audit trail',
-            ),
-        ).toBeInTheDocument();
+            within(dialog).getByRole('button', { name: 'Asset unavailable' }),
+        ).toHaveAttribute('aria-pressed', 'false');
         expect(
             within(dialog).getByText(
-                'A cancelled job can be reopened as a Draft by a manager.',
+                /You can reopen a cancelled dispatch as a new Draft later/,
             ),
         ).toBeInTheDocument();
 
@@ -196,23 +189,36 @@ describe('LifecycleControlsPanel (F07 Cancel dispatch modal)', () => {
         });
         expect(submitButton).toBeEnabled();
 
-        // Empty submit triggers inline alert & focuses reason textarea
+        // Empty submit shows the reason error and focuses the first reason
         fireEvent.click(submitButton);
         expect(inertiaMocks.post).not.toHaveBeenCalled();
 
-        const reasonInput = within(dialog).getByLabelText(/Reason/);
-        expect(reasonInput).toHaveAttribute('aria-invalid', 'true');
+        const reasons = within(dialog).getByRole('group', { name: /Reason/ });
+        expect(reasons).toHaveAttribute('aria-invalid', 'true');
         expect(within(dialog).getByRole('alert')).toBeInTheDocument();
-        expect(document.activeElement).toBe(reasonInput);
+        expect(document.activeElement).toBe(
+            within(dialog).getByRole('button', { name: 'Client cancelled' }),
+        );
 
-        // Typing clears validation error
-        fireEvent.change(reasonInput, {
-            target: { value: 'Customer rescheduled crane delivery' },
-        });
-        expect(reasonInput).not.toHaveAttribute('aria-invalid', 'true');
+        // Picking a reason clears the error; the note is added to it
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Weather' }),
+        );
+        expect(reasons).not.toHaveAttribute('aria-invalid', 'true');
         expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+        fireEvent.change(
+            within(dialog).getByLabelText('Additional note (optional)'),
+            { target: { value: 'Typhoon signal 2' } },
+        );
 
         fireEvent.click(submitButton);
+
+        const [transform] = inertiaMocks.transform.mock.calls.at(-1) as [
+            (data: Record<string, unknown>) => Record<string, unknown>,
+        ];
+        expect(transform({ reason: '', version: 1 })).toMatchObject({
+            reason: 'Weather — Typhoon signal 2',
+        });
 
         expect(inertiaMocks.post).toHaveBeenCalledWith(
             '/operations/dispatch-jobs/42/cancel',
@@ -278,13 +284,15 @@ describe('LifecycleControlsPanel (F07 Cancel dispatch modal)', () => {
         );
 
         const dialog = screen.getByRole('dialog', {
-            name: 'Cancel DSP-0042?',
+            name: 'Cancel active dispatch DSP-0042?',
         });
         expect(
-            within(dialog).getByText('Crew will be told now.'),
+            within(dialog).getByText(
+                /Crew will be told now on the field app to stand down/,
+            ),
         ).toBeInTheDocument();
         expect(
-            within(dialog).getByText('This is audited.'),
+            within(dialog).getByText(/This is audited\./),
         ).toBeInTheDocument();
         expect(
             dialog.className.includes('border-t-danger-solid') ||
@@ -293,7 +301,6 @@ describe('LifecycleControlsPanel (F07 Cancel dispatch modal)', () => {
                 ),
         ).toBe(true);
 
-        const reasonInput = within(dialog).getByLabelText(/Reason/);
         const refInput = within(dialog).getByLabelText(
             /Type DSP-0042 to confirm/,
         );
@@ -301,9 +308,9 @@ describe('LifecycleControlsPanel (F07 Cancel dispatch modal)', () => {
             name: 'Cancel dispatch',
         });
 
-        fireEvent.change(reasonInput, {
-            target: { value: 'Site weather closure' },
-        });
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Site not ready' }),
+        );
         fireEvent.click(submitButton);
 
         expect(inertiaMocks.post).not.toHaveBeenCalled();
@@ -348,21 +355,21 @@ describe('LifecycleControlsPanel (F07 Cancel dispatch modal)', () => {
             name: 'Force-abort DSP-0042?',
         });
 
-        fireEvent.change(
-            within(dialog).getByLabelText(/Emergency abort reason/),
-            {
-                target: { value: 'Severe thunderstorm warning' },
-            },
-        );
+        fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
+            target: { value: 'Severe thunderstorm warning' },
+        });
         fireEvent.change(
             within(dialog).getByLabelText(/Type DSP-0042 to confirm/),
             {
                 target: { value: 'DSP-0042' },
             },
         );
+        expect(
+            within(dialog).getByText('This stops active field execution'),
+        ).toBeInTheDocument();
         fireEvent.click(
             within(dialog).getByRole('button', {
-                name: 'Force-abort dispatch',
+                name: 'Abort dispatch',
             }),
         );
 

@@ -20,6 +20,10 @@ export interface ModalProps {
     title?: ReactNode;
     ariaLabel?: string;
     description?: ReactNode;
+    /** v3 red badge left of the title for destructive dialogs (F07, F07c, FA). */
+    icon?: ReactNode;
+    /** Badge colour: red for destructive (default), blue/amber/neutral for Class A forms. */
+    iconTone?: 'danger' | 'info' | 'warning' | 'neutral';
     children: ReactNode;
     footer?: ReactNode;
     size?: 'sm' | 'md' | 'lg' | 'xl' | 'full';
@@ -33,11 +37,13 @@ export interface ModalProps {
     hasActiveSos?: boolean;
     onSkipToSos?: () => void;
     returnFocusTo?: HTMLElement | null;
+    /** `top` sits 100 px under the SOS strip with a lighter scrim (v3 F20 command palette). */
+    placement?: 'center' | 'top';
 }
 
 const sizeClasses: Record<NonNullable<ModalProps['size']>, string> = {
     sm: 'max-w-[520px]',
-    md: 'max-w-[560px]',
+    md: 'max-w-[600px]',
     lg: 'max-w-2xl',
     xl: 'max-w-4xl',
     full: 'max-w-[calc(100vw-2rem)] min-h-[calc(100vh-2rem)]',
@@ -51,6 +57,8 @@ export function Modal({
     title,
     ariaLabel,
     description,
+    icon,
+    iconTone = 'danger',
     children,
     footer,
     size = 'md',
@@ -64,6 +72,7 @@ export function Modal({
     hasActiveSos,
     onSkipToSos,
     returnFocusTo,
+    placement = 'center',
 }: ModalProps) {
     const prefersReducedMotion = useReducedMotion() ?? false;
     const isClient = useSyncExternalStore(
@@ -185,7 +194,12 @@ export function Modal({
             {open && (
                 <div
                     data-modal-dialog="true"
-                    className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-(--z-modal) flex items-center justify-center p-4 sm:p-6"
+                    className={cn(
+                        'fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-(--z-modal) flex justify-center px-4 pb-4 sm:px-6 sm:pb-6',
+                        placement === 'top'
+                            ? 'items-start pt-4 sm:pt-[100px]'
+                            : 'items-center pt-4 sm:pt-6',
+                    )}
                     role="dialog"
                     aria-modal="true"
                     aria-label={!title ? ariaLabel : undefined}
@@ -200,7 +214,12 @@ export function Modal({
                         }
                         exit={prefersReducedMotion ? undefined : { opacity: 0 }}
                         transition={{ duration: 0.15 }}
-                        className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 overscroll-contain bg-black/60 backdrop-blur-xs transition-opacity"
+                        className={cn(
+                            'fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 overscroll-contain transition-opacity',
+                            placement === 'top'
+                                ? 'bg-[rgb(15_23_42/0.35)]'
+                                : 'bg-(--scrim)',
+                        )}
                         onClick={closeOnBackdrop ? onClose : undefined}
                         aria-hidden="true"
                     />
@@ -226,7 +245,7 @@ export function Modal({
                         }
                         transition={{ duration: 0.18, ease: 'easeOut' }}
                         className={cn(
-                            'relative z-10 w-full overflow-hidden rounded-xl border border-border-control bg-surface text-ink shadow-(--shadow-modal)',
+                            'relative z-10 w-full overflow-hidden rounded-xl border border-line bg-surface text-ink shadow-(--shadow-modal)',
                             sizeClasses[size],
                             cardClassName,
                             className,
@@ -249,12 +268,34 @@ export function Modal({
 
                         {/* Header */}
                         {(title || description || effectiveShowCloseButton) && (
-                            <div className="flex items-start justify-between gap-3 border-b border-line px-6 py-5">
-                                <div className="min-w-0 space-y-1">
+                            <div
+                                className={cn(
+                                    'flex items-start justify-between border-b border-divider px-6 pt-[22px] pb-5',
+                                    icon ? 'gap-4' : 'gap-3',
+                                )}
+                            >
+                                {icon && (
+                                    <span
+                                        className={cn(
+                                            '-mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg',
+                                            iconTone === 'info'
+                                                ? 'bg-info-soft text-info'
+                                                : iconTone === 'warning'
+                                                  ? 'bg-warning-soft text-warning'
+                                                  : iconTone === 'neutral'
+                                                    ? 'bg-pill-neutral text-ink-soft'
+                                                    : 'bg-danger-soft text-danger',
+                                        )}
+                                        aria-hidden="true"
+                                    >
+                                        {icon}
+                                    </span>
+                                )}
+                                <div className="min-w-0 flex-1 space-y-1.5">
                                     {title && (
                                         <h2
                                             id={titleId}
-                                            className="text-lg font-semibold tracking-tight text-ink"
+                                            className="text-xl leading-6 font-bold text-ink"
                                         >
                                             {title}
                                         </h2>
@@ -262,7 +303,7 @@ export function Modal({
                                     {description && (
                                         <p
                                             id={descriptionId}
-                                            className="text-sm text-ink-soft"
+                                            className="text-[13px] text-ink-soft"
                                         >
                                             {description}
                                         </p>
@@ -297,7 +338,7 @@ export function Modal({
 
                         {/* Footer */}
                         {footer && (
-                            <div className="flex items-center justify-end gap-2.5 border-t border-line bg-surface px-6 py-4">
+                            <div className="flex items-center justify-end gap-2.5 border-t border-divider bg-surface px-6 py-4">
                                 {footer}
                             </div>
                         )}

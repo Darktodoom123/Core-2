@@ -23,12 +23,41 @@ export function useActivation(job: DispatchDetailPageProps['job']) {
           )
         : null;
     const stale = attempted && errors.version !== undefined;
+    // v3 F34b lists every blocker the server found, not just the first.
+    const blockers = attempted
+        ? (
+              [
+                  errors.status,
+                  errors.personnel,
+                  errors.assets,
+                  errors.resources,
+                  errors.safety,
+                  errors.project_plan,
+              ] as unknown[]
+          )
+              .flat()
+              .filter(
+                  (message): message is string =>
+                      typeof message === 'string' && message !== '',
+              )
+        : [];
+    const dismiss = () => {
+        setAttempted(false);
+        form.clearErrors();
+    };
 
-    const activate = () => {
+    const activate = (options?: {
+        onFinish?: () => void;
+        onSuccess?: () => void;
+        onError?: () => void;
+    }) => {
         form.transform(() => ({ version: job.version }));
         form.post(`/operations/dispatch-jobs/${job.id}/activate`, {
             preserveScroll: true,
             onStart: () => setAttempted(true),
+            onSuccess: () => options?.onSuccess?.(),
+            onError: () => options?.onError?.(),
+            onFinish: () => options?.onFinish?.(),
         });
     };
 
@@ -38,5 +67,13 @@ export function useActivation(job: DispatchDetailPageProps['job']) {
         router.reload({ only: ['job', 'activation', 'capabilities'] });
     };
 
-    return { activate, refresh, processing: form.processing, error, stale };
+    return {
+        activate,
+        refresh,
+        dismiss,
+        processing: form.processing,
+        error,
+        stale,
+        blockers,
+    };
 }

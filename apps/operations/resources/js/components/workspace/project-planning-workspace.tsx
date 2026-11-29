@@ -741,8 +741,8 @@ function ProjectPlans({
                             <Square className="size-3 fill-brand text-brand-strong" />
                             Phase
                         </span>
-                        <span className="text-success-strong">
-                            <Square className="mr-1 inline size-3 fill-success text-success" />
+                        <span className="text-info">
+                            <Square className="mr-1 inline size-3 fill-info text-info" />
                             Reserved equipment
                         </span>
                         <span className="text-warning-strong">
@@ -899,7 +899,7 @@ function TimelineLane({
                         maintenance
                             ? 'bg-warning-soft bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(0_0_0/0.08)_6px_12px)] text-warning-strong ring-1 ring-warning/50'
                             : resource
-                              ? 'bg-success-soft text-success-strong'
+                              ? 'bg-info-soft text-info ring-1 ring-info/25'
                               : 'bg-brand text-brand-contrast',
                     )}
                     style={{ left: `${left}%`, right: `${right}%` }}

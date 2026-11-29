@@ -19,7 +19,7 @@ const TELEMETRY_STYLES: Record<
     fresh: {
         label: 'Live',
         dotClass: 'bg-success-strong animate-pulse',
-        badgeClass: 'bg-success-soft text-success-strong border-success/30',
+        badgeClass: 'border-line bg-surface-subtle text-success-strong',
     },
     delayed: {
         label: 'Late ping (<15m)',

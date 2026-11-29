@@ -226,7 +226,7 @@ describe('dispatch resources', () => {
         expect(date).toHaveValue('2026-09-08');
     });
 
-    it('exposes resources independently of job selection and separates assigned crew and equipment', () => {
+    it('keeps resource coverage on Assign (v3 M02 has no People & assets button) and lists crew and equipment checks in the panel', () => {
         window.history.replaceState({}, '', '/?dispatch_view=schedule');
         const assigned = {
             ...job(1),
@@ -252,28 +252,23 @@ describe('dispatch resources', () => {
                 refreshing={false}
             />,
         );
-        fireEvent.click(
-            screen.getByRole('button', { name: 'People & assets' }),
-        );
         expect(
-            screen.getByRole('heading', { name: 'People & assets' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('region', { name: 'People & assets' }),
-        ).toBeInTheDocument();
+            screen.queryByRole('button', { name: 'People & assets' }),
+        ).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: /DSP-1/ }));
 
-        const checks = within(
-            screen.getByRole('region', { name: 'Dispatch details' }),
-        ).getByRole('region', { name: 'Readiness checks' });
-        expect(within(checks).getByText('Casey Operator')).toBeInTheDocument();
-        expect(within(checks).getByText('CR-21')).toBeInTheDocument();
+        const panel = screen.getByRole('region', { name: 'Dispatch details' });
+        const checks = within(panel).getByRole('region', {
+            name: 'Ready to activate?',
+        });
+        expect(within(checks).getByText('Crew')).toBeInTheDocument();
+        expect(within(checks).getByText('Equipment')).toBeInTheDocument();
         expect(document.getElementById('dispatch-ai-assistance')).toBeNull();
 
-        const assistance = screen.getByRole('button', {
-            name: 'AI suggestion',
-        });
+        const assistance = within(
+            within(panel).getByRole('region', { name: 'AI suggestion' }),
+        ).getByRole('button', { name: 'Review →' });
         fireEvent.click(assistance);
 
         expect(assistance).toHaveAttribute('aria-expanded', 'true');
@@ -533,7 +528,7 @@ describe('DispatchDesk', () => {
             screen.getByRole('heading', { name: 'Dispatch desk' }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('button', { name: /Incoming work/ }),
+            screen.getByRole('button', { name: /^Incoming/ }),
         ).toBeInTheDocument();
         expect(
             screen.getByRole('button', { name: /Schedule/ }),
@@ -550,17 +545,28 @@ describe('DispatchDesk', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /DSP-7/ }));
 
+        // v3 M02 action bar: one gold action, Activate locked with its reason, More.
         const panel = screen.getByRole('region', { name: 'Dispatch details' });
-        const open = within(panel).getAllByRole('link', {
-            name: 'Open dispatch',
+        const gold = within(panel).getByRole('button', {
+            name: 'Assign crew & equipment',
         });
-        expect(open).toHaveLength(1);
-        expect(open[0]).toHaveAttribute(
-            'href',
-            expect.stringMatching(
-                /^\/operations\/dispatch-jobs\/7\?.*#assignment-summary$/,
-            ),
+        expect(gold.className).toContain('bg-brand');
+        const activate = within(panel).getByRole('button', {
+            name: 'Activate',
+        });
+        expect(activate).toHaveAttribute('aria-disabled', 'true');
+        expect(panel).toHaveTextContent(
+            'Activate locked until crew + crane are saved',
         );
+
+        fireEvent.click(
+            within(panel).getByRole('button', {
+                name: 'More actions for DSP-7',
+            }),
+        );
+        expect(
+            screen.getByRole('menuitem', { name: 'Open dispatch' }),
+        ).toBeInTheDocument();
     });
 
     it('links draft dispatches with pending approvals to the activation review', () => {
@@ -612,12 +618,12 @@ describe('DispatchDesk', () => {
             ).getByText('Review approval'),
         ).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /DSP-10/ }));
+        const panel = screen.getByRole('region', { name: 'Dispatch details' });
         expect(
-            screen.getByRole('link', { name: 'Open dispatch' }),
-        ).toHaveAttribute(
-            'href',
-            expect.stringContaining('#assignment-summary'),
-        );
+            within(panel).getByRole('button', {
+                name: 'Assign crew & equipment',
+            }),
+        ).toBeInTheDocument();
     });
 
     it('composes search and attention filters in the URL', () => {
@@ -748,39 +754,30 @@ describe('DispatchDesk', () => {
             />,
         );
 
+        // v3 M02: Status · Dispatch · When; "Needs crew" is a tag beside the status.
         const list = screen.getByRole('region', { name: 'Dispatch list' });
         expect(
             within(list)
                 .getAllByRole('columnheader')
                 .map((header) => header.textContent),
-        ).toEqual(['Time', 'Dispatch', 'Crew', 'Readiness']);
+        ).toEqual(['Status', 'Dispatch', 'When']);
         expect(within(list).getAllByText('09:00–11:00')).toHaveLength(2);
-        // Readiness is chips, separate from the lifecycle status chip.
-        expect(within(list).getAllByText('Crew missing')).toHaveLength(2);
-        expect(within(list).getAllByText('Equipment missing')).toHaveLength(2);
+        expect(within(list).getAllByText('Needs crew')).toHaveLength(2);
         expect(within(list).getAllByText(/^draft$/i)).toHaveLength(1);
 
         fireEvent.click(screen.getByRole('button', { name: /DSP-8/ }));
 
         expect(window.location.search).toContain('dispatch_job=8');
-        expect(
-            within(list)
-                .getAllByRole('columnheader')
-                .map((header) => header.textContent),
-        ).toEqual(['Time', 'Dispatch', 'Crew', 'Readiness']);
         const panel = screen.getByRole('region', { name: 'Dispatch details' });
         const checks = within(panel).getByRole('region', {
-            name: 'Readiness checks',
+            name: 'Ready to activate?',
         });
-        expect(within(checks).getAllByRole('listitem')).toHaveLength(3);
+        expect(within(checks).getAllByRole('listitem')).toHaveLength(2);
         expect(within(checks).getByText('Crew')).toBeInTheDocument();
         expect(within(checks).getByText('Equipment')).toBeInTheDocument();
         expect(
-            within(checks).getByText('Before activation'),
-        ).toBeInTheDocument();
-        expect(
-            within(panel).getByRole('link', { name: 'Open dispatch' }),
-        ).toBeInTheDocument();
+            within(panel).getByRole('region', { name: 'Lifecycle' }),
+        ).toHaveTextContent(/step \d of 7/);
     });
 
     it('closes the detail panel and clears the selection from the URL', () => {
@@ -979,13 +976,15 @@ describe('DispatchDesk', () => {
         );
 
         const region = screen.getByRole('region', { name: 'Resource results' });
-        const items = within(region).getAllByRole('row').slice(1);
-        expect(items[0]).toHaveTextContent('Leave Operator');
-        expect(items[0]).toHaveTextContent('Needs attention');
-        expect(items[1]).toHaveTextContent('Clear Operator');
-        expect(items[1]).toHaveTextContent('Ready');
-        expect(items[2]).toHaveTextContent('Unrecorded Operator');
-        expect(items[2]).toHaveTextContent('Not recorded');
-        expect(items[2]).not.toHaveTextContent('Ready');
+        const rows = within(region).getAllByRole('row').slice(1);
+        expect(rows[0]).toHaveTextContent('Ready to assign');
+        expect(rows[1]).toHaveTextContent('Clear Operator');
+        expect(rows[1]).toHaveTextContent('Ready');
+        expect(rows[2]).toHaveTextContent('Unrecorded Operator');
+        expect(rows[2]).toHaveTextContent('Not recorded');
+        expect(rows[2]).not.toHaveTextContent('Ready');
+        expect(rows[3]).toHaveTextContent('On leave / vacation');
+        expect(rows[4]).toHaveTextContent('Leave Operator');
+        expect(rows[4]).toHaveTextContent('On leave');
     });
 });

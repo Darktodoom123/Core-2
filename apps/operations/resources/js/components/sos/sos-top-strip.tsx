@@ -10,6 +10,76 @@ interface SosTopStripProps {
     onOpen: () => void;
     compact?: boolean;
     nowOverride?: number;
+    /** On the SOS incident page itself the strip shows the timer only, without a link to the same page. */
+    onOpenHidden?: boolean;
+}
+
+function leadIncident(
+    incidents: ReadonlyArray<SosIncidentViewModel>,
+): SosIncidentViewModel | undefined {
+    const urgency: Record<string, number> = {
+        escalated: 0,
+        active: 1,
+        acknowledged: 2,
+    };
+
+    return [...incidents].sort(
+        (left, right) =>
+            (urgency[left.status.value] ?? 9) -
+                (urgency[right.status.value] ?? 9) ||
+            Date.parse(left.received_at) - Date.parse(right.received_at),
+    )[0];
+}
+
+function capitalise(text: string): string {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * v3 strip line: "Critical asset malfunction · DEF-CRN-5002 · Alex Reyes · Warehouse 3 · Escalates in 1:35",
+ * or, once acknowledged: "SOS acknowledged by Elena Morales · DEF-CRN-5002 · resolve it in the incident".
+ */
+export function stripMessage(
+    incidents: ReadonlyArray<SosIncidentViewModel>,
+    allAcknowledged: boolean,
+    countdownLabel: string | null,
+    escalatedCopy: string | null,
+): string {
+    const lead = leadIncident(incidents);
+
+    if (!lead) {
+        return '';
+    }
+
+    const subject = lead.asset?.code ?? lead.dispatch?.reference ?? null;
+
+    if (allAcknowledged) {
+        return [
+            lead.acknowledged_by
+                ? `SOS acknowledged by ${lead.acknowledged_by.name}`
+                : 'SOS acknowledged',
+            subject,
+            'resolve it in the incident',
+        ]
+            .filter(Boolean)
+            .join(' · ');
+    }
+
+    const where =
+        lead.dispatch?.site ??
+        lead.location?.place?.primary ??
+        lead.location?.context ??
+        null;
+
+    return [
+        lead.category.label,
+        subject,
+        lead.worker.name,
+        where,
+        countdownLabel ? capitalise(countdownLabel) : escalatedCopy,
+    ]
+        .filter(Boolean)
+        .join(' · ');
 }
 
 /**
@@ -38,6 +108,7 @@ export function SosTopStrip({
     onOpen,
     compact = false,
     nowOverride,
+    onOpenHidden = false,
 }: SosTopStripProps) {
     const [now, setNow] = useState(() => Date.now());
     const allAcknowledged =
@@ -170,7 +241,7 @@ export function SosTopStrip({
                     data-sos-state={allAcknowledged ? 'acknowledged' : 'active'}
                     data-sos-phase={escalation.phase}
                     className={cn(
-                        'fixed inset-x-0 top-0 z-(--z-sos) flex items-center justify-between gap-3 border-b border-black/20 px-3 text-xs font-medium text-danger-contrast min-[840px]:px-4',
+                        'fixed inset-x-0 top-0 z-(--z-sos) flex items-center justify-between gap-3 pr-4 pl-4 text-xs text-white',
                         escalation.phase === 'final-30s'
                             ? 'bg-sos-final ring-2 ring-white ring-inset'
                             : 'bg-danger-solid',
@@ -179,7 +250,7 @@ export function SosTopStrip({
                             : 'h-11 min-[840px]:h-10',
                     )}
                 >
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 items-center">
                         <Siren
                             className={cn(
                                 'size-4 shrink-0',
@@ -189,50 +260,52 @@ export function SosTopStrip({
                             )}
                             aria-hidden="true"
                         />
-                        <span className="shrink-0 font-bold tracking-wide uppercase">
+                        <span className="ml-2 shrink-0 font-bold">
                             {allAcknowledged
                                 ? 'Acknowledged'
                                 : escalation.phase === 'escalated'
                                   ? 'Escalated SOS'
                                   : 'Active SOS'}
                         </span>
-                        <span className="truncate font-semibold">
-                            {strip.what.replace(/^SOS:\s*/i, '')}
+                        <span
+                            className={cn(
+                                'truncate',
+                                allAcknowledged
+                                    ? 'ml-[25px] font-medium'
+                                    : 'ml-5 font-semibold',
+                            )}
+                        >
+                            {stripMessage(
+                                incidents,
+                                allAcknowledged,
+                                escalation.countdownLabel,
+                                escalation.escalatedCopy,
+                            )}
                         </span>
-                        {strip.detail && (
-                            <span className="hidden truncate opacity-90 sm:inline">
-                                · {strip.detail}
-                            </span>
-                        )}
-                        <span className="hidden shrink-0 opacity-90 sm:inline">
-                            · {escalation.countdownLabel ?? strip.status}
-                        </span>
-                        {escalation.escalatedCopy && (
-                            <span className="hidden truncate opacity-90 xl:inline">
-                                · {escalation.escalatedCopy}
-                            </span>
-                        )}
                         {strip.more > 0 && (
-                            <span className="shrink-0 rounded bg-white/20 px-1.5 py-0.5 text-xs font-semibold tabular-nums">
+                            <span className="ml-2 shrink-0 rounded bg-white/20 px-1.5 py-0.5 font-semibold tabular-nums">
                                 +{strip.more} more
                             </span>
                         )}
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={onOpen}
-                        title={summary}
-                        aria-label={`${summary}. ${incidents.length === 1 ? 'Open incident' : `Open incidents (${incidents.length})`}`}
-                        className={cn(
-                            'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md bg-white px-2.5 text-xs font-semibold text-[#912018] shadow-xs transition hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white min-[840px]:min-w-0',
-                            allAcknowledged
-                                ? 'min-[840px]:min-h-5 min-[840px]:px-2 min-[840px]:py-0 min-[840px]:leading-5'
-                                : 'min-[840px]:min-h-7 min-[840px]:px-3 min-[840px]:py-1',
-                        )}
-                    >
-                        Open SOS
-                    </button>
+                    {!onOpenHidden && (
+                        <button
+                            type="button"
+                            onClick={onOpen}
+                            title={summary}
+                            aria-label={`${summary}. ${incidents.length === 1 ? 'Open incident' : `Open incidents (${incidents.length})`}`}
+                            className={cn(
+                                'inline-flex shrink-0 items-center justify-center rounded-lg bg-white text-xs font-semibold text-[#912018] transition hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
+                                'min-h-11 min-w-11 px-3 min-[840px]:min-w-0',
+                                allAcknowledged
+                                    ? 'min-[840px]:h-5 min-[840px]:min-h-5 min-[840px]:px-2'
+                                    : 'min-[840px]:h-7 min-[840px]:min-h-7 min-[840px]:w-[94px]',
+                            )}
+                        >
+                            Open SOS
+                        </button>
+                    )}
                 </div>
             )}
         </>

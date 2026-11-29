@@ -225,7 +225,7 @@ describe('ManagerToday HoS modal', () => {
         ).toBeInTheDocument();
     });
 
-    it('renders the Handled today list inline with done count and record actions', () => {
+    it('collapses Handled today into a v3 summary that opens to the list with record actions', () => {
         const onNavigate = vi.fn();
         const handledToday: HandledTodayItemViewModel[] = [
             {
@@ -261,11 +261,17 @@ describe('ManagerToday HoS modal', () => {
             />,
         );
 
-        const section = screen.getByRole('region', { name: 'Handled today' });
-        expect(within(section).getByText('2 done')).toBeInTheDocument();
+        const toggle = screen.getByRole('button', {
+            name: 'Handled today · 2 done',
+        });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
         expect(
-            within(section).getByRole('list', { name: 'Handled today' }),
-        ).toBeInTheDocument();
+            screen.queryByRole('list', { name: 'Handled today' }),
+        ).not.toBeInTheDocument();
+
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        const section = screen.getByRole('list', { name: 'Handled today' });
         expect(
             within(section).getByRole('link', {
                 name: 'Open Approval decided: DSP-42 · Approved',
@@ -283,7 +289,7 @@ describe('ManagerToday HoS modal', () => {
         expect(onNavigate).toHaveBeenCalledWith('fuel', { fuel_request: '9' });
     });
 
-    it('keeps non-SOS Do now row actions calm secondary buttons and surfaces fleet readiness', () => {
+    it('gives only the Next decision hero a gold action, keeps Also waiting actions white, and sums readiness in one line', () => {
         const onNavigate = vi.fn();
 
         render(
@@ -356,26 +362,29 @@ describe('ManagerToday HoS modal', () => {
             />,
         );
 
-        const doNowRegion = screen.getByRole('region', { name: 'Do now' });
-        const rows = within(doNowRegion).getAllByRole('listitem');
+        const hero = screen.getByRole('region', {
+            name: /Blocked from dispatch|blocked from dispatch/i,
+        });
+        expect(hero).toHaveTextContent(/Next decision · 1 of \d/);
+        const heroAction = within(hero).getAllByRole('button')[0];
+        expect(heroAction.className).toContain('bg-brand');
 
-        expect(rows.length).toBeGreaterThanOrEqual(2);
-        const firstCta = rows[0].querySelector('a, button');
-        const secondCta = rows[1].querySelector('a, button');
+        const waiting = screen.getByRole('list', { name: 'Also waiting' });
+        const rows = within(waiting).getAllByRole('listitem');
+        expect(rows.length).toBeGreaterThanOrEqual(1);
 
-        expect(firstCta).not.toBeNull();
-        expect(secondCta).not.toBeNull();
-        expect(firstCta?.className).toContain('bg-surface');
-        expect(secondCta?.className).toContain('bg-surface');
-        expect(
-            screen.getByRole('region', { name: 'Readiness' }),
-        ).toHaveTextContent('Cranes cleared to work');
-        expect(
-            screen.getByRole('region', { name: 'Readiness' }),
-        ).toHaveTextContent('1 / 1');
+        for (const row of rows) {
+            const cta = row.querySelector('a, button');
+            expect(cta?.className).toContain('bg-surface');
+            expect(cta?.className).not.toContain('bg-brand');
+        }
+
+        const readiness = screen.getByRole('region', { name: 'Readiness' });
+        expect(readiness).toHaveTextContent('Cranes cleared 2/3');
+        expect(readiness).toHaveTextContent('1 operator past 9 h');
     });
 
-    it('renders a tiered SOS breakdown pill on Do now and sentence-case Handled today heading', () => {
+    it('leaves active SOS to the strip and makes the next non-SOS decision the hero', () => {
         render(
             <ManagerToday
                 assets={[hosAsset]}
@@ -429,12 +438,14 @@ describe('ManagerToday HoS modal', () => {
             />,
         );
 
-        const doNow = screen.getByRole('region', { name: 'Do now' });
-        expect(doNow).toHaveTextContent('1 SOS · 1 action');
-        const handledHeading = within(doNow).getByRole('heading', {
-            name: 'Handled today',
+        const hero = screen.getByRole('region', {
+            name: 'Operator past 9 h DOLE-OSHC warning',
         });
-        expect(handledHeading.className).not.toContain('uppercase');
+        expect(hero).toHaveTextContent('Next decision · 1 of 1');
+        expect(hero).not.toHaveTextContent('Critical asset malfunction');
+        expect(
+            screen.queryByRole('list', { name: 'Also waiting' }),
+        ).not.toBeInTheDocument();
     });
 });
 

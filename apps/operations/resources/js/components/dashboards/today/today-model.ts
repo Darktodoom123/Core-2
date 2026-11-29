@@ -43,7 +43,11 @@ export type DoNowIcon =
     | 'hours'
     | 'anomaly'
     | 'health'
-    | 'access';
+    | 'access'
+    | 'permit';
+
+export type DoNowStatusTone =
+    'info' | 'warning' | 'danger' | 'success' | 'neutral';
 
 export type DoNowAction =
     | {
@@ -68,17 +72,25 @@ export interface DoNowItem {
     /** Accessible name for the action, naming its subject. */
     actionLabel?: string;
     action: DoNowAction | null;
+    /** The dispatch the item is about, for the v3 "Next decision" hero. */
+    job?: DispatchJobViewModel;
+    /** A real workflow state shown as a pill (v3 M01 "Pending review"). */
+    status?: { label: string; tone: DoNowStatusTone };
 }
 
-/** Ranks in the order Design.md lists them. */
+/** Ranks in the order the v3 Today board (M01) lists them. */
 const RANK = {
     sos: 0,
     readiness: 1,
     conflict: 2,
-    decision: 3,
-    hours: 4,
-    anomaly: 5,
+    hours: 3,
+    decision: 4,
+    permit: 5,
+    anomaly: 6,
 } as const;
+
+/** Permits within this many days of expiry are listed on Today. */
+const PERMIT_WARNING_DAYS = 30;
 
 const HOS_ALERT_STATUSES = ['warning', 'critical', 'violation'];
 const MINUTE_MS = 60_000;
@@ -206,21 +218,34 @@ function fromQueueItem(
                 },
             };
         }
-        case 'fuel_request':
+        case 'fuel_request': {
+            const request = item.request;
+            const litres = Number(request.quantity_litres);
+            const level = request.current_fuel_level_percent;
+
             return {
                 rank: RANK.decision,
                 item: {
                     key: item.key,
                     tone: 'warning',
                     icon: 'fuel',
-                    title: item.title,
-                    facts: joinFacts([item.detail, `next: ${item.nextStep}`]),
-                    when,
+                    // v3 M01: "Fuel request · 80 L diesel" / "DEF-CRN-3003 · tank 25% · …"
+                    title: `Fuel request · ${Number.isFinite(litres) ? `${Math.round(litres)} L` : request.quantity_litres} ${request.fuel_type.replace(/_/g, ' ')}`,
+                    facts: joinFacts([
+                        request.asset?.code ?? 'No equipment linked',
+                        typeof level === 'number' ? `tank ${level}%` : null,
+                        request.job?.reference,
+                    ]),
+                    when: null,
+                    status: {
+                        label: request.status.label,
+                        tone: 'info',
+                    },
                     actionLabel: `Review fuel request ${item.request.reference}`,
                     action: canOpen('fuel')
                         ? {
                               kind: 'section',
-                              label: 'Review request',
+                              label: 'Review',
                               section: 'fuel',
                               params: {
                                   fuel_request: String(item.request.id),
@@ -229,6 +254,7 @@ function fromQueueItem(
                         : null,
                 },
             };
+        }
         case 'fuel_anomalies':
             return {
                 rank: RANK.anomaly,
@@ -262,19 +288,46 @@ export function assetScope(asset: AssetViewModel): string {
         : 'equipment';
 }
 
-function missingSides(job: DispatchJobViewModel): string {
+/** v3 M01 hero title: what is missing, in plain words. */
+function missingTitle(job: DispatchJobViewModel): string {
     const crew = job.personnel_assignments.length === 0;
     const equipment = job.asset_assignments.length === 0;
 
     if (crew && equipment) {
-        return 'crew and equipment';
+        return `No crew or equipment on ${job.reference}`;
     }
 
     if (crew) {
-        return 'crew';
+        return `No certified operator on ${job.reference}`;
     }
 
-    return equipment ? 'equipment' : 'assignments';
+    return equipment
+        ? `No equipment on ${job.reference}`
+        : `${job.reference} needs assignments`;
+}
+
+/** "a TESDA-certified operator and a crane with a valid load test": people first. */
+export function requirementsSentence(requirements: string[]): string | null {
+    if (requirements.length === 0) {
+        return null;
+    }
+
+    const isPerson = (text: string) =>
+        /operator|driver|rigger|crew/i.test(text);
+    const ordered = [
+        ...requirements.filter(isPerson),
+        ...requirements.filter((text) => !isPerson(text)),
+    ].map((text) => {
+        const lower = /^[A-Z]{2,}/.test(text)
+            ? text
+            : text.charAt(0).toLowerCase() + text.slice(1);
+
+        return /^(a|an|the)\s/i.test(lower) ? lower : `a ${lower}`;
+    });
+
+    return ordered.length === 1
+        ? ordered[0]
+        : `${ordered.slice(0, -1).join(', ')} and ${ordered[ordered.length - 1]}`;
 }
 
 function startLabel(job: DispatchJobViewModel, now: number): string | null {
@@ -294,15 +347,16 @@ function readinessItems(
         key: `readiness-${job.id}`,
         tone: 'warning',
         icon: 'readiness',
-        title: `${job.reference} needs ${missingSides(job)}`,
+        title: missingTitle(job),
         facts: joinFacts([job.title, job.site, job.client]),
         when: startLabel(job, now),
         actionLabel: `Assign crew and equipment to ${job.reference}`,
         action: {
             kind: 'link',
-            label: 'Assign',
+            label: 'Assign crew & equipment',
             href: dispatchDetailHref(job.id),
         },
+        job,
     }));
 }
 
@@ -420,13 +474,14 @@ function hoursItems(assets: AssetViewModel[]): DoNowItem[] {
                 key: `hours-${asset.id}`,
                 tone: atCap ? 'danger' : 'warning',
                 icon: 'hours',
+                // v3 M01: "Operator past 9 h DOLE-OSHC warning" / "Ricardo Manalo · 9.2 h of 10 h · DSP-…"
                 title: atCap
-                    ? `${operator} has reached the 10 h cap`
-                    : `${operator} is past the 9 h warning`,
+                    ? 'Operator at the 10 h DOLE-OSHC cap'
+                    : 'Operator past 9 h DOLE-OSHC warning',
                 facts: joinFacts([
-                    `${asset.code} · ${asset.name}`,
-                    `${hos.hours_elapsed.toFixed(1)} h on duty`,
-                    hos.duty_status_label,
+                    operator,
+                    `${hos.hours_elapsed.toFixed(1)} h of 10 h`,
+                    asset.code,
                 ]),
                 when: null,
                 actionLabel: `View hours for ${operator} (${asset.code})`,
@@ -437,6 +492,106 @@ function hoursItems(assets: AssetViewModel[]): DoNowItem[] {
                 },
             } satisfies DoNowItem;
         });
+}
+
+/**
+ * v3 M01 hero line: "Next free crane: CRN-102 from 14:00 · DEF-CRN-8005 all day".
+ * Available cranes with no booking today are free all day; booked ones are free
+ * from the end of their last booking today. At most two are named.
+ */
+export function nextFreeCranes(
+    assets: AssetViewModel[],
+    todayJobs: DispatchJobViewModel[],
+): string | null {
+    const cranes = assets.filter(
+        (asset) =>
+            asset.kind === 'crane' &&
+            asset.status.value === 'available' &&
+            (asset.blocking_work_orders_count ?? 0) === 0 &&
+            !asset.permit_compliance?.blocks_dispatch,
+    );
+
+    if (cranes.length === 0) {
+        return null;
+    }
+
+    const freeFrom = cranes.map((crane) => {
+        const ends = todayJobs
+            .filter((job) =>
+                job.asset_assignments.some(
+                    (assignment) =>
+                        assignment.operational_asset_id === crane.id,
+                ),
+            )
+            .map((job) => jobInterval(job)?.end.getTime() ?? null)
+            .filter((end): end is number => end !== null);
+
+        return {
+            code: crane.code,
+            from: ends.length > 0 ? Math.max(...ends) : null,
+        };
+    });
+
+    const named = freeFrom
+        .sort(
+            (left, right) =>
+                (left.from === null ? 1 : 0) - (right.from === null ? 1 : 0) ||
+                (left.from ?? 0) - (right.from ?? 0),
+        )
+        .slice(0, 2)
+        .map((crane) =>
+            crane.from === null
+                ? `${crane.code} all day`
+                : `${crane.code} from ${formatClockTime(new Date(crane.from))}`,
+        );
+
+    return `Next free crane: ${named.join(' · ')}`;
+}
+
+/** Valid permits that expire within PERMIT_WARNING_DAYS (v3 M01 "Load test permit expires in 18 days"). */
+function permitItems(
+    assets: AssetViewModel[],
+    canOpen: (section: WorkspaceSection) => boolean,
+): DoNowItem[] {
+    return assets.flatMap((asset) =>
+        (asset.permit_compliance?.items ?? [])
+            .filter(
+                (permit) =>
+                    permit.state === 'valid' &&
+                    permit.days_left !== null &&
+                    permit.days_left >= 0 &&
+                    permit.days_left <= PERMIT_WARNING_DAYS,
+            )
+            .map(
+                (permit) =>
+                    ({
+                        key: `permit-${asset.id}-${permit.category}`,
+                        tone: 'neutral',
+                        icon: 'permit',
+                        title: `${permit.label} expires in ${permit.days_left} ${permit.days_left === 1 ? 'day' : 'days'}`,
+                        facts: joinFacts([
+                            asset.code,
+                            asset.name,
+                            permit.blocks_dispatch
+                                ? 'blocks activation on expiry'
+                                : null,
+                        ]),
+                        when: null,
+                        actionLabel: `Open asset ${asset.code}`,
+                        action: canOpen('assets')
+                            ? {
+                                  kind: 'section',
+                                  label: 'Open asset',
+                                  section: 'assets',
+                                  params: {
+                                      asset_scope: assetScope(asset),
+                                      asset_search: asset.code,
+                                  },
+                              }
+                            : null,
+                    }) satisfies DoNowItem,
+            ),
+    );
 }
 
 export interface ManagerDoNowInput extends ManagerQueueInput {
@@ -472,6 +627,10 @@ export function buildManagerDoNow(
             : []),
         ...hoursItems(input.assets).map((item) => ({
             rank: RANK.hours,
+            item,
+        })),
+        ...permitItems(input.assets, canOpen).map((item) => ({
+            rank: RANK.permit,
             item,
         })),
     );

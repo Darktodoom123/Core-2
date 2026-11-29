@@ -1,13 +1,14 @@
-import { router, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { Menu, RefreshCw } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PropsWithChildren } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
-import { SosHeaderBadge } from '@/components/sos/sos-header-badge';
+import { SosTopStrip, sosStripHeight } from '@/components/sos/sos-top-strip';
 import { Button } from '@/components/ui';
 import { CommandPaletteModal } from '@/components/workspace/command-palette-modal';
+import { HelpDrawer } from '@/components/workspace/help-drawer';
 import { NotificationCenterPopover } from '@/components/workspace/notification-center-popover';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
 import type { NavigationBadge } from '@/components/workspace/workspace-sidebar';
@@ -21,6 +22,7 @@ import type {
 } from '@/types/workspace';
 
 const WORKSPACE_SIDEBAR_BREAKPOINT = 840;
+const EMPTY_SOS: SosIncidentViewModel[] = [];
 
 /** Titles for sections that no sidebar item opens directly. */
 const SECTION_TITLES: Partial<Record<WorkspaceSection, string>> = {
@@ -78,13 +80,15 @@ export function LiveWorkspaceShell({
     notifications = [],
     unreadNotificationCount,
     notificationsLoading = false,
-    sosIncidents = [],
+    sosIncidents: sosIncidentsProp,
     primaryAction = null,
     headerBadge,
     headerExtras,
     detailOpen = false,
     title: titleOverride,
     subtitle,
+    back,
+    breadcrumb,
     showNotifications = true,
     allowTracking = false,
     onNavigate,
@@ -120,6 +124,14 @@ export function LiveWorkspaceShell({
     title?: string;
     /** Concise inline subtitle shown beside/under the open-canvas title. */
     subtitle?: string;
+    /** v3 M14: a ← button before the title, back to where the user came from. */
+    back?: {
+        href: string;
+        label: string;
+        onClick?: (event: React.MouseEvent<Element>) => void;
+    };
+    /** v3 M14: a small trail above the title ("Dispatch / DSP-2026-0103"). */
+    breadcrumb?: string;
     /** Pages that do not load notifications leave the bell out rather than show it empty. */
     showNotifications?: boolean;
     /** Exposes Live tracking inside Command Palette when tracking is permitted. */
@@ -133,8 +145,16 @@ export function LiveWorkspaceShell({
     onRefreshNotifications: () => void | Promise<void>;
 }>) {
     const page = usePage();
+    // Pages outside the workspace (dispatch detail, account) use the shared
+    // `sos_strip` prop, so the v3 SOS strip stays on every in-app screen.
+    const sosIncidents =
+        sosIncidentsProp ??
+        (page.props.sos_strip as SosIncidentViewModel[] | undefined) ??
+        EMPTY_SOS;
     const [mobileOpen, setMobileOpen] = useState(false);
     const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+    const [helpOpen, setHelpOpen] = useState(false);
+    const helpButtonRef = useRef<HTMLButtonElement>(null);
     const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
     const mobileCloseButtonRef = useRef<HTMLButtonElement>(null);
     const navigationRef = useRef<HTMLElement>(null);
@@ -252,7 +272,21 @@ export function LiveWorkspaceShell({
     const primaryActionVariant =
         primaryAction?.variant ?? (detailOpen ? 'secondary' : 'primary');
 
-    const shellStyle = { '--sos-strip-h': '0px' } as CSSProperties;
+    const stripHeight = sosStripHeight(sosIncidents);
+    const shellStyle = {
+        '--sos-strip-h': stripHeight,
+    } as CSSProperties;
+
+    // Drawers and modals render in a portal on <body>, outside this shell, so the
+    // strip height must also live on <html> for them to start below the strip.
+    useEffect(() => {
+        const root = document.documentElement;
+        root.style.setProperty('--sos-strip-h', stripHeight);
+
+        return () => {
+            root.style.removeProperty('--sos-strip-h');
+        };
+    }, [stripHeight]);
     const currentUrl =
         typeof page?.url === 'string'
             ? page.url
@@ -285,6 +319,12 @@ export function LiveWorkspaceShell({
                 >
                     Skip to workspace
                 </a>
+
+                <SosTopStrip
+                    incidents={sosIncidents}
+                    onOpen={() => onSectionChange('sos')}
+                    onOpenHidden={section === 'sos'}
+                />
 
                 <AnimatePresence>
                     {mobileOpen && (
@@ -322,7 +362,7 @@ export function LiveWorkspaceShell({
                 >
                     <header
                         data-open-canvas-header="true"
-                        className="sticky top-0 z-(--z-header) flex min-h-16 items-center gap-2 border-b border-line/80 bg-canvas/95 px-3 min-[840px]:static min-[840px]:min-h-0 min-[840px]:border-b-0 min-[840px]:bg-transparent min-[840px]:px-6 min-[840px]:pt-5 min-[840px]:pb-3 sm:gap-3 sm:px-4"
+                        className="sticky top-0 z-(--z-header) flex min-h-16 items-center gap-2 border-b border-line/80 bg-canvas/95 px-3 min-[840px]:static min-[840px]:min-h-0 min-[840px]:border-b-0 min-[840px]:bg-transparent min-[840px]:pt-[18px] min-[840px]:pr-6 min-[840px]:pb-[22px] min-[840px]:pl-8 sm:gap-3"
                     >
                         <button
                             type="button"
@@ -336,13 +376,28 @@ export function LiveWorkspaceShell({
                             <Menu className="h-5 w-5" aria-hidden="true" />
                         </button>
 
-                        <div className="min-w-0 flex-1 py-1.5 min-[840px]:py-0">
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <h1 className="text-xl leading-tight font-semibold tracking-[-0.02em] text-ink sm:text-2xl">
+                        {back && (
+                            <Link
+                                href={back.href}
+                                onClick={back.onClick}
+                                aria-label={back.label}
+                                className="mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-control bg-surface text-base font-bold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:h-11 max-md:w-11 min-[840px]:mt-1 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                            >
+                                <span aria-hidden="true">←</span>
+                            </Link>
+                        )}
+                        <div className="relative min-w-0 flex-1 py-1.5 min-[840px]:flex min-[840px]:min-h-10 min-[840px]:flex-col min-[840px]:justify-center min-[840px]:py-0">
+                            {breadcrumb && (
+                                <p className="truncate text-xs text-ink-soft min-[840px]:absolute min-[840px]:-top-4 min-[840px]:left-0">
+                                    {breadcrumb}
+                                </p>
+                            )}
+                            <div className="flex flex-wrap items-baseline gap-x-[26px] gap-y-1">
+                                <h1 className="text-xl leading-tight font-bold text-ink sm:text-[28px] sm:leading-[34px]">
                                     {title}
                                 </h1>
                                 {subtitle && (
-                                    <p className="truncate text-[13px] text-muted">
+                                    <p className="truncate text-sm text-ink-soft">
                                         {subtitle}
                                     </p>
                                 )}
@@ -390,32 +445,17 @@ export function LiveWorkspaceShell({
                             )}
                         </div>
 
-                        <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-2.5">
-                            <SosHeaderBadge
-                                incidents={sosIncidents}
-                                onOpen={() => onSectionChange('sos')}
-                            />
+                        <div className="ml-auto flex shrink-0 items-center gap-3">
                             {headerExtras}
-                            {showNotifications && (
-                                <NotificationCenterPopover
-                                    notifications={notifications}
-                                    unreadCount={unreadNotificationCount}
-                                    loading={notificationsLoading}
-                                    onOpen={onRefreshNotifications}
-                                    onViewAll={() =>
-                                        onSectionChange('notifications')
-                                    }
-                                    onNavigate={onSectionChange}
-                                />
-                            )}
                             {primaryAction && (
                                 <Button
                                     id={primaryAction.id}
                                     variant={primaryActionVariant}
+                                    size="lg"
                                     onClick={primaryAction.onClick}
                                     aria-expanded={primaryAction.ariaExpanded}
                                     aria-controls={primaryAction.ariaControls}
-                                    className="px-3 sm:px-3.5"
+                                    className="gap-2 pr-[27px] pl-3.5"
                                 >
                                     {PrimaryIcon && (
                                         <PrimaryIcon
@@ -428,6 +468,31 @@ export function LiveWorkspaceShell({
                                     </span>
                                 </Button>
                             )}
+                            <div className="flex items-center gap-2">
+                                <button
+                                    ref={helpButtonRef}
+                                    type="button"
+                                    onClick={() => setHelpOpen(true)}
+                                    aria-label="Help"
+                                    aria-haspopup="dialog"
+                                    aria-expanded={helpOpen}
+                                    className="flex h-10 w-10 items-center justify-center rounded-lg text-lg font-bold text-ink hover:bg-surface/70 max-md:h-11 max-md:w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                                >
+                                    <span aria-hidden="true">?</span>
+                                </button>
+                                {showNotifications && (
+                                    <NotificationCenterPopover
+                                        notifications={notifications}
+                                        unreadCount={unreadNotificationCount}
+                                        loading={notificationsLoading}
+                                        onOpen={onRefreshNotifications}
+                                        onViewAll={() =>
+                                            onSectionChange('notifications')
+                                        }
+                                        onNavigate={onSectionChange}
+                                    />
+                                )}
+                            </div>
                         </div>
                     </header>
 
@@ -441,6 +506,13 @@ export function LiveWorkspaceShell({
                         </ErrorBoundary>
                     </main>
                 </div>
+
+                <HelpDrawer
+                    open={helpOpen}
+                    onClose={() => setHelpOpen(false)}
+                    pageTitle={title}
+                    section={isAccountActive ? 'account' : section}
+                />
 
                 <CommandPaletteModal
                     open={commandPaletteOpen}

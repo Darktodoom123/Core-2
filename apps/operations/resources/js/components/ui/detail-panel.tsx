@@ -58,6 +58,8 @@ export interface DetailPanelProps {
     mode?: DetailPanelMode;
     state?: DetailPanelState;
     'aria-label'?: string;
+    /** v3 small label above the reference ("From Core 1 · Read-only"). */
+    eyebrow?: ReactNode;
     referenceId?: string;
     status?: ReactNode;
     flags?: ReactNode;
@@ -156,6 +158,7 @@ export function DetailPanel({
     mode = 'auto',
     state = 'ready',
     'aria-label': ariaLabel,
+    eyebrow,
     referenceId,
     status,
     flags,
@@ -397,7 +400,7 @@ export function DetailPanel({
             className={cn(
                 'flex flex-col overflow-hidden',
                 isDocked
-                    ? 'detail-panel-docked w-full shrink-0 rounded-xl border border-line bg-surface text-ink lg:w-[25.5rem]'
+                    ? 'detail-panel-docked w-full shrink-0 rounded-xl border border-line bg-surface text-ink lg:w-[25rem]'
                     : 'h-full min-h-0',
                 isDocked && className,
             )}
@@ -409,17 +412,28 @@ export function DetailPanel({
             )}
 
             {/* Header */}
-            <header className="border-b border-line bg-surface px-5 py-4">
+            {/* v3 header (M02): ref · status · flags, 20/700 title, 13 px subtitle; the action bar sits under it. */}
+            <header
+                className={cn(
+                    'bg-surface px-5 pt-5',
+                    showActionBar ? 'pb-0' : 'border-b border-divider pb-4',
+                )}
+            >
                 <div className="flex items-start justify-between gap-2">
                     {state !== 'empty' ? (
-                        <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="min-w-0 flex-1">
+                            {eyebrow && (
+                                <p className="mb-[5px] text-xs leading-[15px] font-bold text-ink-soft">
+                                    {eyebrow}
+                                </p>
+                            )}
                             {(referenceId ||
                                 status ||
                                 flags ||
                                 state === 'dirty') && (
-                                <div className="flex flex-wrap items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                                     {referenceId && (
-                                        <span className="font-mono text-xs font-medium text-ink-soft">
+                                        <span className="text-[13px] font-semibold text-ink-soft">
                                             {referenceId}
                                         </span>
                                     )}
@@ -442,13 +456,13 @@ export function DetailPanel({
                                     }
                                 }}
                                 tabIndex={-1}
-                                className="text-base font-semibold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                className="mt-2 text-xl leading-[25px] font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                             >
                                 {title}
                             </h2>
 
                             {subtitle && (
-                                <div className="text-xs leading-5 text-ink-soft">
+                                <div className="mt-1 text-[13px] leading-4 text-ink-soft">
                                     {subtitle}
                                 </div>
                             )}
@@ -463,7 +477,7 @@ export function DetailPanel({
                             size="iconSm"
                             aria-label={closeLabel}
                             onClick={handleAttemptClose}
-                            className="-mt-1 -mr-1 shrink-0"
+                            className="-mt-2 -mr-2 shrink-0 text-ink-soft"
                         >
                             <X className="h-4 w-4" aria-hidden="true" />
                         </Button>
@@ -472,16 +486,17 @@ export function DetailPanel({
 
                 {/* Action bar directly under title (DS4 / X2) */}
                 {showActionBar && (
-                    <div className="mt-3 space-y-2 border-t border-line/70 pt-3">
+                    <div className="-mx-5 mt-4 space-y-2 border-b border-divider px-5 py-2.5">
                         {customActions}
                         {(primaryAction ||
                             secondaryActions.length > 0 ||
                             moreActions.length > 0) && (
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-nowrap items-center gap-1.5">
                                 {primaryAction && (
-                                    <div className="flex flex-wrap items-center gap-2">
+                                    <div className="flex min-w-0 items-center gap-1.5">
                                         <Button
-                                            size="sm"
+                                            size="lg"
+                                            className="shrink-0 px-3"
                                             variant={
                                                 primaryAction.variant ??
                                                 'primary'
@@ -517,7 +532,8 @@ export function DetailPanel({
                                         className="flex items-center gap-1.5"
                                     >
                                         <Button
-                                            size="sm"
+                                            size="md"
+                                            className="gap-1.5 px-2.5"
                                             variant="secondary"
                                             locked={action.locked}
                                             disabled={action.busy}
@@ -526,17 +542,17 @@ export function DetailPanel({
                                                     ? action.lockedReason
                                                     : undefined
                                             }
+                                            aria-describedby={
+                                                action.locked &&
+                                                action.lockedReason
+                                                    ? `${primaryLockedReasonId}-${action.id}`
+                                                    : undefined
+                                            }
                                             onClick={action.onClick}
                                         >
                                             {action.icon}
                                             <span>{action.label}</span>
                                         </Button>
-                                        {action.locked &&
-                                            action.lockedReason && (
-                                                <span className="text-xs text-ink-soft">
-                                                    {action.lockedReason}
-                                                </span>
-                                            )}
                                     </div>
                                 ))}
 
@@ -548,8 +564,9 @@ export function DetailPanel({
                                         <Button
                                             ref={moreTriggerRef}
                                             type="button"
-                                            size="sm"
+                                            size="md"
                                             variant="secondary"
+                                            className="w-8 px-0"
                                             aria-haspopup="menu"
                                             aria-expanded={menuOpen}
                                             aria-label={moreButtonLabel}
@@ -662,13 +679,33 @@ export function DetailPanel({
                                 )}
                             </div>
                         )}
-                        {actionNote && (
-                            <div className="text-xs text-ink-soft">
-                                {actionNote}
-                            </div>
-                        )}
                     </div>
                 )}
+                {/* v3: why a control is locked reads as one muted line under the bar. */}
+                {showActionBar &&
+                    (actionNote ||
+                        secondaryActions.some(
+                            (action) => action.locked && action.lockedReason,
+                        )) && (
+                        <div className="pt-1.5 pb-1 text-xs text-muted">
+                            {actionNote ??
+                                secondaryActions
+                                    .filter(
+                                        (action) =>
+                                            action.locked &&
+                                            action.lockedReason,
+                                    )
+                                    .map((action) => (
+                                        <span
+                                            key={action.id}
+                                            id={`${primaryLockedReasonId}-${action.id}`}
+                                            className="block"
+                                        >
+                                            {action.lockedReason}
+                                        </span>
+                                    ))}
+                        </div>
+                    )}
             </header>
 
             {/* Body */}
@@ -805,7 +842,7 @@ export function DetailPanel({
                             </div>
                         )}
 
-                        {children && <div className="p-4">{children}</div>}
+                        {children && <div className="px-5 pt-4 pb-5">{children}</div>}
                     </>
                 )}
             </div>

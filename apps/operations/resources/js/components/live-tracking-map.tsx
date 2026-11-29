@@ -586,10 +586,10 @@ export function LiveTrackingMap({
                                             }
                                             aria-pressed={isSelected}
                                             className={cn(
-                                                'group relative w-full border-l-[3px] px-3.5 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset',
+                                                'group relative w-full px-3.5 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset',
                                                 isSelected
-                                                    ? 'border-l-ink bg-surface-subtle text-ink'
-                                                    : 'border-l-transparent text-ink-soft hover:bg-surface-subtle',
+                                                    ? 'bg-row-selected text-ink shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
+                                                    : 'text-ink-soft hover:bg-surface-subtle',
                                                 !isMapped &&
                                                     !isSelected &&
                                                     'bg-surface-subtle/50',

@@ -5,8 +5,10 @@ import {
     ChevronLeft,
     ChevronRight,
     CircleAlert,
+    Info,
     Search,
     ShieldCheck,
+    UserCheck,
 } from 'lucide-react';
 import React, {
     useCallback,
@@ -148,12 +150,13 @@ function replacementActionLabel(target?: ReassignmentTarget): string {
         return 'Replace equipment';
     }
 
-    if (target?.type === 'crane_operator') {
+    if (
+        target?.kind === 'personnel' ||
+        target?.type === 'crane_operator' ||
+        target?.type === 'driver' ||
+        target?.type === 'operator'
+    ) {
         return 'Replace operator';
-    }
-
-    if (target?.type === 'driver') {
-        return 'Replace driver';
     }
 
     return 'Replace resource';
@@ -177,11 +180,12 @@ function replacementTitle(target?: ReassignmentTarget): string {
     return `Replace ${
         target?.kind === 'asset'
             ? 'equipment'
-            : target?.type === 'crane_operator'
+            : target?.kind === 'personnel' ||
+                target?.type === 'crane_operator' ||
+                target?.type === 'driver' ||
+                target?.type === 'operator'
               ? 'operator'
-              : target?.type === 'driver'
-                ? 'driver'
-                : humanize(target?.type ?? 'resource')
+              : humanize(target?.type ?? 'resource')
     }`;
 }
 
@@ -411,6 +415,8 @@ export function ResourcePicker({
             onClose={onClose}
             title={title}
             description={metadata}
+            icon={<UserCheck className="h-5 w-5" aria-hidden="true" />}
+            iconTone="info"
             size="full"
             returnFocusTo={undefined}
             className="!flex !max-h-[calc(100dvh-3rem)] !min-h-0 !max-w-[1080px] flex-col max-md:-m-4 max-md:!h-[100dvh] max-md:!max-h-[100dvh] max-md:!w-screen max-md:max-w-none max-md:rounded-none"
@@ -850,7 +856,8 @@ function CandidateRowShell({
         <li
             className={cn(
                 'p-3 transition-colors sm:p-3.5',
-                selected && 'border-l-2 border-l-ink bg-surface-subtle',
+                selected &&
+                    'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]',
                 !eligible && 'bg-danger-soft/20',
                 assigned && 'bg-surface-subtle/70',
             )}
@@ -1315,6 +1322,16 @@ function ReplacementReview({
                     />
                 </div>
             )}
+            <div className="flex items-start gap-2 rounded-xl border border-info/30 bg-info-soft px-3 py-2.5 text-xs leading-5 text-ink">
+                <Info
+                    className="mt-0.5 h-4 w-4 shrink-0 text-info"
+                    aria-hidden="true"
+                />
+                <span>
+                    Crew will be notified of the change immediately on the field
+                    app (no extra approval step).
+                </span>
+            </div>
             <p className="border-t border-line pt-3 text-xs leading-5 text-ink-soft">
                 The current assignment stays in place until you confirm the
                 replacement.

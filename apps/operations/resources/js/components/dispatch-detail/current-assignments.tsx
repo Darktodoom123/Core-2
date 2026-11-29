@@ -251,7 +251,7 @@ export function CurrentAssignments({
                                         {row.meta}
                                     </span>
                                 </span>
-                                <span className="rounded-md bg-success-soft px-1.5 py-0.5 text-xs font-semibold text-success-strong">
+                                <span className="rounded-md border border-line bg-surface-subtle px-1.5 py-0.5 text-xs font-semibold text-ink">
                                     Saved
                                 </span>
                                 {capabilities.reassign_resources && (

@@ -115,9 +115,7 @@ export function SosIncidentDetail({
                         'border-b px-4 py-4 md:px-5',
                         !isClosed
                             ? 'border-danger-solid bg-danger-solid text-white'
-                            : isResolved
-                              ? 'border-l-4 border-line border-l-success-strong bg-surface'
-                              : 'border-l-4 border-line border-l-line-strong bg-surface',
+                            : 'border-line bg-surface',
                     )}
                 >
                     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -279,11 +277,11 @@ export function SosIncidentDetail({
 
                     {isResolved ? (
                         <p
-                            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-success-soft px-3 py-2 text-sm font-medium text-success-strong"
+                            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm font-medium text-ink"
                             role="status"
                         >
                             <ShieldCheck
-                                className="h-4 w-4"
+                                className="h-4 w-4 text-success-strong"
                                 aria-hidden="true"
                             />
                             Resolved by{' '}
@@ -316,7 +314,7 @@ export function SosIncidentDetail({
                     ) : (
                         incident.acknowledged_by && (
                             <p
-                                className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-success-soft px-3 py-2 text-sm font-medium text-success-strong"
+                                className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 py-2 text-sm font-medium text-white"
                                 role="status"
                             >
                                 <ShieldCheck

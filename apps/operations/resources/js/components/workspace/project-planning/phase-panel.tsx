@@ -36,11 +36,15 @@ import {
 export function PlanStatus({ plan }: { plan: ProjectPlanViewModel }) {
     const confirmed = plan.status === 'approved';
 
-    return (
-        <Badge variant={confirmed ? 'success' : 'default'}>
-            {confirmed ? 'Confirmed' : 'Not confirmed'}
-        </Badge>
-    );
+    if (confirmed) {
+        return (
+            <span className="text-xs font-semibold text-success-strong">
+                Confirmed
+            </span>
+        );
+    }
+
+    return <Badge variant="default">Not confirmed</Badge>;
 }
 export function PhasePanel({
     plan,
@@ -118,7 +122,7 @@ export function PhasePanel({
             <dialog
                 ref={panel}
                 onCancel={onClose}
-                className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-full overflow-y-auto border-l border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-black/20 sm:w-[30rem]"
+                className="fixed top-[var(--sos-strip-h,0px)] right-0 bottom-0 left-auto m-0 h-[calc(100dvh-var(--sos-strip-h,0px))] max-h-[calc(100dvh-var(--sos-strip-h,0px))] w-full max-w-full overflow-y-auto overscroll-contain border-l border-line bg-surface p-0 text-ink shadow-xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[rgb(15_23_42/0.40)] sm:w-[30rem]"
                 aria-label={`${phase.name} phase details`}
             >
                 <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface p-5">
@@ -435,40 +439,40 @@ function ShiftCard({
                         {shift.locked ? '24-hour lock' : 'Crew editable'}
                     </p>
                 </div>
-                <Badge
-                    variant={
-                        terminal
-                            ? 'default'
-                            : issues.length
-                              ? 'warning'
-                              : 'success'
-                    }
-                >
-                    {shift.archived
-                        ? 'Archived'
-                        : terminal
-                          ? shift.status
-                          : issues.length
-                            ? 'Action needed'
-                            : 'Coverage confirmed'}
-                </Badge>
+                {terminal ? (
+                    <Badge variant="default">
+                        {shift.archived ? 'Archived' : shift.status}
+                    </Badge>
+                ) : issues.length ? (
+                    <Badge variant="warning">Action needed</Badge>
+                ) : (
+                    <span className="text-xs font-semibold text-success-strong">
+                        Coverage confirmed
+                    </span>
+                )}
             </div>
-            <div className="mt-2 flex flex-wrap gap-1">
+            <div className="mt-2 flex flex-wrap gap-1.5">
                 {roles
                     .filter((role) => phase.coverage[role] > 0)
-                    .map((role) => (
-                        <Badge
-                            key={role}
-                            variant={
-                                crewCount(shift, role) >= phase.coverage[role]
-                                    ? 'success'
-                                    : 'warning'
-                            }
-                        >
-                            {roleLabels[role]} {crewCount(shift, role)}/
-                            {phase.coverage[role]}
-                        </Badge>
-                    ))}
+                    .map((role) => {
+                        const covered =
+                            crewCount(shift, role) >= phase.coverage[role];
+
+                        return covered ? (
+                            <span
+                                key={role}
+                                className="inline-flex items-center rounded-full border border-line bg-surface-subtle px-2 py-0.5 text-xs font-medium text-ink tabular-nums"
+                            >
+                                {roleLabels[role]} {crewCount(shift, role)}/
+                                {phase.coverage[role]}
+                            </span>
+                        ) : (
+                            <Badge key={role} variant="warning">
+                                {roleLabels[role]} {crewCount(shift, role)}/
+                                {phase.coverage[role]}
+                            </Badge>
+                        );
+                    })}
             </div>
             {issues.length > 0 && !terminal && (
                 <ul className="mt-2 space-y-1 text-xs text-warning-strong">

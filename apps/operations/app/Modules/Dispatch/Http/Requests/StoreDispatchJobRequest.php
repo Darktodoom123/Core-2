@@ -60,4 +60,17 @@ final class StoreDispatchJobRequest extends FormRequest
             'resource_requirements.assets.*' => ['integer', 'min:0', 'max:50'],
         ];
     }
+
+    /** @return array<string, string> Plain words for the v3 New dispatch error summary. */
+    public function messages(): array
+    {
+        return [
+            'client.required_without' => 'Choose a client',
+            'title.required_without' => 'Enter a job title',
+            'site.required_without' => 'Enter the site address',
+            'scheduled_start.required' => 'Pick when the work starts',
+            'scheduled_end.required' => 'Pick when the work ends',
+            'scheduled_end.after' => 'End must be after start',
+        ];
+    }
 }

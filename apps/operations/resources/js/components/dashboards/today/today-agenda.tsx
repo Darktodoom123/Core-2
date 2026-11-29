@@ -1,5 +1,4 @@
 import { Link } from '@inertiajs/react';
-import { AlertTriangle, ArrowRight } from 'lucide-react';
 import { Fragment } from 'react';
 import {
     dispatchDetailHref,
@@ -8,21 +7,18 @@ import {
     partitionTodayJobs,
 } from '@/components/dashboards/manager/manager-dashboard-model';
 import type { TodayDispatches } from '@/components/dashboards/manager/use-today-dispatches';
+import { Button, Skeleton } from '@/components/ui';
 import {
-    Button,
-    SectionCard,
-    SectionCardBody,
-    SectionCardHeader,
-    Skeleton,
-} from '@/components/ui';
-import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
-import { jobNeedsAssignment } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
+    CanonicalStatusBadge,
+    statusTones,
+    toneDotClasses,
+} from '@/components/workspace/canonical-status-badge';
 import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
 import { dayHint } from './today-model';
 
-/** Rows shown before "Open schedule" takes over. */
-export const AGENDA_LIMIT = 8;
+/** Rows shown before "Schedule →" takes over. */
+export const AGENDA_LIMIT = 5;
 
 interface AgendaRow {
     job: DispatchJobViewModel;
@@ -51,170 +47,204 @@ export function agendaRows(
     return { rows, nowIndex: nowIndex === -1 ? rows.length : nowIndex };
 }
 
+/** "Chiller hoist · Warehouse 3": the first words of the title and the site. */
+function rowSubtitle(job: DispatchJobViewModel): string {
+    const title = job.title.split(/\s[–—-]\s/)[0];
+    const site = job.site.split(',')[0];
+
+    return [title, site].filter(Boolean).join(' · ');
+}
+
 /**
- * Today's dispatches as a short agenda with a "now" line. The status chip is
- * the real lifecycle status; missing crew or equipment is a separate
- * readiness note, never a status of its own (Design.md, layout patterns).
+ * v3 M01 "Today's dispatches": a time-ordered timeline with a black "Now" line.
+ * The pill is the real lifecycle status, or SOS while an incident is open on the
+ * job; a crew or equipment overlap is shown as words, never as a status.
  */
 export function TodayAgenda({
     today,
+    tomorrow,
     now,
+    sosJobIds,
+    overlapJobIds,
     canOpenDispatch,
     onOpenSchedule,
 }: {
     today: TodayDispatches;
+    /** Tomorrow's dispatches, for the footer line; null when not loaded. */
+    tomorrow: DispatchJobViewModel[] | null;
     now: number;
+    sosJobIds: ReadonlySet<number>;
+    overlapJobIds: ReadonlySet<number>;
     canOpenDispatch: boolean;
     onOpenSchedule: () => void;
 }) {
     const { rows, nowIndex } = agendaRows(today.jobs, now);
     const visible = rows.slice(0, AGENDA_LIMIT);
-    const hidden = rows.length - visible.length;
     const nowLabel = formatClockTime(new Date(now));
+    const nextTomorrow = tomorrow
+        ? ([...tomorrow].sort(
+              (left, right) =>
+                  (jobInterval(left)?.start.getTime() ?? 0) -
+                  (jobInterval(right)?.start.getTime() ?? 0),
+          )[0] ?? null)
+        : null;
 
     return (
-        <SectionCard>
-            <SectionCardHeader
-                title="Today's dispatches"
-                description={
-                    today.status === 'ready'
-                        ? `${rows.length} on the schedule${today.truncated ? ' · first pages only' : ''}`
-                        : undefined
-                }
-                actions={
-                    canOpenDispatch ? (
-                        <button
-                            type="button"
-                            onClick={onOpenSchedule}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                        >
-                            <span>Schedule</span>
-                            <ArrowRight
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                            />
-                        </button>
-                    ) : undefined
-                }
-            />
+        <section
+            aria-labelledby="today-dispatches-heading"
+            className="rounded-xl border border-line bg-surface shadow-(--shadow-card)"
+        >
+            <div className="flex items-center justify-between px-5 pt-[17px]">
+                <h2
+                    id="today-dispatches-heading"
+                    className="text-[15px] leading-[18px] font-bold text-ink"
+                >
+                    Today&apos;s dispatches
+                </h2>
+                {canOpenDispatch && (
+                    <button
+                        type="button"
+                        onClick={onOpenSchedule}
+                        className="inline-flex items-center text-[13px] font-semibold text-brand-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11"
+                    >
+                        Schedule →
+                    </button>
+                )}
+            </div>
+
             {today.status === 'loading' ? (
-                <SectionCardBody className="space-y-2">
+                <div className="space-y-2 px-5 py-5">
                     <Skeleton className="h-9 w-full" />
                     <Skeleton className="h-9 w-full" />
                     <Skeleton className="h-9 w-2/3" />
-                </SectionCardBody>
+                </div>
             ) : today.status === 'forbidden' ? (
-                <SectionCardBody>
-                    <p className="text-sm text-ink-soft">
-                        Your role cannot see the dispatch schedule.
-                    </p>
-                </SectionCardBody>
+                <p className="px-5 py-5 text-sm text-ink-soft">
+                    Your role cannot see the dispatch schedule.
+                </p>
             ) : today.status === 'error' && rows.length === 0 ? (
-                <SectionCardBody className="flex items-center justify-between gap-3">
+                <div className="flex items-center justify-between gap-3 px-5 py-5">
                     <p className="text-sm text-ink-soft" role="status">
                         {today.error ?? "Today's schedule could not be loaded."}
                     </p>
                     <Button size="sm" variant="secondary" onClick={today.retry}>
                         Retry
                     </Button>
-                </SectionCardBody>
+                </div>
             ) : rows.length === 0 ? (
-                <SectionCardBody>
-                    <p className="text-sm text-ink-soft">
-                        No dispatches are scheduled for today.
-                    </p>
-                </SectionCardBody>
+                <p className="px-5 pt-5 pb-5 text-sm text-ink-soft">
+                    No dispatches are scheduled for today.
+                </p>
             ) : (
-                <SectionCardBody flush>
-                    <ol aria-label="Today's dispatches">
-                        {visible.map((row, index) => (
-                            <Fragment key={row.job.id}>
-                                {index === nowIndex && (
-                                    <NowLine label={nowLabel} />
-                                )}
-                                <AgendaItem row={row} now={now} />
-                            </Fragment>
-                        ))}
-                        {nowIndex === visible.length && hidden === 0 && (
-                            <NowLine label={nowLabel} />
-                        )}
-                    </ol>
-                    {hidden > 0 && (
-                        <p className="px-4 py-2 text-xs text-ink-soft">
-                            +{hidden} more on the schedule
-                        </p>
-                    )}
-                </SectionCardBody>
+                <ol
+                    aria-label="Today's dispatches"
+                    className="relative mt-[21px] px-5"
+                >
+                    <span
+                        aria-hidden="true"
+                        className="absolute top-0.5 bottom-[30px] left-[82px] w-0.5 bg-[#e4e8ee]"
+                    />
+                    {visible.map((row, index) => (
+                        <Fragment key={row.job.id}>
+                            {index === nowIndex && <NowLine label={nowLabel} />}
+                            <AgendaItem
+                                row={row}
+                                now={now}
+                                sos={sosJobIds.has(row.job.id)}
+                                overlap={overlapJobIds.has(row.job.id)}
+                            />
+                        </Fragment>
+                    ))}
+                    {nowIndex >= visible.length && <NowLine label={nowLabel} />}
+                </ol>
             )}
-        </SectionCard>
+
+            <p className="truncate px-5 pt-2.5 pb-[15px] text-xs text-muted">
+                {nextTomorrow
+                    ? `Tomorrow · ${nextTomorrow.reference} (${nextTomorrow.status.label}${
+                          nextTomorrow.personnel_assignments.length === 0
+                              ? ', needs crew'
+                              : ''
+                      })`
+                    : rows.length > visible.length
+                      ? `+${rows.length - visible.length} more on the schedule`
+                      : ' '}
+            </p>
+        </section>
     );
 }
 
 function NowLine({ label }: { label: string }) {
     return (
         <li
-            className="flex items-center gap-2.5 px-4 py-1.5"
+            className="relative z-10 flex h-[22px] items-center"
             aria-label={`Now, ${label}`}
         >
-            <span className="inline-flex h-5 items-center rounded-full bg-ink px-2.5 text-[11px] font-semibold text-surface tabular-nums">
+            <span className="absolute inset-x-0 top-[10px] h-0.5 bg-ink" />
+            <span className="relative inline-flex h-[22px] items-center rounded-lg bg-ink px-[9px] text-xs font-bold text-white tabular-nums">
                 Now {label}
             </span>
-            <span className="h-[1.5px] flex-1 bg-ink/80" aria-hidden="true" />
         </li>
     );
 }
 
-function AgendaItem({ row, now }: { row: AgendaRow; now: number }) {
+function AgendaItem({
+    row,
+    now,
+    sos,
+    overlap,
+}: {
+    row: AgendaRow;
+    now: number;
+    sos: boolean;
+    overlap: boolean;
+}) {
     const { job } = row;
-    const running = row.start.getTime() <= now && row.end.getTime() > now;
-    const needsPeople = jobNeedsAssignment(job);
+    const tone = sos
+        ? 'danger'
+        : overlap
+          ? 'warning'
+          : (statusTones[job.status.value] ?? 'neutral');
 
     return (
-        <li>
+        <li className="h-[58px]">
             <Link
                 href={dispatchDetailHref(job.id)}
-                className="grid grid-cols-[3.75rem_minmax(0,1fr)_auto] items-center gap-2.5 px-4 py-2.5 transition-colors hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:outline-none"
+                className="grid grid-cols-[58px_24px_minmax(0,1fr)_auto] rounded-md focus-visible:outline-2 focus-visible:outline-focus-ring"
             >
+                <span className="pt-0.5 text-[13px] leading-4 font-semibold text-ink-soft tabular-nums">
+                    <span className="sr-only">{dayHint(row.start, now)}</span>
+                    {formatClockTime(row.start)}
+                </span>
                 <span
+                    aria-hidden="true"
                     className={cn(
-                        'font-mono text-xs leading-tight tabular-nums',
-                        running ? 'font-semibold text-ink' : 'text-ink-soft',
+                        'relative z-10 mt-1.5 h-2.5 w-2.5 rounded-full',
+                        toneDotClasses[tone],
                     )}
-                >
-                    <span className="block whitespace-nowrap">
-                        <span className="sr-only">
-                            {dayHint(row.start, now)}
-                        </span>
-                        {formatClockTime(row.start)}
-                    </span>
-                    <span className="block whitespace-nowrap text-ink-soft">
-                        to{' '}
-                        <span className="sr-only">{dayHint(row.end, now)}</span>
-                        {formatClockTime(row.end)}
-                    </span>
-                </span>
+                />
                 <span className="min-w-0">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="font-mono text-xs font-semibold whitespace-nowrap text-ink-soft">
-                            {job.reference}
-                        </span>
-                        {needsPeople && (
-                            <AlertTriangle
-                                className="h-3.5 w-3.5 shrink-0 text-warning-strong"
-                                aria-label="Needs crew or equipment"
-                            />
-                        )}
+                    <span className="block text-[13px] leading-4 font-bold text-ink">
+                        {job.reference}
                     </span>
-                    <span className="block truncate text-sm font-semibold text-ink">
-                        {job.title}
+                    <span className="mt-[3px] block truncate text-xs leading-[15px] text-muted">
+                        {rowSubtitle(job)}
                     </span>
-                    {job.site && (
-                        <span className="block truncate text-xs text-ink-soft">
-                            {[job.client, job.site].filter(Boolean).join(' · ')}
+                </span>
+                <span className="self-start pt-1">
+                    {sos ? (
+                        <span className="inline-flex h-[22px] items-center gap-[5px] rounded-full bg-danger-soft px-2.5 text-xs font-semibold text-danger">
+                            <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+                            SOS
                         </span>
+                    ) : overlap ? (
+                        <span className="pt-[3px] text-xs font-semibold text-warning">
+                            Overlap
+                        </span>
+                    ) : (
+                        <CanonicalStatusBadge status={job.status} />
                     )}
                 </span>
-                <CanonicalStatusBadge status={job.status} />
             </Link>
         </li>
     );

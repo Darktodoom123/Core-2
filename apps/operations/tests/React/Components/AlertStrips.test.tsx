@@ -327,7 +327,8 @@ describe('describeSosEscalation & SosTopStrip phases', () => {
         const strip = document.getElementById('sos-alert-strip');
         expect(strip).toHaveAttribute('data-sos-phase', 'final-30s');
         expect(strip).toHaveClass('bg-sos-final', 'ring-white');
-        expect(strip).toHaveTextContent('escalates in 0:15');
+        // v3 strip line capitalises the countdown: "… · Escalates in 0:15".
+        expect(strip).toHaveTextContent('Escalates in 0:15');
     });
 
     it('opens SOS on Alt+S shortcut and supports compact header pill mode', () => {

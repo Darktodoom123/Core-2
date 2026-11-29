@@ -75,7 +75,7 @@ export function TrackingUnitRow({
                 className={cn(
                     'flex min-h-24 w-full gap-3 px-4 py-3 text-left transition-colors duration-150 focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring',
                     selected
-                        ? 'border-l-[3px] border-l-ink bg-surface-subtle'
+                        ? 'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
                         : 'hover:bg-surface-subtle',
                 )}
             >

@@ -3,29 +3,37 @@ import { forwardRef } from 'react';
 import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
+/**
+ * v3 buttons (Penpot "v3 · All screens"): 8 px radius, 14/600 labels, 1 px borders.
+ * Gold primary #FFBF00 with a #9A7200 edge; white secondary with a #7A8494 edge.
+ * Heights: xs 28, sm 32, md 36, lg 40 (header and dialogs), xl 44 (hero). Coarse pointers keep 44 px.
+ * Disabled is a flat grey control, not a faded one.
+ */
 export const buttonVariants = cva(
-    'inline-flex min-h-11 items-center justify-center gap-2 rounded-[9px] font-semibold transition-[color,background-color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 select-none',
+    'inline-flex items-center justify-center gap-2 rounded-lg border font-semibold whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-bg disabled:text-disabled-fg disabled:shadow-none aria-disabled:cursor-not-allowed aria-disabled:border-disabled-border aria-disabled:bg-disabled-bg aria-disabled:text-disabled-fg aria-disabled:shadow-none select-none max-md:min-h-11 [@media(pointer:coarse)]:min-h-11',
     {
         variants: {
             variant: {
                 primary:
-                    'ui-btn-primary border border-transparent bg-brand text-brand-contrast hover:bg-brand-hover active:bg-brand-active',
+                    'ui-btn-primary border-brand-edge bg-brand text-brand-contrast hover:bg-brand-hover active:bg-brand-active',
                 secondary:
-                    'ui-btn-secondary border border-border-control bg-surface text-ink hover:bg-canvas active:bg-surface-inset',
-                quiet: 'font-medium text-ink-soft hover:bg-surface-inset/70 hover:text-ink active:bg-surface-inset',
-                danger: 'border border-transparent bg-danger-solid text-danger-contrast shadow-(--shadow-control) hover:bg-sos-final active:bg-sos-final',
+                    'ui-btn-secondary border-border-control bg-surface text-ink active:bg-surface-inset',
+                quiet: 'border-transparent text-ink-soft hover:bg-surface-subtle hover:text-ink active:bg-surface-inset',
+                danger: 'border-transparent bg-danger-solid text-danger-contrast hover:bg-sos-final active:bg-sos-final',
                 dangerOutline:
-                    'border border-danger bg-surface text-danger hover:bg-danger-soft/60 active:bg-danger-soft',
-                accent: 'border border-transparent bg-accent text-white shadow-(--shadow-control) hover:bg-accent-strong active:bg-accent-strong',
+                    'border-danger-edge bg-surface text-danger hover:bg-danger-row active:bg-danger-soft',
+                accent: 'border-transparent bg-accent text-white hover:bg-accent-strong active:bg-accent-strong',
                 outline:
-                    'border border-border-control bg-transparent text-ink hover:bg-canvas active:bg-surface-inset',
+                    'border-border-control bg-transparent text-ink hover:bg-surface-subtle active:bg-surface-inset',
             },
             size: {
-                sm: 'min-h-11 px-3 text-xs rounded-lg lg:min-h-8 [@media(pointer:coarse)]:min-h-11',
-                md: 'min-h-11 px-3.5 text-[13px] lg:min-h-9 [@media(pointer:coarse)]:min-h-11',
-                lg: 'min-h-12 px-5 text-sm rounded-[10px]',
-                icon: 'h-11 w-11 min-h-11 min-w-11 p-0 lg:h-9 lg:w-9 lg:min-h-9 lg:min-w-9 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
-                iconSm: 'h-11 w-11 min-h-11 min-w-11 p-0 rounded-lg lg:h-8 lg:w-8 lg:min-h-8 lg:min-w-8 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
+                xs: 'h-7 px-2.5 text-xs',
+                sm: 'h-8 px-3 text-xs',
+                md: 'h-9 px-4 text-sm',
+                lg: 'h-10 px-4 text-sm',
+                xl: 'h-11 px-4 text-sm',
+                icon: 'h-10 w-10 p-0 max-md:min-w-11',
+                iconSm: 'h-8 w-8 p-0 max-md:min-w-11',
             },
         },
         defaultVariants: {

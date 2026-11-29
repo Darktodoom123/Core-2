@@ -128,6 +128,7 @@ export function LiveWorkspaceSection({
                 <ReportsSurface
                     reports={jobReports}
                     exports={reportExports}
+                    activeSosIncidents={activeSosIncidents}
                     capabilities={capabilities}
                     total={jobReportsTotal}
                     pagination={jobReportsPagination}

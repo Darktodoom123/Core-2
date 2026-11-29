@@ -272,7 +272,7 @@ export function DispatchAdvisoryCard({
             ? 'bg-brand-soft text-brand-strong'
             : 'bg-surface-subtle text-ink-soft'
         : ready || accepted
-          ? 'bg-success-soft text-success-strong'
+          ? 'border border-line bg-surface-subtle text-success-strong'
           : expired || stale
             ? 'border-line bg-surface-subtle text-ink-soft'
             : rec?.status === 'failed'

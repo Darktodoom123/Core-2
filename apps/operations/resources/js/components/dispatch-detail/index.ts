@@ -1,6 +1,7 @@
 export * from './types';
 export * from './dispatch-detail-helpers';
 export * from './use-dispatch-assignment';
+export * from './activation-dialogs';
 export * from './use-activation';
 export * from './next-action';
 export * from './dispatch-detail-header';

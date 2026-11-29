@@ -121,7 +121,9 @@ describe('SystemHealthPanel health collapse rules (A01)', () => {
             .getByText('High latency')
             .closest('li');
 
-        expect(dbItem?.className).toContain('border-l-danger-solid');
-        expect(trackItem?.className).toContain('border-l-warning');
+        expect(dbItem?.className).toContain('bg-danger-soft/25');
+        expect(dbItem?.className).not.toContain('border-l-danger-solid');
+        expect(trackItem?.className).toContain('bg-warning-soft/25');
+        expect(trackItem?.className).not.toContain('border-l-warning');
     });
 });

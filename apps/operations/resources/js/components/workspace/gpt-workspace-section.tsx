@@ -393,7 +393,7 @@ export function GptRecommendationsSurface({
                                         'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold',
                                         telemetry.circuit_breaker_active
                                             ? 'bg-danger-soft text-danger-strong'
-                                            : 'bg-success-soft text-success-strong',
+                                            : 'border border-line bg-surface-subtle text-success-strong',
                                     )}
                                 >
                                     <span
@@ -925,7 +925,7 @@ export function GptRecommendationsSurface({
                                                                 'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
                                                                 rec.status ===
                                                                     'accepted'
-                                                                    ? 'bg-success-soft text-success-strong'
+                                                                    ? 'border border-line bg-surface-subtle text-success-strong'
                                                                     : rec.status ===
                                                                         'rejected'
                                                                       ? 'bg-danger-soft text-danger-strong'

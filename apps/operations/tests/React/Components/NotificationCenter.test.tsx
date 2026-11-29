@@ -181,27 +181,23 @@ describe('NotificationsSurface search accessibility', () => {
             />,
         );
 
-        const searchInput = screen.getByLabelText('Search notifications');
-        expect(searchInput).toBeInTheDocument();
-        expect(searchInput.className).toContain('focus-visible:ring-2');
-        expect(searchInput.className).not.toContain('focus:outline-none');
-
+        // v3 M13 filters by category tabs only; there is no free-text search.
         expect(
-            screen.queryByRole('button', { name: 'Clear search' }),
+            screen.queryByLabelText('Search notifications'),
         ).not.toBeInTheDocument();
-
-        fireEvent.change(searchInput, { target: { value: 'DSP-101' } });
-
-        const clearButton = screen.getByRole('button', {
-            name: 'Clear search',
+        const group = screen.getByRole('group', {
+            name: 'Filter notifications by category',
         });
-        expect(clearButton).toBeInTheDocument();
-        expect(clearButton.className).toContain('h-11');
-        expect(clearButton.className).toContain('w-11');
-        expect(clearButton.className).toContain('focus-visible:ring-2');
+        expect(group).toBeInTheDocument();
 
-        fireEvent.click(clearButton);
-        expect(searchInput).toHaveValue('');
+        fireEvent.click(screen.getByRole('button', { name: /^Fuel/ }));
+        expect(
+            screen.getByText('No notifications in this category'),
+        ).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /^All/ }));
+        expect(
+            screen.queryByText('No notifications in this category'),
+        ).not.toBeInTheDocument();
     });
 
     it('uses neutral non-gold tokens for unread bell count and notification category chips', () => {
@@ -230,14 +226,13 @@ describe('NotificationsSurface search accessibility', () => {
             /^Safety$/,
             /^Fuel$/,
             /^System$/,
-            /^Unread \(\d+\)$/,
         ]) {
             const chip = screen.getByRole('button', { name: chipName });
             expect(chip.className).not.toMatch(/\bbg-brand/);
         }
     });
 
-    it('uses solid SOS crimson for SOS View incident actions and sentence-case group headings', () => {
+    it('uses a calm secondary View incident action and the v3 "Safety · Needs you" group heading', () => {
         render(
             <NotificationsSurface
                 notifications={[
@@ -254,14 +249,17 @@ describe('NotificationsSurface search accessibility', () => {
             />,
         );
 
+        // v3 M13: the SOS strip carries urgency; the row action stays white.
         const viewIncident = screen.getByRole('button', {
-            name: 'View incident',
+            name: /^View incident/,
         });
-        expect(viewIncident).toHaveClass('bg-danger-solid');
+        expect(viewIncident).toHaveClass('bg-surface');
+        expect(viewIncident).not.toHaveClass('bg-danger-solid');
         expect(viewIncident).not.toHaveClass('bg-brand');
 
-        const heading = screen.getByRole('heading', { level: 2 });
-        expect(heading.textContent).toMatch(/Safety$/);
+        const heading = screen.getByRole('heading', {
+            name: 'Safety · Needs you',
+        });
         expect(heading.className).not.toContain('uppercase');
     });
 });

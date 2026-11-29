@@ -108,9 +108,10 @@ export function FuelLogTable({
                             className={cn(
                                 'cursor-pointer align-top',
                                 needsAttention &&
+                                    !selected &&
                                     (record.log.is_anomaly
-                                        ? 'border-l-[3px] border-l-danger-solid'
-                                        : 'border-l-[3px] border-l-warning'),
+                                        ? 'bg-danger-soft/20'
+                                        : 'bg-warning-soft/25'),
                             )}
                             onClick={() => onSelect(record.request.id)}
                         >

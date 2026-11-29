@@ -171,7 +171,7 @@ export function AssetCandidates({
             <div
                 role="group"
                 aria-label="Filter equipment"
-                className="flex min-h-row flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2.5"
+                className="flex min-h-row flex-wrap items-center gap-2 border-b border-line bg-surface-subtle px-4 py-2.5"
             >
                 <div className="relative min-w-[12rem] flex-1">
                     <Search
@@ -348,7 +348,7 @@ export function AssetCandidate({
             className={cn(
                 'flex min-h-row items-start gap-2.5 px-4 py-2.5 transition-colors max-lg:min-h-row-touch',
                 selected
-                    ? 'border-l-[3px] border-l-brand bg-row-selected'
+                    ? 'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
                     : 'hover:bg-surface-subtle/60',
             )}
         >

@@ -219,7 +219,7 @@ describe('OperationsOverviewDashboard', () => {
         vi.unstubAllGlobals();
     });
 
-    it('gives operations managers Today: Do now, the agenda and readiness', async () => {
+    it('gives operations managers the v3 Today: Next decision, the agenda and readiness', async () => {
         mockAuthRole = 'operations_manager';
         mockAuthRoleLabel = 'Operations Manager';
 
@@ -250,13 +250,14 @@ describe('OperationsOverviewDashboard', () => {
             />,
         );
 
-        const doNow = screen.getByRole('region', { name: 'Do now' });
-
         // The waiting fuel request is a decision for this manager.
-        expect(doNow).toHaveTextContent('150 L');
+        const hero = screen.getByRole('region', {
+            name: /^Fuel request · 150 L diesel$/,
+        });
+        expect(hero).toHaveTextContent(/Next decision · 1 of \d/);
         expect(
             screen.getByRole('region', { name: 'Readiness' }),
-        ).toHaveTextContent('Live GPS · 1 of 1 reporting');
+        ).toHaveTextContent(/\d+ of \d+ ready now · \d+ free · \d+ on a job/);
         expect(
             await screen.findByText('No dispatches are scheduled for today.'),
         ).toBeInTheDocument();
@@ -270,7 +271,7 @@ describe('OperationsOverviewDashboard', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('opens the map with its view param from the readiness card', () => {
+    it('opens Fleet from the readiness card', () => {
         mockAuthRole = 'operations_manager';
 
         render(
@@ -286,11 +287,9 @@ describe('OperationsOverviewDashboard', () => {
             />,
         );
 
-        screen.getByRole('button', { name: 'Open map' }).click();
+        screen.getByRole('button', { name: 'Fleet →' }).click();
 
-        expect(mockOnSectionChange).toHaveBeenCalledWith('assets', {
-            params: { asset_view: 'map' },
-        });
+        expect(mockOnSectionChange).toHaveBeenCalledWith('assets', undefined);
     });
 
     it('gives administrators Today with credential and account items', async () => {

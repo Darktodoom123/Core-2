@@ -405,7 +405,7 @@ export function SegmentedTabs<T extends string = string>({
                 isTablist ? (event) => handleKeyDown(event) : undefined
             }
             className={cn(
-                'inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[10px] bg-surface-inset p-1 scrollbar-none',
+                'inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-surface-inset p-1 scrollbar-none',
                 className,
             )}
         >
@@ -430,13 +430,15 @@ export function SegmentedTabs<T extends string = string>({
                         onClick={() => onChange(item.key)}
                         onKeyDown={(event) => handleKeyDown(event, index)}
                         className={cn(
-                            'inline-flex shrink-0 items-center gap-1.5 rounded-[7px] whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
+                            // v3 segmented tab: 32 px, 14 px label (700 selected / 500 rest), plain 12/700 count.
+                            'inline-flex shrink-0 items-center rounded-lg whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
                             size === 'sm'
-                                ? 'min-h-8 px-2.5 text-xs [@media(pointer:coarse)]:min-h-10'
-                                : 'min-h-8 px-3 text-[13px] [@media(pointer:coarse)]:min-h-10',
+                                ? 'h-8 gap-2 px-2.5 text-xs max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11'
+                                : 'h-8 gap-[17px] pr-[21px] pl-3.5 text-sm max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11',
+                            item.count === undefined && 'pr-3.5',
                             active
-                                ? 'border border-line bg-surface font-semibold text-ink shadow-(--shadow-seg-active)'
-                                : 'border border-transparent font-medium text-ink-soft hover:text-ink',
+                                ? 'bg-surface font-bold text-ink shadow-(--shadow-seg-active)'
+                                : 'font-medium text-ink-soft hover:text-ink',
                         )}
                     >
                         {renderSegmentedIcon(item.icon)}
@@ -444,12 +446,7 @@ export function SegmentedTabs<T extends string = string>({
                         {item.count !== undefined && (
                             <span
                                 aria-hidden="true"
-                                className={cn(
-                                    'inline-flex min-h-4 min-w-4 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums',
-                                    active
-                                        ? 'bg-surface-inset text-ink-soft'
-                                        : 'bg-surface/75 text-muted',
-                                )}
+                                className="text-xs font-bold text-ink-soft tabular-nums"
                             >
                                 {item.count}
                             </span>

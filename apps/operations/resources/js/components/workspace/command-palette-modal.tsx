@@ -466,18 +466,19 @@ export function CommandPaletteModal({
             open={open}
             onClose={onClose}
             ariaLabel="Search or jump"
-            size="sm"
+            size="md"
+            placement="top"
             showCloseButton={false}
             contentClassName="p-0 overscroll-contain"
         >
             <search className="flex flex-col">
-                <div className="border-b border-line p-3.5">
+                <div className="border-b border-line">
                     <div className="relative flex items-center">
                         <label htmlFor={inputId} className="sr-only">
                             Search or jump
                         </label>
                         <Search
-                            className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted"
+                            className="pointer-events-none absolute top-1/2 left-5 h-4 w-4 -translate-y-1/2 text-ink-soft"
                             aria-hidden="true"
                         />
                         <input
@@ -503,15 +504,15 @@ export function CommandPaletteModal({
                             aria-controls={listboxId}
                             aria-activedescendant={activeOptionId}
                             aria-autocomplete="list"
-                            className="h-11 w-full rounded-lg border-2 border-brand bg-surface pr-14 pl-10 text-sm text-ink placeholder:text-muted focus:outline-none"
+                            className="h-[59px] w-full bg-surface pr-16 pl-12 text-base text-ink placeholder:text-muted focus:outline-none"
                         />
-                        <kbd className="pointer-events-none absolute right-3 rounded border border-line bg-canvas px-1.5 py-0.5 font-sans text-[11px] font-medium text-muted">
+                        <kbd className="pointer-events-none absolute right-[31px] font-sans text-xs font-bold text-ink-soft">
                             Esc
                         </kbd>
                     </div>
                 </div>
 
-                <div className="max-h-[24rem] overflow-y-auto p-3">
+                <div className="max-h-[416px] overflow-y-auto px-2 pt-3 pb-2">
                     {loading && (
                         <div className="mb-2 flex items-center gap-2 px-2 text-xs text-muted">
                             <Loader2
@@ -535,7 +536,7 @@ export function CommandPaletteModal({
                         id={listboxId}
                         role="listbox"
                         aria-label="Search results"
-                        className="space-y-3"
+                        className="space-y-1"
                     >
                         {groupedSections.length === 0
                             ? !loading && (
@@ -561,13 +562,11 @@ export function CommandPaletteModal({
                                       >
                                           <p
                                               id={headingId}
-                                              className="px-2 text-[11px] font-semibold tracking-wider text-muted uppercase"
+                                              className="px-3 pb-[9px] text-xs font-bold text-muted"
                                           >
-                                              {section.group === 'Pages'
-                                                  ? 'Jump to screen'
-                                                  : section.group}
+                                              {section.group}
                                           </p>
-                                          <div className="space-y-0.5">
+                                          <div className="space-y-1">
                                               {section.items.map(
                                                   ({ option, index }) => {
                                                       const Icon = option.icon;
@@ -578,7 +577,7 @@ export function CommandPaletteModal({
                                                           option.badge ??
                                                           (option.group ===
                                                           'Pages'
-                                                              ? 'Screen'
+                                                              ? 'Page'
                                                               : null);
 
                                                       return (
@@ -599,29 +598,32 @@ export function CommandPaletteModal({
                                                                   )
                                                               }
                                                               className={cn(
-                                                                  'flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand',
+                                                                  // v3 F20 option: 52 px row; active uses the selected-row treatment (no side bar).
+                                                                  'flex h-[52px] w-full items-center gap-3 rounded-lg px-4 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
                                                                   isActive
-                                                                      ? 'bg-brand-soft font-semibold text-ink'
-                                                                      : 'text-ink hover:bg-canvas',
+                                                                      ? 'ui-table-row-selected text-ink'
+                                                                      : 'text-ink hover:bg-surface-subtle',
                                                               )}
                                                           >
                                                               <Icon
-                                                                  className={cn(
-                                                                      'h-4 w-4 shrink-0',
-                                                                      isActive
-                                                                          ? 'text-ink'
-                                                                          : 'text-muted',
-                                                                  )}
+                                                                  className="h-4 w-4 shrink-0 text-ink-soft"
                                                                   aria-hidden="true"
                                                               />
                                                               <span className="min-w-0 flex-1">
-                                                                  <span className="block truncate font-medium">
+                                                                  <span className="block truncate leading-[17px] font-semibold">
                                                                       {
                                                                           option.label
                                                                       }
                                                                   </span>
                                                                   {option.subtitle && (
-                                                                      <span className="block truncate text-xs font-normal text-muted">
+                                                                      <span
+                                                                          className={cn(
+                                                                              'mt-[3px] block truncate text-xs leading-[15px] font-normal',
+                                                                              isActive
+                                                                                  ? 'text-ink-soft'
+                                                                                  : 'text-muted',
+                                                                          )}
+                                                                      >
                                                                           {
                                                                               option.subtitle
                                                                           }
@@ -629,7 +631,7 @@ export function CommandPaletteModal({
                                                                   )}
                                                               </span>
                                                               {pillLabel && (
-                                                                  <span className="shrink-0 rounded-full bg-pill-neutral px-2 py-0.5 text-[11px] font-semibold text-ink-soft">
+                                                                  <span className="inline-flex h-[22px] shrink-0 items-center rounded-full bg-pill-neutral px-2 text-xs font-semibold text-neutral-fg">
                                                                       {
                                                                           pillLabel
                                                                       }
@@ -646,8 +648,8 @@ export function CommandPaletteModal({
                     </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-canvas/50 px-4 py-2.5 text-xs text-muted">
-                    <span>↑↓ Navigate · Enter to open · Esc to close</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-[13px] text-xs text-muted">
+                    <span>↑ ↓ move · Enter open · Esc close</span>
                     {trimmedQuery.length > 0 && trimmedQuery.length < 2 && (
                         <span>
                             Type at least 2 characters to search records

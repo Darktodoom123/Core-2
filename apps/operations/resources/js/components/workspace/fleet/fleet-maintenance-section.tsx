@@ -929,7 +929,7 @@ export function FleetMaintenanceSection({
                             className={cn(
                                 'rounded-lg border px-3.5 py-2.5 text-xs leading-5',
                                 releasingOrderVerified
-                                    ? 'border-success/30 bg-success-soft/60 text-success-strong'
+                                    ? 'border-line bg-surface-subtle text-ink'
                                     : 'border-warning/30 bg-warning-soft/60 text-warning-strong',
                             )}
                         >

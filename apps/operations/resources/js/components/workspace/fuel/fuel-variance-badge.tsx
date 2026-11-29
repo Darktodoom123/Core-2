@@ -75,7 +75,7 @@ export function FuelVarianceBadge({
             return (
                 <span
                     className={cn(
-                        'inline-flex items-center gap-1 rounded-md border border-success/30 bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success-strong',
+                        'inline-flex items-center gap-1 rounded-md border border-line bg-surface-subtle px-2 py-0.5 text-[10px] font-semibold text-success-strong',
                         className,
                     )}
                     title={`Fuel Efficient: ${pct.toFixed(1)}% vs baseline`}
@@ -108,7 +108,7 @@ export function FuelVarianceBadge({
                 hasAnomaly
                     ? 'border-danger/40 bg-danger-soft font-semibold text-danger-strong'
                     : isUnder
-                      ? 'border-success/30 bg-success-soft font-medium text-success-strong'
+                      ? 'border-line bg-surface-subtle font-medium text-success-strong'
                       : 'border-line bg-surface-subtle font-medium text-ink-soft',
                 className,
             )}

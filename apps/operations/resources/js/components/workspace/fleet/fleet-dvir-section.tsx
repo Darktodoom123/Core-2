@@ -678,7 +678,7 @@ export function FleetDvirSection({ asset, onViewDvir }: FleetDvirSectionProps) {
                                             <span className="font-normal text-ink-soft">
                                                 {' · '}
                                                 {dvir.inspector_name ||
-                                                    'Driver not recorded'}
+                                                    'Operator not recorded'}
                                             </span>
                                         </span>
                                     </span>
@@ -741,7 +741,7 @@ export function FleetDvirSection({ asset, onViewDvir }: FleetDvirSectionProps) {
                                             </div>
                                             <div>
                                                 <dt className="font-semibold text-ink-soft">
-                                                    Driver
+                                                    Operator
                                                 </dt>
                                                 <dd className="mt-1 text-ink">
                                                     {dvir.inspector_name ||

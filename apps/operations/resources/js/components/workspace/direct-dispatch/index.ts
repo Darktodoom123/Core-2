@@ -1,9 +1,5 @@
 export { DirectDispatchView } from './direct-dispatch-view';
 export {
-    DirectDispatchSummary,
-    projectDirectDispatchSummary,
-} from './direct-dispatch-summary';
-export {
     DIRECT_DISPATCH_PROVENANCE,
     getRecommendedRequirements,
 } from './intake-data';
@@ -19,6 +15,5 @@ export type {
     DirectDispatchFormData,
     DirectDispatchFormErrors,
     DirectDispatchIntakeProps,
-    DirectDispatchSummaryProjection,
     DirectDispatchWorkStream,
 } from './types';

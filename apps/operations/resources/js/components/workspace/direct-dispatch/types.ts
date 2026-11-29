@@ -35,17 +35,3 @@ export interface DirectDispatchIntakeProps {
     onEntryFocus?: (heading: HTMLHeadingElement) => void;
     onExitFocus?: (reason: DirectDispatchExitReason) => void;
 }
-
-export interface DirectDispatchSummaryProjection {
-    client: string;
-    workStream: string;
-    equipmentSubtype: string | null;
-    site: string;
-    schedule: string;
-    priority: string;
-    requirementCount: number;
-    resourcePlan: string;
-    missingRequiredFields: string[];
-    provenance: string;
-    draftNotice: string;
-}

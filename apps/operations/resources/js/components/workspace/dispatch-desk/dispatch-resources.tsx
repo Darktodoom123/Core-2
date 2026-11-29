@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowUpRight,
+    Check,
     CheckCircle2,
     Clock3,
     Info,
@@ -9,6 +10,7 @@ import {
     ShieldCheck,
     Truck,
     Users,
+    X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { buttonVariants, StatusBadge } from '@/components/ui';
@@ -24,24 +26,15 @@ import type {
     DispatchResourceUserViewModel,
 } from '@/types/workspace';
 import { DateWordsInput } from './desk-toolbar';
-import { HISTORY_STATUSES, jobOverlapsDate } from './dispatch-desk-helpers';
+import {
+    formatDeskDate,
+    HISTORY_STATUSES,
+    jobOverlapsDate,
+} from './dispatch-desk-helpers';
+import { OperatorDetailModal } from './operator-detail-modal';
 
 function capitalize(value: string): string {
     return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-function initialsOf(name: string): string {
-    const parts = name.trim().split(/\s+/).filter(Boolean);
-
-    if (parts.length === 0) {
-        return 'OP';
-    }
-
-    if (parts.length === 1) {
-        return parts[0].slice(0, 2).toUpperCase();
-    }
-
-    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 function formatExpiryDate(dateString: string | null): string {
@@ -73,7 +66,7 @@ function credentialTone(
             return 'bg-warning-soft text-warning-strong';
         case 'valid':
         case 'no_expiration':
-            return 'bg-success-soft text-success-strong';
+            return 'border border-line bg-surface-subtle text-ink';
         default:
             return 'bg-pill-neutral text-ink-soft';
     }
@@ -120,10 +113,132 @@ function hosTone(hos: DispatchResourceHosSummaryViewModel): {
     }
 
     return {
-        pill: 'bg-success-soft text-success-strong',
-        bar: 'bg-success',
+        pill: 'text-ink',
+        bar: 'bg-info',
         label: 'Within limit',
     };
+}
+
+function isOnLeaveStatus(status: string | null | undefined): boolean {
+    return (
+        status !== null &&
+        status !== undefined &&
+        ['on_leave', 'vacation', 'sick_leave', 'unavailable'].includes(status)
+    );
+}
+
+function operatorGroupOf(row: ResourceRow): 'blocked' | 'ready' | 'leave' {
+    if (row.hasOverlap) {
+        return 'blocked';
+    }
+
+    const user = row.user;
+
+    if (!user) {
+        return row.warning ? 'blocked' : 'ready';
+    }
+
+    const creds = user.credential_summaries ?? [];
+    const hasExpiredOrRevoked = creds.some(
+        (c) =>
+            c.validity_status === 'expired' || c.validity_status === 'revoked',
+    );
+    const inactive = !user.is_active || Boolean(user.suspended_at);
+
+    if (inactive || hasExpiredOrRevoked) {
+        return 'blocked';
+    }
+
+    if (isOnLeaveStatus(user.availability_status)) {
+        return 'leave';
+    }
+
+    return 'ready';
+}
+
+function operatorBlockerLabel(row: ResourceRow): string {
+    if (row.hasOverlap) {
+        return 'Overlap';
+    }
+
+    const user = row.user;
+
+    if (!user) {
+        return 'Needs attention';
+    }
+
+    if (!user.is_active || user.suspended_at) {
+        return 'Account unavailable';
+    }
+
+    const creds = user.credential_summaries ?? [];
+
+    if (
+        creds.some(
+            (c) =>
+                c.validity_status === 'expired' ||
+                c.validity_status === 'revoked',
+        )
+    ) {
+        return 'Expired cert';
+    }
+
+    if (isOnLeaveStatus(user.availability_status)) {
+        return row.status;
+    }
+
+    return 'Needs attention';
+}
+
+function formatQualificationLine(user?: DispatchResourceUserViewModel): {
+    text: string;
+    tone: 'danger' | 'warning' | 'default';
+} {
+    if (!user) {
+        return { text: 'None recorded', tone: 'default' };
+    }
+
+    const creds = user.credential_summaries ?? [];
+
+    if (creds.length === 0) {
+        return {
+            text: user.has_credentials
+                ? 'Credentials on file'
+                : 'None recorded',
+            tone: 'default',
+        };
+    }
+
+    const expired = creds.find(
+        (c) =>
+            c.validity_status === 'expired' || c.validity_status === 'revoked',
+    );
+
+    if (expired) {
+        return {
+            text: `${expired.label} · ${credentialStatusLabel(expired.validity_status)}${expired.expires_at ? ` ${formatExpiryDate(expired.expires_at)}` : ''}`,
+            tone: 'danger',
+        };
+    }
+
+    const expiring = creds.find((c) => c.validity_status === 'expiring_soon');
+
+    if (expiring) {
+        return {
+            text: `${expiring.label} · Expires ${formatExpiryDate(expiring.expires_at)}`,
+            tone: 'warning',
+        };
+    }
+
+    const first = creds[0];
+    const extra =
+        creds.length > 1
+            ? ` · +${creds.length - 1} HR ${creds.length === 2 ? 'qual' : 'quals'}`
+            : first.expires_at
+              ? ` · Valid ${formatExpiryDate(first.expires_at)}`
+              : '';
+
+    return { text: `${first.label}${extra}`, tone: 'default' };
 }
 
 export function resourceCommitments(
@@ -213,7 +328,12 @@ export function DispatchResources({
     );
     const kind = controlledKind ?? internalKind;
     const [query, setQuery] = useState('');
+    const [quickFilter, setQuickFilter] = useState<
+        'all' | 'attention' | 'free'
+    >('all');
     const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
+    const [inspectorDismissed, setInspectorDismissed] = useState(false);
+    const [openFullOperator, setOpenFullOperator] = useState(false);
     const jobDate = selectedJob?.scheduled_start
         ? localDateKey(new Date(selectedJob.scheduled_start))
         : null;
@@ -228,7 +348,7 @@ export function DispatchResources({
             ? dateSelection.value
             : defaultDate;
 
-    const rows = useMemo<ResourceRow[]>(() => {
+    const allRows = useMemo<ResourceRow[]>(() => {
         const people = users
             .filter(
                 (user) =>
@@ -241,7 +361,9 @@ export function DispatchResources({
             .map((user) => {
                 const creds = user.credential_summaries ?? [];
                 const hasExpiredCred = creds.some(
-                    (c) => c.validity_status === 'expired',
+                    (c) =>
+                        c.validity_status === 'expired' ||
+                        c.validity_status === 'revoked',
                 );
                 const hosReached = Boolean(
                     user.hos_summary?.dole_limit_reached,
@@ -251,7 +373,7 @@ export function DispatchResources({
                     id: user.id,
                     name: user.name,
                     detail:
-                        user.role_label ?? humanize(user.role ?? 'Personnel'),
+                        user.role_label ?? humanize(user.role ?? 'Operator'),
                     status:
                         !user.is_active || user.suspended_at
                             ? 'Account unavailable'
@@ -293,45 +415,82 @@ export function DispatchResources({
                 !asset.is_dispatchable || asset.blocking_work_orders_count > 0,
             asset,
         }));
-        const term = query.trim().toLowerCase();
 
-        const mapped = (kind === 'people' ? people : equipment)
-            .filter((row) =>
-                `${row.name} ${row.detail} ${row.status}`
-                    .toLowerCase()
-                    .includes(term),
-            )
-            .map((row) => {
-                const commitments = resourceCommitments(
-                    jobs,
-                    kind,
-                    row.id,
-                    date,
-                );
-                const hasOverlap = hasResourceOverlap(commitments);
+        const mapped = (kind === 'people' ? people : equipment).map((row) => {
+            const commitments = resourceCommitments(jobs, kind, row.id, date);
+            const hasOverlap = hasResourceOverlap(commitments);
 
-                return {
-                    ...row,
-                    commitments,
-                    hasOverlap,
-                };
-            });
+            return {
+                ...row,
+                commitments,
+                hasOverlap,
+            };
+        });
 
         if (!fullPage) {
             return mapped;
         }
 
         return [...mapped].sort((left, right) => {
-            const leftNeedsAttention = left.warning || left.hasOverlap ? 0 : 1;
-            const rightNeedsAttention =
-                right.warning || right.hasOverlap ? 0 : 1;
+            const rank = (row: ResourceRow) => {
+                const group = operatorGroupOf(row);
 
-            return leftNeedsAttention - rightNeedsAttention;
+                return group === 'blocked' ? 0 : group === 'ready' ? 1 : 2;
+            };
+
+            return rank(left) - rank(right);
         });
-    }, [assets, users, jobs, kind, query, date, fullPage]);
+    }, [assets, users, jobs, kind, date, fullPage]);
+
+    const attentionCount = useMemo(
+        () =>
+            allRows.filter((row) => operatorGroupOf(row) === 'blocked').length,
+        [allRows],
+    );
+    const freeAllDayCount = useMemo(
+        () =>
+            allRows.filter(
+                (row) =>
+                    operatorGroupOf(row) === 'ready' &&
+                    row.commitments.length === 0,
+            ).length,
+        [allRows],
+    );
+
+    const rows = useMemo<ResourceRow[]>(() => {
+        const term = query.trim().toLowerCase();
+
+        return allRows.filter((row) => {
+            if (
+                fullPage &&
+                kind === 'people' &&
+                quickFilter === 'attention' &&
+                operatorGroupOf(row) !== 'blocked'
+            ) {
+                return false;
+            }
+
+            if (
+                fullPage &&
+                kind === 'people' &&
+                quickFilter === 'free' &&
+                (operatorGroupOf(row) !== 'ready' || row.commitments.length > 0)
+            ) {
+                return false;
+            }
+
+            if (!term) {
+                return true;
+            }
+
+            return `${row.name} #EMP-${row.id} ${row.detail} ${row.status}`
+                .toLowerCase()
+                .includes(term);
+        });
+    }, [allRows, fullPage, kind, query, quickFilter]);
 
     const selectedRow = useMemo(() => {
-        if (!fullPage || rows.length === 0) {
+        if (!fullPage || rows.length === 0 || inspectorDismissed) {
             return null;
         }
 
@@ -340,7 +499,7 @@ export function DispatchResources({
         );
 
         return matched ?? rows[0];
-    }, [fullPage, rows, kind, selectedRowKey]);
+    }, [fullPage, rows, kind, selectedRowKey, inspectorDismissed]);
 
     const firstOpenDraft = useMemo(
         () =>
@@ -353,6 +512,43 @@ export function DispatchResources({
     );
 
     if (fullPage) {
+        const peopleGroups = [
+            {
+                id: 'blocked' as const,
+                label: 'Needs attention (blocked)',
+                dotClass: 'bg-danger',
+                rows: rows.filter((row) => operatorGroupOf(row) === 'blocked'),
+            },
+            {
+                id: 'ready' as const,
+                label: 'Ready to assign',
+                dotClass: 'bg-success',
+                rows: rows.filter((row) => operatorGroupOf(row) === 'ready'),
+            },
+            {
+                id: 'leave' as const,
+                label: 'On leave / vacation',
+                dotClass: 'bg-ink-soft',
+                rows: rows.filter((row) => operatorGroupOf(row) === 'leave'),
+            },
+        ].filter((group) => group.rows.length > 0);
+
+        const selectRow = (row: ResourceRow) => {
+            setInspectorDismissed(false);
+            setSelectedRowKey(`${kind}:${row.id}`);
+        };
+
+        const selectedGroup = selectedRow
+            ? operatorGroupOf(selectedRow)
+            : 'ready';
+        const selectedCreds = selectedRow?.user?.credential_summaries ?? [];
+        const selectedValidCredCount = selectedCreds.filter(
+            (c) =>
+                c.validity_status === 'valid' ||
+                c.validity_status === 'no_expiration',
+        ).length;
+        const selectedHos = selectedRow?.user?.hos_summary ?? null;
+
         return (
             <section
                 id="dispatch-resources"
@@ -364,13 +560,18 @@ export function DispatchResources({
                     {kind === 'people' ? 'Operators' : 'Equipment'}
                 </h2>
 
-                <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
-                    {/* Left Penpot M15 card: toolbar + 3-column calm-light table */}
+                <div
+                    className={cn(
+                        'grid min-w-0 items-start gap-4',
+                        selectedRow && 'xl:grid-cols-[minmax(0,1fr)_400px]',
+                    )}
+                >
+                    {/* Left Penpot M15 card: sunken toolbar + 4-column grouped calm-light table */}
                     <div
                         data-surface-card="true"
                         className="elevation-1 min-w-0 overflow-clip rounded-xl border border-line bg-surface"
                     >
-                        <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-3 sm:px-5">
+                        <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-subtle px-4 py-2.5">
                             {!controlledKind && (
                                 <SegmentedTabs<'people' | 'assets'>
                                     label="Resource type"
@@ -383,7 +584,7 @@ export function DispatchResources({
                                     ]}
                                 />
                             )}
-                            <label className="relative min-w-[14rem] flex-1 sm:max-w-sm">
+                            <label className="relative min-w-[12rem] flex-1 sm:max-w-[14rem]">
                                 <Search
                                     className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft"
                                     aria-hidden="true"
@@ -397,13 +598,61 @@ export function DispatchResources({
                                     }
                                     placeholder={
                                         kind === 'people'
-                                            ? 'Search operator name, role, or status'
-                                            : 'Search unit code, name, or type'
+                                            ? 'Search person, ID…'
+                                            : 'Search unit code, name…'
                                     }
                                     className="min-h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                 />
                             </label>
-                            <div className="ml-auto flex flex-wrap items-center gap-3">
+                            {kind === 'people' && (
+                                <div
+                                    role="group"
+                                    aria-label="Operator quick filters"
+                                    className="flex flex-wrap items-center gap-2"
+                                >
+                                    <button
+                                        type="button"
+                                        aria-pressed={
+                                            quickFilter === 'attention'
+                                        }
+                                        onClick={() =>
+                                            setQuickFilter((current) =>
+                                                current === 'attention'
+                                                    ? 'all'
+                                                    : 'attention',
+                                            )
+                                        }
+                                        className={cn(
+                                            'inline-flex min-h-9 items-center rounded-lg border px-3 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                                            quickFilter === 'attention'
+                                                ? 'border-ink bg-ink text-surface'
+                                                : 'border-border-control bg-surface text-ink hover:bg-surface-subtle',
+                                        )}
+                                    >
+                                        Needs attention ({attentionCount})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-pressed={quickFilter === 'free'}
+                                        onClick={() =>
+                                            setQuickFilter((current) =>
+                                                current === 'free'
+                                                    ? 'all'
+                                                    : 'free',
+                                            )
+                                        }
+                                        className={cn(
+                                            'inline-flex min-h-9 items-center rounded-lg border px-3 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                                            quickFilter === 'free'
+                                                ? 'border-ink bg-ink text-surface'
+                                                : 'border-border-control bg-surface text-ink hover:bg-surface-subtle',
+                                        )}
+                                    >
+                                        Free all day ({freeAllDayCount})
+                                    </button>
+                                </div>
+                            )}
+                            <div className="ml-auto flex flex-wrap items-center gap-2.5">
                                 <DateWordsInput
                                     value={date}
                                     label="Resource date"
@@ -441,10 +690,223 @@ export function DispatchResources({
                             <p className="p-6 text-sm text-ink-soft">
                                 {refreshing
                                     ? 'Loading resources…'
-                                    : query
-                                      ? 'No matches. Try another name, role, or asset code.'
-                                      : `No ${kind === 'people' ? 'personnel' : 'asset'} records are loaded for your access.`}
+                                    : query || quickFilter !== 'all'
+                                      ? 'No matches. Try another search or clear the filter.'
+                                      : `No ${kind === 'people' ? 'operator' : 'asset'} records are loaded for your access.`}
                             </p>
+                        ) : kind === 'people' ? (
+                            <div
+                                tabIndex={0}
+                                role="region"
+                                aria-label="Resource results"
+                                className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            >
+                                <table className="w-full border-collapse text-left text-sm">
+                                    <thead>
+                                        <tr className="border-b border-line bg-surface text-xs font-bold text-ink-soft">
+                                            <th className="w-[156px] px-4 py-2.5">
+                                                Status &amp; blocker
+                                            </th>
+                                            <th className="px-4 py-2.5">
+                                                Person &amp; role
+                                            </th>
+                                            <th className="px-4 py-2.5">
+                                                Qualifications &amp; licence
+                                            </th>
+                                            <th className="px-4 py-2.5">
+                                                Leave &amp; schedule
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    {peopleGroups.map((group) => (
+                                        <tbody key={group.id}>
+                                            <tr className="border-b border-divider bg-surface-subtle">
+                                                <td
+                                                    colSpan={4}
+                                                    className="px-4 py-2"
+                                                >
+                                                    <span className="inline-flex items-center gap-2 text-[13px] font-bold text-ink">
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className={cn(
+                                                                'h-2.5 w-2.5 rounded-full',
+                                                                group.dotClass,
+                                                            )}
+                                                        />
+                                                        {group.label}
+                                                        <span className="font-semibold text-ink-soft tabular-nums">
+                                                            {group.rows.length}
+                                                        </span>
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                            {group.rows.map((row) => {
+                                                const isSelected =
+                                                    selectedRow?.id === row.id;
+                                                const qual =
+                                                    formatQualificationLine(
+                                                        row.user,
+                                                    );
+                                                const hos =
+                                                    row.user?.hos_summary ??
+                                                    null;
+                                                const scheduleLine =
+                                                    group.id === 'blocked'
+                                                        ? {
+                                                              text: row.hasOverlap
+                                                                  ? 'Overlapping jobs'
+                                                                  : 'Blocked',
+                                                              tone: 'muted' as const,
+                                                          }
+                                                        : group.id === 'leave'
+                                                          ? {
+                                                                text: `${row.status} · ${formatDeskDate(date)}`,
+                                                                tone: 'ink' as const,
+                                                            }
+                                                          : hos?.dole_limit_reached
+                                                            ? {
+                                                                  text: '10 h cap · Next shift',
+                                                                  tone: 'danger' as const,
+                                                              }
+                                                            : hos?.dole_warning
+                                                              ? {
+                                                                    text: `${hos.hours_elapsed} h today · Near cap`,
+                                                                    tone: 'warning' as const,
+                                                                }
+                                                              : row.commitments
+                                                                      .length >
+                                                                  0
+                                                                ? {
+                                                                      text: row.commitments
+                                                                          .map(
+                                                                              (
+                                                                                  j,
+                                                                              ) =>
+                                                                                  j.reference,
+                                                                          )
+                                                                          .join(
+                                                                              ', ',
+                                                                          ),
+                                                                      tone: 'ink' as const,
+                                                                  }
+                                                                : {
+                                                                      text: `Free ${formatDeskDate(date)}`,
+                                                                      tone: 'muted' as const,
+                                                                  };
+
+                                                return (
+                                                    <tr
+                                                        key={row.id}
+                                                        onClick={() =>
+                                                            selectRow(row)
+                                                        }
+                                                        className={cn(
+                                                            'cursor-pointer border-b border-divider transition-colors',
+                                                            isSelected
+                                                                ? 'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
+                                                                : 'bg-surface hover:bg-surface-subtle/60',
+                                                        )}
+                                                    >
+                                                        <td className="px-4 py-3 align-middle">
+                                                            {group.id ===
+                                                            'blocked' ? (
+                                                                <span className="inline-flex items-center rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-semibold text-danger-strong">
+                                                                    {operatorBlockerLabel(
+                                                                        row,
+                                                                    )}
+                                                                </span>
+                                                            ) : group.id ===
+                                                              'leave' ? (
+                                                                <span className="inline-flex items-center rounded-full bg-pill-neutral px-2.5 py-0.5 text-xs font-semibold text-ink-soft">
+                                                                    {row.status}
+                                                                </span>
+                                                            ) : row.unrecorded ? (
+                                                                <span className="text-[13px] font-medium text-ink-soft">
+                                                                    Not recorded
+                                                                </span>
+                                                            ) : (
+                                                                <span
+                                                                    className={cn(
+                                                                        'text-[13px]',
+                                                                        isSelected
+                                                                            ? 'font-medium text-ink'
+                                                                            : 'text-ink-soft',
+                                                                    )}
+                                                                >
+                                                                    Ready
+                                                                </span>
+                                                            )}
+                                                        </td>
+                                                        <td className="px-4 py-3 align-middle">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    selectRow(
+                                                                        row,
+                                                                    )
+                                                                }
+                                                                aria-pressed={
+                                                                    isSelected
+                                                                }
+                                                                className="block w-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                                            >
+                                                                <span className="block text-xs font-semibold text-ink-soft tabular-nums">
+                                                                    #EMP-
+                                                                    {row.id} ·
+                                                                    Operator
+                                                                </span>
+                                                                <span className="mt-0.5 block text-sm font-semibold text-ink">
+                                                                    {row.name}
+                                                                </span>
+                                                            </button>
+                                                        </td>
+                                                        <td className="px-4 py-3 align-middle">
+                                                            <span
+                                                                className={cn(
+                                                                    'text-[13px]',
+                                                                    qual.tone ===
+                                                                        'danger'
+                                                                        ? 'font-medium text-danger-strong'
+                                                                        : qual.tone ===
+                                                                            'warning'
+                                                                          ? 'font-medium text-warning-strong'
+                                                                          : isSelected
+                                                                            ? 'font-medium text-ink'
+                                                                            : 'text-ink-soft',
+                                                                )}
+                                                            >
+                                                                {qual.text}
+                                                            </span>
+                                                        </td>
+                                                        <td className="px-4 py-3 align-middle">
+                                                            <span
+                                                                className={cn(
+                                                                    'text-[13px] tabular-nums',
+                                                                    scheduleLine.tone ===
+                                                                        'danger'
+                                                                        ? 'font-medium text-danger-strong'
+                                                                        : scheduleLine.tone ===
+                                                                            'warning'
+                                                                          ? 'font-medium text-warning-strong'
+                                                                          : scheduleLine.tone ===
+                                                                                  'ink' ||
+                                                                              isSelected
+                                                                            ? 'font-medium text-ink'
+                                                                            : 'text-ink-soft',
+                                                                )}
+                                                            >
+                                                                {
+                                                                    scheduleLine.text
+                                                                }
+                                                            </span>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    ))}
+                                </table>
+                            </div>
                         ) : (
                             <div
                                 tabIndex={0}
@@ -454,47 +916,33 @@ export function DispatchResources({
                             >
                                 <table className="w-full border-collapse text-left text-sm">
                                     <thead>
-                                        <tr className="border-b border-line bg-surface text-[11px] font-semibold tracking-[0.06em] text-ink-soft uppercase">
+                                        <tr className="border-b border-line bg-surface text-xs font-bold text-ink-soft">
                                             <th className="px-4 py-2.5 sm:px-5">
-                                                {kind === 'people'
-                                                    ? 'Operator'
-                                                    : 'Unit'}
+                                                Unit
                                             </th>
                                             <th className="px-4 py-2.5">
-                                                {kind === 'people'
-                                                    ? 'Qualifications'
-                                                    : 'Readiness'}
+                                                Readiness
                                             </th>
                                             <th className="px-4 py-2.5 sm:px-5">
-                                                {kind === 'people'
-                                                    ? 'HoS & today'
-                                                    : 'Today'}
+                                                Today
                                             </th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-line">
+                                    <tbody className="divide-y divide-divider">
                                         {rows.map((row) => {
                                             const isSelected =
                                                 selectedRow?.id === row.id;
-                                            const creds =
-                                                row.user
-                                                    ?.credential_summaries ??
-                                                [];
-                                            const hos =
-                                                row.user?.hos_summary ?? null;
 
                                             return (
                                                 <tr
                                                     key={row.id}
                                                     onClick={() =>
-                                                        setSelectedRowKey(
-                                                            `${kind}:${row.id}`,
-                                                        )
+                                                        selectRow(row)
                                                     }
                                                     className={cn(
                                                         'cursor-pointer transition-colors',
                                                         isSelected
-                                                            ? 'bg-row-selected shadow-[inset_3px_0_0_var(--color-brand)]'
+                                                            ? 'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
                                                             : 'hover:bg-surface-subtle/60',
                                                     )}
                                                 >
@@ -502,195 +950,58 @@ export function DispatchResources({
                                                         <button
                                                             type="button"
                                                             onClick={() =>
-                                                                setSelectedRowKey(
-                                                                    `${kind}:${row.id}`,
-                                                                )
+                                                                selectRow(row)
                                                             }
                                                             aria-pressed={
                                                                 isSelected
                                                             }
-                                                            className="flex w-full items-start gap-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                                            className="block w-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                                         >
-                                                            {kind ===
-                                                                'people' && (
-                                                                <span
-                                                                    aria-hidden="true"
-                                                                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand-strong"
-                                                                >
-                                                                    {initialsOf(
-                                                                        row.name,
-                                                                    )}
-                                                                </span>
-                                                            )}
-                                                            <span className="min-w-0 flex-1">
-                                                                <span className="flex flex-wrap items-center gap-1.5">
-                                                                    <span className="font-semibold text-ink">
-                                                                        {
-                                                                            row.name
-                                                                        }
-                                                                    </span>
-                                                                    {kind ===
-                                                                        'people' && (
-                                                                        <span
-                                                                            className={cn(
-                                                                                'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
-                                                                                row.hasOverlap
-                                                                                    ? 'bg-danger-soft text-danger-strong'
-                                                                                    : row.warning
-                                                                                      ? 'bg-warning-soft text-warning-strong'
-                                                                                      : row.unrecorded
-                                                                                        ? 'border border-dashed border-border-control bg-pill-neutral text-ink-soft'
-                                                                                        : 'bg-success-soft text-success-strong',
-                                                                            )}
-                                                                        >
-                                                                            {row.hasOverlap
-                                                                                ? 'Overlap'
-                                                                                : row.warning
-                                                                                  ? 'Needs attention'
-                                                                                  : row.unrecorded
-                                                                                    ? 'Not recorded'
-                                                                                    : 'Ready'}
-                                                                        </span>
-                                                                    )}
-                                                                </span>
-                                                                <span className="mt-0.5 block text-xs text-ink-soft">
-                                                                    {row.detail}
-                                                                </span>
+                                                            <span className="font-semibold text-ink">
+                                                                {row.name}
+                                                            </span>
+                                                            <span className="mt-0.5 block text-xs text-ink-soft">
+                                                                {row.detail}
                                                             </span>
                                                         </button>
                                                     </td>
                                                     <td className="px-4 py-3 align-top">
-                                                        {kind === 'people' ? (
-                                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                                {creds.length >
-                                                                0 ? (
-                                                                    creds
-                                                                        .slice(
-                                                                            0,
-                                                                            2,
-                                                                        )
-                                                                        .map(
-                                                                            (
-                                                                                cred,
-                                                                                idx,
-                                                                            ) => (
-                                                                                <span
-                                                                                    key={`${cred.kind}-${idx}`}
-                                                                                    className={cn(
-                                                                                        'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
-                                                                                        credentialTone(
-                                                                                            cred.validity_status,
-                                                                                        ),
-                                                                                    )}
-                                                                                >
-                                                                                    {
-                                                                                        cred.label
-                                                                                    }
-                                                                                </span>
-                                                                            ),
-                                                                        )
-                                                                ) : row.user
-                                                                      ?.has_credentials ? (
-                                                                    <span className="inline-flex items-center rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-semibold text-success-strong">
-                                                                        Credentials
-                                                                        on file
-                                                                    </span>
-                                                                ) : (
-                                                                    <span className="inline-flex items-center rounded-full bg-pill-neutral px-2 py-0.5 text-[11px] font-medium text-ink-soft">
-                                                                        None
-                                                                        recorded
-                                                                    </span>
-                                                                )}
-                                                                {creds.length >
-                                                                    2 && (
-                                                                    <span className="text-[11px] font-medium text-ink-soft">
-                                                                        +
-                                                                        {creds.length -
-                                                                            2}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        ) : (
-                                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                                <span
-                                                                    className={cn(
-                                                                        'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
-                                                                        row.hasOverlap
-                                                                            ? 'bg-danger-soft text-danger-strong'
-                                                                            : row.warning
-                                                                              ? 'bg-warning-soft text-warning-strong'
-                                                                              : 'bg-success-soft text-success-strong',
-                                                                    )}
-                                                                >
-                                                                    {row.hasOverlap
-                                                                        ? 'Overlap'
-                                                                        : row.warning
-                                                                          ? 'Needs attention'
-                                                                          : 'Ready'}
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            {row.hasOverlap ? (
+                                                                <span className="inline-flex items-center rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-semibold text-danger-strong">
+                                                                    Overlap
                                                                 </span>
-                                                                <span className="text-xs text-ink-soft">
-                                                                    {row.status}
+                                                            ) : row.warning ? (
+                                                                <span className="inline-flex items-center rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning-strong">
+                                                                    Needs
+                                                                    attention
                                                                 </span>
-                                                            </div>
-                                                        )}
+                                                            ) : (
+                                                                <span className="text-xs font-medium text-ink-soft">
+                                                                    Ready
+                                                                </span>
+                                                            )}
+                                                            <span className="text-xs text-ink-soft">
+                                                                {row.status}
+                                                            </span>
+                                                        </div>
                                                     </td>
                                                     <td className="px-4 py-3 align-top sm:px-5">
-                                                        <div className="space-y-1">
-                                                            {kind ===
-                                                                'people' &&
-                                                                (hos ? (
-                                                                    <span
-                                                                        className={cn(
-                                                                            'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums',
-                                                                            hosTone(
-                                                                                hos,
-                                                                            )
-                                                                                .pill,
-                                                                        )}
-                                                                    >
-                                                                        {
-                                                                            hos.hours_elapsed
-                                                                        }
-                                                                        h /{' '}
-                                                                        {
-                                                                            hos.limit_cap_hours
-                                                                        }
-                                                                        h
-                                                                    </span>
-                                                                ) : (
-                                                                    <span className="inline-flex items-center rounded-full bg-pill-neutral px-2 py-0.5 text-[11px] font-medium text-ink-soft">
-                                                                        Off
-                                                                        shift
-                                                                    </span>
-                                                                ))}
-                                                            {row.hasOverlap && (
-                                                                <p className="text-xs font-semibold text-danger-strong">
-                                                                    Overlapping
-                                                                    assignments
-                                                                </p>
-                                                            )}
-                                                            {row.commitments
-                                                                .length ===
-                                                            0 ? (
-                                                                <p className="text-xs text-ink-soft">
-                                                                    Free on{' '}
-                                                                    {date}
-                                                                </p>
-                                                            ) : (
-                                                                <p className="text-xs font-medium text-ink">
-                                                                    {row.commitments
-                                                                        .map(
-                                                                            (
-                                                                                j,
-                                                                            ) =>
-                                                                                j.reference,
-                                                                        )
-                                                                        .join(
-                                                                            ', ',
-                                                                        )}
-                                                                </p>
-                                                            )}
-                                                        </div>
+                                                        {row.commitments
+                                                            .length === 0 ? (
+                                                            <p className="text-xs text-ink-soft">
+                                                                Free on {date}
+                                                            </p>
+                                                        ) : (
+                                                            <p className="text-xs font-medium text-ink">
+                                                                {row.commitments
+                                                                    .map(
+                                                                        (j) =>
+                                                                            j.reference,
+                                                                    )
+                                                                    .join(', ')}
+                                                            </p>
+                                                        )}
                                                     </td>
                                                 </tr>
                                             );
@@ -698,6 +1009,17 @@ export function DispatchResources({
                                     </tbody>
                                 </table>
                             </div>
+                        )}
+
+                        {kind === 'people' && (
+                            <p className="border-t border-divider px-4 py-3 text-xs text-ink-soft">
+                                {allRows.length} field{' '}
+                                {allRows.length === 1
+                                    ? 'operator'
+                                    : 'operators'}{' '}
+                                for {formatDeskDate(date)} · Qualifications and
+                                leave sync from HR &amp; Workforce Management.
+                            </p>
                         )}
                     </div>
 
@@ -710,130 +1032,374 @@ export function DispatchResources({
                                     : `${selectedRow.name} unit details`
                             }
                             data-surface-card="true"
-                            className="elevation-2 min-w-0 space-y-5 rounded-xl border border-line bg-surface p-5 xl:sticky xl:top-4"
+                            className="elevation-2 min-w-0 space-y-4 rounded-xl border border-line bg-surface p-5 xl:sticky xl:top-4"
                         >
-                            <div className="flex items-start gap-3">
-                                {kind === 'people' ? (
-                                    <span
-                                        aria-hidden="true"
-                                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-bold text-brand-strong"
-                                    >
-                                        {initialsOf(selectedRow.name)}
-                                    </span>
-                                ) : (
-                                    <span
-                                        aria-hidden="true"
-                                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-ink"
-                                    >
-                                        <Truck className="h-5 w-5" />
-                                    </span>
-                                )}
-                                <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <h3 className="text-base font-semibold text-ink">
-                                            {selectedRow.name}
-                                        </h3>
-                                        {selectedRow.unrecorded &&
-                                        !selectedRow.hasOverlap ? (
+                            <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                    <p className="text-xs font-bold text-ink-soft">
+                                        {kind === 'people'
+                                            ? 'Operator · Field app'
+                                            : selectedRow.detail}
+                                    </p>
+                                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] font-semibold">
+                                        {kind === 'people' && (
+                                            <span className="text-ink-soft tabular-nums">
+                                                #EMP-{selectedRow.id}
+                                            </span>
+                                        )}
+                                        {selectedGroup === 'blocked' ? (
+                                            <span className="inline-flex items-center rounded-full bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger-strong">
+                                                {operatorBlockerLabel(
+                                                    selectedRow,
+                                                )}
+                                            </span>
+                                        ) : selectedGroup === 'leave' ? (
+                                            <span className="inline-flex items-center rounded-full bg-pill-neutral px-2 py-0.5 text-xs font-semibold text-ink-soft">
+                                                {selectedRow.status}
+                                            </span>
+                                        ) : selectedRow.unrecorded ? (
                                             <StatusBadge status="unknown" />
                                         ) : (
-                                            <span
-                                                className={cn(
-                                                    'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
-                                                    selectedRow.hasOverlap
-                                                        ? 'bg-danger-soft text-danger-strong'
-                                                        : selectedRow.warning
-                                                          ? 'bg-warning-soft text-warning-strong'
-                                                          : 'bg-success-soft text-success-strong',
-                                                )}
-                                            >
-                                                {selectedRow.hasOverlap
-                                                    ? 'Overlap'
-                                                    : selectedRow.warning
-                                                      ? 'Needs attention'
-                                                      : 'Eligible'}
+                                            <span className="text-success-strong">
+                                                Ready on {formatDeskDate(date)}
                                             </span>
                                         )}
                                     </div>
-                                    <p className="mt-0.5 text-xs text-ink-soft">
-                                        {selectedRow.detail} ·{' '}
-                                        {selectedRow.status}
+                                    <h3 className="mt-1.5 text-xl leading-6 font-bold text-ink">
+                                        {selectedRow.name}
+                                    </h3>
+                                    <p className="mt-1 text-[13px] text-ink-soft">
+                                        {kind === 'people'
+                                            ? 'Synced from HR & Workforce Management'
+                                            : selectedRow.status}
                                     </p>
                                 </div>
+                                <button
+                                    type="button"
+                                    aria-label="Close details"
+                                    onClick={() => setInspectorDismissed(true)}
+                                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                >
+                                    <X className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                            </div>
+
+                            {/* Action bar under title (M15) */}
+                            <div className="flex flex-wrap items-center gap-2 border-b border-divider pb-4">
+                                {kind === 'people' ? (
+                                    <>
+                                        <Link
+                                            href={
+                                                firstOpenDraft
+                                                    ? `/operations/dispatch-jobs/${firstOpenDraft.id}?${new URLSearchParams({ return_to: returnTo })}#crew-candidates`
+                                                    : '/?view=dispatch'
+                                            }
+                                            className={buttonVariants({
+                                                variant: 'primary',
+                                                size: 'md',
+                                                className: 'flex-1',
+                                            })}
+                                        >
+                                            <Users
+                                                className="h-4 w-4"
+                                                aria-hidden="true"
+                                            />
+                                            Assign to a job
+                                        </Link>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setOpenFullOperator(true)
+                                            }
+                                            className={buttonVariants({
+                                                variant: 'secondary',
+                                                size: 'md',
+                                            })}
+                                        >
+                                            Open full
+                                        </button>
+                                        <Link
+                                            href="/?view=reports&report=hours"
+                                            className={buttonVariants({
+                                                variant: 'secondary',
+                                                size: 'md',
+                                            })}
+                                        >
+                                            Hours
+                                        </Link>
+                                    </>
+                                ) : (
+                                    <Link
+                                        href={`/?view=assets&asset_search=${encodeURIComponent(selectedRow.asset?.code ?? '')}`}
+                                        className={buttonVariants({
+                                            variant: 'secondary',
+                                            size: 'md',
+                                            className: 'w-full',
+                                        })}
+                                    >
+                                        Open in Fleet
+                                        <ArrowUpRight
+                                            className="h-4 w-4"
+                                            aria-hidden="true"
+                                        />
+                                    </Link>
+                                )}
                             </div>
 
                             {kind === 'people' && selectedRow.user && (
                                 <>
-                                    {/* Qualifications (strictly non-PII) */}
-                                    <div className="space-y-2.5 border-t border-line pt-4">
+                                    {/* Assignment readiness summary card */}
+                                    <div className="space-y-3 rounded-lg bg-surface-subtle p-3.5">
+                                        <h4 className="text-xs font-bold text-ink-soft">
+                                            Assignment readiness
+                                        </h4>
+                                        <ul className="space-y-2.5 text-xs">
+                                            <li className="flex items-start gap-2">
+                                                {selectedGroup === 'blocked' ? (
+                                                    <AlertTriangle
+                                                        className="mt-0.5 h-4 w-4 shrink-0 text-danger"
+                                                        aria-hidden="true"
+                                                    />
+                                                ) : (
+                                                    <Check
+                                                        className="mt-0.5 h-4 w-4 shrink-0 text-success-strong"
+                                                        aria-hidden="true"
+                                                    />
+                                                )}
+                                                <div className="min-w-0">
+                                                    <p className="text-[13px] font-semibold text-ink">
+                                                        Qualifications &amp;
+                                                        licences (
+                                                        {selectedValidCredCount}{' '}
+                                                        valid)
+                                                    </p>
+                                                    <p className="text-ink-soft">
+                                                        {
+                                                            formatQualificationLine(
+                                                                selectedRow.user,
+                                                            ).text
+                                                        }
+                                                    </p>
+                                                </div>
+                                            </li>
+                                            <li className="flex items-start gap-2">
+                                                {selectedGroup === 'leave' ? (
+                                                    <AlertTriangle
+                                                        className="mt-0.5 h-4 w-4 shrink-0 text-warning-strong"
+                                                        aria-hidden="true"
+                                                    />
+                                                ) : (
+                                                    <Check
+                                                        className="mt-0.5 h-4 w-4 shrink-0 text-success-strong"
+                                                        aria-hidden="true"
+                                                    />
+                                                )}
+                                                <div className="min-w-0">
+                                                    <p className="text-[13px] font-semibold text-ink">
+                                                        Leave &amp; shift status
+                                                    </p>
+                                                    <p className="text-ink-soft">
+                                                        {selectedRow.status} on{' '}
+                                                        {formatDeskDate(date)}
+                                                    </p>
+                                                </div>
+                                            </li>
+                                            <li className="flex items-start gap-2">
+                                                {selectedRow.hasOverlap ||
+                                                selectedHos?.dole_limit_reached ? (
+                                                    <AlertTriangle
+                                                        className="mt-0.5 h-4 w-4 shrink-0 text-danger"
+                                                        aria-hidden="true"
+                                                    />
+                                                ) : (
+                                                    <Check
+                                                        className="mt-0.5 h-4 w-4 shrink-0 text-success-strong"
+                                                        aria-hidden="true"
+                                                    />
+                                                )}
+                                                <div className="min-w-0">
+                                                    <p className="text-[13px] font-semibold text-ink">
+                                                        Hours &amp; commitments
+                                                    </p>
+                                                    <p className="text-ink-soft tabular-nums">
+                                                        {selectedHos
+                                                            ? `${selectedHos.hours_elapsed} h / ${selectedHos.limit_cap_hours} h today · `
+                                                            : 'Off shift · '}
+                                                        {
+                                                            selectedRow
+                                                                .commitments
+                                                                .length
+                                                        }{' '}
+                                                        {selectedRow.commitments
+                                                            .length === 1
+                                                            ? 'job'
+                                                            : 'jobs'}{' '}
+                                                        {formatDeskDate(date)}
+                                                    </p>
+                                                </div>
+                                            </li>
+                                        </ul>
+                                    </div>
+
+                                    {/* DOLE-OSHC 10h operating meter (blue normal bar) */}
+                                    <div className="space-y-2 rounded-xl bg-surface-subtle p-3.5">
                                         <div className="flex items-center justify-between gap-2">
-                                            <h4 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-                                                Qualifications
+                                            <h4 className="flex items-center gap-1.5 text-xs font-bold text-ink-soft">
+                                                <Clock3
+                                                    className="h-3.5 w-3.5"
+                                                    aria-hidden="true"
+                                                />
+                                                Today&apos;s hours (DOLE-OSHC)
+                                            </h4>
+                                            {selectedHos && (
+                                                <span
+                                                    className={cn(
+                                                        'text-base font-bold tabular-nums',
+                                                        selectedHos.dole_limit_reached
+                                                            ? 'text-danger-strong'
+                                                            : selectedHos.dole_warning
+                                                              ? 'text-warning-strong'
+                                                              : 'text-ink',
+                                                    )}
+                                                >
+                                                    {selectedHos.hours_elapsed}{' '}
+                                                    /{' '}
+                                                    {
+                                                        selectedHos.limit_cap_hours
+                                                    }{' '}
+                                                    h
+                                                </span>
+                                            )}
+                                        </div>
+                                        {selectedHos ? (
+                                            <>
+                                                <meter
+                                                    min={0}
+                                                    max={
+                                                        selectedHos.limit_cap_hours
+                                                    }
+                                                    low={
+                                                        selectedHos.limit_warning_hours
+                                                    }
+                                                    high={
+                                                        selectedHos.limit_cap_hours
+                                                    }
+                                                    optimum={0}
+                                                    value={Math.min(
+                                                        selectedHos.hours_elapsed,
+                                                        selectedHos.limit_cap_hours,
+                                                    )}
+                                                    aria-label={`${selectedHos.hours_elapsed} of ${selectedHos.limit_cap_hours} hours`}
+                                                    className="sr-only"
+                                                />
+                                                <div
+                                                    aria-hidden="true"
+                                                    className="h-2.5 w-full overflow-hidden rounded-full bg-line"
+                                                >
+                                                    <div
+                                                        className={cn(
+                                                            'h-full rounded-full transition-all',
+                                                            hosTone(selectedHos)
+                                                                .bar,
+                                                        )}
+                                                        style={{
+                                                            width: `${Math.min(
+                                                                100,
+                                                                Math.round(
+                                                                    (selectedHos.hours_elapsed /
+                                                                        selectedHos.limit_cap_hours) *
+                                                                        100,
+                                                                ),
+                                                            )}%`,
+                                                        }}
+                                                    />
+                                                </div>
+                                                <p className="text-xs text-ink-soft">
+                                                    {
+                                                        selectedHos.current_duty_status
+                                                    }{' '}
+                                                    ·{' '}
+                                                    {hosTone(selectedHos).label}{' '}
+                                                    ·{' '}
+                                                    {
+                                                        selectedHos.limit_warning_hours
+                                                    }{' '}
+                                                    h warning,{' '}
+                                                    {
+                                                        selectedHos.limit_cap_hours
+                                                    }{' '}
+                                                    h daily cap
+                                                </p>
+                                            </>
+                                        ) : (
+                                            <p className="text-xs text-ink-soft">
+                                                No active shift recorded right
+                                                now. 9 h warning, 10 h daily
+                                                cap.
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    {/* Operator facts & credentials (strictly non-PII) */}
+                                    <div className="space-y-2.5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <h4 className="text-xs font-bold text-ink-soft">
+                                                Operator facts
                                             </h4>
                                             <span className="text-xs text-ink-soft tabular-nums">
-                                                {
-                                                    (
-                                                        selectedRow.user
-                                                            .credential_summaries ??
-                                                        []
-                                                    ).length
-                                                }{' '}
-                                                on file
+                                                {selectedCreds.length} on file
                                             </span>
                                         </div>
 
-                                        {(
-                                            selectedRow.user
-                                                .credential_summaries ?? []
-                                        ).length > 0 ? (
+                                        {selectedCreds.length > 0 ? (
                                             <ul className="space-y-2">
-                                                {(
-                                                    selectedRow.user
-                                                        .credential_summaries ??
-                                                    []
-                                                ).map((cred, index) => (
-                                                    <li
-                                                        key={`${cred.kind}-${index}`}
-                                                        className="flex items-start justify-between gap-2 rounded-lg border border-line bg-surface-subtle/50 px-3 py-2"
-                                                    >
-                                                        <div className="min-w-0">
-                                                            <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                                                                {cred.verified ? (
-                                                                    <ShieldCheck
-                                                                        className="h-3.5 w-3.5 shrink-0 text-success"
-                                                                        aria-hidden="true"
-                                                                    />
-                                                                ) : (
-                                                                    <CheckCircle2
-                                                                        className="h-3.5 w-3.5 shrink-0 text-ink-soft"
-                                                                        aria-hidden="true"
-                                                                    />
-                                                                )}
-                                                                <span className="truncate">
-                                                                    {cred.label}
-                                                                </span>
-                                                            </p>
-                                                            <p className="mt-0.5 text-[11px] text-ink-soft">
-                                                                Expires{' '}
-                                                                {formatExpiryDate(
-                                                                    cred.expires_at,
-                                                                )}
-                                                            </p>
-                                                        </div>
-                                                        <span
-                                                            className={cn(
-                                                                'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold',
-                                                                credentialTone(
-                                                                    cred.validity_status,
-                                                                ),
-                                                            )}
+                                                {selectedCreds.map(
+                                                    (cred, index) => (
+                                                        <li
+                                                            key={`${cred.kind}-${index}`}
+                                                            className="flex items-start justify-between gap-2 rounded-lg border border-line bg-surface-subtle/50 px-3 py-2"
                                                         >
-                                                            {credentialStatusLabel(
-                                                                cred.validity_status,
-                                                            )}
-                                                        </span>
-                                                    </li>
-                                                ))}
+                                                            <div className="min-w-0">
+                                                                <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                                                                    {cred.verified ? (
+                                                                        <ShieldCheck
+                                                                            className="h-3.5 w-3.5 shrink-0 text-success"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                    ) : (
+                                                                        <CheckCircle2
+                                                                            className="h-3.5 w-3.5 shrink-0 text-ink-soft"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                    )}
+                                                                    <span className="truncate">
+                                                                        {
+                                                                            cred.label
+                                                                        }
+                                                                    </span>
+                                                                </p>
+                                                                <p className="mt-0.5 text-[11px] text-ink-soft">
+                                                                    Expires{' '}
+                                                                    {formatExpiryDate(
+                                                                        cred.expires_at,
+                                                                    )}
+                                                                </p>
+                                                            </div>
+                                                            <span
+                                                                className={cn(
+                                                                    'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                                                                    credentialTone(
+                                                                        cred.validity_status,
+                                                                    ),
+                                                                )}
+                                                            >
+                                                                {credentialStatusLabel(
+                                                                    cred.validity_status,
+                                                                )}
+                                                            </span>
+                                                        </li>
+                                                    ),
+                                                )}
                                             </ul>
                                         ) : (
                                             <p className="text-xs text-ink-soft">
@@ -844,7 +1410,7 @@ export function DispatchResources({
                                             </p>
                                         )}
 
-                                        {/* Penpot M15 soft-blue privacy boundary callout */}
+                                        {/* Soft-blue privacy boundary callout */}
                                         <div className="flex items-start gap-2 rounded-lg border border-info/20 bg-info-soft px-3 py-2 text-xs text-info-strong">
                                             <Info
                                                 className="mt-0.5 h-3.5 w-3.5 shrink-0"
@@ -857,106 +1423,12 @@ export function DispatchResources({
                                             </span>
                                         </div>
                                     </div>
-
-                                    {/* DOLE-OSHC 10h operating meter */}
-                                    <div className="space-y-2 border-t border-line pt-4">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <h4 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-ink-soft uppercase">
-                                                <Clock3
-                                                    className="h-3.5 w-3.5"
-                                                    aria-hidden="true"
-                                                />
-                                                DOLE-OSHC hours (10h cap)
-                                            </h4>
-                                            {selectedRow.user.hos_summary && (
-                                                <span
-                                                    className={cn(
-                                                        'rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums',
-                                                        hosTone(
-                                                            selectedRow.user
-                                                                .hos_summary,
-                                                        ).pill,
-                                                    )}
-                                                >
-                                                    {
-                                                        selectedRow.user
-                                                            .hos_summary
-                                                            .hours_elapsed
-                                                    }
-                                                    h /{' '}
-                                                    {
-                                                        selectedRow.user
-                                                            .hos_summary
-                                                            .limit_cap_hours
-                                                    }
-                                                    h
-                                                </span>
-                                            )}
-                                        </div>
-                                        {selectedRow.user.hos_summary ? (
-                                            <>
-                                                <div className="h-2 w-full overflow-hidden rounded-full bg-surface-inset">
-                                                    <div
-                                                        className={cn(
-                                                            'h-full rounded-full transition-all',
-                                                            hosTone(
-                                                                selectedRow.user
-                                                                    .hos_summary,
-                                                            ).bar,
-                                                        )}
-                                                        style={{
-                                                            width: `${Math.min(
-                                                                100,
-                                                                Math.round(
-                                                                    (selectedRow
-                                                                        .user
-                                                                        .hos_summary
-                                                                        .hours_elapsed /
-                                                                        selectedRow
-                                                                            .user
-                                                                            .hos_summary
-                                                                            .limit_cap_hours) *
-                                                                        100,
-                                                                ),
-                                                            )}%`,
-                                                        }}
-                                                    />
-                                                </div>
-                                                <p className="text-xs text-ink-soft">
-                                                    {
-                                                        selectedRow.user
-                                                            .hos_summary
-                                                            .current_duty_status
-                                                    }{' '}
-                                                    ·{' '}
-                                                    {
-                                                        hosTone(
-                                                            selectedRow.user
-                                                                .hos_summary,
-                                                        ).label
-                                                    }{' '}
-                                                    (warning at{' '}
-                                                    {
-                                                        selectedRow.user
-                                                            .hos_summary
-                                                            .limit_warning_hours
-                                                    }
-                                                    h)
-                                                </p>
-                                            </>
-                                        ) : (
-                                            <p className="text-xs text-ink-soft">
-                                                No active shift recorded right
-                                                now.
-                                            </p>
-                                        )}
-                                    </div>
                                 </>
                             )}
 
                             {kind === 'assets' && selectedRow.asset && (
-                                <div className="space-y-2 border-t border-line pt-4">
-                                    <h4 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                                <div className="space-y-2 border-t border-divider pt-4">
+                                    <h4 className="text-xs font-bold text-ink-soft">
                                         Dispatch readiness
                                     </h4>
                                     {selectedRow.asset.dispatchability?.blockers
@@ -993,9 +1465,9 @@ export function DispatchResources({
                             )}
 
                             {/* Commitments on chosen date */}
-                            <div className="space-y-2 border-t border-line pt-4">
-                                <h4 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-                                    Commitments on {date}
+                            <div className="space-y-2 border-t border-divider pt-4">
+                                <h4 className="text-xs font-bold text-ink-soft">
+                                    Commitments on {formatDeskDate(date)}
                                 </h4>
                                 {selectedRow.commitments.length === 0 ? (
                                     <p className="text-xs text-ink-soft">
@@ -1028,48 +1500,18 @@ export function DispatchResources({
                                     </ul>
                                 )}
                             </div>
-
-                            {/* Primary inspector CTA */}
-                            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
-                                {kind === 'people' ? (
-                                    <Link
-                                        href={
-                                            firstOpenDraft
-                                                ? `/operations/dispatch-jobs/${firstOpenDraft.id}?${new URLSearchParams({ return_to: returnTo })}#crew-candidates`
-                                                : '/?view=dispatch'
-                                        }
-                                        className={buttonVariants({
-                                            variant: 'primary',
-                                            size: 'md',
-                                            className: 'w-full',
-                                        })}
-                                    >
-                                        Assign to a job
-                                        <ArrowUpRight
-                                            className="h-4 w-4"
-                                            aria-hidden="true"
-                                        />
-                                    </Link>
-                                ) : (
-                                    <Link
-                                        href={`/?view=assets&asset_search=${encodeURIComponent(selectedRow.asset?.code ?? '')}`}
-                                        className={buttonVariants({
-                                            variant: 'secondary',
-                                            size: 'md',
-                                            className: 'w-full',
-                                        })}
-                                    >
-                                        Open in Fleet
-                                        <ArrowUpRight
-                                            className="h-4 w-4"
-                                            aria-hidden="true"
-                                        />
-                                    </Link>
-                                )}
-                            </div>
                         </aside>
                     )}
                 </div>
+
+                {kind === 'people' && (
+                    <OperatorDetailModal
+                        row={selectedRow}
+                        date={date}
+                        open={openFullOperator && Boolean(selectedRow)}
+                        onClose={() => setOpenFullOperator(false)}
+                    />
+                )}
             </section>
         );
     }

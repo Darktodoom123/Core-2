@@ -1,9 +1,24 @@
 import { router, useForm } from '@inertiajs/react';
+import { Check, TriangleAlert } from 'lucide-react';
 import React, { useId, useReducer, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { BreakGlassDialog, Button, Modal } from '@/components/ui';
-import { formatDateTime } from '@/lib/formatters';
+import { cn } from '@/lib/utils';
 import type { DispatchDetailPageProps } from '@/types/workspace';
+
+/** v3 F07 reason chips; in the field (F07c) "Asset unavailable" gives way to "Other". */
+const CANCEL_REASONS = [
+    'Client cancelled',
+    'Weather',
+    'Asset unavailable',
+    'Site not ready',
+];
+const FIELD_CANCEL_REASONS = [
+    'Client cancelled',
+    'Weather',
+    'Site not ready',
+    'Other',
+];
 
 type LifecycleActionMode = 'cancel' | 'reopen' | 'archive' | 'restore' | null;
 
@@ -39,12 +54,14 @@ export function LifecycleControlsPanel({
     const [abortProcessing, setAbortProcessing] = useState(false);
     const [abortError, setAbortError] = useState<string | null>(null);
     const [cancelReferenceInput, setCancelReferenceInput] = useState('');
+    const [cancelChip, setCancelChip] = useState<string | null>(null);
+    const [cancelNote, setCancelNote] = useState('');
     const [clientCancelReasonError, setClientCancelReasonError] = useState<
         string | null
     >(null);
     const [clientCancelReferenceError, setClientCancelReferenceError] =
         useState<string | null>(null);
-    const cancelReasonRef = useRef<HTMLTextAreaElement | null>(null);
+    const cancelReasonRef = useRef<HTMLDivElement | null>(null);
     const cancelReferenceRef = useRef<HTMLInputElement | null>(null);
     const cancelFormId = useId();
     const cancelReasonId = useId();
@@ -52,6 +69,7 @@ export function LifecycleControlsPanel({
     const cancelReferenceId = useId();
     const cancelReferenceErrorId = useId();
     const cancelNoteId = useId();
+    const cancelImpactId = useId();
 
     const cancelForm = useForm({
         reason: '',
@@ -132,6 +150,8 @@ export function LifecycleControlsPanel({
         setClientCancelReasonError(null);
         setClientCancelReferenceError(null);
         setCancelReferenceInput('');
+        setCancelChip(null);
+        setCancelNote('');
         cancelForm.clearErrors();
         cancelForm.reset();
         dispatchAction({ type: 'CLOSE' });
@@ -140,7 +160,13 @@ export function LifecycleControlsPanel({
     const handleCancel = (e: FormEvent) => {
         e.preventDefault();
 
-        const missingReason = !cancelForm.data.reason.trim();
+        const note = cancelNote.trim();
+        const reason = cancelChip
+            ? note
+                ? `${cancelChip} — ${note}`
+                : cancelChip
+            : note;
+        const missingReason = reason === '';
         const mismatchedRef =
             isInField &&
             cancelReferenceInput.trim().toLowerCase() !==
@@ -148,7 +174,7 @@ export function LifecycleControlsPanel({
 
         if (missingReason) {
             setClientCancelReasonError(
-                'Please enter a reason for cancelling this dispatch.',
+                'Choose a reason, or write one in the note.',
             );
         }
 
@@ -159,7 +185,7 @@ export function LifecycleControlsPanel({
         }
 
         if (missingReason) {
-            cancelReasonRef.current?.focus();
+            cancelReasonRef.current?.querySelector('button')?.focus();
 
             return;
         }
@@ -172,6 +198,7 @@ export function LifecycleControlsPanel({
 
         setClientCancelReasonError(null);
         setClientCancelReferenceError(null);
+        cancelForm.transform((data) => ({ ...data, reason }));
         cancelForm.post(`/operations/dispatch-jobs/${job.id}/cancel`, {
             preserveScroll: true,
             onSuccess: () => closeCancelModal(),
@@ -209,13 +236,6 @@ export function LifecycleControlsPanel({
         });
     };
 
-    const scheduledLabel = job.scheduled_start
-        ? formatDateTime(job.scheduled_start)
-        : 'Not scheduled';
-    const cancelSubtitle = [job.title, job.status?.label, scheduledLabel]
-        .filter(Boolean)
-        .join(' · ');
-
     return (
         <div className="space-y-3">
             {canCancel && (
@@ -252,58 +272,61 @@ export function LifecycleControlsPanel({
             <Modal
                 open={canCancel && activeAction === 'cancel'}
                 onClose={closeCancelModal}
-                title={`Cancel ${job.reference ?? 'dispatch'}?`}
-                description={cancelSubtitle || undefined}
+                title={
+                    isInField
+                        ? `Cancel active dispatch ${expectedCancelRef}?`
+                        : `Cancel ${expectedCancelRef}?`
+                }
+                description={
+                    isInField
+                        ? 'Break-glass action'
+                        : 'All crew and equipment assignments end now.'
+                }
+                icon={<TriangleAlert className="h-4 w-4" aria-hidden="true" />}
                 size="md"
                 closeOnBackdrop={!cancelForm.processing}
                 closeOnEscape={!cancelForm.processing}
-                cardClassName={
-                    isInField ? 'border-t-4 border-t-danger-solid' : undefined
-                }
-                contentClassName="overscroll-contain space-y-4"
+                cardClassName={cn(
+                    isInField ? 'max-w-[580px]' : 'max-w-[560px]',
+                    // Break-glass (Class C) keeps the red top edge from the board.
+                    isInField && 'border-t-4 border-t-danger-solid',
+                )}
+                contentClassName="overscroll-contain pt-4 pb-6"
                 footer={
-                    <div className="flex w-full flex-wrap items-center justify-between gap-3">
-                        {isInField ? (
-                            <p className="text-xs font-medium text-ink-soft">
-                                This is audited.
-                            </p>
-                        ) : (
-                            <span />
-                        )}
-                        <div className="flex items-center gap-3">
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                autoFocus
-                                onClick={closeCancelModal}
-                                disabled={cancelForm.processing}
-                            >
-                                Keep dispatch
-                            </Button>
-                            <Button
-                                type="submit"
-                                form={cancelFormId}
-                                variant="danger"
-                                disabled={cancelForm.processing}
-                            >
-                                {cancelForm.processing
-                                    ? 'Cancelling…'
-                                    : 'Cancel dispatch'}
-                            </Button>
-                        </div>
-                    </div>
+                    <>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="lg"
+                            autoFocus
+                            onClick={closeCancelModal}
+                            disabled={cancelForm.processing}
+                        >
+                            Keep dispatch
+                        </Button>
+                        <Button
+                            type="submit"
+                            form={cancelFormId}
+                            variant="danger"
+                            size="lg"
+                            disabled={cancelForm.processing}
+                        >
+                            {cancelForm.processing
+                                ? 'Cancelling…'
+                                : 'Cancel dispatch'}
+                        </Button>
+                    </>
                 }
             >
                 <form
                     id={cancelFormId}
                     onSubmit={handleCancel}
-                    className="space-y-4"
                     noValidate
                     aria-busy={cancelForm.processing}
                 >
                     {cancelError && (
                         <div
-                            className="rounded-md border border-danger bg-danger-soft px-3 py-2 text-sm text-danger"
+                            className="mb-4 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger"
                             role="alert"
                             aria-live="assertive"
                             aria-atomic="true"
@@ -325,63 +348,95 @@ export function LifecycleControlsPanel({
                         </div>
                     )}
 
-                    <div className="rounded-xl border border-line bg-surface-subtle/60 p-3.5">
-                        <p className="text-[11px] font-semibold tracking-wider text-ink-soft uppercase">
-                            THIS WILL
-                        </p>
-                        <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-ink">
-                            <li>Set the status to Cancelled</li>
-                            <li>End every crew and unit assignment on it</li>
-                            {isInField && <li>Crew will be told now.</li>}
-                            <li>
-                                Record you and your reason in the audit trail
-                            </li>
-                        </ul>
-                    </div>
-
-                    <div>
-                        <label
-                            htmlFor={cancelReasonId}
-                            className="block text-sm font-medium text-ink"
+                    {isInField && (
+                        <section
+                            aria-labelledby={cancelImpactId}
+                            className="mb-4"
                         >
-                            Reason{' '}
-                            <span className="text-danger" aria-hidden="true">
-                                *
-                            </span>
-                        </label>
-                        <textarea
+                            <h3
+                                id={cancelImpactId}
+                                className="text-xs font-bold text-muted"
+                            >
+                                Impact on active field work
+                            </h3>
+                            <ul className="mt-[7px] space-y-[7px] text-sm text-ink">
+                                {job.personnel_assignments.map((person) => (
+                                    <li key={person.id}>
+                                        → {person.name} (Operator) is currently{' '}
+                                        {job.status.label}
+                                    </li>
+                                ))}
+                                {job.asset_assignments.length > 0 && (
+                                    <li>
+                                        →{' '}
+                                        {job.asset_assignments
+                                            .map((asset) => asset.code)
+                                            .join(' and ')}{' '}
+                                        reservations will end immediately
+                                    </li>
+                                )}
+                                <li>
+                                    → Crew will be told now on the field app to
+                                    stand down
+                                </li>
+                            </ul>
+                        </section>
+                    )}
+
+                    <fieldset
+                        aria-invalid={cancelReasonError ? 'true' : undefined}
+                        aria-describedby={
+                            cancelReasonError
+                                ? `${cancelReasonErrorId} ${cancelNoteId}`
+                                : cancelNoteId
+                        }
+                    >
+                        <legend className="text-[13px] font-semibold text-ink">
+                            Reason <span aria-hidden="true">*</span>
+                        </legend>
+                        <div
                             ref={cancelReasonRef}
-                            id={cancelReasonId}
-                            name="reason"
-                            rows={3}
-                            className="mt-1.5 block w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:border-danger focus-visible:ring-2 focus-visible:ring-danger focus-visible:outline-hidden"
-                            value={cancelForm.data.reason}
-                            onChange={(e) => {
-                                if (clientCancelReasonError) {
-                                    setClientCancelReasonError(null);
-                                }
+                            className="mt-1.5 flex flex-wrap gap-2"
+                        >
+                            {(isInField
+                                ? FIELD_CANCEL_REASONS
+                                : CANCEL_REASONS
+                            ).map((reason) => {
+                                const active = cancelChip === reason;
 
-                                if (cancelForm.errors.reason) {
-                                    cancelForm.clearErrors('reason');
-                                }
-
-                                cancelForm.setData('reason', e.target.value);
-                            }}
-                            placeholder="Explain why this dispatch is being cancelled..."
-                            required
-                            aria-invalid={
-                                cancelReasonError ? 'true' : undefined
-                            }
-                            aria-describedby={
-                                cancelReasonError
-                                    ? `${cancelReasonErrorId} ${cancelNoteId}`
-                                    : cancelNoteId
-                            }
-                        />
+                                return (
+                                    <button
+                                        key={reason}
+                                        type="button"
+                                        aria-pressed={active}
+                                        onClick={() => {
+                                            setClientCancelReasonError(null);
+                                            setCancelChip(
+                                                active ? null : reason,
+                                            );
+                                        }}
+                                        className={cn(
+                                            'inline-flex h-9 items-center gap-1 rounded-lg border px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                                            active
+                                                ? 'border-ink bg-ink text-white'
+                                                : 'border-border-control bg-surface text-ink hover:bg-surface-subtle',
+                                        )}
+                                    >
+                                        {active && (
+                                            <Check
+                                                className="h-3.5 w-3.5"
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                        {reason}
+                                    </button>
+                                );
+                            })}
+                        </div>
                         {cancelReasonError && (
                             <p
                                 id={cancelReasonErrorId}
-                                className="mt-1.5 text-xs font-medium text-danger"
+                                className="mt-1.5 text-xs font-semibold text-danger"
                                 role="alert"
                                 aria-live="assertive"
                                 aria-atomic="true"
@@ -389,67 +444,91 @@ export function LifecycleControlsPanel({
                                 {cancelReasonError}
                             </p>
                         )}
-                        {isInField && (
-                            <div className="mt-3">
-                                <label
-                                    htmlFor={cancelReferenceId}
-                                    className="block text-sm font-medium text-ink"
-                                >
-                                    Type {expectedCancelRef} to confirm{' '}
-                                    <span
-                                        className="text-danger"
-                                        aria-hidden="true"
-                                    >
-                                        *
-                                    </span>
-                                </label>
-                                <input
-                                    ref={cancelReferenceRef}
-                                    id={cancelReferenceId}
-                                    type="text"
-                                    value={cancelReferenceInput}
-                                    onChange={(e) => {
-                                        if (clientCancelReferenceError) {
-                                            setClientCancelReferenceError(null);
-                                        }
+                    </fieldset>
 
-                                        setCancelReferenceInput(e.target.value);
-                                    }}
-                                    placeholder={expectedCancelRef}
-                                    required
-                                    aria-invalid={
-                                        clientCancelReferenceError
-                                            ? 'true'
-                                            : undefined
+                    <label
+                        htmlFor={cancelReasonId}
+                        className="mt-3 block text-[13px] font-semibold text-ink"
+                    >
+                        {isInField
+                            ? 'Note (optional)'
+                            : 'Additional note (optional)'}
+                    </label>
+                    <textarea
+                        id={cancelReasonId}
+                        name="reason"
+                        rows={isInField ? 1 : 2}
+                        className="mt-1.5 block w-full rounded-lg border border-border-control bg-surface px-3 py-2.5 text-sm text-ink placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        value={cancelNote}
+                        onChange={(e) => {
+                            if (clientCancelReasonError) {
+                                setClientCancelReasonError(null);
+                            }
+
+                            if (cancelForm.errors.reason) {
+                                cancelForm.clearErrors('reason');
+                            }
+
+                            setCancelNote(e.target.value);
+                        }}
+                        placeholder="What should the team know?"
+                    />
+
+                    {isInField && (
+                        <div className="mt-3">
+                            <label
+                                htmlFor={cancelReferenceId}
+                                className="block text-[13px] font-semibold text-ink"
+                            >
+                                Type {expectedCancelRef} to confirm{' '}
+                                <span aria-hidden="true">*</span>
+                            </label>
+                            <input
+                                ref={cancelReferenceRef}
+                                id={cancelReferenceId}
+                                type="text"
+                                value={cancelReferenceInput}
+                                onChange={(e) => {
+                                    if (clientCancelReferenceError) {
+                                        setClientCancelReferenceError(null);
                                     }
-                                    aria-describedby={
-                                        clientCancelReferenceError
-                                            ? cancelReferenceErrorId
-                                            : undefined
-                                    }
-                                    className="mt-1.5 block min-h-10 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                                />
-                                {clientCancelReferenceError && (
-                                    <p
-                                        id={cancelReferenceErrorId}
-                                        className="mt-1.5 text-xs font-medium text-danger"
-                                        role="alert"
-                                        aria-live="assertive"
-                                        aria-atomic="true"
-                                    >
-                                        {clientCancelReferenceError}
-                                    </p>
-                                )}
-                            </div>
-                        )}
-                        <p
-                            id={cancelNoteId}
-                            className="mt-2 text-xs text-ink-soft"
-                        >
-                            A cancelled job can be reopened as a Draft by a
-                            manager.
-                        </p>
-                    </div>
+
+                                    setCancelReferenceInput(e.target.value);
+                                }}
+                                placeholder={expectedCancelRef}
+                                autoComplete="off"
+                                required
+                                aria-invalid={
+                                    clientCancelReferenceError
+                                        ? 'true'
+                                        : undefined
+                                }
+                                aria-describedby={
+                                    clientCancelReferenceError
+                                        ? cancelReferenceErrorId
+                                        : undefined
+                                }
+                                className="mt-1.5 block h-10 w-full rounded-lg border-2 border-ink bg-surface px-3 text-sm text-ink placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            />
+                            {clientCancelReferenceError && (
+                                <p
+                                    id={cancelReferenceErrorId}
+                                    className="mt-1.5 text-xs font-semibold text-danger"
+                                    role="alert"
+                                    aria-live="assertive"
+                                    aria-atomic="true"
+                                >
+                                    {clientCancelReferenceError}
+                                </p>
+                            )}
+                        </div>
+                    )}
+
+                    <p id={cancelNoteId} className="mt-3 text-xs text-muted">
+                        {isInField
+                            ? 'This is audited. Your name, timestamp, and reason are recorded in the permanent audit trail.'
+                            : 'You can reopen a cancelled dispatch as a new Draft later from History or More ⋯.'}
+                    </p>
                 </form>
             </Modal>
 
@@ -820,22 +899,27 @@ export function LifecycleControlsPanel({
                         }
                     }}
                     title={`Force-abort ${job.reference ?? 'dispatch'}?`}
-                    consequence="Emergency admin override for live dispatch work. Crew will be told now and active assignments will end immediately."
+                    consequence="Break-glass emergency override"
+                    impactTitle="This stops active field execution"
                     impactItems={[
-                        'Immediately terminate active dispatch execution',
-                        'End every crew and unit assignment on this job',
-                        'Return assigned equipment to Available status',
-                        'Write a permanent emergency override audit entry',
+                        ...job.personnel_assignments.map(
+                            (person) =>
+                                `${person.name} (Operator) is currently ${job.status.label}${
+                                    job.asset_assignments[0]
+                                        ? ` on ${job.asset_assignments[0].code}`
+                                        : ''
+                                }`,
+                        ),
+                        'Field execution stops immediately and assignments are released',
+                        'Available to System Administrators / emergency override only',
                     ]}
                     confirmIdentifier={expectedCancelRef}
                     identifierLabel={`Type ${expectedCancelRef} to confirm`}
-                    reasonLabel="Emergency abort reason"
+                    reasonLabel="Reason"
                     confirmLabel={
-                        abortProcessing
-                            ? 'Force-aborting…'
-                            : 'Force-abort dispatch'
+                        abortProcessing ? 'Aborting…' : 'Abort dispatch'
                     }
-                    safeLabel="Keep active dispatch"
+                    safeLabel="Keep dispatch running"
                     auditNote="This is audited."
                     busy={abortProcessing}
                     serverError={abortError}

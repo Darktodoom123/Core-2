@@ -721,10 +721,8 @@ function AccountStatus({ account }: { account: AccountUser }) {
     return (
         <span
             className={cn(
-                'inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold',
-                status === 'Active'
-                    ? 'bg-success-soft text-success-strong'
-                    : 'bg-surface-subtle text-ink-soft',
+                'inline-flex min-h-7 items-center gap-1.5 rounded-full border border-line bg-surface-subtle px-2.5 text-xs font-semibold',
+                status === 'Active' ? 'text-success-strong' : 'text-ink-soft',
             )}
         >
             <span

@@ -15,7 +15,13 @@ import {
 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import React, { useState } from 'react';
-import { Button, InlineNotice, Modal, buttonVariants } from '@/components/ui';
+import {
+    Button,
+    DestructiveDialog,
+    InlineNotice,
+    Modal,
+    buttonVariants,
+} from '@/components/ui';
 import {
     FleetEmptyState,
     FleetPill,
@@ -82,6 +88,9 @@ export function FleetDocumentsSection({
     );
     const [replacingDoc, setReplacingDoc] =
         useState<AssetDocumentViewModel | null>(null);
+    const [deletingDoc, setDeletingDoc] =
+        useState<AssetDocumentViewModel | null>(null);
+    const [deletingBusy, setDeletingBusy] = useState(false);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
     const [renewing, setRenewing] = useState<AssetPermitItemViewModel | null>(
         null,
@@ -261,20 +270,24 @@ export function FleetDocumentsSection({
         );
     };
 
-    const handleDelete = (docId: number) => {
-        if (
-            !confirm(
-                'Are you sure you want to remove this document? This action is recorded in audit logs.',
-            )
-        ) {
+    const confirmDelete = () => {
+        if (!deletingDoc || deletingBusy) {
             return;
         }
 
-        router.delete(`/operations/assets/${asset.id}/documents/${docId}`, {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => setSuccessMessage('Document removed.'),
-        });
+        setDeletingBusy(true);
+        router.delete(
+            `/operations/assets/${asset.id}/documents/${deletingDoc.id}`,
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => {
+                    setSuccessMessage('Document removed.');
+                    setDeletingDoc(null);
+                },
+                onFinish: () => setDeletingBusy(false),
+            },
+        );
     };
 
     const openUploadDialog = () => {
@@ -861,7 +874,7 @@ export function FleetDocumentsSection({
                                             <button
                                                 type="button"
                                                 onClick={() =>
-                                                    handleDelete(doc.id)
+                                                    setDeletingDoc(doc)
                                                 }
                                                 className={cn(
                                                     iconButtonClass,
@@ -1446,6 +1459,25 @@ export function FleetDocumentsSection({
                     </form>
                 )}
             </Modal>
+
+            <DestructiveDialog
+                open={Boolean(deletingDoc)}
+                onClose={() => {
+                    if (!deletingBusy) {
+                        setDeletingDoc(null);
+                    }
+                }}
+                title="Remove document?"
+                consequence={
+                    deletingDoc
+                        ? `${deletingDoc.title} will be removed from ${asset.code}'s compliance records. This action is recorded in audit logs.`
+                        : 'This document will be removed from compliance records. This action is recorded in audit logs.'
+                }
+                safeLabel="Keep document"
+                confirmLabel={deletingBusy ? 'Removing…' : 'Remove document'}
+                busy={deletingBusy}
+                onConfirm={confirmDelete}
+            />
         </div>
     );
 }

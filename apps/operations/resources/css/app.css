@@ -20,6 +20,15 @@
     --color-ink-soft: var(--color-ink-soft);
     --color-muted: var(--color-muted);
     --color-line: var(--color-line);
+    --color-divider: var(--color-divider);
+    --color-neutral-fg: var(--color-neutral-fg);
+    --color-disabled-bg: var(--color-disabled-bg);
+    --color-disabled-border: var(--color-disabled-border);
+    --color-disabled-fg: var(--color-disabled-fg);
+    --color-row-selected-border: var(--color-row-selected-border);
+    --color-success-edge: var(--color-success-edge);
+    --color-warning-edge: var(--color-warning-edge);
+    --color-danger-edge: var(--color-danger-edge);
     --color-line-strong: var(--color-line-strong);
     --color-border-raised: var(--color-border-raised);
     --color-border-control: var(--color-border-control);
@@ -111,36 +120,41 @@
     --z-modal: 50;
     --z-sos: 60;
 
-    /* Modal and overlay-drawer scrim; covers the sidebar so it reads inert. */
-    --scrim: rgb(15 23 42 / 0.4);
+    /* Modal and overlay-drawer scrim; covers the sidebar so it reads inert (v3 boards: #0F172A at 45%). */
+    --scrim: rgb(15 23 42 / 0.45);
+    --scrim-drawer: rgb(15 23 42 / 0.4);
     --drawer-w: 26rem;
     --drawer-w-wide: 32rem;
 
-    /* Penpot Pages 2-4 Calm Light surface ladder & radius tokens. */
-    --surface-0: #f8fafc;
+    /* Web v3 (Penpot "v3 · All screens — prototype"): canvas and sidebar share #EDF0F4, cards are white. */
+    --surface-0: #edf0f4;
     --surface-1: #ffffff;
-    --surface-2: #f8fafc;
+    --surface-2: #f5f7fa;
     --surface-3: #ffffff;
-    --surface-inset: #eaeff5;
-    --border-raised: #e6ecf2;
+    --surface-inset: #e2e7ed;
+    --border-raised: #dce2e9;
     --radius-control: 8px;
-    --radius-pill: 8px;
+    --radius-pill: 11px;
     --radius-sheet: 12px;
     --radius-drawer: 12px;
     --radius-modal: 12px;
 
-    /* Whisper Calm-Light shadows matching Penpot M01/M05/M07/M08 measurements. */
-    --shadow-card: 0 2px 10px 0 rgb(15 23 42 / 0.035);
-    --shadow-control: 0 2px 4px 0 rgb(15 23 42 / 0.03);
-    --shadow-seg-active: 0 1px 3px 0 rgb(15 23 42 / 0.05);
-    --shadow-modal: 0 12px 32px -4px rgb(15 23 42 / 0.14);
+    /* v3 elevation, measured from the boards (shadow colour #101828). */
+    --shadow-card: 0 1px 2px 0 rgb(16 24 40 / 0.06);
+    --shadow-control: 0 1px 2px 0 rgb(16 24 40 / 0.06);
+    --shadow-seg-active: 0 1px 2px 0 rgb(16 24 40 / 0.06);
+    --shadow-panel:
+        0 4px 10px 0 rgb(16 24 40 / 0.08), 0 1px 3px 0 rgb(16 24 40 / 0.06);
+    --shadow-hero:
+        0 12px 28px 0 rgb(16 24 40 / 0.14), 0 2px 6px 0 rgb(16 24 40 / 0.06);
+    --shadow-modal: 0 24px 40px 0 rgb(16 24 40 / 0.2);
     --shadow-inset-well: none;
     --shadow-raise-1: var(--shadow-card);
-    --shadow-raise-2: var(--shadow-card);
-    --shadow-raise-3: 0 8px 24px -4px rgb(15 23 42 / 0.1);
+    --shadow-raise-2: var(--shadow-panel);
+    --shadow-raise-3: var(--shadow-hero);
     --shadow-raise-4: var(--shadow-modal);
-    --shadow-edge-left: -8px 0 24px -6px rgb(15 23 42 / 0.12);
-    --shadow-edge-left-docked: var(--shadow-card);
+    --shadow-edge-left: -8px 0 24px 0 rgb(15 23 42 / 0.18);
+    --shadow-edge-left-docked: var(--shadow-panel);
     --shadow-up-2: 0 -2px 8px -2px rgb(15 23 42 / 0.06);
     --hl-top: 0 0 0 0 transparent;
     --gradient-gold: none;
@@ -152,49 +166,62 @@
     scroll-padding-bottom: 5rem;
     --color-canvas: var(--surface-0);
     --color-surface: var(--surface-1);
-    --color-surface-subtle: #f1f5f9;
-    --color-rail: #ffffff;
+    --color-surface-subtle: var(--surface-2);
+    --color-rail: #edf0f4;
     --color-ink: #0f172a;
     --color-ink-soft: #475569;
     --color-muted: #64748b;
-    --color-line: #e6ecf2;
+    /* Card and panel border. */
+    --color-line: #dce2e9;
+    /* Row dividers inside cards and tables. */
+    --color-divider: #eef1f4;
     --color-line-strong: #b3b8be;
-    --color-border-raised: #e6ecf2;
-    --color-border-control: #d3d8de;
+    --color-border-raised: #dce2e9;
+    /* Inputs and secondary buttons (3:1 on white). */
+    --color-border-control: #7a8494;
     --color-focus-ring: #0f172a;
     --color-brand: #ffbf00;
     --color-brand-hover: #f2b500;
     --color-brand-active: #e5ac00;
-    --color-brand-edge: #ffbf00;
-    --color-brand-link: #1f74bf;
-    --color-brand-strong: #806000;
+    --color-brand-edge: #9a7200;
+    --color-brand-link: #175cd3;
+    --color-brand-strong: #6b4e00;
     --color-brand-soft: #fff3c4;
-    --color-row-selected: #fffbeb;
-    --color-brand-contrast: #0f172a;
-    --color-pill-neutral: #eaeff5;
-    --color-accent: #1f74bf;
-    --color-accent-strong: #034477;
-    --color-accent-soft: #ddf1ff;
-    --color-success: #0a8842;
-    --color-success-strong: #004c1d;
-    --color-success-soft: #e2f9e6;
-    --color-toast-success-bg: #e6f7ea;
-    --color-toast-success-fg: #0b4d24;
-    --color-toast-success-border: #1f9d55;
-    --color-warning: #c24700;
-    --color-warning-strong: #742304;
-    --color-warning-soft: #ffe5d7;
-    --color-danger: #bb0916;
-    --color-danger-strong: #991b1b;
-    --color-danger-soft: #ffeae5;
-    --color-danger-row: #fff5f4;
+    --color-row-selected: #fef3c7;
+    --color-row-selected-border: #b45309;
+    /* Text on gold buttons. */
+    --color-brand-contrast: #1a1300;
+    --color-pill-neutral: #e4e7ec;
+    --color-neutral-fg: #475467;
+    --color-disabled-bg: #f5f7fa;
+    --color-disabled-border: #c4ccd6;
+    --color-disabled-fg: #667085;
+    --color-accent: #175cd3;
+    --color-accent-strong: #1849a9;
+    --color-accent-soft: #e0edff;
+    --color-success: #067647;
+    --color-success-strong: #054f31;
+    --color-success-soft: #dcfae6;
+    --color-success-edge: #abefc6;
+    --color-toast-success-bg: #ecfdf3;
+    --color-toast-success-fg: #054f31;
+    --color-toast-success-border: #abefc6;
+    --color-warning: #b54708;
+    --color-warning-strong: #7a2e0e;
+    --color-warning-soft: #fef0c7;
+    --color-warning-edge: #d97706;
+    --color-danger: #b42318;
+    --color-danger-strong: #912018;
+    --color-danger-soft: #fee4e2;
+    --color-danger-row: #fef3f2;
+    --color-danger-edge: #d92d20;
     --color-danger-contrast: #ffffff;
     /* Solid crimson fill reserved strictly for active SOS surfaces and destructive confirms. */
-    --color-danger-solid: #bb0916;
-    --color-sos-final: #991b1b;
-    --color-info: #1f74bf;
-    --color-info-strong: #034477;
-    --color-info-soft: #ddf1ff;
+    --color-danger-solid: #b42318;
+    --color-sos-final: #912018;
+    --color-info: #175cd3;
+    --color-info-strong: #1849a9;
+    --color-info-soft: #e0edff;
 
     color: var(--color-ink);
     background: var(--color-canvas);
@@ -272,74 +299,82 @@
     --color-info-soft: rgb(59 130 246 / 0.18);
 }
 
-* {
-    box-sizing: border-box;
+/* v3 icons keep a 2 px stroke at every size (Penpot does not scale icon strokes). */
+svg.lucide :is(path, line, polyline, polygon, rect, circle, ellipse) {
+    vector-effect: non-scaling-stroke;
 }
 
-html {
-    min-width: 320px;
-    background: var(--color-canvas);
-}
+/* Element defaults live in the base layer so Tailwind utilities (text-sm, outline-*, etc.) override them. */
+@layer base {
+    * {
+        box-sizing: border-box;
+    }
 
-body {
-    min-height: 100vh;
-    margin: 0;
-    background: var(--color-canvas);
-    color: var(--color-ink);
-    font-family: var(--font-sans);
-    font-variant-numeric: tabular-nums;
-}
+    html {
+        min-width: 320px;
+        background: var(--color-canvas);
+    }
 
-button,
-input,
-select,
-textarea {
-    font: inherit;
-}
+    body {
+        min-height: 100vh;
+        margin: 0;
+        background: var(--color-canvas);
+        color: var(--color-ink);
+        font-family: var(--font-sans);
+        font-variant-numeric: tabular-nums;
+    }
 
-button,
-select {
-    touch-action: manipulation;
-}
+    button,
+    input,
+    select,
+    textarea {
+        font: inherit;
+    }
 
-button:focus-visible,
-a:focus-visible,
-input:is(
-        [type='checkbox'],
-        [type='radio'],
-        [type='range'],
-        [type='file']
-    ):focus-visible,
-[tabindex]:focus-visible,
-[role='button']:focus-visible,
-[role='checkbox']:focus-visible,
-[role='tab']:focus-visible {
-    outline: 2px solid var(--color-focus-ring);
-    outline-offset: 2px;
-}
+    button,
+    select {
+        touch-action: manipulation;
+    }
 
-input:not(
-        [type='checkbox'],
-        [type='radio'],
-        [type='range'],
-        [type='file']
-    ):focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-    outline: 2px solid var(--color-focus-ring);
-    outline-offset: 2px;
-    border-color: var(--color-focus-ring);
-    box-shadow: none;
-}
+    button:focus-visible,
+    a:focus-visible,
+    input:is(
+            [type='checkbox'],
+            [type='radio'],
+            [type='range'],
+            [type='file']
+        ):focus-visible,
+    [tabindex]:focus-visible,
+    [role='button']:focus-visible,
+    [role='checkbox']:focus-visible,
+    [role='tab']:focus-visible {
+        outline: 2px solid var(--color-focus-ring);
+        outline-offset: 2px;
+    }
 
-button,
-a,
-input,
-select,
-textarea {
-    transition-property: color, background-color, border-color, box-shadow;
-    transition-duration: 150ms;
-    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    input:not(
+            [type='checkbox'],
+            [type='radio'],
+            [type='range'],
+            [type='file']
+        ):focus-visible,
+    select:focus-visible,
+    textarea:focus-visible {
+        outline: 2px solid var(--color-focus-ring);
+        outline-offset: 2px;
+        border-color: var(--color-focus-ring);
+        box-shadow: none;
+    }
+
+    button,
+    a,
+    input,
+    select,
+    textarea {
+        transition-property: color, background-color, border-color, box-shadow;
+        transition-duration: 150ms;
+        transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -445,16 +480,9 @@ textarea {
     box-shadow: none;
 }
 
+/* v3: no coloured side bars on cards; alert cards use a full danger border instead. */
 [data-surface-card][data-tone='alert'] {
-    border-left: 3px solid var(--color-danger-solid);
-}
-
-[data-surface-card][data-accent='brand-top'] {
-    border-top: 3px solid var(--color-brand);
-}
-
-[data-surface-card][data-accent='brand-left'] {
-    border-left: 3px solid var(--color-brand);
+    border-color: var(--color-danger-edge);
 }
 
 /* Calm-light filter bar (flat border, no dark recessed well). */
@@ -463,14 +491,26 @@ textarea {
     box-shadow: none;
 }
 
-/* Sidebar active navigation item: soft gold fill + 3px gold bar. */
+/* v3 sidebar active item: white raised pill with a short ink indicator (3 × 24 px, 6 px inset). */
 .ui-sidebar-active-pill {
-    background: var(--color-brand-soft);
-    box-shadow: inset 3px 0 0 0 var(--color-brand);
+    background: var(--color-surface);
+    border-color: var(--color-line);
+    box-shadow: var(--shadow-card);
 }
 
-/* Button calm-light depth (flat solid gold primary + crisp white secondary). */
-.ui-btn-primary {
+.ui-sidebar-active-pill::before {
+    content: '';
+    position: absolute;
+    inset-block: 5px;
+    inset-inline-start: -1px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--color-ink);
+}
+
+/* Gold primary: 1 px darker gold edge and a hairline shadow (v3 boards). */
+.ui-btn-primary:not(:disabled):not([aria-disabled='true']) {
+    border-color: var(--color-brand-edge);
     box-shadow: var(--shadow-control);
 }
 
@@ -483,11 +523,12 @@ textarea {
 }
 
 .ui-btn-secondary {
-    box-shadow: var(--shadow-control);
+    box-shadow: none;
 }
 
 .ui-btn-secondary:hover:not(:disabled):not([aria-disabled='true']) {
-    border-color: var(--color-line-strong);
+    border-color: var(--color-ink-soft);
+    background-color: var(--color-surface-subtle);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -505,16 +546,17 @@ textarea {
 
 /* Docked detail panel: Penpot crisp white card beside the list. */
 .detail-panel-docked {
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-panel);
 }
 
 .ui-table-scroll {
     contain: paint;
 }
 
+/* v3 selected row: amber tint plus a full 1 px dark-amber inner border (no side bar). */
 .ui-table-row-selected {
     background-color: var(--color-row-selected);
-    box-shadow: none;
+    box-shadow: inset 0 0 0 1px var(--color-row-selected-border);
 }
 
 .ui-table-container {

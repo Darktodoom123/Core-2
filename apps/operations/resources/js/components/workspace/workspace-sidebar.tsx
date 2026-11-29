@@ -1,7 +1,7 @@
 import { usePage } from '@inertiajs/react';
 import {
     Archive,
-    CalendarCheck2,
+    CalendarCheck,
     ChartColumn,
     ChevronsUpDown,
     ClipboardList,
@@ -27,7 +27,7 @@ import { groupNavigation, navKey } from '@/lib/workspace-navigation';
 import type { WorkspaceNavigationItem } from '@/types/workspace';
 
 const ITEM_ICONS: Record<string, LucideIcon> = {
-    overview: CalendarCheck2,
+    overview: CalendarCheck,
     dispatch: ClipboardList,
     assign: UserCheck,
     fleet: Truck,
@@ -130,17 +130,17 @@ export const WorkspaceSidebar = forwardRef<
                     : 'invisible z-(--z-sidebar) -translate-x-full',
             )}
         >
-            <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
+            <div className="flex h-16 shrink-0 items-center gap-2.5 px-4 pb-2">
                 <ApplicationLogo
                     variant="badge"
-                    badgeClassName="h-7 w-7 shrink-0 rounded-md"
+                    badgeClassName="h-7 w-7 shrink-0 rounded-lg"
                 />
-                <div className="min-w-0 flex-1 leading-tight">
-                    <p className="truncate text-sm font-bold text-ink">
-                        Core 2
+                <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm leading-[17px] font-semibold text-ink">
+                        Alibaton
                     </p>
-                    <p className="truncate text-xs text-muted">
-                        {roleSubtitle}
+                    <p className="mt-px truncate text-xs leading-[15px] text-ink-soft">
+                        Core 2 · {roleSubtitle}
                     </p>
                 </div>
                 <button
@@ -154,23 +154,23 @@ export const WorkspaceSidebar = forwardRef<
                 </button>
             </div>
 
-            <div className="px-3 pb-3">
+            <div className="px-3 pb-4">
                 <button
                     type="button"
                     onClick={() => onOpenCommandPalette?.()}
                     aria-label="Search or jump (Ctrl K)"
-                    className="flex h-[34px] w-full items-center justify-between gap-1.5 rounded-lg border border-line bg-canvas px-2.5 text-left text-xs text-muted transition-colors hover:border-border-control hover:text-ink [@media(pointer:coarse)]:h-11"
+                    className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border-control bg-surface-subtle pr-2.5 pl-2.5 text-left text-xs text-ink-soft transition-colors hover:border-ink-soft hover:text-ink [@media(pointer:coarse)]:h-11"
                 >
-                    <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="flex min-w-0 items-center gap-2">
                         <Search
-                            className="h-3.5 w-3.5 shrink-0 text-muted"
+                            className="h-4 w-4 shrink-0 text-ink-soft"
                             aria-hidden="true"
                         />
                         <span className="truncate font-medium">
                             Search or jump
                         </span>
                     </span>
-                    <kbd className="shrink-0 rounded border border-line bg-surface px-1.5 py-0.5 font-sans text-[11px] font-medium text-muted">
+                    <kbd className="flex h-[22px] w-[46px] shrink-0 items-center justify-center rounded border border-line bg-surface font-sans text-xs font-semibold text-ink-soft">
                         Ctrl K
                     </kbd>
                 </button>
@@ -178,7 +178,7 @@ export const WorkspaceSidebar = forwardRef<
 
             <nav
                 id="workspace-navigation-list"
-                className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-3"
+                className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 pb-3"
                 aria-label="Available operations modules"
             >
                 {groups.map((group) => {
@@ -187,11 +187,12 @@ export const WorkspaceSidebar = forwardRef<
                         ? `workspace-nav-group-${groupKey}`
                         : undefined;
 
-                    if (group.label === null) {
+                    // v3: only Administration keeps a heading; the rest is one flat list.
+                    if (group.label === null || group.id !== 'administration') {
                         return (
                             <ul
                                 key={groupKey}
-                                aria-label="Operations"
+                                aria-label={group.label ?? 'Operations'}
                                 className="space-y-0.5"
                             >
                                 {group.items.map((item) => {
@@ -220,10 +221,11 @@ export const WorkspaceSidebar = forwardRef<
                             key={groupKey}
                             role="group"
                             aria-labelledby={headingId}
+                            className="pt-4"
                         >
                             <p
                                 id={headingId}
-                                className="px-2.5 pb-1 text-xs font-medium text-muted"
+                                className="px-2.5 pb-[7px] text-xs leading-[15px] font-semibold text-ink-soft"
                             >
                                 {group.label}
                             </p>
@@ -280,17 +282,17 @@ function SidebarItem({
             onClick={onOpen}
             data-sidebar-active={active ? 'true' : undefined}
             className={cn(
-                'group relative flex h-9 w-full items-center gap-2.5 overflow-hidden rounded-lg border border-transparent px-2.5 text-left text-sm transition-colors [@media(pointer:coarse)]:h-11',
+                'group relative flex h-9 w-full items-center gap-2 rounded-lg border pr-2 pl-2.5 text-left text-sm transition-colors [@media(pointer:coarse)]:h-11',
                 active
-                    ? 'ui-sidebar-active-pill bg-brand-soft font-semibold text-ink'
-                    : 'font-medium text-ink-soft hover:bg-canvas hover:text-ink',
+                    ? 'ui-sidebar-active-pill font-semibold text-ink'
+                    : 'border-transparent font-medium text-ink-soft hover:bg-surface/60 hover:text-ink',
             )}
             aria-current={active ? 'page' : undefined}
         >
             <Icon
                 className={cn(
                     'h-4 w-4 shrink-0 transition-colors',
-                    active ? 'text-ink' : 'text-muted group-hover:text-ink',
+                    active ? 'text-ink' : 'text-ink-soft group-hover:text-ink',
                 )}
                 aria-hidden="true"
             />
@@ -299,13 +301,16 @@ function SidebarItem({
                 <>
                     <span
                         className={cn(
-                            'inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums',
+                            'inline-flex h-5 min-w-[22px] shrink-0 items-center justify-center gap-0.5 rounded-[10px] px-1.5 text-xs font-semibold tabular-nums',
                             badge.tone === 'warning'
-                                ? 'bg-warning-soft text-warning'
+                                ? 'border border-warning-edge bg-warning-soft pr-[7px] pl-[5px] text-warning'
                                 : 'bg-pill-neutral text-ink-soft',
                         )}
                         aria-hidden="true"
                     >
+                        {badge.tone === 'warning' && (
+                            <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+                        )}
                         <span>{badge.count > 99 ? '99+' : badge.count}</span>
                     </span>
                     <span className="sr-only">
@@ -340,7 +345,7 @@ function SidebarAccount({
     }, [name]);
 
     return (
-        <div className="relative shrink-0 border-t border-line p-3">
+        <div className="relative shrink-0 border-t border-line px-3 pt-[11px] pb-[13px]">
             <button
                 ref={triggerRef}
                 type="button"
@@ -349,29 +354,29 @@ function SidebarAccount({
                 data-sidebar-active={isAccountActive ? 'true' : undefined}
                 aria-current={isAccountActive ? 'page' : undefined}
                 className={cn(
-                    'relative flex min-h-11 w-full items-center gap-2.5 overflow-hidden rounded-lg border border-transparent px-2 py-1.5 text-left transition-colors',
+                    'relative flex h-11 w-full items-center gap-2 rounded-lg border px-2 text-left transition-colors',
                     isAccountActive
-                        ? 'ui-sidebar-active-pill bg-brand-soft text-ink'
+                        ? 'ui-sidebar-active-pill text-ink'
                         : open
-                          ? 'bg-canvas'
-                          : 'hover:bg-canvas',
+                          ? 'border-transparent bg-surface/60'
+                          : 'border-transparent hover:bg-surface/60',
                 )}
                 aria-expanded={open}
                 aria-haspopup="menu"
                 aria-controls="user-account-menu"
             >
                 <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-brand-strong"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-pill-neutral text-xs font-bold text-ink-soft"
                     aria-hidden="true"
                 >
                     {initials}
                 </span>
-                <span className="min-w-0 flex-1 leading-tight">
-                    <span className="block truncate text-sm font-semibold text-ink">
+                <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm leading-[17px] font-semibold text-ink">
                         {name}
                     </span>
                     {roleLabel && (
-                        <span className="block truncate text-xs text-ink-soft">
+                        <span className="mt-px block truncate text-xs leading-[15px] text-ink-soft">
                             {roleLabel}
                         </span>
                     )}

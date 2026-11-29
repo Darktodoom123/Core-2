@@ -23,21 +23,21 @@ function StateIcon({ state }: { state: CheckState }) {
         case 'done':
             return (
                 <CheckCircle2
-                    className={cn(className, 'text-success-strong')}
+                    className={cn(className, 'text-success')}
                     aria-hidden="true"
                 />
             );
         case 'selected':
             return (
                 <CircleDot
-                    className={cn(className, 'text-warning-strong')}
+                    className={cn(className, 'text-warning')}
                     aria-hidden="true"
                 />
             );
         case 'blocked':
             return (
                 <AlertTriangle
-                    className={cn(className, 'text-warning-strong')}
+                    className={cn(className, 'text-warning')}
                     aria-hidden="true"
                 />
             );
@@ -67,50 +67,28 @@ export function ReadinessChecks({
     stacked?: boolean;
 }) {
     return (
+        // v3 M14 "Ready to activate?": one grey box, one line per check.
         <section
             aria-label="Readiness checks"
-            data-surface-card={!stacked ? 'true' : undefined}
-            data-accent={!stacked ? 'brand-top' : undefined}
-            className={cn(
-                !stacked &&
-                    'elevation-2 overflow-clip rounded-xl border border-border-raised bg-surface p-3.5',
-            )}
+            data-stacked={stacked ? 'true' : undefined}
+            className="rounded-xl bg-surface-subtle p-4"
         >
-            <p className="mb-2 text-[11px] font-bold tracking-[0.06em] text-ink-soft uppercase">
+            <p className="mb-3 text-xs font-bold text-ink-soft">
                 Ready to activate?
             </p>
-            <ul
-                className={cn(
-                    'grid gap-2',
-                    stacked
-                        ? 'grid-cols-1'
-                        : 'grid-cols-2 min-[760px]:grid-cols-3',
-                )}
-            >
+            <ul className="grid grid-cols-1 gap-2.5">
                 {checks.map((check) => (
                     <li
                         key={check.id}
                         data-check={check.id}
                         data-state={check.state}
-                        className={cn(
-                            'flex min-w-0 items-start gap-2 rounded-lg border px-3 py-2.5',
-                            check.id === 'before' &&
-                                !stacked &&
-                                'col-span-2 min-[760px]:col-span-1',
-                            check.state === 'done' &&
-                                'border-success/30 bg-success-soft/40',
-                            (check.state === 'selected' ||
-                                check.state === 'blocked') &&
-                                'border-warning/40 bg-warning-soft/50',
-                            check.state === 'missing' &&
-                                'border-line bg-surface',
-                        )}
+                        className="flex min-w-0 items-start gap-2.5"
                     >
                         <StateIcon state={check.state} />
                         <div className="min-w-0">
                             <a
                                 href={`${pageHref}${TARGETS[check.id]}`}
-                                className="inline-flex min-h-11 min-w-11 items-center rounded text-sm font-semibold text-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-6 lg:min-w-6"
+                                className="inline-flex items-center rounded text-sm leading-[17px] font-semibold text-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                             >
                                 {check.title}
                                 <span className="sr-only">
@@ -119,10 +97,10 @@ export function ReadinessChecks({
                             </a>
                             <p
                                 className={cn(
-                                    'mt-0.5 text-[0.8125rem] leading-5',
+                                    'mt-0.5 text-xs leading-[15px]',
                                     check.state === 'selected' ||
                                         check.state === 'blocked'
-                                        ? 'text-warning-strong'
+                                        ? 'text-warning'
                                         : 'text-ink-soft',
                                 )}
                             >

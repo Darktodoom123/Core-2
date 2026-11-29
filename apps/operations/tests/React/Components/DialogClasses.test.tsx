@@ -74,7 +74,7 @@ describe('3-class Dialog system & TempPasswordDialog', () => {
         ).toBe(true);
     });
 
-    it('enforces BreakGlassDialog red top edge, X5 validation summary, trimmed case-insensitive ID match, and audit note', () => {
+    it('enforces BreakGlassDialog red top edge, locked confirm until the ID matches, trimmed case-insensitive ID match, and audit note', () => {
         const onConfirm = vi.fn();
 
         render(
@@ -110,27 +110,31 @@ describe('3-class Dialog system & TempPasswordDialog', () => {
             name: 'Lock down unit',
         });
 
-        // Submit empty -> X5 summary with 2 errors receives focus
+        // v3 FA: the confirm stays locked until the identifier is typed
+        expect(submitBtn).toHaveAttribute('aria-disabled', 'true');
+        expect(
+            screen.getByText(/Lock down unit unlocks once DEF-CRN-2501/),
+        ).toBeInTheDocument();
         fireEvent.click(submitBtn);
-        const summary = screen.getByRole('alert', {
-            name: 'Fix 2 problems before continuing',
-        });
-        expect(summary).toHaveFocus();
         expect(onConfirm).not.toHaveBeenCalled();
 
-        // Enter reason only, submit -> single error focuses identifier input
-        fireEvent.change(screen.getByLabelText(/Reason/), {
-            target: { value: 'Hydraulic hose leak observed' },
-        });
-        fireEvent.click(submitBtn);
         const idInput = screen.getByLabelText(/Type identifier to confirm/);
-        expect(idInput).toHaveFocus();
         expect(idInput).toHaveAttribute('autocorrect', 'off');
         expect(idInput).toHaveAttribute('spellcheck', 'false');
 
-        // Trimmed case-insensitive identifier match succeeds
+        // Trimmed case-insensitive identifier match unlocks it
         fireEvent.change(idInput, {
             target: { value: '  def-crn-2501  ' },
+        });
+        expect(submitBtn).not.toHaveAttribute('aria-disabled');
+
+        // Reason still required: a single error focuses its field
+        fireEvent.click(submitBtn);
+        expect(screen.getByLabelText(/Reason/)).toHaveFocus();
+        expect(onConfirm).not.toHaveBeenCalled();
+
+        fireEvent.change(screen.getByLabelText(/Reason/), {
+            target: { value: 'Hydraulic hose leak observed' },
         });
         fireEvent.click(submitBtn);
 

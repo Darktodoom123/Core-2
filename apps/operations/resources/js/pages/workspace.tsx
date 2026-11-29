@@ -352,6 +352,7 @@ export default function Workspace(props: WorkspacePageProps) {
         string | null
     >(null);
     const [currentTime, setCurrentTime] = useState(() => Date.now());
+    const [todayNeedCount, setTodayNeedCount] = useState(0);
     const [fleetDetailOwnsPrimaryCta, setFleetDetailOwnsPrimaryCta] =
         useState(false);
     const availableSection =
@@ -886,6 +887,13 @@ export default function Workspace(props: WorkspacePageProps) {
         pendingDispatchView === 'incoming' ||
         (pendingDispatchView === null &&
             pageParams.get('dispatch_view') === 'incoming');
+    // v3 F01: the direct dispatch form is its own page in the header.
+    const dispatchDirect =
+        availableSection === 'dispatch' &&
+        dispatchIncoming &&
+        pageParams.get('dispatch_intake_mode') === 'manual';
+    const requestDirectExit = () =>
+        window.dispatchEvent(new CustomEvent('core2:direct-dispatch-exit'));
     const sectionReady =
         availableSection !== null &&
         (availableSection === 'sos' && props.activeSosIncidents.length > 0
@@ -896,9 +904,8 @@ export default function Workspace(props: WorkspacePageProps) {
         (availableSection === 'assets' &&
             pageParams.get('asset_view') === 'map');
     const liveTrackingTitle = isLiveTrackingView ? 'Live tracking' : undefined;
-    // Header primary action matching Penpot Pages 3:
-    // Today & Dispatch: gold "+ New dispatch"; Fleet: gold "+ Record inspection";
-    // Assign: white "+ New coverage plan"; Fuel: white "Export fuel"; Reports: white "Export list".
+    // Header action per v3 boards: Today's "+ New dispatch" is white because the
+    // Next-decision hero owns the one gold action (M01).
     const primaryAction =
         availableSection === 'overview' &&
         props.capabilities.create_dispatch &&
@@ -906,7 +913,7 @@ export default function Workspace(props: WorkspacePageProps) {
             ? {
                   label: 'New dispatch',
                   icon: Plus,
-                  variant: 'primary' as const,
+                  variant: 'secondary' as const,
                   onClick: () => {
                       const url = new URL(window.location.href);
                       clearOtherSectionParams(
@@ -920,116 +927,129 @@ export default function Workspace(props: WorkspacePageProps) {
                       visitSection('dispatch', url);
                   },
               }
-            : availableSection === 'dispatch' &&
-                sectionReady &&
-                !dispatchClassic &&
-                props.capabilities.create_dispatch
+            : dispatchDirect
               ? {
-                    id: 'new-dispatch-trigger',
-                    label: dispatchIncoming
-                        ? 'Back to schedule'
-                        : 'New dispatch',
-                    icon: dispatchIncoming ? X : Plus,
-                    variant: dispatchIncoming
-                        ? ('secondary' as const)
-                        : undefined,
-                    ariaExpanded: dispatchIncoming,
-                    ariaControls: dispatchIncoming
-                        ? 'incoming-work-panel'
-                        : undefined,
-                    onClick: () => {
-                        const event = new CustomEvent(
-                            'core2:toggle-dispatch-intake',
-                            { cancelable: true },
-                        );
-
-                        if (window.dispatchEvent(event)) {
-                            setPendingDispatchView(
-                                dispatchIncoming ? 'schedule' : 'incoming',
-                            );
-                        }
-                    },
+                    id: 'direct-dispatch-cancel',
+                    label: 'Cancel',
+                    variant: 'secondary' as const,
+                    onClick: requestDirectExit,
                 }
-              : availableSection === 'assets' &&
-                  !isLiveTrackingView &&
+              : availableSection === 'dispatch' &&
                   sectionReady &&
-                  props.capabilities.inspect_asset
+                  !dispatchClassic &&
+                  props.capabilities.create_dispatch
                 ? {
-                      id: 'fleet-record-inspection-trigger',
-                      label: 'Record inspection',
+                      // v3 M03: on Incoming the header offers a direct
+                      // dispatch for work that did not come through Core 1.
+                      id: 'new-dispatch-trigger',
+                      label: dispatchIncoming
+                          ? 'New direct dispatch'
+                          : 'New dispatch',
                       icon: Plus,
+                      variant: dispatchIncoming
+                          ? ('secondary' as const)
+                          : undefined,
                       onClick: () => {
-                          window.dispatchEvent(
-                              new CustomEvent('core2:fleet-record-inspection'),
+                          if (dispatchIncoming) {
+                              window.dispatchEvent(
+                                  new CustomEvent(
+                                      'core2:dispatch-create-direct',
+                                  ),
+                              );
+
+                              return;
+                          }
+
+                          const event = new CustomEvent(
+                              'core2:toggle-dispatch-intake',
+                              { cancelable: true },
                           );
+
+                          if (window.dispatchEvent(event)) {
+                              setPendingDispatchView(
+                                  dispatchIncoming ? 'schedule' : 'incoming',
+                              );
+                          }
                       },
                   }
-                : availableSection === 'assign' &&
+                : availableSection === 'assets' &&
+                    !isLiveTrackingView &&
                     sectionReady &&
-                    props.projectPlanning?.can_edit
+                    props.capabilities.inspect_asset
                   ? {
-                        id: 'assign-new-coverage-trigger',
-                        label: 'New coverage plan',
+                        id: 'fleet-record-inspection-trigger',
+                        label: 'Record inspection',
                         icon: Plus,
-                        variant: 'secondary' as const,
                         onClick: () => {
                             window.dispatchEvent(
-                                new CustomEvent('core2:assign-new-coverage'),
+                                new CustomEvent(
+                                    'core2:fleet-record-inspection',
+                                ),
                             );
                         },
                     }
-                  : availableSection === 'fuel' &&
+                  : availableSection === 'assign' &&
                       sectionReady &&
-                      props.capabilities.export_reports
+                      props.projectPlanning?.can_edit
                     ? {
-                          id: 'fuel-export-trigger',
-                          label: 'Export fuel',
-                          icon: Download,
+                          id: 'assign-new-coverage-trigger',
+                          label: 'New coverage plan',
+                          icon: Plus,
                           variant: 'secondary' as const,
                           onClick: () => {
                               window.dispatchEvent(
-                                  new CustomEvent('core2:fuel-export'),
+                                  new CustomEvent('core2:assign-new-coverage'),
                               );
                           },
                       }
-                    : availableSection === 'reports' &&
+                    : availableSection === 'fuel' &&
                         sectionReady &&
-                        pageParams.get('report') !== 'exports' &&
                         props.capabilities.export_reports
                       ? {
-                            id: 'reports-export-trigger',
-                            label: 'Export list',
+                            id: 'fuel-export-trigger',
+                            label: 'Export fuel',
                             icon: Download,
                             variant: 'secondary' as const,
                             onClick: () => {
                                 window.dispatchEvent(
-                                    new CustomEvent('core2:reports-export'),
+                                    new CustomEvent('core2:fuel-export'),
                                 );
                             },
                         }
-                      : null;
+                      : availableSection === 'notifications' &&
+                          unreadNotificationCount > 0
+                        ? {
+                              id: 'notifications-mark-all-trigger',
+                              label: 'Mark all as read',
+                              variant: 'secondary' as const,
+                              onClick: () => {
+                                  window.dispatchEvent(
+                                      new CustomEvent(
+                                          'core2:notifications-mark-all',
+                                      ),
+                                  );
+                              },
+                          }
+                        : availableSection === 'reports' &&
+                            sectionReady &&
+                            pageParams.get('report') !== 'exports' &&
+                            props.capabilities.export_reports
+                          ? {
+                                id: 'reports-export-trigger',
+                                label: 'Export list',
+                                icon: Download,
+                                variant: 'secondary' as const,
+                                onClick: () => {
+                                    window.dispatchEvent(
+                                        new CustomEvent('core2:reports-export'),
+                                    );
+                                },
+                            }
+                          : null;
     const inlineFlash = flash?.tone === 'success' ? null : flash;
     const hasInlineNotices = Boolean(inlineFlash || showStaleNotice);
-    const headerBadge =
-        availableSection === 'overview' ? (
-            <span
-                className={cn(
-                    'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold',
-                    wsState === 'connected'
-                        ? 'bg-success-soft text-success-strong'
-                        : 'bg-pill-neutral text-ink-soft',
-                )}
-            >
-                <span
-                    className={cn(
-                        'h-1.5 w-1.5 rounded-full',
-                        wsState === 'connected' ? 'bg-success' : 'bg-muted',
-                    )}
-                    aria-hidden="true"
-                />
-                {wsState === 'connected' ? 'Live' : 'Auto-refresh'}
-            </span>
-        ) : undefined;
+    // v3 Today has no connection pill; staleness shows under the title when it matters.
+    const headerBadge = undefined;
     const workspaceSubtitle = (() => {
         if (isLiveTrackingView) {
             const totalUnits =
@@ -1055,29 +1075,35 @@ export default function Workspace(props: WorkspacePageProps) {
                     minute: '2-digit',
                 }).format(nowDate);
 
-                return `${datePart} · ${timePart}`;
+                return todayNeedCount > 0
+                    ? `${datePart} · ${timePart} · ${todayNeedCount} need you`
+                    : `${datePart} · ${timePart}`;
             }
             case 'dispatch': {
                 if (dispatchIncoming) {
                     return 'Core 1 handoff queue';
                 }
 
+                // v3 M02: "5 running · 2 need attention".
                 const jobs = props.jobs ?? [];
                 const running = jobs.filter((job) =>
                     ['dispatched', 'en_route', 'arrived', 'working'].includes(
                         job.status.value,
                     ),
                 ).length;
-                const scheduled = jobs.filter((job) =>
-                    ['draft', 'scheduled', 'pending_approval'].includes(
-                        job.status.value,
-                    ),
+                const needAttention = jobs.filter(
+                    (job) =>
+                        ['draft', 'scheduled', 'pending_approval'].includes(
+                            job.status.value,
+                        ) &&
+                        (job.personnel_assignments.length === 0 ||
+                            job.asset_assignments.length === 0),
                 ).length;
 
-                return `${running} active · ${scheduled} scheduled`;
+                return `${running} running · ${needAttention} need attention`;
             }
             case 'assign':
-                return 'Operators, equipment & coverage';
+                return 'Operators & coverage plans';
             case 'assets': {
                 const total = props.assets_total ?? (props.assets ?? []).length;
                 const blocked = props.badges?.blocking_assets ?? 0;
@@ -1089,7 +1115,7 @@ export default function Workspace(props: WorkspacePageProps) {
             case 'reports':
                 return 'All operational reports & exports';
             case 'notifications':
-                return 'Safety, dispatch, fuel & system alerts';
+                return `${unreadNotificationCount} unread`;
             case 'sos':
                 return 'Active triage & 30-day incident history';
             case 'users':
@@ -1107,8 +1133,23 @@ export default function Workspace(props: WorkspacePageProps) {
             <LiveWorkspaceShell
                 navigation={props.navigation}
                 section={availableSection}
-                title={liveTrackingTitle}
-                subtitle={workspaceSubtitle}
+                title={dispatchDirect ? 'New dispatch' : liveTrackingTitle}
+                subtitle={dispatchDirect ? undefined : workspaceSubtitle}
+                breadcrumb={
+                    dispatchDirect ? 'Dispatch / New dispatch' : undefined
+                }
+                back={
+                    dispatchDirect
+                        ? {
+                              href: '/?view=dispatch&dispatch_view=incoming',
+                              label: 'Back to Incoming',
+                              onClick: (event) => {
+                                  event.preventDefault();
+                                  requestDirectExit();
+                              },
+                          }
+                        : undefined
+                }
                 headerBadge={headerBadge}
                 allowTracking={props.capabilities.view_tracking}
                 stale={showStaleNotice}
@@ -1226,6 +1267,7 @@ export default function Workspace(props: WorkspacePageProps) {
                             />
                         ) : availableSection === 'overview' ? (
                             <OperationsOverviewDashboard
+                                onNeedCountChange={setTodayNeedCount}
                                 jobs={props.jobs ?? []}
                                 clients={props.clients ?? []}
                                 serviceRequests={props.serviceRequests ?? []}
@@ -1323,6 +1365,8 @@ export default function Workspace(props: WorkspacePageProps) {
                                 key={sectionViewKey}
                                 reports={props.jobReports ?? []}
                                 exports={props.reportExports ?? []}
+                                activeSosIncidents={props.activeSosIncidents}
+                                sosHistory={props.sosHistory ?? []}
                                 capabilities={props.capabilities}
                                 total={props.jobReports_total}
                                 pagination={props.jobReports_pagination}

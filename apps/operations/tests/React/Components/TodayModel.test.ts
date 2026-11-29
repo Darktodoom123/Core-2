@@ -131,7 +131,7 @@ function input(overrides: Partial<Parameters<typeof buildManagerDoNow>[0]>) {
 }
 
 describe('manager Do now', () => {
-    it('ranks SOS, readiness, conflicts, decisions, hours, then anomalies', () => {
+    it('ranks SOS, readiness, conflicts, hours, decisions, then anomalies (v3 M01 order)', () => {
         const overlapA = job(3, {
             personnel_assignments: [
                 {
@@ -187,16 +187,17 @@ describe('manager Do now', () => {
             'sos',
             'readiness',
             'conflict',
+            'hours',
             'fuel',
             'ai',
-            'hours',
             'anomaly',
         ]);
-        expect(items[1].title).toBe('DSP-2 needs crew');
+        expect(items[1].title).toBe('No certified operator on DSP-2');
         expect(items[1].when).toMatch(/^starts /);
         expect(items[2].facts).toContain('Ben Cruz');
-        expect(items[5].title).toBe('Ben Cruz is past the 9 h warning');
-        expect(items[5].action).toEqual({
+        expect(items[3].title).toBe('Operator past 9 h DOLE-OSHC warning');
+        expect(items[3].facts).toBe('Ben Cruz · 9.2 h of 10 h · CRN-9');
+        expect(items[3].action).toEqual({
             kind: 'hos',
             label: 'View hours',
             assetId: 9,
@@ -253,7 +254,8 @@ describe('manager Do now', () => {
             now,
         );
 
-        expect(item.title).toBe('DSP-5 needs equipment');
+        expect(item.title).toBe('No equipment on DSP-5');
+        expect(item.job?.id).toBe(5);
         expect(item.when).toMatch(/^started yesterday /);
     });
 

@@ -99,7 +99,9 @@ describe('resource picker', () => {
             />,
         );
 
-        const replace = screen.getByRole('button', { name: 'Replace driver' });
+        const replace = screen.getByRole('button', {
+            name: 'Replace operator',
+        });
         expect(replace).toBeDisabled();
         expect(
             screen.queryByText('No replacement (end assignment only)'),
@@ -151,7 +153,9 @@ describe('resource picker', () => {
             />,
         );
 
-        const replace = screen.getByRole('button', { name: 'Replace driver' });
+        const replace = screen.getByRole('button', {
+            name: 'Replace operator',
+        });
         expect(replace).toBeEnabled();
         fireEvent.click(replace);
         expect(routerPost).toHaveBeenCalledWith(
@@ -262,7 +266,7 @@ describe('resource picker', () => {
         expect(screen.getByText('1 result')).toBeInTheDocument();
         fireEvent.click(screen.getByLabelText(/Select Jordan Cruz/));
         expect(
-            screen.getByRole('button', { name: 'Replace resource' }),
+            screen.getByRole('button', { name: 'Replace operator' }),
         ).toBeEnabled();
     });
 });

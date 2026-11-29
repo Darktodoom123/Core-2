@@ -1028,8 +1028,11 @@ describe('FleetSurface & Modular Fleet Components', () => {
                 /type crn-001 to confirm/i,
             );
 
-            // Short reason and missing confirmation code trigger validation errors without posting.
+            // The confirm stays locked until the code is typed; a short
+            // reason then still fails validation without posting.
             fireEvent.change(textarea, { target: { value: 'leak' } });
+            expect(enforceBtn).toHaveAttribute('aria-disabled', 'true');
+            fireEvent.change(codeInput, { target: { value: 'crn-001' } });
             fireEvent.click(enforceBtn);
             expect(
                 within(dialog)
@@ -3283,11 +3286,13 @@ describe('Fleet blockers and warnings', () => {
         expect(blocker).toHaveTextContent(
             'Blocks dispatch: Workshop inspection required',
         );
-        expect(blocker).toHaveClass('border-l-danger');
+        expect(blocker).toHaveClass('bg-danger-soft/50');
+        expect(blocker).not.toHaveClass('border-l-danger');
         expect(warning).toHaveTextContent(
             'Warning: The last DVIR flagged a defect',
         );
-        expect(warning).toHaveClass('border-l-warning');
+        expect(warning).toHaveClass('bg-warning-soft/50');
+        expect(warning).not.toHaveClass('border-l-warning');
 
         fireEvent.click(
             within(warning).getByRole('button', { name: 'View DVIR' }),

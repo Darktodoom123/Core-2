@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import type { ReportExportViewModel } from '@/types/workspace';
 
 const STATUS_TONE: Record<string, string> = {
-    completed: 'bg-success-soft text-success-strong',
+    completed: 'border border-line bg-surface-subtle text-success-strong',
     failed: 'bg-danger-soft text-danger-strong',
     expired: 'bg-surface-subtle text-ink-soft',
     queued: 'bg-warning-soft text-warning-strong',

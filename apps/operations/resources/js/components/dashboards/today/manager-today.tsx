@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+    formatClockTime,
+    jobInterval,
     localDayBounds,
     partitionTodayJobs,
     summarizeFleet,
@@ -9,6 +11,7 @@ import { useNow } from '@/components/dashboards/manager/use-now';
 import { useTodayDispatches } from '@/components/dashboards/manager/use-today-dispatches';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
+import { deriveDispatchDeskConflicts } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
 import { HosDutyBadge } from '@/components/workspace/fleet/hos-duty-badge';
 import type {
     ApprovalViewModel,
@@ -24,17 +27,20 @@ import type {
     WorkspaceCapabilities,
     WorkspaceSection,
 } from '@/types/workspace';
-import { DoNowList } from './do-now-list';
 import type { DoNowNavigate } from './do-now-list';
 import { ReadinessPanel } from './readiness-panel';
 import { TodayAgenda } from './today-agenda';
+import { AlsoWaiting, HandledToday, TodayHero } from './today-decisions';
+import type { DoNowItem } from './today-model';
 import {
     assetScope,
     buildManagerDoNow,
+    nextFreeCranes,
     operatorIdForHosAsset,
 } from './today-model';
 
 const CLOCK_INTERVAL_MS = 15_000;
+const DAY_MS = 86_400_000;
 const EMPTY_INCIDENTS: SosIncidentViewModel[] = [];
 const EMPTY_RECOMMENDATIONS: GptRecommendationViewModel[] = [];
 const EMPTY_HANDLED_TODAY: HandledTodayItemViewModel[] = [];
@@ -52,6 +58,22 @@ export interface ManagerTodayProps {
     availableSections: WorkspaceSection[];
     workspaceRefresh?: ScopeRefreshState;
     onNavigate: DoNowNavigate;
+    onNeedCountChange?: (count: number) => void;
+}
+
+const HERO_WHEN = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+});
+
+/** "Wed 11 Nov, 14:00" */
+function heroWhen(job: DoNowItem['job']): string | null {
+    const start = job ? jobInterval(job)?.start : null;
+
+    return start
+        ? `${HERO_WHEN.format(start)}, ${formatClockTime(start)}`
+        : null;
 }
 
 /**
@@ -72,6 +94,7 @@ export function ManagerToday({
     availableSections,
     workspaceRefresh,
     onNavigate,
+    onNeedCountChange,
 }: ManagerTodayProps) {
     const now = useNow(CLOCK_INTERVAL_MS);
     const [hosAssetId, setHosAssetId] = useState<number | null>(null);
@@ -86,12 +109,20 @@ export function ManagerToday({
         () => operatorIdForHosAsset(hosAsset),
         [hosAsset],
     );
+    const dayStart = localDayBounds(now).start.getTime();
+    const canSeeDispatch = availableSections.includes('dispatch');
     const today = useTodayDispatches({
-        dayStart: localDayBounds(now).start.getTime(),
-        enabled: availableSections.includes('dispatch'),
+        dayStart,
+        enabled: canSeeDispatch,
+        refreshKey: workspaceRefresh?.refreshed_at,
+    });
+    const tomorrow = useTodayDispatches({
+        dayStart: dayStart + DAY_MS,
+        enabled: canSeeDispatch,
         refreshKey: workspaceRefresh?.refreshed_at,
     });
     const todayJobs = today.status === 'ready' ? today.jobs : null;
+    const [skipped, setSkipped] = useState(0);
 
     const doNow = useMemo(
         () =>
@@ -142,23 +173,105 @@ export function ManagerToday({
               ? "Today's dispatches could not be checked, so missing crew and overlaps may be absent."
               : null;
 
+    // v3: the SOS strip carries emergencies, so Today lists decisions only.
+    const decisions = useMemo(
+        () => doNow.filter((item) => item.icon !== 'sos'),
+        [doNow],
+    );
+    const heroIndex = decisions.length > 0 ? skipped % decisions.length : 0;
+    const hero = decisions[heroIndex] ?? null;
+    const alsoWaiting = decisions.filter((_, index) => index !== heroIndex);
+    const sosJobIds = useMemo(
+        () =>
+            new Set(
+                activeSosIncidents
+                    .map((incident) => incident.dispatch?.id)
+                    .filter((id): id is number => id !== undefined),
+            ),
+        [activeSosIncidents],
+    );
+    const overlapJobIds = useMemo(
+        () =>
+            new Set(
+                todayJobs
+                    ? deriveDispatchDeskConflicts({
+                          jobs: todayJobs,
+                          assets,
+                          approvals: [],
+                          gptRecommendations: [],
+                      })
+                          .filter((conflict) => conflict.type === 'overlap')
+                          .map((conflict) => conflict.jobId)
+                          .filter((id): id is number => id !== undefined)
+                    : [],
+            ),
+        [assets, todayJobs],
+    );
+    const freeCranes = useMemo(
+        () => (hero?.job ? nextFreeCranes(assets, todayJobs ?? []) : null),
+        [assets, hero, todayJobs],
+    );
+
+    useEffect(() => {
+        onNeedCountChange?.(decisions.length);
+    }, [decisions.length, onNeedCountChange]);
+
     return (
         <>
-            <div className="grid gap-5 px-4 pb-6 md:px-6 xl:h-[calc(100dvh-4.5rem)] xl:grid-cols-[minmax(0,1fr)_416px] xl:overflow-hidden">
-                <DoNowList
-                    items={doNow}
-                    handledToday={handledToday}
-                    availableSections={availableSections}
-                    loadingNote={loadingNote}
-                    onNavigate={onNavigate}
-                    onOpenHos={setHosAssetId}
-                    className="min-h-0"
-                />
-                <div className="min-h-0 space-y-5 xl:overflow-y-auto">
+            <div className="grid gap-5 px-4 pb-6 md:pt-1 md:pr-6 md:pl-8 xl:grid-cols-[minmax(0,1fr)_388px]">
+                <div className="min-w-0 space-y-5">
+                    {hero ? (
+                        <TodayHero
+                            item={hero}
+                            position={heroIndex + 1}
+                            total={decisions.length}
+                            whenLabel={heroWhen(hero.job)}
+                            nextFreeCrane={freeCranes}
+                            onSkip={
+                                decisions.length > 1
+                                    ? () => setSkipped((value) => value + 1)
+                                    : null
+                            }
+                            onNavigate={onNavigate}
+                            onOpenHos={setHosAssetId}
+                        />
+                    ) : (
+                        <section className="rounded-xl border border-line bg-surface px-8 py-7 shadow-(--shadow-card)">
+                            <h2 className="text-xl font-bold text-ink">
+                                Nothing needs you right now
+                            </h2>
+                            <p className="mt-1.5 text-sm text-ink-soft">
+                                New blockers, conflicts and requests will appear
+                                here as they arrive.
+                            </p>
+                        </section>
+                    )}
+                    <AlsoWaiting
+                        items={alsoWaiting}
+                        onNavigate={onNavigate}
+                        onOpenHos={setHosAssetId}
+                    />
+                    {loadingNote && (
+                        <p className="text-xs text-muted" role="status">
+                            {loadingNote}
+                        </p>
+                    )}
+                    <HandledToday
+                        entries={handledToday}
+                        availableSections={availableSections}
+                        onNavigate={onNavigate}
+                    />
+                </div>
+                <div className="min-w-0 space-y-5">
                     <TodayAgenda
                         today={today}
+                        tomorrow={
+                            tomorrow.status === 'ready' ? tomorrow.jobs : null
+                        }
                         now={now}
-                        canOpenDispatch={availableSections.includes('dispatch')}
+                        sosJobIds={sosJobIds}
+                        overlapJobIds={overlapJobIds}
+                        canOpenDispatch={canSeeDispatch}
                         onOpenSchedule={() =>
                             onNavigate('dispatch', {
                                 dispatch_view: 'schedule',

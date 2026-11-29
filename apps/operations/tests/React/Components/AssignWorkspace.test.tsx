@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     AssignWorkspace,
@@ -8,6 +9,11 @@ import {
 const replace = vi.fn();
 
 vi.mock('@inertiajs/react', () => ({
+    Link: ({ children, href, ...props }: ComponentProps<'a'>) => (
+        <a href={href} {...props}>
+            {children}
+        </a>
+    ),
     router: { replace: (...args: unknown[]) => replace(...args) },
     usePage: () => ({ url: '/?view=assign', props: {} }),
 }));
@@ -30,17 +36,20 @@ describe('Assign', () => {
         window.history.replaceState({}, '', '/?view=assign');
     });
 
-    it('reads the tab from the URL, People & assets by default', () => {
+    it('reads the tab from the URL, Operators by default', () => {
         expect(assignTabFromUrl('/?view=assign')).toBe('people');
         expect(assignTabFromUrl('/?view=assign&assign_tab=coverage')).toBe(
             'coverage',
+        );
+        expect(assignTabFromUrl('/?view=assign&assign_tab=hours')).toBe(
+            'hours',
         );
         expect(assignTabFromUrl('/?view=assign&assign_tab=other')).toBe(
             'people',
         );
     });
 
-    it('opens on Operators as a full page, then switches to Equipment and Coverage plans', () => {
+    it('opens on Operators as a full page with Fleet availability link and switches to Coverage plans', () => {
         render(
             <AssignWorkspace
                 users={[]}
@@ -58,12 +67,9 @@ describe('Assign', () => {
         expect(screen.getByTestId('people-and-assets')).toHaveTextContent(
             'full page',
         );
-
-        fireEvent.click(screen.getByRole('tab', { name: 'Equipment' }));
-        expect(screen.getByRole('tab', { name: 'Equipment' })).toHaveAttribute(
-            'aria-selected',
-            'true',
-        );
+        expect(
+            screen.getByRole('link', { name: /Fleet availability/i }),
+        ).toHaveAttribute('href', '/?view=assets');
 
         fireEvent.click(screen.getByRole('tab', { name: 'Coverage plans' }));
 

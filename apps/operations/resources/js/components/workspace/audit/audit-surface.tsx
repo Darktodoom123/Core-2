@@ -141,7 +141,7 @@ export function AuditSurface({
         : 0;
 
     return (
-        <div>
+        <div className="workspace-width-contained">
             <div className="border-b border-line bg-surface px-4 py-2.5 sm:px-5 lg:px-7">
                 <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
                     <FilterGroup
@@ -210,8 +210,8 @@ export function AuditSurface({
                     </InlineNotice>
                 )}
                 <SectionCard className="p-3">
-                    <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-end">
-                        <label className="block">
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-end">
+                        <label className="block min-w-0">
                             <span className="text-xs font-medium text-ink-soft">
                                 Search
                             </span>
@@ -231,7 +231,7 @@ export function AuditSurface({
                                 />
                             </span>
                         </label>
-                        <label className="block">
+                        <label className="block min-w-0">
                             <span className="text-xs font-medium text-ink-soft">
                                 Person
                             </span>
@@ -256,7 +256,7 @@ export function AuditSurface({
                                 ))}
                             </Select>
                         </label>
-                        <div>
+                        <div className="min-w-0">
                             <span
                                 className="text-xs font-medium text-ink-soft"
                                 id="audit-range-label"
@@ -264,7 +264,10 @@ export function AuditSurface({
                                 Dates
                             </span>
                             <div className="mt-1 flex flex-wrap items-center gap-2">
-                                <FilterGroup label="Date range">
+                                <FilterGroup
+                                    label="Date range"
+                                    className="max-w-full"
+                                >
                                     {(
                                         Object.keys(RANGE_LABELS) as Exclude<
                                             RangePreset,
@@ -321,7 +324,7 @@ export function AuditSurface({
                 <section
                     aria-labelledby="audit-results-heading"
                     data-surface-card="true"
-                    className="elevation-1 overflow-clip rounded-xl border border-border-raised bg-surface"
+                    className="elevation-1 @container min-w-0 overflow-clip rounded-xl border border-border-raised bg-surface"
                 >
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
                         <h2
@@ -427,36 +430,36 @@ export function AuditSurface({
                                 audit.loading && 'opacity-60',
                             )}
                         >
-                            <table className="w-full min-w-[46rem] text-left text-sm">
+                            <table className="w-full text-left text-sm @lg:min-w-[46rem]">
                                 <thead className="bg-surface-subtle text-xs text-ink-soft">
                                     <tr>
                                         <th
                                             scope="col"
-                                            className="px-4 py-2.5 font-medium"
+                                            className="px-3 py-2.5 font-medium @md:px-4"
                                         >
                                             When
                                         </th>
                                         <th
                                             scope="col"
-                                            className="px-4 py-2.5 font-medium"
+                                            className="hidden px-4 py-2.5 font-medium @md:table-cell"
                                         >
                                             Who
                                         </th>
                                         <th
                                             scope="col"
-                                            className="px-4 py-2.5 font-medium"
+                                            className="px-3 py-2.5 font-medium @md:px-4"
                                         >
                                             What happened
                                         </th>
                                         <th
                                             scope="col"
-                                            className="px-4 py-2.5 font-medium"
+                                            className="hidden px-4 py-2.5 font-medium @lg:table-cell"
                                         >
                                             Record
                                         </th>
                                         <th
                                             scope="col"
-                                            className="px-4 py-2.5 font-medium"
+                                            className="px-3 py-2.5 font-medium @md:px-4"
                                         >
                                             <span className="sr-only">
                                                 Details
@@ -473,21 +476,21 @@ export function AuditSurface({
                                                 key={event.id}
                                                 className="align-top hover:bg-surface-subtle/60"
                                             >
-                                                <td className="px-4 py-3 whitespace-nowrap text-ink-soft tabular-nums">
+                                                <td className="px-3 py-3 text-xs text-ink-soft tabular-nums @md:px-4 @md:text-sm @md:whitespace-nowrap">
                                                     {event.occurred_at
                                                         ? formatDateTime(
                                                               event.occurred_at,
                                                           )
                                                         : '—'}
                                                 </td>
-                                                <td className="px-4 py-3 text-ink">
+                                                <td className="hidden px-4 py-3 text-ink @md:table-cell">
                                                     {event.actor?.name ?? (
                                                         <span className="text-ink-soft">
                                                             System
                                                         </span>
                                                     )}
                                                 </td>
-                                                <td className="px-4 py-3">
+                                                <td className="px-3 py-3 @md:px-4">
                                                     <p
                                                         className={cn(
                                                             'font-medium',
@@ -509,13 +512,13 @@ export function AuditSurface({
                                                         </p>
                                                     )}
                                                 </td>
-                                                <td className="px-4 py-3 text-xs text-ink-soft">
+                                                <td className="hidden px-4 py-3 text-xs text-ink-soft @lg:table-cell">
                                                     {auditSubjectLabel(
                                                         event.subject_type,
                                                         event.subject_id,
                                                     ) ?? '—'}
                                                 </td>
-                                                <td className="px-4 py-2 text-right">
+                                                <td className="px-2 py-2 text-right @md:px-4">
                                                     <Button
                                                         variant="quiet"
                                                         size="sm"

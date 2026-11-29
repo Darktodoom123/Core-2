@@ -24,7 +24,6 @@ import {
     EmptyState,
     SegmentedTabs,
 } from '@/components/ui';
-import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { DIRECT_DISPATCH_DISCARD_EVENT } from '@/components/workspace/direct-dispatch';
 import { IncomingWork } from '@/components/workspace/incoming-work/incoming-work';
 import { LiveDispatchIntake } from '@/components/workspace/live-dispatch-intake';
@@ -39,7 +38,7 @@ import { cn } from '@/lib/utils';
 import type { DispatchJobViewModel } from '@/types/workspace';
 import { DeskEmptyState, DeskJobTable, DeskPager } from './desk-job-table';
 import type { DeskEmptyCause } from './desk-job-table';
-import { DeskToolbar, hasActiveFilters } from './desk-toolbar';
+import { DeskToolbar, hasActiveFilters, ScheduleDisplay } from './desk-toolbar';
 import {
     deriveDispatchDeskConflicts,
     dispatchDetailUrl,
@@ -54,6 +53,7 @@ import {
 } from './dispatch-desk-helpers';
 import { DispatchResources } from './dispatch-resources';
 import { DispatchReviewPanel } from './dispatch-review-panel';
+import { MonthBoard } from './month-board';
 import type {
     DispatchDeskMode,
     DispatchDeskPeriod,
@@ -62,6 +62,7 @@ import type {
 } from './types';
 import { useDispatchDeskState } from './use-dispatch-desk-state';
 import { useDispatchSearch } from './use-dispatch-search';
+import { WeekBoard } from './week-board';
 
 const VIEW_ITEMS: Array<{
     value: DispatchDeskView;
@@ -71,7 +72,7 @@ const VIEW_ITEMS: Array<{
 }> = [
     {
         value: 'incoming',
-        label: 'Incoming work',
+        label: 'Incoming',
         shortLabel: 'Incoming',
         icon: Inbox,
     },
@@ -96,6 +97,17 @@ const VIEW_ITEMS: Array<{
 ];
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
+
+/** v3 M02 group heading: "Today · Tue 10 Nov", or the day itself. */
+function deskGroupLabel(date: string, today: string): string {
+    const day = new Intl.DateTimeFormat('en-GB', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+    }).format(new Date(`${date}T00:00:00`));
+
+    return date === today ? `Today · ${day}` : day;
+}
 
 function subscribeToDesktop(onChange: () => void): () => void {
     if (typeof window.matchMedia !== 'function') {
@@ -223,6 +235,11 @@ export function DispatchDesk({
     const { jobs, contextJobs } = search;
     const [directIntakeDirty, setDirectIntakeDirty] = useState(false);
     const [showResources, setShowResources] = useState(false);
+    // v3 T03 stage chips and T04 outcome filter narrow the list in place.
+    const [progressStage, setProgressStage] = useState<string | null>(null);
+    const [historyOutcome, setHistoryOutcome] = useState<
+        'all' | 'completed' | 'cancelled'
+    >('all');
     const [mobileReview, setMobileReview] = useState(
         state.selectedJobId !== null,
     );
@@ -316,6 +333,44 @@ export function DispatchDesk({
         });
     }, [conflicts, jobs, state, search.page, mode]);
 
+    const stageCounts = useMemo(
+        () =>
+            (
+                [
+                    ['dispatched', 'Dispatched'],
+                    ['en_route', 'En route'],
+                    ['arrived', 'Arrived'],
+                    ['working', 'Working'],
+                ] as const
+            ).map(([value, label]) => ({
+                value,
+                label,
+                count: filteredJobs.filter((job) =>
+                    value === 'dispatched'
+                        ? ['dispatched', 'accepted'].includes(job.status.value)
+                        : job.status.value === value,
+                ).length,
+            })),
+        [filteredJobs],
+    );
+    const viewJobs = useMemo(() => {
+        if (state.view === 'in-progress' && progressStage) {
+            return filteredJobs.filter((job) =>
+                progressStage === 'dispatched'
+                    ? ['dispatched', 'accepted'].includes(job.status.value)
+                    : job.status.value === progressStage,
+            );
+        }
+
+        if (state.view === 'history' && historyOutcome !== 'all') {
+            return filteredJobs.filter(
+                (job) => job.status.value === historyOutcome,
+            );
+        }
+
+        return filteredJobs;
+    }, [filteredJobs, historyOutcome, progressStage, state.view]);
+
     const upcomingJobs = useMemo(() => {
         if (
             state.view !== 'schedule' ||
@@ -331,8 +386,15 @@ export function DispatchDesk({
         }
 
         const shownIds = new Set(filteredJobs.map((job) => job.id));
+        // The day search only returns the selected day; later dispatches come
+        // from the page snapshot so "Coming up" stays filled (v3 M02).
+        const candidates = [
+            ...new Map(
+                [...initialJobs, ...jobs].map((job) => [job.id, job]),
+            ).values(),
+        ];
 
-        return jobs
+        return candidates
             .filter((job) => {
                 if (shownIds.has(job.id) || !matchesStatus(job, 'schedule')) {
                     return false;
@@ -358,6 +420,7 @@ export function DispatchDesk({
             .slice(0, 5);
     }, [
         filteredJobs,
+        initialJobs,
         jobs,
         mode,
         state.attentionOnly,
@@ -483,9 +546,12 @@ export function DispatchDesk({
     const switchViewRef = useRef(switchView);
     const toggleIntakeRef = useRef(toggleIntake);
 
+    const createDirectRef = useRef(() => setIntakeMode('manual'));
+
     useEffect(() => {
         switchViewRef.current = switchView;
         toggleIntakeRef.current = toggleIntake;
+        createDirectRef.current = () => setIntakeMode('manual');
     });
 
     useEffect(() => {
@@ -503,16 +569,27 @@ export function DispatchDesk({
             toggleIntakeRef.current();
         };
 
+        const handleCreateDirect = () => createDirectRef.current();
+
         window.addEventListener(
             'core2:toggle-dispatch-intake',
             handleToggleIntake,
         );
+        window.addEventListener(
+            'core2:dispatch-create-direct',
+            handleCreateDirect,
+        );
 
-        return () =>
+        return () => {
             window.removeEventListener(
                 'core2:toggle-dispatch-intake',
                 handleToggleIntake,
             );
+            window.removeEventListener(
+                'core2:dispatch-create-direct',
+                handleCreateDirect,
+            );
+        };
     }, []);
 
     const resetFilters = () =>
@@ -527,6 +604,14 @@ export function DispatchDesk({
 
     const today = localDateKey(new Date());
     const isSchedule = state.view === 'schedule';
+    // v3 T01: the week is a units × days board in one card with the toolbar.
+    const isWeekBoard =
+        isSchedule && mode === 'calendar' && state.period === 'week';
+    // v3 T02: the month is a Mon–Sun calendar in one full-width card.
+    const isMonthBoard =
+        isSchedule && mode === 'calendar' && state.period === 'month';
+    const isBoard = isWeekBoard || isMonthBoard;
+    const Board = isMonthBoard ? MonthBoard : WeekBoard;
     const showList =
         state.view !== 'incoming' && (!isSchedule || mode === 'list');
     const filters = {
@@ -575,8 +660,16 @@ export function DispatchDesk({
     );
 
     return (
-        <div className="workspace-width-contained space-y-4 px-4 pb-6 md:px-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="workspace-width-contained space-y-4 px-4 pb-6 md:-mt-1 md:pr-6 md:pl-8">
+            <div
+                className={cn(
+                    'flex flex-wrap items-center justify-between gap-3',
+                    // v3 F01: the direct dispatch form is its own page.
+                    state.view === 'incoming' &&
+                        state.intakeMode === 'manual' &&
+                        'hidden',
+                )}
+            >
                 {/* The shell header already says "Dispatch". */}
                 <h2 className="sr-only">Dispatch desk</h2>
                 <nav aria-label="Dispatch work views" className="min-w-0">
@@ -585,59 +678,35 @@ export function DispatchDesk({
                         role="group"
                         value={state.view}
                         onChange={switchView}
-                        items={VIEW_ITEMS.map(
-                            ({ value, label, icon: Icon }) => ({
-                                id: value,
-                                label,
-                                count:
-                                    value === 'incoming'
-                                        ? incomingCount
-                                        : value === 'in-progress'
-                                          ? jobs.filter((job) =>
-                                                EXECUTION_STATUSES.includes(
-                                                    job.status
-                                                        .value as (typeof EXECUTION_STATUSES)[number],
-                                                ),
-                                            ).length || undefined
-                                          : undefined,
-                                icon: (
-                                    <Icon
-                                        className="hidden h-3.5 w-3.5 sm:block"
-                                        aria-hidden="true"
-                                    />
-                                ),
-                            }),
-                        )}
+                        items={VIEW_ITEMS.map(({ value, label }) => ({
+                            // v3 M02: plain text tabs with counts, no icons.
+                            id: value,
+                            label,
+                            count:
+                                value === 'incoming'
+                                    ? incomingCount
+                                    : value === 'in-progress'
+                                      ? initialJobs.filter((job) =>
+                                            EXECUTION_STATUSES.includes(
+                                                job.status
+                                                    .value as (typeof EXECUTION_STATUSES)[number],
+                                            ),
+                                        ).length || undefined
+                                      : undefined,
+                        }))}
                     />
                 </nav>
                 <div className="flex items-center gap-2">
-                    <Button
-                        ref={resourceTrigger}
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                            const nextOpen = !showResources;
-                            setShowResources(nextOpen);
-
-                            if (nextOpen) {
-                                requestAnimationFrame(() =>
-                                    resourceRef.current?.focus({
-                                        preventScroll:
-                                            window.innerWidth >= 1280,
-                                    }),
-                                );
+                    {isSchedule && (
+                        <ScheduleDisplay
+                            mode={mode}
+                            period={state.period}
+                            onMode={(value) => changeDesk(() => setMode(value))}
+                            onPeriod={(value) =>
+                                changeDesk(() => setPeriod(value))
                             }
-                        }}
-                        aria-expanded={showResources}
-                        aria-controls={
-                            showResources ? 'dispatch-resources' : undefined
-                        }
-                    >
-                        <Users className="h-4 w-4" aria-hidden="true" />
-                        <span className="sr-only sm:not-sr-only">
-                            People &amp; assets
-                        </span>
-                    </Button>
+                        />
+                    )}
                     {!headerCreateHandled &&
                         (canCreate || incomingCount > 0) && (
                             <Button
@@ -692,7 +761,7 @@ export function DispatchDesk({
                         showResources && 'hidden xl:block',
                     )}
                 >
-                    {state.view !== 'incoming' && !showList && (
+                    {state.view !== 'incoming' && !showList && !isBoard && (
                         <div
                             className={cn(
                                 'mb-3 overflow-clip rounded-xl border border-border-raised bg-surface',
@@ -801,7 +870,105 @@ export function DispatchDesk({
                         />
                     ) : null}
 
-                    {isSchedule && mode !== 'list' && (
+                    {isBoard && (
+                        <div
+                            className={cn(
+                                'grid min-w-0 items-start gap-4',
+                                panelOpen
+                                    ? 'lg:grid-cols-[minmax(0,1fr)_25rem]'
+                                    : isMonthBoard
+                                      ? undefined
+                                      : 'xl:grid-cols-[minmax(0,1fr)_25rem]',
+                            )}
+                        >
+                            <div className={cn('min-w-0', hideForReview)}>
+                                <Board
+                                    jobs={filteredJobs}
+                                    assets={assets ?? []}
+                                    conflicts={conflicts}
+                                    date={state.date}
+                                    selectedJobId={state.selectedJobId}
+                                    onSelectJob={selectJob}
+                                    pageNote={
+                                        search.page && search.page.last_page > 1
+                                            ? `Showing page ${search.page.current_page} of ${search.page.last_page}. More jobs this week are on later pages — empty slots do not mean a unit is free.`
+                                            : null
+                                    }
+                                    toolbar={
+                                        <DeskToolbar
+                                            view={state.view}
+                                            mode={mode}
+                                            period={state.period}
+                                            date={state.date}
+                                            filters={filters}
+                                            attentionCount={attentionCount}
+                                            assignmentCount={assignmentCount}
+                                            completeSearch={Boolean(
+                                                search.page,
+                                            )}
+                                            refreshing={
+                                                refreshing || search.pending
+                                            }
+                                            onQuery={(value) =>
+                                                changeDesk(() =>
+                                                    setQuery(value),
+                                                )
+                                            }
+                                            onSource={(value) =>
+                                                changeDesk(() =>
+                                                    setSource(value),
+                                                )
+                                            }
+                                            onAttention={(value) =>
+                                                changeDesk(() =>
+                                                    setAttentionOnly(value),
+                                                )
+                                            }
+                                            onNeedsAssignment={(value) =>
+                                                changeDesk(() =>
+                                                    setNeedsAssignmentOnly(
+                                                        value,
+                                                    ),
+                                                )
+                                            }
+                                            onReset={resetFilters}
+                                            onDate={(value) =>
+                                                changeDesk(() => setDate(value))
+                                            }
+                                            onMode={(value) =>
+                                                changeDesk(() => setMode(value))
+                                            }
+                                            onPeriod={(value) =>
+                                                changeDesk(() =>
+                                                    setPeriod(value),
+                                                )
+                                            }
+                                        />
+                                    }
+                                />
+                            </div>
+                            {panelOpen ? (
+                                <div className="min-w-0 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto">
+                                    {review}
+                                </div>
+                            ) : isMonthBoard ? null : (
+                                <aside
+                                    aria-label="Dispatch detail"
+                                    className="detail-panel-docked hidden min-h-[808px] flex-col items-center justify-center rounded-xl border border-line bg-surface px-10 text-center xl:flex"
+                                >
+                                    <p className="text-base font-bold text-ink">
+                                        Select a dispatch
+                                    </p>
+                                    <p className="mt-2 text-[13px] text-ink-soft">
+                                        Pick a row or a board bar to see
+                                        readiness, crew and the next step.
+                                    </p>
+                                </aside>
+                            )}
+                        </div>
+                    )}
+
+                    {isSchedule && mode !== 'list' && !isBoard && (
                         <>
                             {mode === 'calendar' &&
                                 search.page &&
@@ -855,8 +1022,9 @@ export function DispatchDesk({
                         <div
                             className={cn(
                                 'grid min-w-0 items-start gap-4',
-                                panelOpen &&
-                                    'lg:grid-cols-[minmax(0,1fr)_25rem]',
+                                panelOpen
+                                    ? 'lg:grid-cols-[minmax(0,1fr)_25rem]'
+                                    : 'xl:grid-cols-[minmax(0,1fr)_25rem]',
                             )}
                         >
                             <div
@@ -868,7 +1036,7 @@ export function DispatchDesk({
                                 <div
                                     data-surface-card=""
                                     data-elevation="1"
-                                    className="elevation-1 min-w-0 overflow-clip rounded-xl border border-border-raised bg-surface"
+                                    className="elevation-1 flex min-w-0 flex-col overflow-clip rounded-xl border border-line bg-surface xl:min-h-[808px]"
                                 >
                                     <DeskToolbar
                                         view={state.view}
@@ -908,14 +1076,54 @@ export function DispatchDesk({
                                         onPeriod={(value) =>
                                             changeDesk(() => setPeriod(value))
                                         }
+                                        stageCounts={stageCounts}
+                                        stage={progressStage}
+                                        onStage={setProgressStage}
+                                        outcome={historyOutcome}
+                                        onOutcome={setHistoryOutcome}
+                                        recordCount={viewJobs.length}
                                     />
                                     <DeskJobTable
-                                        jobs={filteredJobs}
+                                        jobs={viewJobs}
                                         conflicts={conflicts}
                                         selectedJobId={state.selectedJobId}
                                         dateKey={isSchedule ? state.date : null}
                                         refreshing={refreshing}
                                         onSelectJob={selectJob}
+                                        variant={
+                                            state.view === 'in-progress'
+                                                ? 'in-progress'
+                                                : state.view === 'history'
+                                                  ? 'history'
+                                                  : 'schedule'
+                                        }
+                                        groupLabel={
+                                            isSchedule
+                                                ? deskGroupLabel(
+                                                      state.date,
+                                                      today,
+                                                  )
+                                                : null
+                                        }
+                                        upcoming={upcomingJobs}
+                                        onSelectUpcoming={(job) => {
+                                            const startDateKey =
+                                                job.scheduled_start
+                                                    ? localDateKey(
+                                                          new Date(
+                                                              job.scheduled_start,
+                                                          ),
+                                                      )
+                                                    : null;
+
+                                            changeDesk(() => {
+                                                if (startDateKey) {
+                                                    setDate(startDateKey);
+                                                }
+
+                                                selectJob(job.id);
+                                            });
+                                        }}
                                         empty={
                                             <DeskEmptyState
                                                 cause={emptyCause}
@@ -958,112 +1166,25 @@ export function DispatchDesk({
                                         />
                                     )}
                                 </div>
-
-                                {upcomingJobs.length > 0 && (
-                                    <section
-                                        aria-label="Coming up dispatches"
-                                        data-surface-card=""
-                                        data-elevation="1"
-                                        className="elevation-1 min-w-0 overflow-clip rounded-xl border border-border-raised bg-surface"
-                                    >
-                                        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
-                                            <div className="flex items-center gap-2">
-                                                <h3 className="text-sm font-semibold text-ink">
-                                                    Coming up
-                                                </h3>
-                                                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-surface-subtle px-1.5 py-0.5 text-[11px] font-semibold text-ink-soft tabular-nums">
-                                                    {upcomingJobs.length}
-                                                </span>
-                                            </div>
-                                            <span className="text-xs text-ink-soft">
-                                                Scheduled after{' '}
-                                                {formatDeskDate(state.date)}
-                                            </span>
-                                        </div>
-                                        <ul className="divide-y divide-line">
-                                            {upcomingJobs.map((job) => {
-                                                const startDateKey =
-                                                    job.scheduled_start
-                                                        ? localDateKey(
-                                                              new Date(
-                                                                  job.scheduled_start,
-                                                              ),
-                                                          )
-                                                        : null;
-
-                                                return (
-                                                    <li key={job.id}>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                if (
-                                                                    startDateKey
-                                                                ) {
-                                                                    changeDesk(
-                                                                        () => {
-                                                                            setDate(
-                                                                                startDateKey,
-                                                                            );
-                                                                            selectJob(
-                                                                                job.id,
-                                                                            );
-                                                                        },
-                                                                    );
-                                                                } else {
-                                                                    selectJob(
-                                                                        job.id,
-                                                                    );
-                                                                }
-                                                            }}
-                                                            className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-subtle/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring sm:px-5"
-                                                        >
-                                                            <div className="min-w-0 flex-1">
-                                                                <div className="flex flex-wrap items-center gap-2">
-                                                                    <span className="font-mono text-xs font-semibold text-ink-soft">
-                                                                        {
-                                                                            job.reference
-                                                                        }
-                                                                    </span>
-                                                                    <CanonicalStatusBadge
-                                                                        status={
-                                                                            job.status
-                                                                        }
-                                                                    />
-                                                                    <span className="truncate text-sm font-semibold text-ink">
-                                                                        {
-                                                                            job.title
-                                                                        }
-                                                                    </span>
-                                                                </div>
-                                                                <p className="mt-0.5 truncate text-xs text-ink-soft">
-                                                                    {job.client}
-                                                                    {job.site
-                                                                        ? ` · ${job.site}`
-                                                                        : ''}
-                                                                </p>
-                                                            </div>
-                                                            <span className="shrink-0 font-mono text-xs font-medium text-ink-soft tabular-nums">
-                                                                {startDateKey
-                                                                    ? formatDeskDate(
-                                                                          startDateKey,
-                                                                      )
-                                                                    : formatWorkWindow(
-                                                                          job.scheduled_start,
-                                                                          job.scheduled_end,
-                                                                      )}
-                                                            </span>
-                                                        </button>
-                                                    </li>
-                                                );
-                                            })}
-                                        </ul>
-                                    </section>
-                                )}
                             </div>
-                            {panelOpen && (
+                            {panelOpen ? (
                                 <div className="min-w-0 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto">
                                     {review}
                                 </div>
+                            ) : (
+                                // v3 M02b: the docked panel stays, waiting for a selection.
+                                <aside
+                                    aria-label="Dispatch detail"
+                                    className="detail-panel-docked hidden min-h-[808px] flex-col items-center justify-center rounded-xl border border-line bg-surface px-10 text-center xl:flex"
+                                >
+                                    <p className="text-base font-bold text-ink">
+                                        Select a dispatch
+                                    </p>
+                                    <p className="mt-2 text-[13px] text-ink-soft">
+                                        Pick a row or a board bar to see
+                                        readiness, crew and the next step.
+                                    </p>
+                                </aside>
                             )}
                         </div>
                     )}

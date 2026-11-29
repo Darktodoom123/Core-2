@@ -662,5 +662,32 @@ describe('Compliance Document Management & RBAC Gating', () => {
             expect(noExpiration).not.toBeChecked();
             expect(expiryInput).not.toBeDisabled();
         });
+
+        it('removes a document via Class B DestructiveDialog without window.confirm', () => {
+            render(
+                <FleetDocumentsSection asset={sampleAsset} canManage={true} />,
+            );
+
+            fireEvent.click(screen.getByTitle('Delete Document'));
+
+            const dialog = screen.getByRole('dialog', {
+                name: 'Remove document?',
+            });
+            expect(
+                within(dialog).getByRole('button', { name: 'Keep document' }),
+            ).toHaveFocus();
+
+            fireEvent.click(
+                within(dialog).getByRole('button', { name: 'Remove document' }),
+            );
+
+            expect(mockRouterDelete).toHaveBeenCalledWith(
+                '/operations/assets/201/documents/301',
+                expect.objectContaining({
+                    preserveScroll: true,
+                    preserveState: true,
+                }),
+            );
+        });
     });
 });

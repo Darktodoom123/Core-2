@@ -180,10 +180,10 @@ export function FleetBlockerStrip({
                         <li
                             key={issue.key}
                             className={cn(
-                                'flex flex-wrap items-center gap-x-3 gap-y-2 border-l-[3px] px-3 py-2.5',
+                                'flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5',
                                 blocks
-                                    ? 'border-l-danger bg-danger-soft/50'
-                                    : 'border-l-warning bg-warning-soft/50',
+                                    ? 'bg-danger-soft/50'
+                                    : 'bg-warning-soft/50',
                             )}
                         >
                             <Icon

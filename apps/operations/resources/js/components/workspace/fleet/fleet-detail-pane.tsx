@@ -1553,16 +1553,16 @@ export function FleetDetailPane({
                             </div>
                             <div
                                 className={cn(
-                                    'flex items-center gap-2.5 rounded-xl px-3.5 py-2.5',
+                                    'flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5',
                                     asset.is_dispatchable
-                                        ? 'bg-success-soft text-success-strong'
-                                        : 'bg-warning-soft text-warning-strong',
+                                        ? 'border-line bg-surface-subtle text-ink'
+                                        : 'border-warning/30 bg-warning-soft text-warning-strong',
                                 )}
                                 role="status"
                             >
                                 {asset.is_dispatchable ? (
                                     <ShieldCheck
-                                        className="h-4 w-4 shrink-0"
+                                        className="h-4 w-4 shrink-0 text-success-strong"
                                         aria-hidden="true"
                                     />
                                 ) : (

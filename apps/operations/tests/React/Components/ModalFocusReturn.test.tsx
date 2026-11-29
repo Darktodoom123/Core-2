@@ -81,7 +81,10 @@ describe('Modal focus return & v3 SOS safety', () => {
         const card = backdrop.nextElementSibling as HTMLElement;
         expect(card.className).toContain('shadow-(--shadow-modal)');
         expect(card.className).toContain('rounded-xl');
-        expect(card.className).toContain('border-border-control');
+        // v3 dialogs: #DCE2E9 card border, #0F172A scrim at 45% with no blur.
+        expect(card.className).toContain('border-line');
+        expect(backdrop.className).toContain('bg-(--scrim)');
+        expect(backdrop.className).not.toContain('backdrop-blur');
     });
 
     it('adds a Skip to SOS link first in DOM when #sos-alert-strip is active without stealing initial focus', () => {

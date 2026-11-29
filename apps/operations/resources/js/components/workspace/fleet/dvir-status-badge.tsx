@@ -59,7 +59,7 @@ export function DvirStatusBadge({
                         ? 'Post-Trip Passed'
                         : 'Pre-Trip Passed',
                 badgeClass:
-                    'bg-success-soft text-success-strong border-success/30 hover:bg-success-soft/80',
+                    'border-line bg-surface-subtle text-success-strong hover:bg-surface-subtle/80',
                 icon: CheckCircle2,
             };
 

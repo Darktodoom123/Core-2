@@ -14,7 +14,7 @@ describe('DateTimePicker inside DirectDispatchView', () => {
         render(<DirectDispatchView clients={[]} onClose={onClose} />);
 
         const trigger = screen.getByRole('button', {
-            name: /Scheduled start/i,
+            name: /Window start/i,
         });
 
         fireEvent.click(trigger);
@@ -62,11 +62,11 @@ describe('DateTimePicker inside DirectDispatchView', () => {
             />,
         );
 
-        fireEvent.change(screen.getByLabelText(/Dispatch title \/ scope/i), {
+        fireEvent.change(screen.getByLabelText(/Job title/i), {
             target: { value: 'Pier 4 Crane Lift' },
         });
 
-        fireEvent.click(screen.getByRole('button', { name: 'Back to intake' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
         expect(confirmSpy).not.toHaveBeenCalled();
 
@@ -88,7 +88,7 @@ describe('DateTimePicker inside DirectDispatchView', () => {
         });
         expect(onBack).not.toHaveBeenCalled();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Back to intake' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
         fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
         expect(onBack).toHaveBeenCalledTimes(1);
     });
@@ -98,7 +98,7 @@ describe('DateTimePicker inside DirectDispatchView', () => {
 
         render(<DirectDispatchView clients={[]} onClose={onClose} />);
 
-        const scopeInput = screen.getByLabelText(/Dispatch title \/ scope/i);
+        const scopeInput = screen.getByLabelText(/Job title/i);
         fireEvent.change(scopeInput, {
             target: { value: 'Dirty Escape Guard' },
         });

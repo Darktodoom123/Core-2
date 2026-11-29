@@ -314,7 +314,7 @@ export function FleetQueue({
             elevation={1}
             className="flex max-h-[calc(100dvh-7rem)] min-h-0 flex-col overflow-hidden p-0 lg:h-full lg:max-h-none"
         >
-            <div className="shrink-0 space-y-2.5 border-b border-line px-4 py-3">
+            <div className="shrink-0 space-y-2.5 border-b border-line bg-surface-subtle px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                         <h2 className="text-sm font-semibold text-ink">

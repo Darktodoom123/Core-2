@@ -15,6 +15,16 @@ export default function Login({ status }: { status?: string }) {
     };
 
     const topError = form.errors.username || form.errors.password;
+    const usernameDescribedBy = form.errors.username
+        ? topError === form.errors.username
+            ? 'auth-error'
+            : 'username-error'
+        : undefined;
+    const passwordDescribedBy = form.errors.password
+        ? topError === form.errors.password
+            ? 'auth-error'
+            : 'password-error'
+        : undefined;
 
     return (
         <AuthShell>
@@ -38,6 +48,7 @@ export default function Login({ status }: { status?: string }) {
 
             {topError && (
                 <div
+                    id="auth-error"
                     role="alert"
                     className="mt-5 flex items-start gap-2 rounded-lg bg-danger-soft px-3.5 py-2.5 text-sm font-medium text-danger-strong"
                 >
@@ -73,9 +84,7 @@ export default function Login({ status }: { status?: string }) {
                         enterKeyHint="next"
                         autoFocus
                         aria-invalid={Boolean(form.errors.username)}
-                        aria-describedby={
-                            form.errors.username ? 'username-error' : undefined
-                        }
+                        aria-describedby={usernameDescribedBy}
                         className={cn(
                             'h-12 w-full rounded-lg border bg-surface px-3.5 text-sm text-ink transition-colors placeholder:text-muted focus:border-brand focus:outline-none focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand',
                             form.errors.username
@@ -83,11 +92,12 @@ export default function Login({ status }: { status?: string }) {
                                 : 'border-border-control hover:border-line-strong',
                         )}
                     />
-                    {form.errors.username && (
-                        <span id="username-error" className="sr-only">
-                            {form.errors.username}
-                        </span>
-                    )}
+                    {form.errors.username &&
+                        usernameDescribedBy === 'username-error' && (
+                            <span id="username-error" className="sr-only">
+                                {form.errors.username}
+                            </span>
+                        )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -118,11 +128,7 @@ export default function Login({ status }: { status?: string }) {
                             autoComplete="current-password"
                             enterKeyHint="done"
                             aria-invalid={Boolean(form.errors.password)}
-                            aria-describedby={
-                                form.errors.password
-                                    ? 'password-error'
-                                    : undefined
-                            }
+                            aria-describedby={passwordDescribedBy}
                             className={cn(
                                 'h-12 w-full rounded-lg border bg-surface px-3.5 pr-12 text-sm text-ink transition-colors placeholder:text-muted focus:border-brand focus:outline-none focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand',
                                 form.errors.password
@@ -151,11 +157,12 @@ export default function Login({ status }: { status?: string }) {
                             )}
                         </button>
                     </div>
-                    {form.errors.password && (
-                        <span id="password-error" className="sr-only">
-                            {form.errors.password}
-                        </span>
-                    )}
+                    {form.errors.password &&
+                        passwordDescribedBy === 'password-error' && (
+                            <span id="password-error" className="sr-only">
+                                {form.errors.password}
+                            </span>
+                        )}
                 </div>
 
                 <label

@@ -404,7 +404,7 @@ function ShiftRow({ shift }: { shift: ShiftHistoryRecord }) {
                             ? 'bg-danger'
                             : tone === 'warning'
                               ? 'bg-warning'
-                              : 'bg-success-strong',
+                              : 'bg-info',
                     )}
                     style={{ width: `${percent}%` }}
                 />

@@ -51,8 +51,8 @@ function releaseInert(element: Element): void {
 }
 
 const widthClasses: Record<DrawerWidth, string> = {
-    default: 'w-[min(var(--drawer-w),100%)] rounded-l-2xl',
-    wide: 'w-[min(var(--drawer-w-wide),100%)] rounded-l-2xl',
+    default: 'w-[min(var(--drawer-w),100%)]',
+    wide: 'w-[min(var(--drawer-w-wide),100%)]',
     full: 'w-full',
 };
 
@@ -151,7 +151,7 @@ export function Drawer({
                 animate={prefersReducedMotion ? undefined : { opacity: 1 }}
                 transition={{ duration: 0.16 }}
                 onClick={closeOnScrim ? onClose : undefined}
-                className="absolute inset-0 overscroll-contain bg-(--scrim)"
+                className="absolute inset-0 overscroll-contain bg-(--scrim-drawer)"
             />
             <motion.div
                 ref={panelRef}

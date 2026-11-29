@@ -223,7 +223,7 @@ export function FleetMapFailureFallback({
                                     className={cn(
                                         'min-h-16 w-full px-3.5 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset',
                                         isSelected
-                                            ? 'border-l-[3px] border-l-brand bg-row-selected text-ink'
+                                            ? 'bg-row-selected text-ink shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
                                             : 'text-ink-soft hover:bg-surface-subtle',
                                     )}
                                 >

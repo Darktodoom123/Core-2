@@ -19,6 +19,7 @@ use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dispatch\Planning\Services\PlanningAccess;
 use App\Modules\Dispatch\Support\DispatchScheduleUrl;
+use App\Modules\Dispatch\Support\DispatchTimeline;
 use App\Modules\Dispatch\ViewModels\DispatchExecutionViewModel;
 use App\Platform\Gpt\Services\BlockerAdviceReview;
 use App\Platform\Identity\Enums\PermissionName;
@@ -164,6 +165,8 @@ final class DispatchJobController extends Controller
                 'return_url' => '/?view=dispatch&dispatch_tab=project-plans&project='.$projectShift->phase->project_plan_id.'&phase='.$projectShift->project_phase_id.'&crew_week='.$job->scheduled_start?->toDateString(),
             ] : null,
             'job' => OperationsWorkspaceViewModel::job($job),
+            // v3 M14 "Timeline & audit": the job's latest recorded events, oldest first.
+            'timeline' => fn (): array => DispatchTimeline::for($job),
             'personnel_candidates' => $canViewCandidates
                 ? ($isOfficeExecution
                     ? $this->rescueCandidatePage(

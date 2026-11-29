@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
-import { Bell, CheckCheck, Filter, Search, X } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { Bell, Filter } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, EmptyState, SegmentedTabs } from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
 import {
@@ -19,33 +19,14 @@ import type {
 import { cn } from '@/lib/utils';
 import type { NotificationViewModel } from '@/types/workspace';
 
-function formatCategoryLabel(category: string): string {
-    return category
-        ? `${category.charAt(0).toUpperCase()}${category.slice(1)}`
-        : '';
-}
-
-function dayGroupHeading(value: string | null, category: string): string {
-    const categoryLabel = formatCategoryLabel(category);
-
-    if (!value) {
-        return categoryLabel;
-    }
-
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) {
-        return categoryLabel;
-    }
-
-    const dayLabel = new Intl.DateTimeFormat('en-GB', {
-        weekday: 'short',
-        day: 'numeric',
-        month: 'short',
-    }).format(date);
-
-    return `${dayLabel} · ${categoryLabel}`;
-}
+/** v3 M13 groups, in board order; safety reads "Safety · Needs you". */
+const GROUP_ORDER = ['safety', 'dispatch', 'fuel', 'system'] as const;
+const GROUP_LABELS: Record<string, string> = {
+    safety: 'Safety · Needs you',
+    dispatch: 'Dispatch',
+    fuel: 'Fuel',
+    system: 'System',
+};
 
 export function NotificationsSurface({
     notifications = [],
@@ -60,11 +41,8 @@ export function NotificationsSurface({
     unreadCount?: number;
     onNavigate?: NotificationNavigate;
 }) {
-    const searchInputId = useId();
     const [categoryFilter, setCategoryFilter] =
         useState<NotificationCategory>('all');
-    const [readFilter, setReadFilter] = useState<'all' | 'unread'>('all');
-    const [searchQuery, setSearchQuery] = useState('');
     const [markingAllAsRead, setMarkingAllAsRead] = useState(false);
     const [processingId, setProcessingId] = useState<string | null>(null);
     const [olderNotifications, setOlderNotifications] = useState<
@@ -120,60 +98,27 @@ export function NotificationsSurface({
         };
     }, [allNotifications, totalCount, unreadCount]);
 
-    const filteredNotifications = useMemo(() => {
-        return allNotifications.filter((n) => {
-            if (readFilter === 'unread' && !isUnread(n)) {
-                return false;
-            }
+    const filteredNotifications = useMemo(
+        () =>
+            categoryFilter === 'all'
+                ? allNotifications
+                : allNotifications.filter(
+                      (n) => categorizeNotification(n) === categoryFilter,
+                  ),
+        [allNotifications, categoryFilter],
+    );
 
-            if (categoryFilter !== 'all') {
-                if (categorizeNotification(n) !== categoryFilter) {
-                    return false;
-                }
-            }
-
-            if (searchQuery.trim() !== '') {
-                const query = searchQuery.toLowerCase().trim();
-                const presentation = presentNotification(n);
-                const title = presentation.title.toLowerCase();
-                const message = presentation.message.toLowerCase();
-                const ref = n.dispatch_job?.reference?.toLowerCase() ?? '';
-
-                return (
-                    title.includes(query) ||
-                    message.includes(query) ||
-                    ref.includes(query)
-                );
-            }
-
-            return true;
-        });
-    }, [allNotifications, categoryFilter, readFilter, searchQuery]);
-
-    const groupedNotifications = useMemo(() => {
-        const groups: Array<{
-            key: string;
-            label: string;
-            items: NotificationViewModel[];
-        }> = [];
-        const byKey = new Map<string, (typeof groups)[number]>();
-
-        for (const item of filteredNotifications) {
-            const category = categorizeNotification(item);
-            const label = dayGroupHeading(item.created_at, category);
-            let group = byKey.get(label);
-
-            if (!group) {
-                group = { key: label, label, items: [] };
-                byKey.set(label, group);
-                groups.push(group);
-            }
-
-            group.items.push(item);
-        }
-
-        return groups;
-    }, [filteredNotifications]);
+    const groupedNotifications = useMemo(
+        () =>
+            GROUP_ORDER.map((category) => ({
+                key: category,
+                label: GROUP_LABELS[category],
+                items: filteredNotifications.filter(
+                    (item) => categorizeNotification(item) === category,
+                ),
+            })).filter((group) => group.items.length > 0),
+        [filteredNotifications],
+    );
 
     const loadOlderNotifications = async () => {
         if (!moreAvailable || loadingOlder) {
@@ -316,306 +261,195 @@ export function NotificationsSurface({
         navigate();
     };
 
+    // The header's "Mark all as read" (v3 M13) asks the surface to act.
+    useEffect(() => {
+        const handler = () => markAllAsRead();
+        window.addEventListener('core2:notifications-mark-all', handler);
+
+        return () =>
+            window.removeEventListener('core2:notifications-mark-all', handler);
+    });
+
     return (
-        <div className="workspace-width-contained px-4 pb-8 md:px-6">
-            <div className="mx-auto max-w-[1280px] space-y-5">
-                {/* Penpot M13 Segmented category toolbar + Mark all as read */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <SegmentedTabs
-                        label="Filter notifications by category"
-                        role="group"
-                        value={categoryFilter}
-                        onChange={setCategoryFilter}
-                        items={[
-                            { id: 'all', label: 'All', count: stats.total },
-                            {
-                                id: 'safety',
-                                label: 'Safety',
-                                count: stats.safety,
-                            },
-                            {
-                                id: 'dispatch',
-                                label: 'Dispatch',
-                                count: stats.dispatch,
-                            },
-                            { id: 'fuel', label: 'Fuel', count: stats.fuel },
-                            {
-                                id: 'system',
-                                label: 'System',
-                                count: stats.system,
-                            },
-                        ]}
-                    />
+        <div className="workspace-width-contained px-4 pb-8 md:pr-6 md:pl-8">
+            {/* v3 M13: category tabs, one grouped list, and a short note on what arrives here. */}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <SegmentedTabs
+                    label="Filter notifications by category"
+                    role="group"
+                    value={categoryFilter}
+                    onChange={setCategoryFilter}
+                    items={[
+                        { id: 'all', label: 'All', count: stats.total },
+                        { id: 'safety', label: 'Safety', count: stats.safety },
+                        {
+                            id: 'dispatch',
+                            label: 'Dispatch',
+                            count: stats.dispatch,
+                        },
+                        { id: 'fuel', label: 'Fuel', count: stats.fuel },
+                        { id: 'system', label: 'System', count: stats.system },
+                    ]}
+                />
+            </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                        <div className="relative w-full sm:w-64">
-                            <label htmlFor={searchInputId} className="sr-only">
-                                Search notifications
-                            </label>
-                            <Search
-                                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted"
-                                aria-hidden="true"
+            <div className="grid items-start gap-4 xl:grid-cols-[880px_256px]">
+                <div className="min-w-0">
+                    {allNotifications.length === 0 ? (
+                        <SectionCard>
+                            <EmptyState
+                                icon={Bell}
+                                title="No notifications"
+                                message="Alerts about assigned jobs, schedule changes, safety events and completion updates will appear here."
                             />
-                            <input
-                                id={searchInputId}
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Search alerts or reference…"
-                                className="h-9 w-full rounded-lg border border-border-control bg-surface pr-11 pl-8 text-xs text-ink placeholder:text-muted focus:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden [@media(pointer:coarse)]:h-11"
+                        </SectionCard>
+                    ) : filteredNotifications.length === 0 ? (
+                        <SectionCard>
+                            <EmptyState
+                                icon={Filter}
+                                title="No notifications in this category"
+                                message="Choose All to see every notification."
                             />
-                            {searchQuery !== '' && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearchQuery('')}
-                                    aria-label="Clear search"
-                                    className="absolute top-1/2 right-0 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                        </SectionCard>
+                    ) : (
+                        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-(--shadow-card)">
+                            {groupedNotifications.map((group) => (
+                                <section
+                                    key={group.key}
+                                    aria-labelledby={`notification-group-${group.key}`}
                                 >
-                                    <X
-                                        className="h-3.5 w-3.5"
-                                        aria-hidden="true"
-                                    />
-                                </button>
-                            )}
+                                    <h2
+                                        id={`notification-group-${group.key}`}
+                                        className="flex h-9 items-center bg-surface-subtle px-6 text-xs font-bold text-ink-soft"
+                                    >
+                                        {group.label}
+                                    </h2>
+                                    <ul>
+                                        {group.items.map((n) => (
+                                            <NotificationRow
+                                                key={n.id}
+                                                notification={n}
+                                                unread={isUnread(n)}
+                                                disabled={
+                                                    processingId !== null ||
+                                                    markingAllAsRead
+                                                }
+                                                onOpen={() =>
+                                                    handleNotificationClick(n)
+                                                }
+                                            />
+                                        ))}
+                                    </ul>
+                                </section>
+                            ))}
                         </div>
+                    )}
 
-                        <button
-                            type="button"
-                            aria-pressed={readFilter === 'unread'}
-                            onClick={() =>
-                                setReadFilter((prev) =>
-                                    prev === 'unread' ? 'all' : 'unread',
-                                )
-                            }
-                            className={cn(
-                                'inline-flex min-h-9 items-center rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden [@media(pointer:coarse)]:min-h-11',
-                                readFilter === 'unread'
-                                    ? 'border-ink bg-surface-subtle text-ink'
-                                    : 'border-border-control bg-surface text-ink-soft hover:text-ink',
-                            )}
-                        >
-                            Unread ({stats.unread})
-                        </button>
+                    {loadOlderError && (
+                        <p role="alert" className="mt-3 text-sm text-danger">
+                            {loadOlderError}
+                        </p>
+                    )}
 
-                        {stats.unread > 0 && (
+                    {moreAvailable && (
+                        <div className="mt-4 flex justify-center">
                             <Button
-                                size="sm"
+                                type="button"
                                 variant="secondary"
-                                onClick={markAllAsRead}
-                                disabled={
-                                    markingAllAsRead || processingId !== null
-                                }
+                                onClick={() => void loadOlderNotifications()}
+                                disabled={loadingOlder}
                             >
-                                <CheckCheck
-                                    className="h-3.5 w-3.5 text-success"
-                                    aria-hidden="true"
-                                />
-                                <span>
-                                    {markingAllAsRead
-                                        ? 'Marking all…'
-                                        : 'Mark all as read'}
-                                </span>
+                                {loadingOlder
+                                    ? 'Loading older notifications…'
+                                    : 'Load older notifications'}
                             </Button>
-                        )}
-                    </div>
+                        </div>
+                    )}
                 </div>
 
-                {/* Notifications List grouped by Day + Category (Penpot M13) */}
-                {allNotifications.length === 0 ? (
-                    <SectionCard>
-                        <EmptyState
-                            icon={Bell}
-                            title="No notifications"
-                            message="Alerts regarding assigned jobs, schedule changes, safety events, and completion updates will appear here."
-                        />
-                    </SectionCard>
-                ) : filteredNotifications.length === 0 ? (
-                    <SectionCard>
-                        <EmptyState
-                            icon={Filter}
-                            title="No matching notifications"
-                            message="No notifications match the active category, read status, or search query."
-                        />
-                    </SectionCard>
-                ) : (
-                    <div className="space-y-5">
-                        {groupedNotifications.map((group) => (
-                            <section
-                                key={group.key}
-                                aria-label={group.label}
-                                className="space-y-2"
-                            >
-                                <h2 className="px-1 text-xs font-semibold text-muted">
-                                    {group.label}
-                                </h2>
-                                <SectionCard>
-                                    <ul className="divide-y divide-line">
-                                        {group.items.map((n) => {
-                                            const unread = isUnread(n);
-                                            const presentation =
-                                                presentNotification(n);
-                                            const Icon = presentation.Icon;
-                                            const destination =
-                                                notificationDestination(n);
-                                            const isSosAlert =
-                                                destination === 'sos';
-
-                                            return (
-                                                <li
-                                                    key={n.id}
-                                                    className={cn(
-                                                        'flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors',
-                                                        isSosAlert
-                                                            ? 'bg-danger-row/60'
-                                                            : unread
-                                                              ? 'bg-canvas/70'
-                                                              : 'hover:bg-canvas/50',
-                                                    )}
-                                                >
-                                                    <div className="flex min-w-0 flex-1 basis-60 items-start gap-3">
-                                                        <span
-                                                            className="mt-3.5 flex h-2 w-2 shrink-0 items-center justify-center"
-                                                            aria-hidden="true"
-                                                        >
-                                                            {unread && (
-                                                                <span className="h-2 w-2 rounded-full bg-info" />
-                                                            )}
-                                                        </span>
-                                                        <span
-                                                            className={cn(
-                                                                'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-                                                                toneClasses[
-                                                                    presentation
-                                                                        .tone
-                                                                ],
-                                                            )}
-                                                        >
-                                                            <Icon
-                                                                className="h-4 w-4"
-                                                                aria-hidden="true"
-                                                            />
-                                                        </span>
-
-                                                        <div className="min-w-0 flex-1">
-                                                            <div className="flex flex-wrap items-center gap-2">
-                                                                <span className="text-sm font-semibold text-ink">
-                                                                    {
-                                                                        presentation.title
-                                                                    }
-                                                                </span>
-                                                                {n.dispatch_job && (
-                                                                    <span className="rounded bg-pill-neutral px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-soft">
-                                                                        {
-                                                                            n
-                                                                                .dispatch_job
-                                                                                .reference
-                                                                        }
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                            <p className="mt-0.5 text-[13px] leading-5 text-ink-soft">
-                                                                {
-                                                                    presentation.message
-                                                                }
-                                                            </p>
-                                                        </div>
-                                                    </div>
-
-                                                    <div className="flex shrink-0 items-center gap-3">
-                                                        {n.created_at && (
-                                                            <span
-                                                                className="text-xs whitespace-nowrap text-muted tabular-nums"
-                                                                title={exactTimestamp(
-                                                                    n.created_at,
-                                                                )}
-                                                            >
-                                                                {formatRelativeTime(
-                                                                    n.created_at,
-                                                                )}
-                                                            </span>
-                                                        )}
-
-                                                        {unread && (
-                                                            <Button
-                                                                size="sm"
-                                                                variant="quiet"
-                                                                onClick={() =>
-                                                                    markAsRead(
-                                                                        n.id,
-                                                                    )
-                                                                }
-                                                                disabled={
-                                                                    processingId !==
-                                                                        null ||
-                                                                    markingAllAsRead
-                                                                }
-                                                            >
-                                                                {processingId ===
-                                                                n.id
-                                                                    ? 'Marking…'
-                                                                    : 'Mark read'}
-                                                            </Button>
-                                                        )}
-
-                                                        {destination && (
-                                                            <Button
-                                                                size="sm"
-                                                                variant={
-                                                                    isSosAlert
-                                                                        ? 'danger'
-                                                                        : 'secondary'
-                                                                }
-                                                                disabled={
-                                                                    processingId !==
-                                                                        null ||
-                                                                    markingAllAsRead
-                                                                }
-                                                                onClick={() =>
-                                                                    handleNotificationClick(
-                                                                        n,
-                                                                    )
-                                                                }
-                                                            >
-                                                                {isSosAlert
-                                                                    ? 'View incident'
-                                                                    : presentation.category ===
-                                                                        'fuel'
-                                                                      ? 'Review'
-                                                                      : 'Open'}
-                                                            </Button>
-                                                        )}
-                                                    </div>
-                                                </li>
-                                            );
-                                        })}
-                                    </ul>
-                                </SectionCard>
-                            </section>
-                        ))}
-                    </div>
-                )}
-
-                {loadOlderError && (
-                    <p role="alert" className="text-sm text-danger">
-                        {loadOlderError}
+                <aside className="rounded-xl border border-line bg-surface-subtle p-4">
+                    <h2 className="text-sm leading-[17px] font-bold text-ink">
+                        What you get
+                    </h2>
+                    <p className="mt-[9px] text-xs leading-[18px] text-ink-soft">
+                        Safety alerts always show here and in the SOS strip.
+                        Dispatch and fuel notices follow your role.
                     </p>
-                )}
-
-                {moreAvailable && (
-                    <div className="flex justify-center">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={() => void loadOlderNotifications()}
-                            disabled={loadingOlder}
-                        >
-                            {loadingOlder
-                                ? 'Loading older notifications…'
-                                : 'Load older notifications'}
-                        </Button>
-                    </div>
-                )}
+                </aside>
             </div>
         </div>
+    );
+}
+
+/** v3 M13 row: unread dot, 36 px tone tile, title and detail, time, one action. */
+function NotificationRow({
+    notification,
+    unread,
+    disabled,
+    onOpen,
+}: {
+    notification: NotificationViewModel;
+    unread: boolean;
+    disabled: boolean;
+    onOpen: () => void;
+}) {
+    const presentation = presentNotification(notification);
+    const Icon = presentation.Icon;
+    const destination = notificationDestination(notification);
+    const actionLabel =
+        destination === 'sos'
+            ? 'View incident'
+            : presentation.category === 'fuel'
+              ? 'Review'
+              : 'Open';
+
+    return (
+        <li className="relative flex min-h-[72px] flex-wrap items-center gap-y-2 border-b border-divider py-3 pr-4 pl-6 sm:h-[72px] sm:flex-nowrap sm:py-0 sm:pr-6 sm:pl-7">
+            {unread && (
+                <span
+                    className="absolute top-8 left-2.5 h-2 w-2 rounded-full bg-info"
+                    aria-hidden="true"
+                />
+            )}
+            <span
+                className={cn(
+                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+                    toneClasses[presentation.tone],
+                )}
+            >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="ml-3 min-w-0 flex-1 sm:ml-4">
+                <p className="truncate text-sm leading-[17px] font-bold text-ink">
+                    {unread && <span className="sr-only">Unread: </span>}
+                    {presentation.title}
+                </p>
+                <p className="mt-[5px] truncate text-[13px] leading-4 text-muted">
+                    {presentation.message}
+                </p>
+            </div>
+            {notification.created_at && (
+                <time
+                    dateTime={notification.created_at}
+                    title={exactTimestamp(notification.created_at)}
+                    className="ml-3 w-[73px] shrink-0 text-xs text-muted tabular-nums sm:ml-4"
+                >
+                    {formatRelativeTime(notification.created_at)}
+                </time>
+            )}
+            {destination && (
+                <div className="ml-auto flex shrink-0 justify-end sm:ml-0 sm:w-[143px]">
+                    <Button
+                        size="md"
+                        variant="secondary"
+                        disabled={disabled}
+                        onClick={onOpen}
+                        aria-label={`${actionLabel}: ${presentation.title}`}
+                    >
+                        {actionLabel}
+                    </Button>
+                </div>
+            )}
+        </li>
     );
 }

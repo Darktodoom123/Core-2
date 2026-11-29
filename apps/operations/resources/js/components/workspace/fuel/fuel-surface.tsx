@@ -423,7 +423,7 @@ export function FuelSurface({
                     {exportNotice && (
                         <p
                             role="status"
-                            className="border-b border-line bg-success-soft/30 px-4 py-2 text-xs font-medium text-success-strong sm:px-5 lg:px-7"
+                            className="border-b border-line bg-surface-subtle px-4 py-2 text-xs font-medium text-success-strong sm:px-5 lg:px-7"
                         >
                             {exportNotice}
                         </p>

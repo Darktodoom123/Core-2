@@ -131,7 +131,9 @@ describe('IncomingWork', () => {
         expect(await screen.findByText('JO-2026-0201')).toBeInTheDocument();
         expect(screen.getByText('RN-2026-0031')).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: /Rentals/ }));
+        fireEvent.click(
+            screen.getByRole('button', { name: /Delivery rental · 1/ }),
+        );
 
         expect(screen.queryByText('JO-2026-0201')).not.toBeInTheDocument();
         expect(screen.getByText('RN-2026-0031')).toBeInTheDocument();
@@ -153,10 +155,10 @@ describe('IncomingWork', () => {
         );
         renderIncoming();
 
-        const queue = await screen.findByRole('list', {
+        const queue = await screen.findByRole('table', {
             name: 'Incoming work queue',
         });
-        const rows = within(queue).getAllByRole('listitem');
+        const rows = within(queue).getAllByRole('button');
 
         expect(rows[0]).toHaveTextContent('JO-2026-0201');
         expect(rows[1]).toHaveTextContent('RN-2026-0031');
@@ -172,21 +174,34 @@ describe('IncomingWork', () => {
                 name: 'Tower 3 precast facade panel lift',
             }),
         ).toBeInTheDocument();
-        expect(
-            screen.getByText(/update the order in Core 1/i),
-        ).toBeInTheDocument();
+        expect(screen.getByText('From Core 1 · Read-only')).toBeInTheDocument();
         expect(
             screen.queryByLabelText(/Dispatch reference/i),
         ).not.toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Create dispatch' }),
-        ).toBeEnabled();
-
         const needs = screen.getByRole('region', {
-            name: 'Equipment and operator',
+            name: 'Core 1 order details',
         });
         expect(needs).toHaveTextContent('MOB-CRN-402 · XCMG XCR55L4');
         expect(needs).toHaveTextContent('Operator');
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Create dispatch' }),
+        );
+
+        expect(
+            screen.getByRole('heading', { name: 'Confirm draft dispatch' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('region', { name: 'New dispatch summary' }),
+        ).toHaveTextContent('Assigned on save');
+        expect(screen.getByLabelText(/Schedule start/)).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(
+            screen.getByRole('heading', {
+                name: 'Tower 3 precast facade panel lift',
+            }),
+        ).toBeInTheDocument();
     });
 
     it('shows a rental unit from our fleet with the operator it needs', async () => {
@@ -195,7 +210,7 @@ describe('IncomingWork', () => {
         fireEvent.click(await screen.findByText('RN-2026-0031'));
 
         const needs = screen.getByRole('region', {
-            name: 'Equipment and operator',
+            name: 'Core 1 order details',
         });
         expect(needs).toHaveTextContent(
             'HEQ-LG-950E · LiuGong 950E Crawler Excavator',
@@ -217,7 +232,7 @@ describe('IncomingWork', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('uses the v2 master-detail grid without the flow steps banner while keeping the duplicate-check note', async () => {
+    it('uses the v3 master-detail grid and keeps the duplicate-check note in the panel', async () => {
         const { container } = renderIncoming();
 
         expect(await screen.findByText('JO-2026-0201')).toBeInTheDocument();
@@ -226,14 +241,14 @@ describe('IncomingWork', () => {
                 name: 'How incoming work becomes a dispatch',
             }),
         ).not.toBeInTheDocument();
+        fireEvent.click(screen.getByText('JO-2026-0201'));
+
         expect(
             screen.getByText(/Core 2 does not check whether an order repeats/i),
         ).toBeInTheDocument();
 
-        fireEvent.click(screen.getByText('JO-2026-0201'));
-
         const grid = container.querySelector(
-            '.lg\\:grid-cols-\\[minmax\\(0\\,1fr\\)_25rem\\]',
+            '.xl\\:grid-cols-\\[minmax\\(0\\,1fr\\)_25rem\\]',
         );
         expect(grid).not.toBeNull();
         expect(grid?.firstElementChild?.className).toContain('min-w-0');

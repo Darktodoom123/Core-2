@@ -260,25 +260,23 @@ export function useDirectDispatchForm({
             const clientErrors: DirectDispatchFormErrors = {};
 
             if (!form.data.client.trim()) {
-                clientErrors.client = 'The client field is required.';
+                clientErrors.client = 'Choose a client';
             }
 
             if (!form.data.title.trim()) {
-                clientErrors.title = 'The title field is required.';
+                clientErrors.title = 'Enter a job title';
             }
 
             if (!form.data.site.trim()) {
-                clientErrors.site = 'The site field is required.';
+                clientErrors.site = 'Enter the site address';
             }
 
             if (!form.data.scheduled_start) {
-                clientErrors.scheduled_start =
-                    'The scheduled start field is required.';
+                clientErrors.scheduled_start = 'Pick when the work starts';
             }
 
             if (!form.data.scheduled_end) {
-                clientErrors.scheduled_end =
-                    'The scheduled end field is required.';
+                clientErrors.scheduled_end = 'Pick when the work ends';
             }
 
             if (Object.keys(clientErrors).length > 0) {

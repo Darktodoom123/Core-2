@@ -1600,7 +1600,16 @@ export interface DispatchExecutionViewModel {
     handoff_evidence?: DispatchHandoffEvidenceViewModel | null;
 }
 
+/** One recorded event on the v3 M14 "Timeline & audit" card. */
+export interface DispatchTimelineEntry {
+    id: number;
+    label: string;
+    occurred_at: string | null;
+    actor: string;
+}
+
 export interface DispatchDetailPageProps {
+    timeline?: DispatchTimelineEntry[];
     advice_prefill?: {
         advice_id: number;
         option_id: number;

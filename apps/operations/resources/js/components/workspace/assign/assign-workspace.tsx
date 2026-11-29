@@ -1,9 +1,9 @@
-import { router, usePage } from '@inertiajs/react';
-import { CalendarDays } from 'lucide-react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { buttonVariants } from '@/components/ui';
 import { SegmentedTabs } from '@/components/ui/surface';
 import { ShiftHistoryLog } from '@/components/workspace/assign/shift-history-log';
-import { formatDeskDate } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
 import { DispatchResources } from '@/components/workspace/dispatch-desk/dispatch-resources';
 import { ResourceCoverageWorkspace } from '@/components/workspace/project-planning-workspace';
 import { localDateKey } from '@/lib/date-utils';
@@ -117,52 +117,70 @@ export function AssignWorkspace({
             );
     }, []);
 
+    const activeScopeTab: 'people' | 'coverage' =
+        tab === 'coverage' ? 'coverage' : 'people';
+
     return (
         <div className="min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-2.5 sm:px-5 lg:px-7">
-                <SegmentedTabs<AssignTab>
-                    label="Assign"
-                    value={tab}
-                    onChange={changeTab}
-                    idPrefix="assign"
-                    options={[
-                        {
-                            value: 'people',
-                            label: 'Operators',
-                            count: operatorCount,
-                        },
-                        {
-                            value: 'equipment',
-                            label: 'Equipment',
-                            count: assets.length,
-                        },
-                        {
-                            value: 'coverage',
-                            label: 'Coverage plans',
-                            count: coverageCount,
-                        },
-                        {
-                            value: 'hours',
-                            label: 'Hours history',
-                        },
-                    ]}
-                />
-                <div className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs font-medium text-ink-soft">
-                    <CalendarDays
-                        className="h-3.5 w-3.5 text-ink-soft"
-                        aria-hidden="true"
+                <div className="flex flex-wrap items-center gap-3">
+                    <SegmentedTabs<'people' | 'coverage'>
+                        label="Assign"
+                        value={activeScopeTab}
+                        onChange={(next) => changeTab(next)}
+                        idPrefix="assign"
+                        options={[
+                            {
+                                value: 'people',
+                                label: 'Operators',
+                                count: operatorCount,
+                            },
+                            {
+                                value: 'coverage',
+                                label: 'Coverage plans',
+                                count:
+                                    coverageCount > 0
+                                        ? coverageCount
+                                        : undefined,
+                            },
+                        ]}
                     />
-                    <span className="font-semibold text-ink">
-                        {formatDeskDate(today)}
-                    </span>
+                    {(tab === 'hours' || tab === 'equipment') && (
+                        <button
+                            type="button"
+                            onClick={() => changeTab('people')}
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-subtle px-2.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        >
+                            <ArrowLeft
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                            />
+                            Back to operators
+                        </button>
+                    )}
                 </div>
+                {tab !== 'coverage' && (
+                    <Link
+                        href="/?view=assets"
+                        className={buttonVariants({
+                            variant: 'secondary',
+                            size: 'sm',
+                        })}
+                    >
+                        Fleet availability
+                        <ArrowRight
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                        />
+                    </Link>
+                )}
             </div>
 
             {tab === 'hours' ? (
                 <div
                     role="tabpanel"
                     id="assign-panel-hours"
-                    aria-labelledby="assign-tab-hours"
+                    aria-labelledby="assign-tab-people"
                     className="p-4 md:p-6"
                 >
                     <div className="mx-auto max-w-[1600px]">
@@ -172,8 +190,8 @@ export function AssignWorkspace({
             ) : tab !== 'coverage' ? (
                 <div
                     role="tabpanel"
-                    id={`assign-panel-${tab}`}
-                    aria-labelledby={`assign-tab-${tab}`}
+                    id="assign-panel-people"
+                    aria-labelledby="assign-tab-people"
                     className="p-4 md:p-6"
                 >
                     <div className="mx-auto max-w-[1600px]">
