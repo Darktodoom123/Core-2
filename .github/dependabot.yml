@@ -11,6 +11,37 @@ updates:
       docker-images:
         patterns:
           - "*"
+    ignore:
+      # CI (.github/actions/setup/action.yml) is pinned to PHP 8.4 and PHP 8.5
+      # moves OPcache into core (breaking docker-php-ext-install opcache).
+      - dependency-name: "php"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+
+  - package-ecosystem: "docker-compose"
+    directories:
+      - "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
+    groups:
+      docker-compose-images:
+        patterns:
+          - "*"
+    ignore:
+      # Keep PostgreSQL 16.x and Redis 7.4.x patch/digest updates automated;
+      # minor/major engine upgrades remain an explicit compatibility decision.
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "redis"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+
   - package-ecosystem: "composer"
     directories:
       - "/apps/operations"
@@ -24,6 +55,7 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
@@ -35,6 +67,69 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # Expo SDK 57 pins React 19.2.x, React Native 0.86.x, and coupled native modules.
+      - dependency-name: "react"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "react-dom"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "react-test-renderer"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "@types/react"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "@types/react-dom"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "react-native"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "react-native-safe-area-context"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "react-native-webview"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "@react-native-community/netinfo"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "expo"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "expo-*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "jest-expo"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "@expo/*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      # v6 removes Options.babel; React Compiler requires @rolldown/plugin-babel migration.
+      - dependency-name: "@vitejs/plugin-react"
+        update-types:
+          - "version-update:semver-major"
+      # v30+ requires Node >=22.22.2, incompatible with .nvmrc (22.13.0).
+      - dependency-name: "jsdom"
+        update-types:
+          - "version-update:semver-major"
+
   - package-ecosystem: "github-actions"
     directories:
       - "/"

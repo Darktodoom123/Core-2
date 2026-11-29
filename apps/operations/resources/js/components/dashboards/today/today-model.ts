@@ -179,7 +179,7 @@ function fromQueueItem(
                     title: item.title,
                     facts: joinFacts([item.detail, item.subjectDetail]),
                     when,
-                    actionLabel: `Review blocked unit ${item.asset.code}`,
+                    actionLabel: `Review unit ${item.asset.code} (blocked)`,
                     action: canOpen('assets')
                         ? {
                               kind: 'section',
@@ -350,7 +350,7 @@ function readinessItems(
         title: missingTitle(job),
         facts: joinFacts([job.title, job.site, job.client]),
         when: startLabel(job, now),
-        actionLabel: `Assign crew and equipment to ${job.reference}`,
+        actionLabel: `Assign crew & equipment for ${job.reference}`,
         action: {
             kind: 'link',
             label: 'Assign crew & equipment',

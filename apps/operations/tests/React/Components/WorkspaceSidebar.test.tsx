@@ -508,7 +508,7 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         expect(nav).not.toBeNull();
         expect(nav).toBe(aside);
         fireEvent.click(
-            screen.getByRole('button', { name: /^SOS:.*Open incident/i }),
+            screen.getByRole('button', { name: /^SOS:.*Open SOS incident/i }),
         );
         expect(onSectionChange).toHaveBeenCalledWith('sos');
     });
@@ -565,7 +565,7 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
 
         expect(document.getElementById('sos-alert-strip')).not.toBeNull();
         expect(
-            screen.queryByRole('button', { name: /Open incident/i }),
+            screen.queryByRole('button', { name: /Open SOS incident/i }),
         ).not.toBeInTheDocument();
     });
 

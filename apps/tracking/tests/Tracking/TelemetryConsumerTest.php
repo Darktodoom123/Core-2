@@ -244,11 +244,12 @@ it('claims and processes idle pending messages from PEL within delivery attempt 
     // Mock XCLAIM returning the message
     Redis::shouldReceive('xclaim')
         ->once()
-        ->withArgs(function ($stream, $group, $consumer, $minIdle, $ids) use ($pendingId): bool {
+        ->withArgs(function ($stream, $group, $consumer, $minIdle, $ids, $options) use ($pendingId): bool {
             expect($stream)->toBe('telemetry.gps.v1')
                 ->and($group)->toBe('tracking-ingest-workers')
                 ->and($minIdle)->toBe(10000)
-                ->and($ids)->toBe([$pendingId]);
+                ->and($ids)->toBe([$pendingId])
+                ->and($options)->toBe([]);
 
             return true;
         })

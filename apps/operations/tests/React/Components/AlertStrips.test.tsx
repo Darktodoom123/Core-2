@@ -345,7 +345,7 @@ describe('describeSosEscalation & SosTopStrip phases', () => {
         const strip = document.getElementById('sos-alert-strip');
         expect(strip).toHaveAttribute('data-sos-phase', 'collapsed');
         const pillButton = screen.getByRole('button', {
-            name: /Open incidents \(2\)/i,
+            name: /Open SOS incidents \(2\)/i,
         });
         expect(pillButton).toHaveClass(
             'min-h-11',

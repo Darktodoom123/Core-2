@@ -26,8 +26,6 @@
         "@vitejs/plugin-react": "^5.2.0",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
-        "concurrently": "^9.0.1",
-        "globals": "^15.14.0",
         "image-size": "file:../../third_party/image-size",
         "laravel-echo": "^2.4.0",
         "laravel-vite-plugin": "^3.2.0",
@@ -50,7 +48,9 @@
         "@testing-library/react": "^16.3.3",
         "@types/node": "^22.13.5",
         "babel-plugin-react-compiler": "^1.0.0",
+        "concurrently": "^9.0.1",
         "fontaine": "^0.8.0",
+        "globals": "^15.14.0",
         "jsdom": "^29.1.1",
         "vitest": "^4.1.11"
     }

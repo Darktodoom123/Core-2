@@ -141,7 +141,7 @@ test.describe('UI-6 WCAG 2.2 AA Accessibility & Responsive Hardening', () => {
             await page.goto('/?view=fuel');
             await expect(page.locator('html')).toHaveClass(/dark/);
             await expect(
-                page.getByRole('button', { name: /^SOS:.*Open incident/ }),
+                page.getByRole('button', { name: /^SOS:.*Open SOS incident/ }),
             ).toBeVisible();
             const fuelResults = await new AxeBuilder({ page })
                 .withRules(['color-contrast'])
