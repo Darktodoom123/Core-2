@@ -185,7 +185,7 @@ services:
       start_period: 40s
 
   tracking-db:
-    image: postgres:16.15-alpine3.24@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+    image: postgres:16.15-alpine3.24@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
     restart: unless-stopped
     stop_signal: SIGTERM
     stop_grace_period: 30s
@@ -203,7 +203,7 @@ services:
       start_period: 10s
 
   db:
-    image: postgres:16.15-alpine3.24@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+    image: postgres:16.15-alpine3.24@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
     restart: unless-stopped
     stop_signal: SIGTERM
     stop_grace_period: 30s
@@ -221,7 +221,7 @@ services:
       start_period: 10s
 
   redis:
-    image: redis:7.4.11-alpine3.21@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf
+    image: redis:7.4.12-alpine3.21@sha256:c5d34a98396a4775e223c74e929162c35c5a2182901ba26b50ade939941ce14b
     restart: unless-stopped
     stop_signal: SIGTERM
     stop_grace_period: 15s
