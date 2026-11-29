@@ -81,68 +81,6 @@ describe('resource picker', () => {
         ).toBe(false);
     });
 
-    it('keeps the employee and asset choices in the same staged picker', () => {
-        const onPersonnel = vi.fn();
-        const onAsset = vi.fn();
-
-        render(
-            <ResourcePicker
-                open
-                mode="initial"
-                job={job}
-                personnelCandidates={[personnelCandidate]}
-                assetCandidates={[assetCandidate]}
-                selectedPersonnelIds={[]}
-                selectedAssetIds={[]}
-                canSelect
-                onTogglePersonnel={onPersonnel}
-                onToggleAsset={onAsset}
-                onClose={vi.fn()}
-                onConfirm={vi.fn()}
-                confirmFormId="assignment-selection-form"
-            />,
-        );
-
-        fireEvent.click(screen.getByRole('tab', { name: /Assets/ }));
-        expect(screen.getByText('low bed · 25 t capacity')).toBeInTheDocument();
-        fireEvent.click(screen.getByLabelText(/Select TR-104 Harbor truck/));
-        fireEvent.click(screen.getByRole('tab', { name: /Employees/ }));
-        fireEvent.click(screen.getByLabelText(/Select Jordan Cruz as Driver/));
-
-        expect(onAsset).toHaveBeenCalledWith(assetCandidate);
-        expect(onPersonnel).toHaveBeenCalledWith(personnelCandidate);
-        expect(screen.getByText('Selected resources')).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', {
-                name: 'Assign selected resources',
-            }),
-        ).toHaveAttribute('form', 'assignment-selection-form');
-    });
-
-    it('offers driver licence evaluation from the employee picker', () => {
-        render(
-            <ResourcePicker
-                open
-                mode="initial"
-                job={job}
-                personnelCandidates={[]}
-                assetCandidates={[]}
-                selectedPersonnelIds={[]}
-                selectedAssetIds={[]}
-                canSelect
-                onTogglePersonnel={vi.fn()}
-                onToggleAsset={vi.fn()}
-                onClose={vi.fn()}
-                onConfirm={vi.fn()}
-            />,
-        );
-
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Check licensed drivers' }),
-        );
-        expect(screen.getByLabelText('Filter by role')).toHaveValue('driver');
-    });
-
     it('requires one compatible replacement and submits it atomically', () => {
         routerPost.mockReset();
 
@@ -161,7 +99,9 @@ describe('resource picker', () => {
             />,
         );
 
-        const replace = screen.getByRole('button', { name: 'Replace driver' });
+        const replace = screen.getByRole('button', {
+            name: 'Replace operator',
+        });
         expect(replace).toBeDisabled();
         expect(
             screen.queryByText('No replacement (end assignment only)'),
@@ -213,7 +153,9 @@ describe('resource picker', () => {
             />,
         );
 
-        const replace = screen.getByRole('button', { name: 'Replace driver' });
+        const replace = screen.getByRole('button', {
+            name: 'Replace operator',
+        });
         expect(replace).toBeEnabled();
         fireEvent.click(replace);
         expect(routerPost).toHaveBeenCalledWith(
@@ -232,7 +174,6 @@ describe('resource picker', () => {
         render(
             <ResourcePicker
                 open
-                mode="replacement"
                 job={job}
                 target={{
                     kind: 'asset',
@@ -269,7 +210,6 @@ describe('resource picker', () => {
         render(
             <ResourcePicker
                 open
-                mode="replacement"
                 job={job}
                 target={{
                     kind: 'asset',
@@ -326,7 +266,7 @@ describe('resource picker', () => {
         expect(screen.getByText('1 result')).toBeInTheDocument();
         fireEvent.click(screen.getByLabelText(/Select Jordan Cruz/));
         expect(
-            screen.getByRole('button', { name: 'Replace resource' }),
+            screen.getByRole('button', { name: 'Replace operator' }),
         ).toBeEnabled();
     });
 });

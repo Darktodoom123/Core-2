@@ -10,15 +10,29 @@ import {
     RefreshCw,
     ShieldAlert,
     ShieldCheck,
-    Sparkles,
+    Cpu,
     Truck,
     User,
+    X,
     XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { PauseAiDialog } from '@/components/dashboards/admin/pause-ai-dialog';
-import { Button, Modal, PageHeading, Panel } from '@/components/ui';
+import {
+    Button,
+    DestructiveDialog,
+    Drawer,
+    Modal,
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui';
+import { ContextBand, SectionCard } from '@/components/ui/surface';
+import { useEscapeClose } from '@/hooks/use-escape-close';
 import {
     formatDateTime,
     formatResourceCount,
@@ -109,6 +123,22 @@ export function GptRecommendationsSurface({
             : null;
     const recommendationDetails =
         selectedForDetails ?? deepLinkedRecommendation;
+    const closeDetailsDrawer = useCallback(() => {
+        setSelectedForDetails(null);
+
+        if (selectedId) {
+            setDismissedDeepLinkId(selectedId);
+        }
+
+        const target = modalTrigger;
+
+        if (target?.isConnected) {
+            window.requestAnimationFrame(() =>
+                target.focus({ preventScroll: true }),
+            );
+        }
+    }, [modalTrigger, selectedId]);
+
     const [pollingStoppedFor, setPollingStoppedFor] = useState<string | null>(
         null,
     );
@@ -124,6 +154,15 @@ export function GptRecommendationsSurface({
         string | null
     >(null);
     const [confirmingPause, setConfirmingPause] = useState(false);
+
+    useEscapeClose(
+        Boolean(recommendationDetails) &&
+            selectedForAccept === null &&
+            selectedForReject === null &&
+            !confirmingPause,
+        closeDetailsDrawer,
+        { ignoreInsideDialog: false },
+    );
 
     const refreshTelemetry = useCallback(async () => {
         setTelemetryLoading(true);
@@ -338,11 +377,47 @@ export function GptRecommendationsSurface({
 
     return (
         <div className="workspace-width-contained">
-            <PageHeading
-                title="GPT AI Advisory & Resource Recommendations"
-                description="Review explainable AI dispatch and resource proposals. All recommendations are purely advisory and require explicit human confirmation to apply."
-                actions={
-                    telemetry && (
+            <ContextBand
+                label="AI advisory governance"
+                className="px-4 py-3 sm:px-5 lg:px-7"
+            >
+                <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <h2 className="text-xl font-semibold text-ink">
+                                GPT AI Advisory &amp; Resource Recommendations
+                            </h2>
+                            {telemetry && (
+                                <span
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold',
+                                        telemetry.circuit_breaker_active
+                                            ? 'bg-danger-soft text-danger-strong'
+                                            : 'border border-line bg-surface-subtle text-success-strong',
+                                    )}
+                                >
+                                    <span
+                                        aria-hidden="true"
+                                        className={cn(
+                                            'h-1.5 w-1.5 rounded-full',
+                                            telemetry.circuit_breaker_active
+                                                ? 'bg-danger-solid'
+                                                : 'bg-success-strong',
+                                        )}
+                                    />
+                                    {telemetry.circuit_breaker_active
+                                        ? 'Paused'
+                                        : 'Running'}
+                                </span>
+                            )}
+                        </div>
+                        <p className="mt-0.5 text-sm text-ink-soft">
+                            Review explainable AI dispatch and resource
+                            proposals. All recommendations are purely advisory
+                            and require explicit human confirmation to apply.
+                        </p>
+                    </div>
+                    {telemetry && (
                         <Button
                             variant={
                                 telemetry.circuit_breaker_active
@@ -363,11 +438,11 @@ export function GptRecommendationsSurface({
                                     : 'Resume AI advice'
                                 : 'Pause AI advice'}
                         </Button>
-                    )
-                }
-            />
+                    )}
+                </div>
+            </ContextBand>
 
-            <div className="space-y-6 p-4 md:p-6">
+            <div className="mx-auto max-w-[1600px] space-y-5 p-4 sm:p-5 lg:p-7">
                 {/* Circuit Breaker Error Notification */}
                 {circuitBreakerError && (
                     <div className="flex items-center justify-between gap-3 rounded-xl border border-danger/40 bg-danger-soft/60 p-4 text-xs font-medium text-danger-strong">
@@ -399,7 +474,7 @@ export function GptRecommendationsSurface({
 
                 {/* AI Governance & Spend Telemetry Cards */}
                 {telemetry?.blocker_advice && (
-                    <Panel className="mb-3 p-3.5 text-xs text-ink-soft">
+                    <SectionCard className="mb-3 p-3.5 text-xs text-ink-soft">
                         <span className="font-semibold text-ink">
                             Resource blocker advice this month
                         </span>
@@ -424,7 +499,7 @@ export function GptRecommendationsSurface({
                             {telemetry.blocker_advice.failed} failed ·{' '}
                             {telemetry.blocker_advice.stale} stale
                         </p>
-                    </Panel>
+                    </SectionCard>
                 )}
 
                 {telemetry && (
@@ -487,16 +562,16 @@ export function GptRecommendationsSurface({
                 )}
 
                 {telemetryLoading && (
-                    <Panel
+                    <SectionCard
                         role="status"
                         aria-live="polite"
                         className="p-4 text-sm text-ink-soft"
                     >
                         Loading AI governance status…
-                    </Panel>
+                    </SectionCard>
                 )}
                 {telemetryError && (
-                    <Panel
+                    <SectionCard
                         role="alert"
                         className="flex flex-wrap items-center justify-between gap-3 border-danger/30 p-4"
                     >
@@ -510,14 +585,17 @@ export function GptRecommendationsSurface({
                         >
                             Retry governance status
                         </Button>
-                    </Panel>
+                    </SectionCard>
                 )}
 
                 {/* Informational Guidance Banner */}
-                <div className="flex items-start gap-3 rounded-xl border border-brand-strong/30 bg-brand-soft/40 p-4">
-                    <Bot className="mt-0.5 h-5 w-5 shrink-0 text-brand-strong" />
+                <div className="flex items-start gap-3 rounded-xl border border-line bg-surface-subtle p-4">
+                    <Bot
+                        className="mt-0.5 h-5 w-5 shrink-0 text-ink-soft"
+                        aria-hidden="true"
+                    />
                     <div className="text-xs text-ink">
-                        <span className="font-semibold text-brand-strong">
+                        <span className="font-semibold text-ink">
                             How AI advice works:
                         </span>{' '}
                         it suggests crews and equipment from credentials,
@@ -531,16 +609,22 @@ export function GptRecommendationsSurface({
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
                         <h3 className="flex items-center gap-2 text-base font-semibold text-ink">
-                            <Sparkles className="h-5 w-5 text-brand-strong" />
+                            <Cpu
+                                className="h-5 w-5 text-ink-soft"
+                                aria-hidden="true"
+                            />
                             Pending Human Review ({pending.length})
                         </h3>
                     </div>
 
                     {pending.length === 0 ? (
-                        <Panel className="overflow-hidden">
+                        <SectionCard className="overflow-hidden">
                             <div className="p-6 text-center md:p-8">
-                                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-brand-soft text-brand-strong">
-                                    <Sparkles className="h-6 w-6" />
+                                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-surface-subtle text-ink-soft">
+                                    <Cpu
+                                        className="h-6 w-6"
+                                        aria-hidden="true"
+                                    />
                                 </div>
                                 <h4 className="mt-3 text-base font-bold text-ink">
                                     No pending AI advisory proposals
@@ -553,58 +637,25 @@ export function GptRecommendationsSurface({
                                     conflict-free schedules.
                                 </p>
 
-                                <div className="mt-6 grid grid-cols-1 gap-3 text-left sm:grid-cols-3">
-                                    <div className="rounded-xl border border-line bg-surface-subtle p-3.5">
-                                        <div className="flex items-center gap-2 text-xs font-bold text-ink">
-                                            <span>Crane Load Matching</span>
-                                        </div>
-                                        <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
-                                            Calculates required rated capacity,
-                                            verifies zero maintenance work order
-                                            blocks, and checks pre-shift
-                                            inspections.
-                                        </p>
-                                    </div>
-
-                                    <div className="rounded-xl border border-line bg-surface-subtle p-3.5">
-                                        <div className="flex items-center gap-2 text-xs font-bold text-ink">
-                                            <span>Operator Licensing</span>
-                                        </div>
-                                        <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
-                                            Validates operator qualification,
-                                            active NCCCO certificates, and
-                                            non-expired safety credentials.
-                                        </p>
-                                    </div>
-
-                                    <div className="rounded-xl border border-line bg-surface-subtle p-3.5">
-                                        <div className="flex items-center gap-2 text-xs font-bold text-ink">
-                                            <span>Conflict Prevention</span>
-                                        </div>
-                                        <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
-                                            Guarantees zero overlapping
-                                            schedules across Service, Rental,
-                                            and Hauling modes before deployment.
-                                        </p>
-                                    </div>
-                                </div>
-
                                 {onSectionChange && (
                                     <div className="mt-6">
                                         <Button
-                                            variant="primary"
+                                            variant="secondary"
                                             size="sm"
                                             onClick={() =>
                                                 onSectionChange('dispatch')
                                             }
                                         >
-                                            <Layers className="mr-1.5 h-4 w-4" />
+                                            <Layers
+                                                className="mr-1.5 h-4 w-4"
+                                                aria-hidden="true"
+                                            />
                                             Open Dispatch Workspace
                                         </Button>
                                     </div>
                                 )}
                             </div>
-                        </Panel>
+                        </SectionCard>
                     ) : (
                         <div className="grid gap-6 lg:grid-cols-2">
                             {pending.map((rec) => (
@@ -640,10 +691,13 @@ export function GptRecommendationsSurface({
                 {processing.length > 0 && (
                     <div className="space-y-3" aria-live="polite">
                         <h3 className="flex items-center gap-2 text-base font-semibold text-ink">
-                            <Clock className="h-5 w-5 text-brand-strong" />
+                            <Clock
+                                className="h-5 w-5 text-ink-soft"
+                                aria-hidden="true"
+                            />
                             Processing Proposals ({processing.length})
                         </h3>
-                        <Panel className="space-y-2">
+                        <SectionCard className="space-y-2">
                             {processing.map((rec) => (
                                 <div
                                     key={rec.id}
@@ -660,7 +714,7 @@ export function GptRecommendationsSurface({
                                                 : 'Evaluating personnel availability, credentials, and asset maintenance…'}
                                         </p>
                                     </div>
-                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand-strong">
+                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-info-soft px-3 py-1 text-xs font-semibold text-info-strong">
                                         <RefreshCw
                                             className="h-3.5 w-3.5 animate-spin"
                                             aria-hidden="true"
@@ -671,12 +725,12 @@ export function GptRecommendationsSurface({
                                     </span>
                                 </div>
                             ))}
-                        </Panel>
+                        </SectionCard>
                     </div>
                 )}
 
                 {pollingStopped && (
-                    <Panel className="flex flex-wrap items-center justify-between gap-3 border-warning/30 bg-warning-soft/40">
+                    <SectionCard className="flex flex-wrap items-center justify-between gap-3 border-warning/30 bg-warning-soft/40">
                         <p className="text-sm text-ink" role="status">
                             Automatic polling stopped. Click below to refresh
                             latest AI proposal status.
@@ -692,7 +746,7 @@ export function GptRecommendationsSurface({
                             />
                             Refresh Recommendations
                         </Button>
-                    </Panel>
+                    </SectionCard>
                 )}
 
                 {/* Historical AI Decision Table */}
@@ -788,7 +842,7 @@ export function GptRecommendationsSurface({
                     </div>
 
                     {history.length === 0 ? (
-                        <Panel className="p-6">
+                        <SectionCard className="p-6">
                             <div className="mx-auto max-w-xl text-center">
                                 <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-surface-subtle text-ink-soft">
                                     <Clock className="h-5 w-5" />
@@ -804,74 +858,74 @@ export function GptRecommendationsSurface({
                                     latency, and cost) will appear here.
                                 </p>
                             </div>
-                        </Panel>
+                        </SectionCard>
                     ) : (
-                        <Panel className="overflow-hidden">
+                        <SectionCard className="overflow-hidden">
                             <div
                                 className="workspace-scroll-region"
                                 role="region"
                                 aria-label="GPT recommendations table scroll region"
                                 tabIndex={0}
                             >
-                                <table className="w-full text-left text-sm">
-                                    <thead className="border-b border-line bg-surface-subtle text-xs font-semibold text-ink-soft uppercase">
-                                        <tr>
-                                            <th className="px-4 py-3">
-                                                Proposal ID
-                                            </th>
-                                            <th className="px-4 py-3">
-                                                Purpose
-                                            </th>
-                                            <th className="px-4 py-3">
+                                <Table
+                                    density="compact"
+                                    stack
+                                    stickyHeader
+                                    containerClassName="border-0 rounded-none overflow-x-visible"
+                                    aria-label="AI recommendation decision history"
+                                >
+                                    <TableHeader>
+                                        <TableRow hoverable={false}>
+                                            <TableHead scope="col">
                                                 Status
-                                            </th>
-                                            <th className="px-4 py-3">Model</th>
-                                            <th className="px-4 py-3">
-                                                Cost / Tokens
-                                            </th>
-                                            <th className="px-4 py-3">
-                                                Requested By
-                                            </th>
-                                            <th className="px-4 py-3">
-                                                Decided By
-                                            </th>
-                                            <th className="px-4 py-3">
-                                                Decided At
-                                            </th>
-                                            <th className="px-4 py-3 text-right">
-                                                Action
-                                            </th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-line">
-                                        {filteredHistory.map((rec) => (
-                                            <tr
-                                                key={rec.id}
-                                                className="text-xs hover:bg-surface-subtle/50"
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Proposal
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Purpose
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Model
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Cost / tokens
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Requested by
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Decided by
+                                            </TableHead>
+                                            <TableHead scope="col">
+                                                Decided at
+                                            </TableHead>
+                                            <TableHead
+                                                scope="col"
+                                                className="text-right"
                                             >
-                                                <td className="px-4 py-3 font-mono font-semibold text-ink">
-                                                    #{rec.id}
-                                                    <span className="block text-[10px] font-normal text-ink-soft">
-                                                        Dispatch #
-                                                        {rec.subject_id}
-                                                    </span>
-                                                </td>
-
-                                                <td className="px-4 py-3 font-medium text-ink capitalize">
-                                                    {rec.purpose.replace(
-                                                        '_',
-                                                        ' ',
-                                                    )}
-                                                </td>
-
-                                                <td className="px-4 py-3">
+                                                Action
+                                            </TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {filteredHistory.map((rec) => (
+                                            <TableRow
+                                                key={rec.id}
+                                                selected={
+                                                    recommendationDetails?.id ===
+                                                    rec.id
+                                                }
+                                                className="text-xs"
+                                            >
+                                                <TableCell label="Status">
                                                     <div className="space-y-1">
                                                         <span
                                                             className={cn(
-                                                                'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium',
+                                                                'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
                                                                 rec.status ===
                                                                     'accepted'
-                                                                    ? 'bg-success-soft text-success-strong'
+                                                                    ? 'border border-line bg-surface-subtle text-success-strong'
                                                                     : rec.status ===
                                                                         'rejected'
                                                                       ? 'bg-danger-soft text-danger-strong'
@@ -899,13 +953,40 @@ export function GptRecommendationsSurface({
                                                             </p>
                                                         )}
                                                     </div>
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 font-mono text-ink-soft">
+                                                <TableCell
+                                                    label="Proposal"
+                                                    className="font-mono font-semibold whitespace-nowrap text-ink"
+                                                >
+                                                    #{rec.id}
+                                                    <span className="block text-[10px] font-normal text-ink-soft">
+                                                        Dispatch #
+                                                        {rec.subject_id}
+                                                    </span>
+                                                </TableCell>
+
+                                                <TableCell
+                                                    label="Purpose"
+                                                    className="font-medium text-ink capitalize"
+                                                >
+                                                    {rec.purpose.replace(
+                                                        '_',
+                                                        ' ',
+                                                    )}
+                                                </TableCell>
+
+                                                <TableCell
+                                                    label="Model"
+                                                    className="font-mono text-xs text-ink-soft"
+                                                >
                                                     {rec.model}
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 text-ink-soft">
+                                                <TableCell
+                                                    label="Cost / tokens"
+                                                    className="text-xs text-ink-soft tabular-nums"
+                                                >
                                                     <span>
                                                         {rec.cost_usd !== null
                                                             ? `$${rec.cost_usd.toFixed(4)}`
@@ -917,27 +998,39 @@ export function GptRecommendationsSurface({
                                                             tok
                                                         </span>
                                                     )}
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 text-ink">
+                                                <TableCell
+                                                    label="Requested by"
+                                                    className="text-xs text-ink"
+                                                >
                                                     {rec.requested_by.name}
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 text-ink">
+                                                <TableCell
+                                                    label="Decided by"
+                                                    className="text-xs text-ink"
+                                                >
                                                     {rec.decided_by?.name ||
                                                         rec.decided_by_name ||
                                                         'N/A'}
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 text-ink-soft">
+                                                <TableCell
+                                                    label="Decided at"
+                                                    className="text-xs whitespace-nowrap text-ink-soft tabular-nums"
+                                                >
                                                     {rec.decided_at
                                                         ? formatDateTime(
                                                               rec.decided_at,
                                                           )
                                                         : '—'}
-                                                </td>
+                                                </TableCell>
 
-                                                <td className="px-4 py-3 text-right">
+                                                <TableCell
+                                                    label="Action"
+                                                    className="text-right"
+                                                >
                                                     <div className="flex justify-end gap-2">
                                                         <Button
                                                             size="sm"
@@ -997,13 +1090,13 @@ export function GptRecommendationsSurface({
                                                                 </Button>
                                                             )}
                                                     </div>
-                                                </td>
-                                            </tr>
+                                                </TableCell>
+                                            </TableRow>
                                         ))}
-                                    </tbody>
-                                </table>
+                                    </TableBody>
+                                </Table>
                             </div>
-                        </Panel>
+                        </SectionCard>
                     )}
                     {historyPagination && historyPagination.last_page > 1 && (
                         <nav
@@ -1048,21 +1141,51 @@ export function GptRecommendationsSurface({
             </div>
 
             {recommendationDetails && (
-                <Modal
+                <Drawer
                     open
-                    size="md"
-                    onClose={() => {
-                        setSelectedForDetails(null);
-
-                        if (selectedId) {
-                            setDismissedDeepLinkId(selectedId);
-                        }
-                    }}
-                    returnFocusTo={modalTrigger}
-                    title={`Recommendation #${recommendationDetails.id}`}
-                    description={`Dispatch #${recommendationDetails.subject_id} · ${recommendationDetails.purpose.replace('_', ' ')}`}
+                    onClose={closeDetailsDrawer}
+                    width="wide"
+                    aria-labelledby="gpt-recommendation-drawer-title"
                 >
-                    <div className="space-y-4">
+                    <header className="flex items-start justify-between gap-3 border-b border-line bg-surface-subtle/50 px-5 py-4">
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-medium text-ink">
+                                    {recommendationDetails.is_expired
+                                        ? 'Expired'
+                                        : humanize(
+                                              recommendationDetails.status,
+                                          )}
+                                </span>
+                                <span className="text-xs text-ink-soft">
+                                    Suggested · advisory only
+                                </span>
+                            </div>
+                            <h2
+                                id="gpt-recommendation-drawer-title"
+                                className="mt-1.5 text-base font-semibold text-ink"
+                            >
+                                Recommendation #{recommendationDetails.id}
+                            </h2>
+                            <p className="mt-0.5 text-xs text-ink-soft">
+                                Dispatch #{recommendationDetails.subject_id} ·{' '}
+                                {recommendationDetails.purpose.replace(
+                                    '_',
+                                    ' ',
+                                )}
+                            </p>
+                        </div>
+                        <Button
+                            type="button"
+                            size="icon"
+                            variant="quiet"
+                            aria-label="Close details"
+                            onClick={closeDetailsDrawer}
+                        >
+                            <X className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                    </header>
+                    <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
                         <div className="space-y-1 text-xs text-ink-soft">
                             <p>
                                 Requested by{' '}
@@ -1089,7 +1212,17 @@ export function GptRecommendationsSurface({
                         )}
                         <RecommendationDetails rec={recommendationDetails} />
                     </div>
-                </Modal>
+                    <footer className="flex justify-end border-t border-line bg-surface px-5 py-3 shadow-(--shadow-up-2)">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={closeDetailsDrawer}
+                        >
+                            Close
+                        </Button>
+                    </footer>
+                </Drawer>
             )}
 
             {/* Accept Modal */}
@@ -1144,7 +1277,7 @@ function PendingRecommendationCard({
 
     if (rec.purpose === 'dispatch_blocker_resolution') {
         return (
-            <Panel
+            <SectionCard
                 data-testid={`gpt-recommendation-card-${rec.id}`}
                 className="space-y-3 p-5"
             >
@@ -1158,21 +1291,24 @@ function PendingRecommendationCard({
                         Dismiss advice
                     </Button>
                 )}
-            </Panel>
+            </SectionCard>
         );
     }
 
     return (
-        <Panel
+        <SectionCard
             data-testid={`gpt-recommendation-card-${rec.id}`}
-            className="space-y-4 border-brand-strong/30 bg-surface p-5 shadow-sm"
+            className="space-y-4 border-line bg-surface p-5 shadow-sm"
         >
             {/* Header / Purpose & 15-Minute Expiry Countdown */}
             <div className="flex items-start justify-between border-b border-line pb-3">
                 <div>
-                    <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand-strong">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-semibold text-ink">
                             {rec.purpose.replace('_', ' ').toUpperCase()}
+                        </span>
+                        <span className="text-xs text-ink-soft">
+                            Suggested · advisory only
                         </span>
                         {isAdmin && (
                             <span className="font-mono text-xs text-ink-soft">
@@ -1221,7 +1357,10 @@ function PendingRecommendationCard({
                     rec.proposed_personnel.length > 0 && (
                         <div className="space-y-1 rounded-lg border border-line bg-surface p-2.5">
                             <div className="flex items-center gap-1.5 font-semibold text-ink">
-                                <User className="h-3.5 w-3.5 text-brand-strong" />
+                                <User
+                                    className="h-3.5 w-3.5 text-ink-soft"
+                                    aria-hidden="true"
+                                />
                                 <span>
                                     Personnel ({rec.proposed_personnel.length}):
                                 </span>
@@ -1250,7 +1389,10 @@ function PendingRecommendationCard({
                 {rec.proposed_assets && rec.proposed_assets.length > 0 && (
                     <div className="space-y-1 rounded-lg border border-line bg-surface p-2.5">
                         <div className="flex items-center gap-1.5 font-semibold text-ink">
-                            <Truck className="h-3.5 w-3.5 text-brand-strong" />
+                            <Truck
+                                className="h-3.5 w-3.5 text-ink-soft"
+                                aria-hidden="true"
+                            />
                             <span>Assets ({rec.proposed_assets.length}):</span>
                         </div>
                         <ul className="grid gap-1 pl-4 sm:grid-cols-2">
@@ -1333,17 +1475,29 @@ function PendingRecommendationCard({
                             variant="secondary"
                             onClick={onReject}
                         >
-                            <XCircle className="mr-1.5 h-3.5 w-3.5 text-danger-strong" />
+                            <XCircle
+                                className="mr-1.5 h-3.5 w-3.5 text-danger-strong"
+                                aria-hidden="true"
+                            />
                             Reject Proposal
                         </Button>
-                        <Button size="sm" variant="primary" onClick={onAccept}>
-                            <CheckCircle className="mr-1.5 h-3.5 w-3.5 text-success-strong" />
-                            Accept & Apply Plan
-                        </Button>
+                        {!isAdmin && (
+                            <Button
+                                size="sm"
+                                variant="primary"
+                                onClick={onAccept}
+                            >
+                                <CheckCircle
+                                    className="mr-1.5 h-3.5 w-3.5 text-success-strong"
+                                    aria-hidden="true"
+                                />
+                                Accept & Apply Plan
+                            </Button>
+                        )}
                     </div>
                 )}
             </div>
-        </Panel>
+        </SectionCard>
     );
 }
 
@@ -1384,7 +1538,7 @@ export function RecommendationDetails({
                             !rec.is_stale && (
                                 <Link
                                     href={`/operations/dispatch-jobs/${rec.subject_id}?${new URLSearchParams({ advice_id: String(rec.id), option_id: String(option.id) })}`}
-                                    className="font-medium text-brand-strong underline"
+                                    className="rounded-sm font-medium text-ink underline focus-visible:outline-2 focus-visible:outline-focus-ring"
                                 >
                                     Review in assignment workflow
                                 </Link>
@@ -1468,7 +1622,7 @@ export function RecommendationDetails({
                                 <span>· {rec.latency_ms} ms</span>
                             )}
                             {rec.cost_usd !== null && (
-                                <span className="font-semibold text-brand-strong">
+                                <span className="font-semibold text-ink">
                                     · ${rec.cost_usd.toFixed(4)}
                                 </span>
                             )}
@@ -1518,7 +1672,7 @@ export function RecommendationDetails({
                             <span className="font-semibold text-ink">
                                 Cost / Budget Ceiling:
                             </span>{' '}
-                            <span className="font-semibold text-brand-strong">
+                            <span className="font-semibold text-ink">
                                 {rec.cost_usd !== null
                                     ? `$${rec.cost_usd.toFixed(4)}`
                                     : 'N/A'}
@@ -1797,7 +1951,7 @@ export function AcceptGptModal({
                         {manualAssignmentUrl && (
                             <Link
                                 href={manualAssignmentUrl}
-                                className="mt-2 inline-flex min-h-11 items-center font-medium text-brand-strong underline"
+                                className="mt-2 inline-flex min-h-11 items-center rounded-sm font-medium text-ink underline focus-visible:outline-2 focus-visible:outline-focus-ring"
                             >
                                 Find remaining resources manually
                             </Link>
@@ -1860,7 +2014,7 @@ export function AcceptGptModal({
                                                 togglePersonnel(person.user_id)
                                             }
                                             aria-label={`Select ${displayName}`}
-                                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                             disabled={processing}
                                         />
                                         <div className="min-w-0 flex-1">
@@ -1917,7 +2071,7 @@ export function AcceptGptModal({
                                                 )
                                             }
                                             aria-label={`Select ${assetLabel}`}
-                                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                             disabled={processing}
                                         />
                                         <div className="min-w-0 flex-1">
@@ -2012,72 +2166,51 @@ export function RejectGptModal({
         });
     }
 
+    void returnFocusTo;
+
     return (
-        <Modal
+        <DestructiveDialog
             open
-            size="sm"
+            size="md"
             onClose={() => {
                 if (!form.processing) {
                     onClose();
                 }
             }}
-            closeOnEscape={!form.processing}
-            closeOnBackdrop={!form.processing}
-            returnFocusTo={returnFocusTo}
-            title={
-                <span className="flex items-center gap-3 text-danger">
-                    <XCircle className="h-6 w-6" aria-hidden="true" />
-                    Reject AI recommendation
-                </span>
-            }
-            description={`Rejecting Recommendation #${rec.id} will mark it as rejected and preserve a structured audit log.`}
+            title="Reject proposal"
+            consequence={`Marks Recommendation #${rec.id} as rejected and records an audit event. No dispatch data changes.`}
+            confirmLabel={form.processing ? 'Rejecting…' : 'Reject proposal'}
+            safeLabel="Keep proposal"
+            formId="reject-gpt-proposal-form"
+            busy={form.processing}
         >
-            <div className="space-y-4">
-                <form onSubmit={handleSubmit} className="space-y-4">
-                    <div>
-                        <label className="mb-1 block text-xs font-semibold text-ink uppercase">
-                            Rejection Reason (Optional)
-                        </label>
-                        <input
-                            autoFocus
-                            data-autofocus=""
-                            type="text"
-                            className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-brand-strong focus:outline-none"
-                            placeholder="e.g. Driver requested off shift / Site requires 80T crane instead"
-                            value={form.data.reason}
-                            onChange={(e) =>
-                                form.setData('reason', e.target.value)
-                            }
-                        />
-                        {form.errors.reason && (
-                            <p className="mt-1 text-xs text-danger">
-                                {form.errors.reason}
-                            </p>
-                        )}
-                    </div>
-
-                    <div className="flex justify-end gap-3 pt-2">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={onClose}
-                            disabled={form.processing}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            type="submit"
-                            variant="secondary"
-                            className="border-danger/30 bg-danger-soft text-danger-strong hover:bg-danger-soft/70"
-                            disabled={form.processing}
-                        >
-                            {form.processing
-                                ? 'Rejecting…'
-                                : 'Confirm Rejection'}
-                        </Button>
-                    </div>
-                </form>
-            </div>
-        </Modal>
+            <form
+                id="reject-gpt-proposal-form"
+                onSubmit={handleSubmit}
+                className="space-y-4"
+            >
+                <div>
+                    <label
+                        htmlFor="reject-gpt-reason"
+                        className="mb-1 block text-xs font-semibold text-ink uppercase"
+                    >
+                        Rejection Reason (Optional)
+                    </label>
+                    <input
+                        id="reject-gpt-reason"
+                        type="text"
+                        className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                        placeholder="e.g. Driver requested off shift / Site requires 80T crane instead"
+                        value={form.data.reason}
+                        onChange={(e) => form.setData('reason', e.target.value)}
+                    />
+                    {form.errors.reason && (
+                        <p className="mt-1 text-xs text-danger">
+                            {form.errors.reason}
+                        </p>
+                    )}
+                </div>
+            </form>
+        </DestructiveDialog>
     );
 }

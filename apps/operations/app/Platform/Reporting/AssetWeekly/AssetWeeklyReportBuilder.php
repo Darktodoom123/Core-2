@@ -2,7 +2,6 @@
 
 namespace App\Platform\Reporting\AssetWeekly;
 
-use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dvir\Models\DvirInspection;
@@ -27,6 +26,11 @@ use Illuminate\Support\Collection;
 final class AssetWeeklyReportBuilder
 {
     public const TIMEZONE = 'Asia/Manila';
+
+    public function __construct(
+        private readonly AssetUtilizationQuery $utilization,
+        private readonly AssetUtilizationCalculator $calculator,
+    ) {}
 
     public static function canView(User $actor): bool
     {
@@ -69,15 +73,8 @@ final class AssetWeeklyReportBuilder
             ->orderBy('recorded_at')
             ->get();
 
-        $assignedJobIds = DispatchAssetAssignment::query()
-            ->join('dispatch_jobs', 'dispatch_jobs.id', '=', 'dispatch_asset_assignments.dispatch_job_id')
-            ->where('dispatch_asset_assignments.operational_asset_id', $asset->id)
-            ->whereRaw('COALESCE(dispatch_asset_assignments.active_from, dispatch_jobs.scheduled_start, dispatch_asset_assignments.created_at) <= ?', [$toUtc])
-            ->where(function ($q) use ($fromUtc): void {
-                $q->whereRaw('COALESCE(dispatch_asset_assignments.active_until, dispatch_jobs.scheduled_end) >= ?', [$fromUtc])
-                    ->orWhere(fn ($open) => $open->whereNull('dispatch_asset_assignments.active_until')->whereNull('dispatch_jobs.scheduled_end'));
-            })
-            ->pluck('dispatch_asset_assignments.dispatch_job_id');
+        $assetAssignments = $this->utilization->overlappingAssignments($asset->id, $fromUtc, $toUtc);
+        $assignedJobIds = $assetAssignments->pluck('dispatch_job_id');
 
         $jobIds = $assignedJobIds
             ->merge($shiftsOnAsset->pluck('dispatch_job_id'))
@@ -180,14 +177,13 @@ final class AssetWeeklyReportBuilder
                 'id' => $report->id,
                 'job_reference' => $report->job->reference,
                 'author' => $report->author?->name,
-                'status' => $report->status->label(),
                 'started_at' => $this->iso($report->started_at),
                 'ended_at' => $this->iso($report->ended_at),
                 'duration_minutes' => $duration,
                 'ending_meter_value' => $report->ending_meter_value,
                 'meter_unit' => match ($report->meter_type) {
-                    'engine_hours' => 'hrs',
-                    'odometer_km' => 'km',
+                    'engine_hours', 'hour_meter' => 'hrs',
+                    'odometer_km', 'odometer' => 'km',
                     default => null,
                 },
                 'signer_name' => $report->signer_name,
@@ -198,6 +194,14 @@ final class AssetWeeklyReportBuilder
 
         $burnRates = $fuelLogs->pluck('effective_burn_rate')->filter(fn ($v) => $v !== null)->map(fn ($v) => (float) $v);
         $costs = $fuelLogs->pluck('total_cost')->filter(fn ($v) => $v !== null);
+
+        $utilization = $this->calculator->calculate(
+            (int) $shiftRows->sum('operating_minutes') + (int) $shiftRows->sum('driving_minutes'),
+            AssetUtilizationQuery::windows($assetAssignments),
+            $fromUtc,
+            $weekStart->addWeek()->utc(),
+            CarbonImmutable::now(),
+        );
 
         return [
             'asset' => [
@@ -226,6 +230,11 @@ final class AssetWeeklyReportBuilder
                 'shifts' => $shiftRows->count(),
                 'on_duty_minutes' => $shiftRows->sum('on_duty_minutes'),
                 'operating_minutes' => $shiftRows->sum('operating_minutes'),
+                // FR-AST-006: scheduled = assigned time in the week so far; utilized = operating + driving minutes.
+                'scheduled_minutes' => $utilization['scheduled_minutes'],
+                'utilized_minutes' => $utilization['utilized_minutes'],
+                'utilization_percent' => $utilization['utilization_percent'],
+                'utilization_capped' => $utilization['utilization_capped'],
                 'job_reports' => $reportRows->count(),
                 'reported_work_minutes' => $reportRows->sum(fn ($r) => $r['duration_minutes'] ?? 0),
                 'fuel_logs' => $fuelRows->count(),

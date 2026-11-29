@@ -1,21 +1,26 @@
 <?php
 
+use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\Client;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
+use App\Modules\Rental\Enums\RentalFulfillmentMode;
+use App\Modules\Rental\Enums\RentalReservationStatus;
+use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Gpt\Models\GptRecommendation;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Workspace\Queries\WorkspaceAssetsQuery;
 use App\Platform\Workspace\Queries\WorkspaceFuelRequestsQuery;
 use App\Platform\Workspace\Queries\WorkspaceJobReportsQuery;
 use App\Shared\Assets\Enums\AssetStatus;
+use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -226,69 +231,47 @@ it('paginates fuel requests beyond 100 records and computes truthful stage count
     expect($anomalyRes->total())->toBe(1);
 });
 
-it('paginates job reports beyond 100 records and isolates statistics accurately', function (): void {
+it('paginates completion records beyond 100 and counts every one', function (): void {
     $manager = User::factory()->create();
     $manager->syncRoles([RoleName::OperationsManager->value]);
 
     $author = User::factory()->create(['name' => 'Reporting Tech One']);
     $author->syncRoles([RoleName::CraneOperator->value]);
 
-    $job = DispatchJob::query()->create([
-        'reference' => 'DSP-2026-999',
-        'client' => 'Test Client',
-        'title' => 'Test Dispatch Job',
-        'site' => 'Site A',
-        'status' => DispatchStatus::Draft,
-        'priority' => DispatchPriority::Routine,
-        'scheduled_start' => now()->addHour(),
-        'scheduled_end' => now()->addHours(4),
-        'created_by' => $manager->id,
-        'version' => 1,
-    ]);
-
-    // Create 105 job reports
+    // One completion record per job, so 105 records need 105 jobs.
     for ($i = 1; $i <= 105; $i++) {
-        $status = match ($i % 4) {
-            0 => JobReportStatus::Draft,
-            1 => JobReportStatus::Submitted,
-            2 => JobReportStatus::Approved,
-            default => JobReportStatus::Rejected,
-        };
+        $job = DispatchJob::query()->create([
+            'reference' => sprintf('DSP-2026-9%03d', $i),
+            'client' => 'Test Client',
+            'title' => 'Test Dispatch Job',
+            'site' => 'Site A',
+            'status' => DispatchStatus::Completed,
+            'priority' => DispatchPriority::Routine,
+            'scheduled_start' => now()->subHours(4),
+            'scheduled_end' => now()->subHour(),
+            'created_by' => $manager->id,
+            'version' => 1,
+        ]);
 
         JobReport::query()->create([
             'dispatch_job_id' => $job->id,
             'author_id' => $author->id,
             'work_summary' => "Completed field inspection stage {$i}",
-            'status' => $status,
-            'submitted_at' => $status === JobReportStatus::Draft ? null : now()->subMinutes(120 - $i),
+            'submitted_at' => now()->subMinutes(120 - $i),
             'created_at' => now()->subMinutes(120 - $i),
         ]);
     }
 
     $query = app(WorkspaceJobReportsQuery::class);
 
-    // Page 1 (25 items)
     $page1 = $query->paginate($manager, ['page' => 1, 'per_page' => 25]);
-    expect($page1->total())->toBe(105);
-    expect($page1->count())->toBe(25);
+    expect($page1->total())->toBe(105)
+        ->and($page1->count())->toBe(25);
 
-    // Page 5 (items 101 to 105)
     $page5 = $query->paginate($manager, ['page' => 5, 'per_page' => 25]);
-    expect($page5->count())->toBe(5);
+    expect($page5->count())->toBe(5)
+        ->and($query->count($manager))->toBe(105);
 
-    // Stats
-    $stats = $query->stats($manager);
-    expect($stats['total'])->toBe(105);
-    expect($stats['draft'])->toBe(26);
-    expect($stats['submitted'])->toBe(27);
-    expect($stats['approved'])->toBe(26);
-    expect($stats['rejected'])->toBe(26);
-
-    // Filter by status
-    $submittedReports = $query->paginate($manager, ['status' => 'submitted']);
-    expect($submittedReports->total())->toBe(27);
-
-    // Search by summary text
     $search = $query->paginate($manager, ['search' => 'stage 42']);
     expect($search->total())->toBe(1);
 });
@@ -315,7 +298,6 @@ it('supports Inertia partial reload for companion props on operations workspace'
         'dispatch_job_id' => $job->id,
         'author_id' => $author->id,
         'work_summary' => 'Partial reload verification report',
-        'status' => JobReportStatus::Submitted,
         'submitted_at' => now(),
     ]);
 
@@ -327,15 +309,152 @@ it('supports Inertia partial reload for companion props on operations workspace'
             'X-Inertia' => 'true',
             'X-Inertia-Version' => $version,
             'X-Inertia-Partial-Component' => 'workspace',
-            'X-Inertia-Partial-Data' => 'jobReports,jobReports_total,jobReports_stats,jobReports_pagination',
+            'X-Inertia-Partial-Data' => 'jobReports,jobReports_total,jobReports_pagination',
         ])
         ->get('/operations?view=reports');
 
     $response->assertOk();
     $page = $response->json();
 
-    expect($page['props'])->toHaveKeys(['jobReports', 'jobReports_total', 'jobReports_stats', 'jobReports_pagination']);
+    expect($page['props'])->toHaveKeys(['jobReports', 'jobReports_total', 'jobReports_pagination'])
+        ->and($page['props'])->not->toHaveKey('jobReports_stats');
     expect($page['props']['jobReports_total'])->toBe(1);
-    expect($page['props']['jobReports_stats']['submitted'])->toBe(1);
     expect($page['props']['jobReports_pagination']['current_page'])->toBe(1);
+});
+
+it('filters assets free in a requested time window across dispatch, maintenance, and rental commitments', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    $client = Client::query()->create([
+        'code' => 'CLI-WIN-01',
+        'company_name' => 'Window Filter Client',
+        'contact_person' => 'Client Rep',
+        'phone' => '09171234567',
+        'email' => 'window-client@example.com',
+        'status' => 'active',
+    ]);
+
+    $freeAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-FREE-01',
+        'name' => 'Free Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $disjointAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-DISJOINT-02',
+        'name' => 'Disjoint Dispatch Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $busyDispatchAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-BUSY-03',
+        'name' => 'Busy Dispatch Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $maintenanceAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-MAINT-04',
+        'name' => 'Blocked Maintenance Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $rentalAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-RENT-05',
+        'name' => 'Rented Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $unavailableAsset = OperationalAsset::query()->create([
+        'code' => 'WIN-UNAVAIL-06',
+        'name' => 'Locked Out Crane',
+        'kind' => 'mobile_crane',
+        'status' => AssetStatus::Unavailable,
+    ]);
+
+    $windowStart = '2026-12-01T08:00:00';
+    $windowEnd = '2026-12-01T17:00:00';
+
+    $disjointJob = DispatchJob::query()->create([
+        'reference' => 'DSP-WIN-DISJOINT',
+        'client' => $client->company_name,
+        'title' => 'Earlier Morning Lift',
+        'site' => 'North Yard',
+        'status' => DispatchStatus::Scheduled,
+        'priority' => DispatchPriority::Routine,
+        'scheduled_start' => '2026-12-01 05:00:00',
+        'scheduled_end' => '2026-12-01 07:30:00',
+        'created_by' => $manager->id,
+        'version' => 1,
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $disjointJob->id,
+        'operational_asset_id' => $disjointAsset->id,
+        'assignment_type' => 'crane',
+        'assigned_by' => $manager->id,
+    ]);
+
+    $overlappingJob = DispatchJob::query()->create([
+        'reference' => 'DSP-WIN-OVERLAP',
+        'client' => $client->company_name,
+        'title' => 'Conflicting Day Lift',
+        'site' => 'South Yard',
+        'status' => DispatchStatus::Scheduled,
+        'priority' => DispatchPriority::Routine,
+        'scheduled_start' => '2026-12-01 10:00:00',
+        'scheduled_end' => '2026-12-01 14:00:00',
+        'created_by' => $manager->id,
+        'version' => 1,
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $overlappingJob->id,
+        'operational_asset_id' => $busyDispatchAsset->id,
+        'assignment_type' => 'crane',
+        'assigned_by' => $manager->id,
+    ]);
+
+    MaintenanceWorkOrder::query()->create([
+        'operational_asset_id' => $maintenanceAsset->id,
+        'status' => 'pending',
+        'defect' => 'Hydraulic check',
+        'dispatch_blocking' => true,
+        'technician_id' => $manager->id,
+    ]);
+
+    $reservation = RentalReservation::query()->create([
+        'reference' => 'RNT-WIN-01',
+        'client_id' => $client->id,
+        'created_by' => $manager->id,
+        'status' => RentalReservationStatus::Reserved,
+        'start_date' => '2026-11-30',
+        'end_date' => '2026-12-02',
+        'fulfillment_mode' => RentalFulfillmentMode::Pickup,
+        'total_cents' => 100000,
+    ]);
+    $reservation->items()->create([
+        'operational_asset_id' => $rentalAsset->id,
+        'quantity' => 1,
+        'rate_cents' => 100000,
+        'line_total_cents' => 100000,
+    ]);
+
+    $query = app(WorkspaceAssetsQuery::class);
+    $free = $query->paginate($manager, [
+        'free_from' => $windowStart,
+        'free_until' => $windowEnd,
+    ]);
+
+    $codes = collect($free->items())->pluck('code')->all();
+    expect($codes)->toBe(['WIN-DISJOINT-02', 'WIN-FREE-01'])
+        ->and($query->total($manager, ['free_from' => $windowStart, 'free_until' => $windowEnd]))->toBe(2)
+        ->and($freeAsset->exists)->toBeTrue()
+        ->and($unavailableAsset->exists)->toBeTrue();
+
+    // Reversed or invalid windows are ignored rather than failing or hiding all assets.
+    expect($query->total($manager, ['free_from' => $windowEnd, 'free_until' => $windowStart]))->toBe(6);
 });

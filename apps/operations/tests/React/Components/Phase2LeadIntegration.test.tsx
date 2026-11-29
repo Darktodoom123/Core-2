@@ -1,10 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
 import type {
     AssetViewModel,
-    DispatchJobViewModel,
     FuelRequestViewModel,
     JobReportViewModel,
     LocationUpdateViewModel,
@@ -107,19 +106,13 @@ function createCapabilities(
 ): WorkspaceCapabilities {
     return {
         create_dispatch: true,
-        create_client: true,
-        create_service_request: true,
         convert_service_request: true,
         create_rental_dispatch: true,
-        share_location: true,
         view_tracking: true,
-        request_fuel: true,
         forward_fuel: true,
         approve_fuel: true,
         verify_fuel: true,
-        record_fuel: true,
         decide_approval: true,
-        update_assigned_dispatch_status: true,
         update_asset_status: true,
         safety_lockdown_asset: true,
         inspect_asset: true,
@@ -127,15 +120,13 @@ function createCapabilities(
         request_gpt_assistance: false,
         decide_gpt_recommendation: false,
         retry_gpt_recommendation: false,
-        create_job_report: true,
-        attachment_upload: true,
         attachment_policy: {
             owner_type: 'job_report',
             max_bytes: 10485760,
             max_count: 5,
             accepted_mime_types: ['image/jpeg', 'application/pdf'],
         },
-        review_job_report: true,
+        view_asset_reports: true,
         export_reports: true,
         manage_notifications: true,
         view_archive: true,
@@ -250,7 +241,6 @@ function createFuelRequest(
 
 function createJobReport(
     id: number,
-    status: 'draft' | 'submitted' | 'approved' | 'rejected',
     overrides: Partial<JobReportViewModel> = {},
 ): JobReportViewModel {
     return {
@@ -264,10 +254,6 @@ function createJobReport(
         author: {
             id: 4,
             name: 'Alex Rivera',
-        },
-        status: {
-            value: status,
-            label: status.toUpperCase(),
         },
         work_summary: 'Completed section 3 assembly without incident.',
         remarks: 'Weather was clear and wind was below threshold.',
@@ -304,8 +290,8 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         // Header and operate-mode queue from FleetSurface
         expect(
             screen.getByRole('heading', {
-                level: 1,
-                name: /fleet (management|& equipment)/i,
+                level: 2,
+                name: /all assets|trucks and vehicles|cranes and equipment/i,
             }),
         ).toBeInTheDocument();
         expect(screen.getAllByText('CRN-501').length).toBeGreaterThanOrEqual(1);
@@ -341,17 +327,20 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
             />,
         );
 
-        // Tracking section renders FleetSurface with live map on top and asset registry available
+        // The tracking section opens Fleet on its map; the asset detail is one click away.
         expect(
             screen.getByRole('heading', {
-                level: 1,
-                name: /fleet (management|& equipment)/i,
+                level: 2,
+                name: /all assets|trucks and vehicles|cranes and equipment/i,
             }),
         ).toBeInTheDocument();
         expect(
             await screen.findByTestId('live-tracking-map'),
         ).toBeInTheDocument();
-        expect(screen.getByText('Fleet map')).toBeInTheDocument();
+        expect(screen.getByText('Live positions')).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Open CRN-701 details' }),
+        );
         expect(
             screen.getByRole('heading', { level: 2, name: /CRN-701/ }),
         ).toBeInTheDocument();
@@ -372,13 +361,13 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         );
 
         // Operate-mode title from FuelSurface
+        // The title is in the shell header; the page shows its fuel views.
         expect(
-            screen.getByRole('heading', {
-                level: 1,
-                name: /fuel (management|requests)/i,
-            }),
+            screen.getByRole('tablist', { name: 'Fuel views' }),
         ).toBeInTheDocument();
         expect(screen.getByText('FUEL-2026-0001')).toBeInTheDocument();
+        // The purpose is part of the request detail, opened from its row.
+        fireEvent.click(screen.getByRole('button', { name: /FUEL-2026-0001/ }));
         expect(
             screen.getAllByText('Site lifting generator refueling').length,
         ).toBeGreaterThanOrEqual(1);
@@ -396,28 +385,7 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
     });
 
     it('cleanly renders ReportsSurface when section="reports" with honest evidence labels', () => {
-        const report = createJobReport(1, 'submitted');
-        const jobs: DispatchJobViewModel[] = [
-            {
-                id: 201,
-                reference: 'DISP-2026-0891',
-                client: 'Acme Builders',
-                title: 'Tower Crane Erection',
-                site: 'Bonifacio Global City',
-                site_notes: null,
-                source: null,
-                priority: { value: 'routine', label: 'Routine' },
-                status: { value: 'completed', label: 'Completed' },
-                scheduled_start: '2026-09-07T06:00:00Z',
-                scheduled_end: '2026-09-07T14:00:00Z',
-                requirements: [],
-                version: 1,
-                updated_at: '2026-09-07T05:00:00Z',
-                personnel_assignments: [],
-                asset_assignments: [],
-            },
-        ];
-
+        const report = createJobReport(1);
         render(
             <LiveWorkspaceSection
                 section="reports"
@@ -426,17 +394,14 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
                 locations={[]}
                 approvals={[]}
                 jobReports={[report]}
-                jobs={jobs}
                 capabilities={createCapabilities()}
             />,
         );
 
         // Operate-mode title and queue from ReportsSurface
+        // The title is in the shell header; the page shows the record list.
         expect(
-            screen.getByRole('heading', {
-                level: 1,
-                name: /job reports/i,
-            }),
+            screen.getByRole('region', { name: 'Completion record list' }),
         ).toBeInTheDocument();
         expect(
             screen.getAllByText('DISP-2026-0891').length,
@@ -444,17 +409,17 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
         expect(
             screen.getAllByText('Tower Crane Erection').length,
         ).toBeGreaterThanOrEqual(1);
+        // The work summary is part of the report detail, opened from its row.
+        fireEvent.click(screen.getByRole('button', { name: /DISP-2026-0891/ }));
         expect(
-            screen.getAllByText(
-                'Completed section 3 assembly without incident.',
-            ).length,
-        ).toBeGreaterThanOrEqual(1);
+            screen.getByRole('region', { name: 'Completion record details' }),
+        ).toHaveTextContent('Completed section 3 assembly without incident.');
     });
 
     it('seamlessly transitions between sections without cross-contamination or memory leaks', () => {
         const asset = createAsset(1, 'CRN-999', 'crane');
         const fuelReq = createFuelRequest(1, 'approved');
-        const report = createJobReport(1, 'submitted');
+        const report = createJobReport(1);
 
         const { rerender } = render(
             <LiveWorkspaceSection
@@ -470,8 +435,8 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
 
         expect(
             screen.getByRole('heading', {
-                level: 1,
-                name: /fleet (management|& equipment)/i,
+                level: 2,
+                name: /all assets|trucks and vehicles|cranes and equipment/i,
             }),
         ).toBeInTheDocument();
         expect(screen.getAllByText('CRN-999').length).toBeGreaterThanOrEqual(1);
@@ -489,11 +454,9 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
             />,
         );
 
+        // The title is in the shell header; the page shows its fuel views.
         expect(
-            screen.getByRole('heading', {
-                level: 1,
-                name: /fuel (management|requests)/i,
-            }),
+            screen.getByRole('tablist', { name: 'Fuel views' }),
         ).toBeInTheDocument();
         expect(screen.getByText('FUEL-2026-0001')).toBeInTheDocument();
         expect(screen.queryByText('CRN-999')).not.toBeInTheDocument();
@@ -511,11 +474,9 @@ describe('Phase 2 Lead Integration: LiveWorkspaceSection Screen Coordination', (
             />,
         );
 
+        // The title is in the shell header; the page shows the record list.
         expect(
-            screen.getByRole('heading', {
-                level: 1,
-                name: /job reports/i,
-            }),
+            screen.getByRole('region', { name: 'Completion record list' }),
         ).toBeInTheDocument();
         expect(
             screen.getAllByText('Tower Crane Erection').length,

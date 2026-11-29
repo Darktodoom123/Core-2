@@ -35,7 +35,7 @@ AI generation runs on the `ai` queue within Operations, as implemented by [Gener
 
 Tracking stores Operations user, job, and asset IDs as scalar references. It declares no cross-database foreign keys. Its `location_sample_id` columns are also unconstrained scalar references, including within the Tracking database. `latest_locations.user_id` is nullable and unique; `tracking_command_receipts.command_id` is unique. Dashed references carry no database-enforced cardinality symbols.
 
-The service boundaries follow the [two-service architecture](../../microservice/architecture.md). The repository also retains Operations' older `location_updates` table and multiple adapters in [TrackingServiceProvider](../../../apps/operations/app/Platform/Tracking/TrackingServiceProvider.php). This is a schema view of the isolated two-service architecture, not a check of the currently deployed tracking driver.
+The service boundaries follow the [two-service architecture](../../architecture/services.md). The repository also retains Operations' older `location_updates` table and multiple adapters in [TrackingServiceProvider](../../../apps/operations/app/Platform/Tracking/TrackingServiceProvider.php). This is a schema view of the isolated two-service architecture, not a check of the currently deployed tracking driver.
 
 ## Notation and scope
 

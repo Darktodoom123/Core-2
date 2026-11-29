@@ -25,7 +25,16 @@ class DvirInspectionCheck extends Model
 {
     protected $table = 'dvir_inspection_checks';
 
-    protected $guarded = ['id'];
+    protected $fillable = [
+        'dvir_inspection_id',
+        'external_id',
+        'category',
+        'label',
+        'status',
+        'status_label',
+        'notes',
+        'sort_order',
+    ];
 
     protected function casts(): array
     {

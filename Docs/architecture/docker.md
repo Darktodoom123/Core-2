@@ -1,10 +1,13 @@
 # Docker operations
 
+Last reviewed: 2026-10-14.
+
 ## Scope
 
 This repository uses two production-style application images. The Operations
 image runs Nginx, PHP-FPM, its queue workers, scheduler, and Reverb. The
-Tracking image runs only Nginx, PHP-FPM, and its retention scheduler. Compose
+Tracking image runs Nginx, PHP-FPM, its retention scheduler, and two Redis
+telemetry consumers. Compose
 supplies separate PostgreSQL 16 services for Operations and Tracking plus the
 existing Redis 7 service. This topology supports local verification and is a
 starting point for a proposed first deployment on
@@ -12,7 +15,7 @@ starting point for a proposed first deployment on
 under domain **`alibaton-ph.com`** and subdomain **`core-2.alibaton-ph.com`**
 (`https://core-2.alibaton-ph.com`). For production deployment details, see the
 [Deployment & Hosting Guide](./deployment.md). The user confirmed the project is
-undeployed. The [microservice restructuring handoff](../microservice/README.md)
+undeployed. The [services architecture](services.md)
 defines the broader service contract; this Compose topology implements its
 Operations and Tracking runtime boundary for local verification.
 
@@ -44,11 +47,14 @@ DB_PORT=5432
 DB_DATABASE=core2
 DB_USERNAME=core2
 DB_PASSWORD=<local-only-password>
+DB_SSLMODE=disable
+REDIS_PASSWORD=<local-only-redis-password>
+SESSION_SECURE_COOKIE=false
 REVERB_APP_ID=core2-local
 REVERB_APP_KEY=<public-browser-key>
 REVERB_APP_SECRET=<server-only-secret>
 VITE_REVERB_HOST=localhost
-VITE_REVERB_PORT=8080
+VITE_REVERB_PORT=8000
 VITE_REVERB_SCHEME=http
 # Public browser map configuration; these values are compiled into the bundle.
 VITE_MAP_PROVIDER=stadia
@@ -77,13 +83,15 @@ restricted by domain/referrer in the provider dashboard. `REVERB_APP_SECRET`,
 database credentials, and `APP_KEY` remain runtime-only.
 
 For the bundled Operations service, keep `DB_HOST=db` and `REDIS_HOST=redis`.
-Tracking uses `DB_HOST=tracking-db` and does not use Redis; its file cache lives
-in its own storage volume. Operations calls Tracking at `http://tracking` with
-the shared `TRACKING_SERVICE_SECRET`. The server-side Reverb process runs inside `app`, so Compose sets its host to
-`127.0.0.1` and its internal port to `8080`; do not replace those with a
-host-machine address. `APP_URL` and the public `VITE_REVERB_*` values must use
-the published host ports. If `PORT` or `REVERB_FORWARD_PORT` changes, update
-`APP_URL` or `VITE_REVERB_PORT` too.
+Tracking uses `DB_HOST=tracking-db` and Redis for telemetry ingestion; its file
+cache lives in its own storage volume. Operations publishes signed telemetry to
+Redis with the default `TRACKING_SERVICE_DRIVER=stream`, or calls Tracking at
+`http://tracking` with `TRACKING_SERVICE_DRIVER=http`. Both paths use the shared
+`TRACKING_SERVICE_SECRET`. The server-side Reverb process runs inside `app` bound to `127.0.0.1:8080` so it
+is reachable only through the container's Nginx `/app/` proxy on port `80` (not
+published directly on host port `8080`). `APP_URL` and the public `VITE_REVERB_*`
+values must use the published HTTP host port (`PORT`, default `8000`). If `PORT`
+changes, update `APP_URL` and `VITE_REVERB_PORT` too.
 
 Validate before starting the stack:
 
@@ -96,19 +104,21 @@ docker buildx build --check .
 not print the resolved environment. The Dockerfile uses locked Composer and
 npm dependencies, BuildKit cache mounts, and pinned official-image digests.
 Dependabot updates Docker references weekly; review PHP, Alpine, PostgreSQL,
-and Redis major-line changes separately.
+and Redis major-line changes separately. The runtime base also runs
+`apk upgrade --no-cache`; release builds must refresh that stage rather than
+reuse an older cached security update layer.
 
 ## Services, ports, and persistence
 
 | Service | Purpose | Host endpoint | Compose endpoint |
 | --- | --- | --- | --- |
-| `app` | Nginx, PHP-FPM, queue, scheduler, Reverb | `http://localhost:8000`, `ws://localhost:8080` | `app:80`, `app:8080` |
-| `tracking` | Nginx, PHP-FPM, retention scheduler | not published | `tracking:80` |
+| `app` | Nginx, PHP-FPM, queue, scheduler, Reverb (`/app/` proxied on `:80`) | `http://localhost:8000` | `app:80` |
+| `tracking` | Nginx, PHP-FPM, retention scheduler, telemetry consumers | not published | `tracking:80` |
 | `db` | Local PostgreSQL 16 | not published | `db:5432` |
 | `tracking-db` | Isolated Tracking PostgreSQL 16 | not published | `tracking-db:5432` |
-| `redis` | Redis 7 | not published | `redis:6379` |
+| `redis` | Redis 7 (`--requirepass` enabled) | not published | `redis:6379` |
 
-Set `PORT` and `REVERB_FORWARD_PORT` to change the two host ports. The named
+Set `PORT` to change the published host port. The named
 volumes are:
 
 - `storage-data` for Laravel storage and logs;
@@ -163,13 +173,18 @@ three dedicated worker pools to prevent
 starvation:
 
 - `queue-worker-operational`: Core operational dispatch transitions, resource
-  assignments, and notifications (`php artisan queue:work --queue=default,high --sleep=3 --tries=3 --max-time=3600`, `stopwaitsecs=30`).
+  assignments, and notifications (`php artisan queue:work --queue=emergency,default,high --sleep=3 --tries=3 --max-time=3600`, `stopwaitsecs=30`).
 - `queue-worker-ai`: Internal GPT recommendations and proactive advisory sweeps
   (`php artisan queue:work --queue=ai --timeout=120 --tries=3 --sleep=3 --max-time=3600`, `stopwaitsecs=120`).
 - `queue-worker-reports`: Long-running CSV and mPDF compliance exports
   (`php artisan queue:work --queue=reports --timeout=360 --tries=2 --sleep=3 --max-time=3600`, `stopwaitsecs=360`).
 
-Supervisor program groups receive termination signals so `docker compose down` can stop the long-running workers cleanly.
+Supervisor program groups receive termination signals so `docker compose down`
+can stop the long-running workers cleanly. Operations has a 390-second Compose
+shutdown grace period to accommodate the report worker's 360-second timeout.
+Both runtime images include their own `/up` health check, so health reporting
+also works when they run outside Compose. `/ready` additionally checks database
+connectivity and migration readiness.
 
 After startup, check liveness, migrated readiness, and recent application
 output with:
@@ -234,13 +249,14 @@ or production database.
 
 ## CI and verification
 
-`.github/workflows/docker.yml` checks the Dockerfile, runs quiet Compose
+The Docker lane in `.github/workflows/ci.yml` checks the Dockerfile, runs quiet Compose
 validation with dummy non-secret values, builds both the production and test
 targets with official Docker Buildx actions, extracts the final production
 bundle, verifies all six public map values are present, rejects the private
 Reverb secret if it appears, and runs a bounded health/`/up` smoke check plus
-the concurrency profile. The workflow always runs `docker compose down`
-without `--volumes`.
+the concurrency profile. Its cleanup removes the CI stack's disposable volumes.
+Local stacks with data to retain should use `docker compose down` without
+`--volumes`.
 
 For local image review after a successful build, confirm that the final image
 does not contain a project `.env` or world-writable paths. The final stage
@@ -263,8 +279,56 @@ claimed as passed.
 The isolated service boundary check is `npm run test:integration:services`. It
 creates a unique project and generated env file with explicit Operations and
 Tracking database hosts, exercises the mobile-to-Operations-to-Tracking HTTP
-path, and runs `docker compose down` without `--volumes` so generated volumes
-remain available for inspection. Its runtime result is daemon-dependent.
+path, and removes only that unique project's disposable test volumes on
+completion. Its runtime result is daemon-dependent. Set `CORE2_APP_IMAGE` and
+`CORE2_TRACKING_IMAGE` together with `CORE2_INTEGRATION_NO_BUILD=true` to verify
+already-built release images without replacing them with a new build.
+
+## Publishing private images to Docker Hub
+
+Keep Operations and Tracking as separate images. A single private repository
+can contain both images under `operations-<release>` and `tracking-<release>`
+tags, which also fits Docker Personal's one-private-repository limit. Create
+the repository with private visibility before pushing; verify that visibility
+explicitly rather than relying on a namespace's default.
+
+Authenticate with `docker login`. Docker's browser device flow avoids placing
+an access token in shell history. Build, audit, and exercise both images before
+uploading them. For a fresh OS security update layer, pass
+`--no-cache-filter php-runtime-base` to `docker buildx build`. Public frontend
+settings must be supplied as build arguments and match the eventual runtime
+Reverb key, host, ports, and map configuration.
+
+After validation, tag and push the tested local images. In PowerShell:
+
+```powershell
+$hubRepository = '<namespace>/core2'
+$release = '<release>'
+docker tag "core2/operations:$release" "${hubRepository}:operations-$release"
+docker tag "core2/tracking:$release" "${hubRepository}:tracking-$release"
+docker push "${hubRepository}:operations-$release"
+docker push "${hubRepository}:tracking-$release"
+docker buildx imagetools inspect "${hubRepository}:operations-$release"
+docker buildx imagetools inspect "${hubRepository}:tracking-$release"
+```
+
+Record the published digests alongside test and vulnerability scan results.
+Use version tags or digests for deployment. In the target machine's untracked
+`.env`, set `CORE2_APP_IMAGE` and `CORE2_TRACKING_IMAGE` to those published
+references, supply runtime secrets, and then run:
+
+```bash
+docker compose config --quiet
+docker compose pull app tracking
+docker compose up -d --no-build
+docker compose ps
+```
+
+Only the application images are uploaded. PostgreSQL and Redis use their
+upstream images; databases, uploaded files, `.env`, and named-volume data are
+not part of a release. A successful private image upload is not a production
+deployment or a clean security audit: retain unresolved scanner findings and
+check external email, object storage, maps, and AI integrations separately.
 
 ## Troubleshooting
 
@@ -273,10 +337,10 @@ remain available for inspection. Its runtime result is daemon-dependent.
 - If `app` exits during startup, inspect `docker compose logs app`; migration
   failures and missing Reverb/database variables are intentional fail-fast
   conditions.
-- If a host port is already in use, set `PORT` or `REVERB_FORWARD_PORT` and
+- If a host port is already in use, set `PORT` and
   update the matching public URL variables in `.env`.
 - If the browser cannot connect to Reverb, rebuild after changing the public
-  `REVERB_APP_KEY`/`VITE_REVERB_*` values and verify the host port.
+  `REVERB_APP_KEY`/`VITE_REVERB_*` values and verify the host `PORT`.
 - If the browser uses stale frontend settings, rebuild the `app` image after
   changing any `VITE_*` value. The CI-equivalent bundle check is:
 
@@ -287,7 +351,7 @@ remain available for inspection. Its runtime result is daemon-dependent.
   ```
 
   when the six `VITE_*` values are set in the current shell.
-- If ports are busy, set `PORT` or `REVERB_FORWARD_PORT`; fixed
+- If ports are busy, set `PORT`; fixed
   `container_name` values are intentionally not used, so Compose project
   names and scaling remain available.
 - If local data must be retained, stop with `docker compose down` and do not

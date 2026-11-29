@@ -28,14 +28,25 @@ final class ProjectPlanningController extends Controller
     {
         $plans->savePhase($request->user(), $projectPlan, $request->validated(), $phase);
 
-        return $this->saved('Phase saved. Submit the updated baseline for approval.');
+        return $this->saved('Phase saved. Confirm the updated baseline before dispatch.');
+    }
+
+    public function phasePreview(PlanningRequest $request, ProjectPlan $projectPlan, int $phase, ProjectPlanService $plans): JsonResponse
+    {
+        $validated = $request->validated();
+        if (isset($validated['version'])) {
+            $plans->assertVersion($projectPlan, (int) $validated['version']);
+        }
+        $model = $plans->phase($projectPlan, $phase);
+
+        return response()->json($plans->phasePreview($model, $validated));
     }
 
     public function allocation(PlanningRequest $request, ProjectPlan $projectPlan, int $phase, ProjectPlanService $plans, ?int $allocation = null): RedirectResponse
     {
         $plans->saveAllocation($request->user(), $projectPlan, $phase, $request->validated(), $allocation);
 
-        return $this->saved('Allocation saved. Baseline approval is required before dispatch.');
+        return $this->saved('Allocation saved. Confirm the updated baseline before dispatch.');
     }
 
     public function preview(PlanningRequest $request, ProjectPlan $projectPlan, int $phase, ProjectPlanService $plans, ?int $allocation = null): JsonResponse
@@ -49,18 +60,11 @@ final class ProjectPlanningController extends Controller
         return response()->json($plans->allocationPreview($model, $request->validated(), $allocation));
     }
 
-    public function submit(PlanningRequest $request, ProjectPlan $projectPlan, ProjectPlanService $plans): RedirectResponse
+    public function confirm(PlanningRequest $request, ProjectPlan $projectPlan, ProjectPlanService $plans): RedirectResponse
     {
-        $plans->submit($request->user(), $projectPlan, (int) $request->validated('version'));
+        $plans->confirm($request->user(), $projectPlan, (int) $request->validated('version'));
 
-        return $this->saved('Baseline submitted for independent Operations approval.');
-    }
-
-    public function decision(PlanningRequest $request, ProjectPlan $projectPlan, ProjectPlanService $plans): RedirectResponse
-    {
-        $plans->decide($request->user(), $projectPlan, (int) $request->validated('version'), $request->validated('decision'), $request->validated('reason'));
-
-        return $this->saved('Baseline decision recorded.');
+        return $this->saved('Baseline confirmed. Confirm each shift crew against it before dispatch.');
     }
 
     public function shifts(PlanningRequest $request, ProjectPlan $projectPlan, int $phase, ProjectShiftService $shifts): RedirectResponse
@@ -74,14 +78,7 @@ final class ProjectPlanningController extends Controller
     {
         $shifts->roster($request->user(), $projectPlan, $shift, $request->validated());
 
-        return $this->saved('Crew change saved. Locked-shift changes require independent approval.');
-    }
-
-    public function shiftDecision(PlanningRequest $request, ProjectPlan $projectPlan, int $shift, ProjectShiftService $shifts): RedirectResponse
-    {
-        $shifts->decide($request->user(), $projectPlan, $shift, $request->validated());
-
-        return $this->saved('Shift exception decision recorded.');
+        return $this->saved('Crew change saved.');
     }
 
     public function candidates(Request $request, ProjectPlan $projectPlan, int $shift, DispatchResourceEligibility $eligibility): JsonResponse
@@ -91,7 +88,10 @@ final class ProjectPlanningController extends Controller
         $model = ProjectShift::query()->whereHas('phase', fn ($q) => $q->where('project_plan_id', $projectPlan->id))->with('job')->findOrFail($shift);
         $role = $validated['role'];
         $page = User::query()->role($role === 'driver' ? 'crane_operator' : $role)
-            ->when($validated['search'] ?? null, fn ($q, $search) => $q->where('name', 'like', '%'.$search.'%'))
+            ->when($validated['search'] ?? null, function ($q, string $search): void {
+                $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
+                $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern]);
+            })
             ->with(['roles', 'personnelProfile', 'personnelCredentials', 'dispatchAssignments' => fn ($q) => $q->whereNull('active_until')->with('job')])
             ->orderBy('name')->paginate(25);
         $page->through(function (User $user) use ($role, $model, $eligibility) {

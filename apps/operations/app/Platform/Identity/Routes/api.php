@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/user', function (Request $request) {
     return response()->json(['data' => new UserResource($request->user())]);
-})->middleware(['auth:sanctum', 'active', 'throttle:120,1']);
+})->middleware(['auth:sanctum', 'active', 'api-token', 'throttle:120,1']);
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::post('/auth/login', [AuthController::class, 'login'])

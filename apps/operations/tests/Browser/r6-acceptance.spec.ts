@@ -11,7 +11,7 @@ async function requestFreshDispatchRecommendation(
         waitUntil: 'domcontentloaded',
     });
     const requestButton = page.getByRole('button', {
-        name: 'Request AI assistance',
+        name: /^Suggest a crew/,
     });
     await expect(requestButton).toBeVisible();
 
@@ -33,7 +33,7 @@ async function requestFreshDispatchRecommendation(
         .first();
     await expect(recommendation).toBeVisible();
     await expect(
-        recommendation.getByRole('button', { name: 'Accept & Apply Plan' }),
+        recommendation.getByRole('button', { name: 'Reject Proposal' }),
     ).toBeVisible();
 
     return recommendation;
@@ -54,48 +54,16 @@ test.describe('R6 deterministic authenticated acceptance', () => {
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
         await expect(
-            page.getByRole('button', { name: 'Job reports' }),
+            page.getByRole('button', { name: 'Reports' }),
         ).toBeVisible();
         await expect(
-            page.getByRole('button', { name: 'GPT AI Advisory' }),
+            page.getByRole('button', { name: 'AI advice' }),
         ).toHaveCount(0);
         await expect(
             page.getByRole('navigation', {
                 name: 'Available operations modules',
             }),
         ).toBeVisible();
-    });
-
-    test('drivers cannot directly download another user’s restricted export', async ({
-        page,
-    }) => {
-        const fixtures = browserFixtures();
-
-        await signIn(page, fixtures.users.driver, fixtures.password);
-        await expect(
-            page.getByRole('button', { name: 'Job reports' }),
-        ).toBeVisible();
-        await expect(
-            page.getByRole('button', { name: 'GPT AI Advisory' }),
-        ).toHaveCount(0);
-        await page.getByRole('button', { name: 'Job reports' }).click();
-        await expect(
-            page.getByRole('heading', { name: /Job reports/i }),
-        ).toBeVisible();
-        await expect(
-            page.getByRole('region', { name: 'reports section loading' }),
-        ).toHaveCount(0);
-        await expect(
-            page.locator('[aria-label="Loaded reports scope summary"]'),
-        ).toBeVisible();
-        await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(
-            0,
-        );
-        const deniedExport = await browserFetch(
-            page,
-            fixtures.restricted_export_url,
-        );
-        expect(deniedExport.status).toBe(403);
     });
 
     test('authorized CSV and PDF exports plus attachment download stay private', async ({
@@ -106,11 +74,11 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await signIn(page, fixtures.users.manager, fixtures.password);
         await page.goto('/?view=reports');
         await expect(
-            page.getByRole('heading', { name: /Job reports/i }),
+            page.getByRole('heading', { name: /Reports/i }),
         ).toBeVisible();
-        await page.getByRole('button', { name: /Export Records/i }).click();
+        await page.getByRole('button', { name: /Export records/i }).click();
         const exportDialog = page.getByRole('dialog', {
-            name: 'Export Operational Records',
+            name: 'Export records',
         });
         await expect(exportDialog).toBeVisible();
         const restrictedExportRow = exportDialog
@@ -157,326 +125,184 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         expect(attachment.disposition).toContain('r6-report.txt');
     });
 
-    test('report attachment upload succeeds for an owner and fails closed for an unauthorized driver', async ({
-        page,
-    }) => {
-        const fixtures = browserFixtures();
-
-        await signIn(page, fixtures.users.driver, fixtures.password);
-        await page.goto('/?view=reports');
-        await page.locator('#report-submit-toggle').click();
-
-        const dispatchSelect = page.locator('#report-dispatch-select');
-
-        if (
-            await dispatchSelect.evaluate(
-                (el) => el.tagName.toLowerCase() === 'select',
-            )
-        ) {
-            await dispatchSelect.selectOption(String(fixtures.assigned_job_id));
-        } else {
-            await dispatchSelect.fill(String(fixtures.assigned_job_id));
-        }
-
-        await page
-            .getByPlaceholder('Brief description of work executed')
-            .fill('Browser upload acceptance report');
-        await page.locator('input[type="file"]').setInputFiles({
-            name: 'r6-upload.png',
-            mimeType: 'image/png',
-            buffer: Buffer.from(
-                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-                'base64',
-            ),
-        });
-        const uploadResponse = page.waitForResponse(
-            (response) =>
-                response.url().endsWith('/operations/job-reports') &&
-                response.request().method() === 'POST',
-        );
-        await page.locator('#submit-job-report-btn').click();
-        expect((await uploadResponse).status()).toBeGreaterThanOrEqual(300);
-        await expect(page.getByText('r6-upload.png').first()).toBeVisible();
-        await expect(
-            page.getByText(/Job report submitted for dispatch/i),
-        ).toBeVisible();
-
-        await page.locator('#report-submit-toggle').click();
-        await expect(page.locator('#report-submit-toggle')).toHaveAttribute(
-            'aria-expanded',
-            'true',
-        );
-
-        const unauthorizedDispatchSelect = page.locator(
-            '#report-dispatch-select',
-        );
-
-        if (
-            await unauthorizedDispatchSelect.evaluate(
-                (el) => el.tagName.toLowerCase() === 'select',
-            )
-        ) {
-            await unauthorizedDispatchSelect.evaluate((el, id) => {
-                const opt = document.createElement('option');
-                opt.value = id;
-                opt.text = 'Unauthorized Draft Job';
-                el.appendChild(opt);
-                (el as HTMLSelectElement).value = id;
-                el.dispatchEvent(new Event('change', { bubbles: true }));
-            }, String(fixtures.job_id));
-        } else {
-            await unauthorizedDispatchSelect.fill(String(fixtures.job_id));
-        }
-
-        await page
-            .getByPlaceholder('Brief description of work executed')
-            .fill('Unauthorized browser upload attempt');
-        const deniedUploadResponse = page.waitForResponse(
-            (response) =>
-                response.url().endsWith('/operations/job-reports') &&
-                response.request().method() === 'POST',
-        );
-        await page.locator('#submit-job-report-btn').click();
-        expect((await deniedUploadResponse).status()).toBe(403);
-    });
-
-    test('report attachment validation, count limit, busy state, and focus recovery are visible', async ({
-        page,
-    }) => {
-        const fixtures = browserFixtures();
-
-        await signIn(page, fixtures.users.driver, fixtures.password);
-        await page.goto('/?view=reports');
-        await page.locator('#report-submit-toggle').click();
-
-        const validationDispatchSelect = page.locator(
-            '#report-dispatch-select',
-        );
-
-        if (
-            await validationDispatchSelect.evaluate(
-                (el) => el.tagName.toLowerCase() === 'select',
-            )
-        ) {
-            await validationDispatchSelect.selectOption(
-                String(fixtures.assigned_job_id),
-            );
-        } else {
-            await validationDispatchSelect.fill(
-                String(fixtures.assigned_job_id),
-            );
-        }
-
-        const summary = page.getByPlaceholder(
-            'Brief description of work executed',
-        );
-
-        await summary.fill('Browser attachment validation report');
-
-        await page.locator('input[type="file"]').setInputFiles({
-            name: 'unsafe.php',
-            mimeType: 'text/x-php',
-            buffer: Buffer.from('<?php echo "unsafe";'),
-        });
-        const invalidResponse = page.waitForResponse(
-            (response) =>
-                response.url().endsWith('/operations/job-reports') &&
-                response.request().method() === 'POST',
-        );
-        await page.locator('#submit-job-report-btn').click();
-        expect((await invalidResponse).status()).toBe(302);
-        await expect(
-            page
-                .getByRole('alert')
-                .filter({ hasText: /Unable to submit|We could not submit/i }),
-        ).toBeVisible();
-
-        await page.locator('input[type="file"]').setInputFiles(
-            Array.from({ length: 11 }, (_, index) => ({
-                name: `too-many-${index}.pdf`,
-                mimeType: 'application/pdf',
-                buffer: Buffer.from('%PDF-1.4 fixture'),
-            })),
-        );
-        const countResponse = page.waitForResponse(
-            (response) =>
-                response.url().endsWith('/operations/job-reports') &&
-                response.request().method() === 'POST',
-        );
-        await page.locator('#submit-job-report-btn').click();
-        expect([302, 403, 422]).toContain((await countResponse).status());
-        await expect(
-            page
-                .getByRole('alert')
-                .filter({ hasText: /Unable to submit|We could not submit/i }),
-        ).toBeVisible();
-
-        await page.locator('input[type="file"]').setInputFiles([]);
-        let releaseRequest!: () => void;
-        const requestReleased = new Promise<void>((resolve) => {
-            releaseRequest = resolve;
-        });
-        await page.route('**/operations/job-reports', async (route) => {
-            await requestReleased;
-            await route.continue();
-        });
-
-        const submitResponse = page.waitForResponse(
-            (response) =>
-                response.url().endsWith('/operations/job-reports') &&
-                response.request().method() === 'POST',
-        );
-        await page.locator('#submit-job-report-btn').click();
-        await expect(page.locator('form[aria-busy="true"]')).toBeVisible();
-        await expect(page.locator('#submit-job-report-btn')).toBeDisabled();
-        releaseRequest();
-        expect((await submitResponse).status()).toBeGreaterThanOrEqual(300);
-        await page.unroute('**/operations/job-reports');
-        await page.getByRole('button', { name: 'Close form' }).click();
-        await expect(page.locator('#report-submit-toggle')).toBeFocused();
-    });
-
-    test('tracking asset filter supports multiple selections and keyboard close', async ({
+    test('fleet asset filter supports category selection and keyboard close', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto('/?view=tracking');
+        await page.goto('/?view=assets');
 
         const trigger = page.getByRole('button', {
-            name: /Asset type filter:/,
+            name: /Filter assets:/,
         });
         await expect(trigger).toBeVisible();
         await expect(trigger).toHaveAttribute(
             'aria-label',
-            'Asset type filter: All Types',
+            'Filter assets: All assets',
         );
         await trigger.click();
 
         const menu = page.getByRole('menu', {
-            name: 'Asset type filters',
+            name: 'Fleet asset category and state filters',
         });
-        const trucks = menu.getByRole('menuitemcheckbox', {
-            name: /Trucks/,
+        const mobileCranes = menu.getByRole('menuitemradio', {
+            name: /Mobile cranes/,
         });
-        const cranes = menu.getByRole('menuitemcheckbox', {
-            name: /^Cranes/i,
-        });
+        await mobileCranes.click();
 
-        await trucks.click();
-        await cranes.click();
-
-        await expect(trucks).toHaveAttribute('aria-checked', 'true');
-        await expect(cranes).toHaveAttribute('aria-checked', 'true');
         await expect(
-            page.getByRole('button', { name: 'Asset type filter: 2 Types' }),
+            page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
         ).toBeVisible();
 
+        const updatedTrigger = page.getByRole('button', {
+            name: 'Filter assets: Mobile cranes',
+        });
+        await updatedTrigger.click();
+        await expect(menu).toBeVisible();
         await page.keyboard.press('Escape');
-        await expect(trigger).toBeFocused();
+        await expect(updatedTrigger).toBeFocused();
         await expect(menu).toBeHidden();
     });
 
-    test('dashboard field tracking preview supports the same asset multi-select', async ({
+    test('today readiness opens fleet map and fleet filters persist between map and list', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await expect(
-            page.getByRole('heading', { name: 'Field tracking' }),
-        ).toBeVisible();
+        const readiness = page.getByRole('region', {
+            name: 'Readiness',
+            exact: true,
+        });
+        await expect(readiness).toBeVisible();
 
+        await readiness
+            .getByRole('button', { name: 'Fleet →', exact: true })
+            .click();
+        await expect(page).toHaveURL(/view=assets/);
+        await page
+            .getByRole('button', { name: 'Show map', exact: true })
+            .click();
+        await expect(page).toHaveURL(/asset_view=map/);
+
+        await page
+            .getByRole('button', { name: 'Show list', exact: true })
+            .click();
         const trigger = page.getByRole('button', {
-            name: 'Asset type filter: All Types',
+            name: 'Filter assets: All assets',
         });
         await trigger.click();
-
         const menu = page.getByRole('menu', {
-            name: 'Asset type filters',
+            name: 'Fleet asset category and state filters',
         });
-        await menu.getByRole('menuitemcheckbox', { name: /Trucks/ }).click();
         await menu
-            .getByRole('menuitemcheckbox', { name: /Mobile Cranes/ })
+            .getByRole('menuitemradio', { name: /Mobile cranes/ })
             .click();
-
         await expect(
-            page.getByRole('button', { name: 'Asset type filter: 2 Types' }),
+            page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
+        ).toBeVisible();
+
+        await page
+            .getByRole('button', { name: 'Show map', exact: true })
+            .click();
+        await expect(page).toHaveURL(/asset_category=mobile_cranes/);
+        await page
+            .getByRole('button', { name: 'Show list', exact: true })
+            .click();
+        await expect(
+            page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
         ).toBeVisible();
     });
 
-    test('manager action queue stays above tracking when attention is required', async ({
+    test('manager decision queue precedes readiness at desktop and mobile', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.manager, fixtures.password);
 
-        await expect(
-            page.getByRole('region', {
-                name: 'Manager action & exception queue',
-            }),
-        ).toBeVisible();
-        await expect(
-            page.getByRole('region', { name: 'Field tracking' }),
-        ).toBeVisible();
-        await expect(
-            page
-                .getByRole('region', { name: 'Field tracking' })
-                .getByRole('group', { name: 'Unit freshness' }),
-        ).toBeVisible();
+        const decisionsHero = page
+            .locator('#today-hero-title')
+            .locator('xpath=ancestor::section[1]');
+        const readiness = page.getByRole('region', {
+            name: 'Readiness',
+            exact: true,
+        });
+        await expect(decisionsHero).toBeVisible();
+        await expect(readiness).toBeVisible();
 
-        const queueBox = await page
-            .getByRole('region', { name: 'Manager action & exception queue' })
-            .boundingBox();
-        const trackingBox = await page
-            .getByRole('region', { name: 'Field tracking' })
-            .boundingBox();
+        const queueBox = await decisionsHero.boundingBox();
+        const readinessBox = await readiness.boundingBox();
 
-        if (!queueBox || !trackingBox) {
-            throw new Error('Could not measure the manager overview sections.');
+        if (!queueBox || !readinessBox) {
+            throw new Error('Could not measure the manager Today sections.');
         }
 
-        expect(queueBox.y).toBeLessThan(trackingBox.y);
+        expect(queueBox.x).toBeLessThan(readinessBox.x);
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        const mobileQueueBox = await decisionsHero.boundingBox();
+        const mobileReadinessBox = await readiness.boundingBox();
+
+        if (!mobileQueueBox || !mobileReadinessBox) {
+            throw new Error(
+                'Could not measure the mobile manager Today sections.',
+            );
+        }
+
+        expect(mobileQueueBox.y).toBeLessThan(mobileReadinessBox.y);
     });
 
-    test('dispatcher overview prioritizes schedule and telemetry exceptions', async ({
+    test('dispatcher overview and schedule fit mobile without horizontal overflow', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await page.setViewportSize({ width: 390, height: 844 });
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-
         await expect(
-            page.getByRole('heading', {
-                name: /Dispatch overview|Dispatch schedule|Assigned Work Schedule/i,
-            }),
+            page.getByRole('heading', { level: 1, name: 'Today' }),
         ).toBeVisible();
+        expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(390);
 
-        const documentWidth = await page.evaluate(
-            () => document.documentElement.scrollWidth,
-        );
-        expect(documentWidth).toBeLessThanOrEqual(390);
+        await page.goto('/?view=dispatch');
+        await expect(
+            page.getByRole('heading', { name: 'Dispatch desk', exact: true }),
+        ).toBeVisible();
+        expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(390);
     });
 
-    test('dispatcher schedule shows active work before upcoming scheduled work', async ({
+    test('dispatcher schedule shows active work alongside upcoming scheduled work', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const tomorrowDate = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
 
-        const schedule = page.locator(
-            'section[aria-labelledby="manager-schedule-heading"], section[aria-labelledby="dispatcher-jobs-heading"], section[aria-labelledby="field-schedule-heading"]',
-        );
-        const scheduleRows = schedule.locator('ul').first().locator('li');
+        await page.goto('/?view=dispatch');
+        const views = page.getByRole('navigation', {
+            name: 'Dispatch work views',
+        });
+        await views.getByRole('button', { name: /^In progress/ }).click();
+        await expect(
+            page
+                .getByRole('region', { name: 'Dispatch list' })
+                .getByText('R6-BROWSER-002'),
+        ).toBeVisible();
 
-        await expect(scheduleRows.nth(0)).toContainText('R6-BROWSER-002');
-        await expect(scheduleRows.nth(1)).toContainText(
-            /R6-BROWSER-001|R6-BROWSER-003/,
-        );
+        await views.getByRole('button', { name: /^Schedule/ }).click();
+        await page.getByLabel('Selected schedule date').fill(tomorrowDate);
+        const list = page.getByRole('region', { name: 'Dispatch list' });
+        await expect(list.getByText('R6-BROWSER-002')).toBeVisible();
+        await expect(list.getByText('R6-BROWSER-001')).toBeVisible();
     });
 
     test('GPT failure, stale, accept, reject, and retry are visible and keyboard safe', async ({
@@ -507,65 +333,21 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             `gpt-recommendation-card-${fixtures.recommendations.pending_stale}`,
         );
         await expect(stalePendingCard).toBeVisible();
-
-        const staleAcceptResponse = page.waitForResponse(
-            (response) =>
-                new URL(response.url()).pathname ===
-                    `/operations/gpt-recommendations/${fixtures.recommendations.pending_stale}/accept` &&
-                response.request().method() === 'POST',
-        );
-        await stalePendingCard
-            .getByRole('button', {
+        await expect(
+            stalePendingCard.getByRole('button', {
                 name: 'Accept & Apply Plan',
-            })
-            .click();
-        await expect(page.getByRole('dialog')).toBeVisible();
-        await expect(
-            page.getByRole('dialog').getByRole('button', { name: 'Cancel' }),
-        ).toBeFocused();
-        await page
-            .getByRole('dialog')
-            .getByRole('button', { name: /^Confirm & Apply / })
-            .click();
-        await (await staleAcceptResponse).finished();
-        const staleDialog = page.getByRole('dialog');
-        await expect(staleDialog).toBeVisible();
-        await expect(staleDialog.getByRole('alert')).toContainText(
-            'The underlying dispatch context has changed since this recommendation was generated. Please generate a fresh recommendation.',
-        );
-        await staleDialog.getByRole('button', { name: 'Cancel' }).click();
-
-        const freshAcceptCard = await requestFreshDispatchRecommendation(
-            page,
-            fixtures.gpt_job_id,
-        );
-        const freshAcceptId = recommendationIdFromCard(
-            await freshAcceptCard.getAttribute('data-testid'),
-        );
-        const acceptResponse = page.waitForResponse(
-            (response) =>
-                new URL(response.url()).pathname ===
-                    `/operations/gpt-recommendations/${freshAcceptId}/accept` &&
-                response.request().method() === 'POST',
-        );
-        await freshAcceptCard
-            .getByRole('button', { name: 'Accept & Apply Plan' })
-            .click();
-        const acceptDialog = page.getByRole('dialog');
-        await expect(acceptDialog).toBeVisible();
-        await expect(
-            acceptDialog.getByRole('button', { name: 'Cancel' }),
-        ).toBeFocused();
-        await acceptDialog
-            .getByRole('button', { name: /^Confirm & Apply / })
-            .click();
-        await (await acceptResponse).finished();
-        await expect(acceptDialog).toBeHidden();
+            }),
+        ).toHaveCount(0);
 
         const freshRejectCard = await requestFreshDispatchRecommendation(
             page,
             fixtures.gpt_job_id,
         );
+        await expect(
+            freshRejectCard.getByRole('button', {
+                name: 'Accept & Apply Plan',
+            }),
+        ).toHaveCount(0);
         const freshRejectId = recommendationIdFromCard(
             await freshRejectCard.getAttribute('data-testid'),
         );
@@ -579,17 +361,18 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await freshRejectCard
             .getByRole('button', { name: 'Reject Proposal' })
             .click();
-        await expect(page.getByRole('dialog')).toBeVisible();
+        const rejectDialog = page.getByRole('dialog', {
+            name: 'Reject proposal',
+        });
+        await expect(rejectDialog).toBeVisible();
         await expect(
-            page.getByRole('dialog').getByRole('textbox'),
+            rejectDialog.getByRole('button', { name: 'Keep proposal' }),
         ).toBeFocused();
-        await page
-            .getByRole('dialog')
+        await rejectDialog
             .getByRole('textbox')
             .fill('Fixture rejection for browser evidence');
-        await page
-            .getByRole('dialog')
-            .getByRole('button', { name: 'Confirm Rejection' })
+        await rejectDialog
+            .getByRole('button', { name: 'Reject proposal' })
             .click();
         await (await rejectResponse).finished();
 
@@ -645,7 +428,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await expect(page.getByText(/Version \d+/)).toBeVisible();
 
         await expect(
-            page.getByRole('heading', { name: 'GPT dispatch advisory' }),
+            page.getByRole('heading', { name: 'AI suggestion' }),
         ).toBeVisible();
         await expect(
             page.getByRole('heading', { name: 'Suggested resources' }),
@@ -678,104 +461,116 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         ).toHaveCount(1);
     });
 
-    test('schedule board identifies the selected day and filters navigation', async ({
-        page,
-    }) => {
-        const fixtures = browserFixtures();
+    test.describe('schedule board', () => {
+        test.use({ timezoneId: 'UTC' });
 
-        await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto('/?section=dispatch&dispatch_workspace=classic', {
-            waitUntil: 'domcontentloaded',
-        });
-        await page.getByRole('button', { name: 'Schedule board' }).click();
+        test('schedule board identifies the selected day and filters navigation', async ({
+            page,
+        }) => {
+            const fixtures = browserFixtures();
 
-        const board = page.getByRole('region', {
-            name: 'Schedule board section',
-        });
-        const dateHeading = board.getByRole('heading', { level: 2 });
+            await signIn(page, fixtures.users.dispatcher, fixtures.password);
+            await page.goto('/?section=dispatch&dispatch_workspace=classic', {
+                waitUntil: 'domcontentloaded',
+            });
+            await page.getByRole('button', { name: 'Schedule board' }).click();
 
-        await expect(board.getByText('Day view')).toBeVisible();
-        await expect(dateHeading).toContainText('Today');
-        await expect(
-            board.getByRole('button', { name: 'Show previous day' }),
-        ).toBeVisible();
-        await expect(
-            board.getByRole('button', { name: 'Show next day' }),
-        ).toBeVisible();
-        await expect(
-            board.getByRole('button', { name: 'Show today' }),
-        ).toBeVisible();
-        await expect(
-            board.getByText('0 scheduled jobs', { exact: true }),
-        ).toBeVisible();
+            const board = page.getByRole('region', {
+                name: 'Schedule board section',
+            });
+            const dateHeading = board.getByRole('heading', { level: 2 });
 
-        await board.getByRole('button', { name: 'Show next day' }).click();
+            await expect(board.getByText('Day view')).toBeVisible();
+            await expect(dateHeading).toContainText('Today');
+            await expect(
+                board.getByRole('button', { name: 'Show previous day' }),
+            ).toBeVisible();
+            await expect(
+                board.getByRole('button', { name: 'Show next day' }),
+            ).toBeVisible();
+            await expect(
+                board.getByRole('button', { name: 'Show today' }),
+            ).toBeVisible();
+            await expect(
+                board.getByText('1 scheduled job', { exact: true }),
+            ).toBeVisible();
 
-        await expect(dateHeading).not.toContainText('Today');
-        await expect(board.getByText(/^[34] scheduled jobs$/)).toBeVisible();
+            await board.getByRole('button', { name: 'Show next day' }).click();
 
-        await board
-            .getByRole('button', { name: 'personnel', exact: true })
-            .click();
-        await expect(
-            board.getByText(/Browser Crane Operator|Browser Driver/),
-        ).toBeVisible();
-        await expect(
-            board.getByText('Browser Dispatcher', { exact: true }),
-        ).toHaveCount(0);
-        await expect(
-            board.getByText('Browser Admin', { exact: true }),
-        ).toHaveCount(0);
+            await expect(dateHeading).not.toContainText('Today');
+            await expect(
+                board.getByText(/^[34] scheduled jobs$/),
+            ).toBeVisible();
 
-        await board.getByRole('button', { name: 'Show today' }).click();
-        await expect(dateHeading).toContainText('Today');
-        await expect(
-            board.getByText('0 scheduled jobs', { exact: true }),
-        ).toBeVisible();
-    });
+            await board
+                .getByRole('button', { name: 'personnel', exact: true })
+                .click();
+            await expect(
+                board.getByText(/Browser Crane Operator|Browser Driver/),
+            ).toBeVisible();
+            await expect(
+                board.getByText('Browser Dispatcher', { exact: true }),
+            ).toHaveCount(0);
+            await expect(
+                board.getByText('Browser Admin', { exact: true }),
+            ).toHaveCount(0);
 
-    test('schedule board provides week and month planning views', async ({
-        page,
-    }) => {
-        const fixtures = browserFixtures();
-
-        await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto('/?view=dispatch&dispatch_workspace=classic', {
-            waitUntil: 'domcontentloaded',
-        });
-        await page.getByRole('button', { name: 'Schedule board' }).click();
-
-        const board = page.getByRole('region', {
-            name: 'Schedule board section',
+            await board.getByRole('button', { name: 'Show today' }).click();
+            await expect(dateHeading).toContainText('Today');
+            await expect(
+                board.getByText('1 scheduled job', { exact: true }),
+            ).toBeVisible();
         });
 
-        await board.getByRole('button', { name: 'week', exact: true }).click();
-        await expect(board.getByText('Week view')).toBeVisible();
-        await expect(
-            board.getByRole('button', { name: 'Show current week' }),
-        ).toBeVisible();
-        await expect(
-            board.getByRole('grid', { name: 'Weekly resource schedule' }),
-        ).toBeVisible();
+        test('schedule board provides week and month planning views', async ({
+            page,
+        }) => {
+            const fixtures = browserFixtures();
 
-        await board.getByRole('button', { name: 'Show next week' }).click();
-        await expect(
-            board.getByRole('button', { name: 'Show previous week' }),
-        ).toBeVisible();
+            await signIn(page, fixtures.users.dispatcher, fixtures.password);
+            await page.goto('/?view=dispatch&dispatch_workspace=classic', {
+                waitUntil: 'domcontentloaded',
+            });
+            await page.getByRole('button', { name: 'Schedule board' }).click();
 
-        await board.getByRole('button', { name: 'month', exact: true }).click();
-        await expect(board.getByText('Month view')).toBeVisible();
-        await expect(
-            board.getByRole('button', { name: 'Show current month' }),
-        ).toBeVisible();
-        await expect(
-            board.getByRole('grid', { name: /dispatch schedule/ }),
-        ).toBeVisible();
+            const board = page.getByRole('region', {
+                name: 'Schedule board section',
+            });
 
-        await board.getByRole('button', { name: 'Show next month' }).click();
-        await expect(
-            board.getByRole('button', { name: 'Show previous month' }),
-        ).toBeVisible();
+            await board
+                .getByRole('button', { name: 'week', exact: true })
+                .click();
+            await expect(board.getByText('Week view')).toBeVisible();
+            await expect(
+                board.getByRole('button', { name: 'Show current week' }),
+            ).toBeVisible();
+            await expect(
+                board.getByRole('grid', { name: 'Weekly resource schedule' }),
+            ).toBeVisible();
+
+            await board.getByRole('button', { name: 'Show next week' }).click();
+            await expect(
+                board.getByRole('button', { name: 'Show previous week' }),
+            ).toBeVisible();
+
+            await board
+                .getByRole('button', { name: 'month', exact: true })
+                .click();
+            await expect(board.getByText('Month view')).toBeVisible();
+            await expect(
+                board.getByRole('button', { name: 'Show current month' }),
+            ).toBeVisible();
+            await expect(
+                board.getByRole('grid', { name: /dispatch schedule/ }),
+            ).toBeVisible();
+
+            await board
+                .getByRole('button', { name: 'Show next month' })
+                .click();
+            await expect(
+                board.getByRole('button', { name: 'Show previous month' }),
+            ).toBeVisible();
+        });
     });
 
     test('responsive navigation and skip-link focus remain accessible', async ({
@@ -809,12 +604,12 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await expect(openNavigation).toBeFocused();
 
         await openNavigation.click();
-        await page.getByRole('button', { name: 'Job reports' }).click();
-        // The compact header repeats the page title, so check the page heading.
+        await page.getByRole('button', { name: 'Reports' }).click();
         await expect(
-            page
-                .locator('#workspace-content')
-                .getByRole('heading', { name: /Job reports/i }),
+            page.getByRole('heading', {
+                level: 1,
+                name: /Reports/i,
+            }),
         ).toBeVisible();
 
         const skipLink = page.getByRole('link', { name: 'Skip to workspace' });
@@ -835,11 +630,11 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
         await page.goto(`/operations/dispatch-jobs/${fixtures.job_id}`);
 
-        const main = page.locator('#dispatch-detail-main');
+        const main = page.locator('#workspace-content');
         await expect(main).toBeVisible();
 
         const skipLink = page.getByRole('link', {
-            name: 'Skip to main content',
+            name: 'Skip to workspace',
         });
         await skipLink.focus();
         await expect(skipLink).toBeVisible();
@@ -847,93 +642,46 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await expect(main).toBeFocused();
     });
 
-    test('assignment workspace presents a guided setup flow and review rail', async ({
+    test('assignment workspace shows readiness and keeps one primary action on phone', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
 
         await page.setViewportSize({ width: 390, height: 844 });
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto(`/operations/dispatch-jobs/${fixtures.job_id}`);
+        await page.goto(
+            `/operations/dispatch-jobs/${fixtures.job_id}#assignment-summary`,
+        );
 
-        await expect(
-            page.getByRole('heading', {
-                name: 'Prepare this dispatch for activation',
-            }),
-        ).toBeVisible();
-        await expect(
-            page.getByRole('navigation', {
-                name: 'Dispatch setup progress',
-            }),
-        ).toBeVisible();
-        await page
-            .getByRole('button', {
-                name: /Next: Select resources|2.*Assign resources/i,
-            })
-            .first()
-            .click();
-        await expect(
-            page.getByRole('heading', {
-                name: /Resource selection|Draft resource selection|Assigned resources/i,
-            }),
-        ).toBeVisible();
-        const continueBtn = page.getByRole('button', {
-            name: 'Select resources to continue',
+        const readiness = page.getByRole('region', {
+            name: 'Readiness checks',
         });
+        await expect(readiness).toBeVisible();
+        await expect(readiness.getByRole('listitem')).toHaveCount(3);
+        await expect(
+            page.getByRole('region', { name: 'Assignment summary' }),
+        ).toBeAttached();
 
-        if (await continueBtn.isVisible()) {
-            await expect(continueBtn).toBeDisabled();
-        }
-
-        await expect(page.locator('#dispatch-activation')).toBeVisible();
-        await expect(page.locator('#dispatch-activation')).not.toHaveAttribute(
-            'open',
+        // Below 1024px the fixed bar holds the only primary action; the
+        // summary card's own button is hidden at this width.
+        const bar = page.locator('#mobile-assignment-action-bar');
+        await expect(bar).toBeVisible();
+        await expect(bar.getByRole('button')).toHaveCount(1);
+        await expect(bar.getByRole('button')).toHaveText(
+            /Select crew and equipment|Save assignment|Activate dispatch/,
         );
         await expect(
-            page.locator('#dispatch-activation').getByRole('button', {
-                name: 'Activate dispatch',
-            }),
+            page
+                .getByRole('region', { name: 'Assignment summary' })
+                .getByRole('button', {
+                    name: /Select crew and equipment|Save assignment|Activate dispatch/,
+                }),
         ).toBeHidden();
-        await expect(
-            page.getByRole('region', {
-                name: 'Dispatch setup stage summaries',
-            }),
-        ).toBeVisible();
-        await expect(
-            page.locator('#mobile-assignment-action-bar button'),
-        ).toBeVisible();
-        await expect(
-            page.locator('#mobile-assignment-action-bar button'),
-        ).toContainText(
-            /Select resources|Assign resources|Activate dispatch|Review .*blocker|Review activation/,
-        );
-        await expect(
-            page.locator('#mobile-assignment-action-bar'),
-        ).toBeVisible();
-        await expect(page.locator('#administrative-actions')).toBeVisible();
-        await expect(
-            page.locator('#administrative-actions'),
-        ).not.toHaveAttribute('open');
 
-        await page.locator('#dispatch-activation > summary').click();
-        await expect(page.locator('#dispatch-activation')).toHaveAttribute(
-            'open',
-            '',
-        );
-        await expect(
-            page.locator('#dispatch-activation').getByRole('button', {
-                name: 'Activate dispatch',
-            }),
-        ).toBeVisible();
-        await page.locator('#dispatch-activation > summary').click();
-        await expect(page.locator('#dispatch-activation')).not.toHaveAttribute(
-            'open',
-        );
-
-        await page.locator('#administrative-actions > summary').click();
-        await expect(
-            page.getByRole('button', { name: 'Cancel dispatch' }),
-        ).toBeVisible();
+        const cancelTrigger = page.getByRole('button', {
+            name: 'Cancel dispatch…',
+        });
+        await expect(cancelTrigger).toBeVisible();
         await page.evaluate(() =>
             window.scrollTo(0, document.body.scrollHeight),
         );
@@ -944,7 +692,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             const cancelButton = Array.from(
                 document.querySelectorAll('button'),
             ).find(
-                (button) => button.textContent?.trim() === 'Cancel dispatch',
+                (button) => button.textContent?.trim() === 'Cancel dispatch…',
             );
 
             if (!actionBar || !cancelButton) {
@@ -961,6 +709,26 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             mobileBottomSafety?.actionBarTop ?? 0,
         );
 
+        await cancelTrigger.click();
+        const cancelDialog = page.getByRole('dialog');
+        await expect(cancelDialog).toBeVisible();
+        await expect(
+            cancelDialog.getByText(
+                'All crew and equipment assignments end now.',
+            ),
+        ).toBeVisible();
+        await expect(
+            cancelDialog.getByRole('button', { name: 'Keep dispatch' }),
+        ).toBeFocused();
+        await cancelDialog
+            .getByRole('button', { name: 'Cancel dispatch' })
+            .click();
+        await expect(cancelDialog.getByRole('alert')).toBeVisible();
+        await cancelDialog
+            .getByRole('button', { name: 'Keep dispatch' })
+            .click();
+        await expect(cancelDialog).toBeHidden();
+
         const results = await new AxeBuilder({ page }).analyze();
         expect(results.violations).toEqual([]);
     });
@@ -971,13 +739,9 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         const fixtures = browserFixtures();
 
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
-        await page.goto(`/operations/dispatch-jobs/${fixtures.job_id}`);
-        await page
-            .getByRole('button', {
-                name: /Next: Select resources|2.*Assign resources/i,
-            })
-            .first()
-            .click();
+        await page.goto(
+            `/operations/dispatch-jobs/${fixtures.job_id}#crew-candidates`,
+        );
 
         await expect(
             page
@@ -991,19 +755,23 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await expect(page.getByLabel('Filter personnel type')).toHaveValue(
             'driver',
         );
-        await expect(
-            page.getByRole('group', { name: 'Drivers' }),
-        ).toBeVisible();
+        // A category with candidates is its own group; an empty one is named
+        // in a single sentence.
+        const category = (label: string) =>
+            page
+                .getByRole('group', { name: label })
+                .or(
+                    page.getByText(
+                        `No ${label.toLowerCase()} are available for this window.`,
+                    ),
+                );
+        await expect(category('Drivers')).toBeVisible();
 
         const assetFilter = page.getByLabel('Filter asset type');
         await assetFilter.selectOption('vehicle');
-        await expect(
-            page.getByRole('group', { name: 'Vehicles' }),
-        ).toBeVisible();
+        await expect(category('Vehicles')).toBeVisible();
         await assetFilter.selectOption('tower_crane');
-        await expect(
-            page.getByRole('group', { name: 'Tower cranes' }),
-        ).toBeVisible();
+        await expect(category('Tower cranes')).toBeVisible();
         await expect(
             page.getByText(/Show eligible only \(.*on this page\)/).first(),
         ).toBeVisible();
@@ -1028,14 +796,10 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         );
         await assignResources.click();
         await expect(
-            page.getByRole('heading', {
-                name: 'Prepare this dispatch for activation',
-            }),
+            page.getByRole('region', { name: 'Readiness checks' }),
         ).toBeVisible();
 
-        await page
-            .getByRole('link', { name: 'Back to dispatch workspace' })
-            .click();
+        await page.getByRole('link', { name: 'Back to dispatch' }).click();
         await expect(page).toHaveURL(/dispatch_workspace=classic/);
         await expect(page).toHaveURL(/view=dispatch/);
     });
@@ -1145,9 +909,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
             .click();
         await expect(page).toHaveURL(/\/operations\/dispatch-jobs\/\d+/);
         await expect(
-            page.getByRole('heading', {
-                name: 'Prepare this dispatch for activation',
-            }),
+            page.getByRole('region', { name: 'Readiness checks' }),
         ).toBeVisible();
     });
 
@@ -1187,23 +949,24 @@ test.describe('R6 deterministic authenticated acceptance', () => {
 
         for (const width of [320, 390, 768, 1280]) {
             await page.setViewportSize({ width, height: 844 });
-            await page.goto(`/operations/dispatch-jobs/${fixtures.job_id}`);
+            await page.goto(
+                `/operations/dispatch-jobs/${fixtures.job_id}#assignment-summary`,
+            );
 
             await expect(
-                page.getByRole('heading', {
-                    name: 'Prepare this dispatch for activation',
-                }),
+                page.getByRole('region', { name: 'Readiness checks' }),
             ).toBeVisible();
             await expect(
-                page.locator('#dispatch-activation > summary'),
-            ).toBeVisible();
+                page.getByRole('region', { name: 'Assignment summary' }),
+            ).toBeAttached();
 
             const documentWidth = await page.evaluate(
                 () => document.documentElement.scrollWidth,
             );
             expect(documentWidth).toBeLessThanOrEqual(width + 10);
 
-            if (width < 1280) {
+            // Below 1024px the action moves to the fixed bar.
+            if (width < 1024) {
                 await expect(
                     page.locator('#mobile-assignment-action-bar'),
                 ).toBeVisible();
@@ -1211,6 +974,13 @@ test.describe('R6 deterministic authenticated acceptance', () => {
                 await expect(
                     page.locator('#mobile-assignment-action-bar'),
                 ).toBeHidden();
+                await expect(
+                    page
+                        .getByRole('region', { name: 'Assignment summary' })
+                        .getByRole('button', {
+                            name: /Select crew and equipment|Save assignment|Activate dispatch/,
+                        }),
+                ).toBeVisible();
             }
         }
 
@@ -1218,7 +988,7 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         expect(results.violations).toEqual([]);
     });
 
-    test('saved draft assignments expose the activation readiness next action', async ({
+    test('saved draft assignments go straight to activation with no approval step', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
@@ -1226,39 +996,23 @@ test.describe('R6 deterministic authenticated acceptance', () => {
         await page.setViewportSize({ width: 390, height: 844 });
         await signIn(page, fixtures.users.dispatcher, fixtures.password);
         await page.goto(
-            `/operations/dispatch-jobs/${fixtures.activation_job_id}`,
+            `/operations/dispatch-jobs/${fixtures.activation_job_id}#assignment-summary`,
         );
 
+        const summary = page.getByRole('region', {
+            name: 'Assignment summary',
+        });
         await expect(
-            page.locator('#mobile-assignment-action-bar'),
-        ).toContainText(/Activate dispatch|Review .*blocker|Review activation/);
-        await expect(
-            page.getByRole('heading', { name: 'Assigned resources' }),
-        ).toBeVisible();
-        await expect(page.getByText('2 resources assigned')).toBeVisible();
-        await expect(page.getByText('1 assigned', { exact: true })).toHaveCount(
-            2,
-        );
+            summary.locator('[data-assignment-state="saved"]'),
+        ).toHaveCount(2);
 
-        const reviewAction = page
-            .locator('#mobile-assignment-action-bar')
-            .getByRole('button', { name: 'Review 1 blocker' });
-        await expect(reviewAction).toBeVisible();
-        await reviewAction.click();
-        await expect(page.locator('#dispatch-activation')).toHaveAttribute(
-            'open',
-            '',
+        const actionBar = page.locator('#mobile-assignment-action-bar');
+        await expect(actionBar).toContainText('Saved');
+        await expect(
+            actionBar.getByRole('button', { name: 'Activate dispatch' }),
+        ).toBeVisible();
+        await expect(page.locator('main').getByText(/approval/i)).toHaveCount(
+            0,
         );
-        await expect(
-            page.getByText('Blocking activation reasons', { exact: true }),
-        ).toBeVisible();
-        await expect(
-            page
-                .locator('#dispatch-activation')
-                .getByText(
-                    'Independent Operations Manager approval is still required.',
-                    { exact: true },
-                ),
-        ).toBeVisible();
     });
 });

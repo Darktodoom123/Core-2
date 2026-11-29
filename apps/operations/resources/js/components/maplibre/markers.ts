@@ -12,6 +12,7 @@ export interface SosMarkerOptions {
     status: SosMarkerStatus;
     label: string;
     prefersReducedMotion?: boolean;
+    isSelected?: boolean;
 }
 
 export function getSosMarkerPosition(
@@ -109,12 +110,18 @@ export function createSosMarker({
     status,
     label,
     prefersReducedMotion,
+    isSelected,
 }: SosMarkerOptions): HTMLButtonElement {
     const marker = document.createElement('button');
     marker.type = 'button';
     marker.className = 'maplibre-sos-marker';
     marker.dataset.sosStatus = status;
     marker.setAttribute('aria-label', label);
+
+    if (isSelected !== undefined) {
+        marker.dataset.selected = isSelected ? 'true' : 'false';
+        marker.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    }
 
     appendSosMarkerTreatment(marker, {
         status,
@@ -412,4 +419,21 @@ export function createPopupCard({
     }
 
     return root;
+}
+
+export function createTripEndpointMarker({
+    kind,
+    label,
+}: {
+    kind: 'start' | 'end';
+    label: string;
+}): HTMLElement {
+    const marker = document.createElement('div');
+    marker.className = 'maplibre-trip-endpoint';
+    marker.dataset.kind = kind;
+    marker.setAttribute('role', 'img');
+    marker.setAttribute('aria-label', label);
+    marker.textContent = kind === 'start' ? 'A' : 'B';
+
+    return marker;
 }

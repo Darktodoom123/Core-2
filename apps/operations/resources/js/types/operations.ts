@@ -13,4 +13,5 @@ export type PrototypeDispatchStatusLabel =
     | 'Completed'
     | 'Cancelled';
 
-export type TelemetryFreshness = 'Live' | 'Delayed' | 'Stale' | 'Offline';
+export type TelemetryFreshness =
+    'Live' | 'Late ping' | 'Delayed' | 'Stale' | 'Offline';

@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import type { ReportExportViewModel } from '@/types/workspace';
 
 const STATUS_TONE: Record<string, string> = {
-    completed: 'bg-success-soft text-success-strong',
+    completed: 'border border-line bg-surface-subtle text-success-strong',
     failed: 'bg-danger-soft text-danger-strong',
     expired: 'bg-surface-subtle text-ink-soft',
     queued: 'bg-warning-soft text-warning-strong',
@@ -36,7 +36,8 @@ export function AuditExportsPanel({
     return (
         <section
             aria-labelledby="audit-exports-heading"
-            className="overflow-hidden rounded-xl border border-line bg-surface shadow-2xs"
+            data-surface-card="true"
+            className="elevation-1 overflow-clip rounded-xl border border-border-raised bg-surface"
         >
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
                 <h2
@@ -84,7 +85,7 @@ export function AuditExportsPanel({
                                         : 'Queued'}
                                     <span
                                         className={cn(
-                                            'ml-2 rounded px-1.5 py-0.5 align-middle text-[11px] font-semibold',
+                                            'ml-2 rounded px-1.5 py-0.5 align-middle text-xs font-semibold',
                                             STATUS_TONE[item.status.value] ??
                                                 STATUS_TONE.expired,
                                         )}
@@ -102,7 +103,7 @@ export function AuditExportsPanel({
                             {item.can_download && item.download_url && (
                                 <a
                                     href={item.download_url}
-                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line-strong px-3 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden md:min-h-9"
+                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line-strong px-3 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden md:min-h-9"
                                 >
                                     <Download
                                         className="size-3.5"

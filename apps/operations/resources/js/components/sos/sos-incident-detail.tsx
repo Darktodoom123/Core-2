@@ -2,13 +2,15 @@ import {
     AlarmClock,
     Clock3,
     MapPin,
+    MoreHorizontal,
     Phone,
     ShieldCheck,
     Siren,
     UserRound,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Panel, StatusBadge } from '@/components/ui';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button, InlineNotice, StatusBadge } from '@/components/ui';
+import { SectionCard } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import type { PlaceViewModel, SosIncidentViewModel } from '@/types/workspace';
 import { SosAcknowledgeControl } from './sos-acknowledge-control';
@@ -16,19 +18,65 @@ import {
     formatSosAge,
     formatSosTimestamp,
     humanizeSosValue,
+    SOS_ESCALATED_COPY,
 } from './sos-helpers';
 import { SosLocationSummary } from './sos-location-summary';
-import { SosResolutionForm } from './sos-resolution-form';
+import {
+    SosFalseAlarmDialog,
+    SosResolutionForm,
+    SosResolveModal,
+} from './sos-resolution-form';
 import { useSosPlaceName } from './use-sos-place-name';
 
 interface SosIncidentDetailProps {
     incident: SosIncidentViewModel | null;
+    hideLocationMap?: boolean;
 }
 
-export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
+export function SosIncidentDetail({
+    incident,
+    hideLocationMap = false,
+}: SosIncidentDetailProps) {
+    const [moreOpen, setMoreOpen] = useState(false);
+    const [falseAlarmOpen, setFalseAlarmOpen] = useState(false);
+    const [resolveModalOpen, setResolveModalOpen] = useState(false);
+    const moreContainerRef = useRef<HTMLDivElement>(null);
+    const moreTriggerRef = useRef<HTMLButtonElement>(null);
+    const moreMenuId = `sos-more-menu-${useId().replace(/:/g, '')}`;
+
+    useEffect(() => {
+        if (!moreOpen) {
+            return;
+        }
+
+        const handlePointerDown = (event: PointerEvent) => {
+            if (
+                event.target instanceof Node &&
+                !moreContainerRef.current?.contains(event.target)
+            ) {
+                setMoreOpen(false);
+            }
+        };
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setMoreOpen(false);
+                moreTriggerRef.current?.focus();
+            }
+        };
+
+        document.addEventListener('pointerdown', handlePointerDown);
+        document.addEventListener('keydown', handleKeyDown);
+
+        return () => {
+            document.removeEventListener('pointerdown', handlePointerDown);
+            document.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [moreOpen]);
+
     if (!incident) {
         return (
-            <Panel className="flex min-h-80 items-center justify-center p-6">
+            <SectionCard className="flex min-h-80 items-center justify-center p-6">
                 <div className="max-w-sm text-center">
                     <Siren
                         className="mx-auto h-8 w-8 text-ink-soft"
@@ -42,32 +90,77 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                         action.
                     </p>
                 </div>
-            </Panel>
+            </SectionCard>
         );
     }
 
     const awaitingAcknowledgement = !incident.acknowledged_at;
+    const isResolved = incident.status.value === 'resolved';
+    const isCancelled = incident.status.value === 'cancelled';
+    const isClosed = isResolved || isCancelled;
+    const isEscalated =
+        !isClosed &&
+        (incident.status.value === 'escalated' ||
+            Boolean(incident.escalated_at));
+    const isAdminViewOnly =
+        !incident.can_acknowledge &&
+        !incident.can_resolve &&
+        !incident.can_cancel;
 
     return (
         <div className="min-w-0 space-y-4">
-            <Panel className="overflow-hidden">
-                <div className="border-b border-danger/20 bg-danger-soft/60 px-4 py-4 md:px-5">
+            <SectionCard className="overflow-hidden">
+                <div
+                    className={cn(
+                        'border-b px-4 py-4 md:px-5',
+                        !isClosed
+                            ? 'border-danger-solid bg-danger-solid text-white'
+                            : 'border-line bg-surface',
+                    )}
+                >
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                                <span className="inline-flex items-center gap-1.5 rounded-full bg-danger px-2.5 py-0.5 text-xs font-semibold text-danger-contrast">
+                                <span
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold',
+                                        isClosed
+                                            ? 'bg-pill-neutral text-ink'
+                                            : 'bg-white/20 text-white',
+                                    )}
+                                >
                                     <Siren
                                         className="h-3.5 w-3.5"
                                         aria-hidden="true"
                                     />
                                     SOS
                                 </span>
-                                <StatusBadge status={incident.status.label} />
-                                <span className="text-sm font-medium text-danger-strong">
+                                {isClosed ? (
+                                    <StatusBadge
+                                        status={incident.status.label}
+                                    />
+                                ) : (
+                                    <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-white">
+                                        {incident.status.label}
+                                    </span>
+                                )}
+                                <span
+                                    className={cn(
+                                        'text-sm font-medium',
+                                        isClosed
+                                            ? 'text-ink-soft'
+                                            : 'text-white/90',
+                                    )}
+                                >
                                     {humanizeSosValue(incident.category.value)}
                                 </span>
                             </div>
-                            <h2 className="mt-2 text-xl font-semibold text-ink">
+                            <h2
+                                className={cn(
+                                    'mt-2 text-xl font-semibold',
+                                    isClosed ? 'text-ink' : 'text-white',
+                                )}
+                            >
                                 {incident.worker.name}
                             </h2>
                             <HeaderPlace
@@ -75,42 +168,153 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                                 longitude={incident.location?.longitude}
                                 place={incident.location?.place}
                                 fallback={incident.dispatch?.site ?? null}
+                                onDark={!isClosed}
                             />
-                            <p className="mt-1 text-sm text-ink-soft">
+                            <p
+                                className={cn(
+                                    'mt-1 text-sm',
+                                    isClosed
+                                        ? 'text-ink-soft'
+                                        : 'text-white/85',
+                                )}
+                            >
                                 Emergency {incident.id.slice(0, 8)} · Received{' '}
-                                {formatSosTimestamp(incident.received_at)} ·{' '}
-                                <LiveAge value={incident.received_at} />
+                                {formatSosTimestamp(incident.received_at)}
+                                {!isClosed && (
+                                    <>
+                                        {' '}
+                                        ·{' '}
+                                        <LiveAge value={incident.received_at} />
+                                    </>
+                                )}
                             </p>
                         </div>
-                        <div className="flex w-full flex-wrap items-start gap-2 sm:w-auto">
-                            {incident.worker.phone && (
-                                <a
-                                    href={`tel:${incident.worker.phone}`}
-                                    className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-surface-subtle sm:flex-none"
-                                >
-                                    <Phone
-                                        className="h-4 w-4 text-danger"
-                                        aria-hidden="true"
-                                    />
-                                    Call {firstName(incident.worker.name)}
-                                </a>
-                            )}
-                            <SosAcknowledgeControl
-                                incident={incident}
-                                className="flex-1 sm:flex-none"
-                            />
-                        </div>
+                        {!isClosed && (
+                            <div className="flex w-full flex-wrap items-start gap-2 sm:w-auto">
+                                {incident.worker.phone ? (
+                                    <a
+                                        href={`tel:${incident.worker.phone}`}
+                                        className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-white/25 bg-white px-4 text-sm font-semibold text-ink hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden sm:flex-none lg:min-h-9"
+                                    >
+                                        <Phone
+                                            className="h-4 w-4 text-danger"
+                                            aria-hidden="true"
+                                        />
+                                        Call {firstName(incident.worker.name)}
+                                    </a>
+                                ) : (
+                                    <span className="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs text-white/90">
+                                        No phone number is held here. Contact
+                                        the operator through your usual company
+                                        channel.
+                                    </span>
+                                )}
+                                <SosAcknowledgeControl
+                                    incident={incident}
+                                    className="flex-1 sm:flex-none"
+                                />
+                                {incident.can_resolve &&
+                                    Boolean(incident.acknowledged_at) && (
+                                        <Button
+                                            type="button"
+                                            variant="primary"
+                                            onClick={() =>
+                                                setResolveModalOpen(true)
+                                            }
+                                        >
+                                            Resolve incident
+                                        </Button>
+                                    )}
+                                {incident.can_cancel && (
+                                    <div
+                                        ref={moreContainerRef}
+                                        className="relative shrink-0"
+                                    >
+                                        <Button
+                                            ref={moreTriggerRef}
+                                            type="button"
+                                            variant="secondary"
+                                            aria-label="More emergency actions"
+                                            aria-haspopup="menu"
+                                            aria-expanded={moreOpen}
+                                            aria-controls={moreMenuId}
+                                            onClick={() =>
+                                                setMoreOpen((open) => !open)
+                                            }
+                                        >
+                                            <MoreHorizontal
+                                                className="h-4 w-4"
+                                                aria-hidden="true"
+                                            />
+                                            <span>More</span>
+                                        </Button>
+
+                                        {moreOpen && (
+                                            <div
+                                                id={moreMenuId}
+                                                role="menu"
+                                                aria-label="More emergency actions"
+                                                className="elevation-4 absolute top-full right-0 z-30 mt-2 w-56 rounded-lg border border-border-raised bg-surface p-1.5"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    onClick={() => {
+                                                        setMoreOpen(false);
+                                                        setFalseAlarmOpen(true);
+                                                    }}
+                                                    className="flex min-h-11 w-full items-center rounded-md px-2.5 py-2 text-left text-xs font-semibold text-danger-strong transition-colors hover:bg-danger-soft/50 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
+                                                >
+                                                    Cancel as false alarm…
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
 
-                    {awaitingAcknowledgement ? (
-                        <AcknowledgementCountdown
-                            dueAt={incident.escalation_due_at}
-                            escalatedAt={incident.escalated_at}
-                        />
+                    {isResolved ? (
+                        <p
+                            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm font-medium text-ink"
+                            role="status"
+                        >
+                            <ShieldCheck
+                                className="h-4 w-4 text-success-strong"
+                                aria-hidden="true"
+                            />
+                            Resolved by{' '}
+                            {incident.resolved_by?.name ??
+                                'operations responder'}{' '}
+                            on {formatSosTimestamp(incident.resolved_at)}
+                        </p>
+                    ) : isCancelled ? (
+                        <p
+                            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-surface-subtle px-3 py-2 text-sm font-medium text-ink-soft"
+                            role="status"
+                        >
+                            Cancelled as false alarm by{' '}
+                            {incident.cancelled_by?.name ??
+                                'operations responder'}{' '}
+                            on {formatSosTimestamp(incident.cancelled_at)}
+                        </p>
+                    ) : awaitingAcknowledgement ? (
+                        <div className="mt-3 space-y-2">
+                            <AcknowledgementCountdown
+                                dueAt={incident.escalation_due_at}
+                                escalatedAt={incident.escalated_at}
+                            />
+                            {isEscalated && (
+                                <InlineNotice tone="warning" title="Escalated">
+                                    {SOS_ESCALATED_COPY}
+                                </InlineNotice>
+                            )}
+                        </div>
                     ) : (
                         incident.acknowledged_by && (
                             <p
-                                className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-success-soft px-3 py-2 text-sm font-medium text-success-strong"
+                                className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 py-2 text-sm font-medium text-white"
                                 role="status"
                             >
                                 <ShieldCheck
@@ -126,7 +330,7 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
 
                 {incident.note && (
                     <div className="border-b border-line px-4 py-3 md:px-5">
-                        <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                        <p className="text-xs font-semibold text-ink-soft">
                             Worker note
                         </p>
                         <p className="mt-1 text-sm leading-6 whitespace-pre-wrap text-ink">
@@ -136,11 +340,90 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                 )}
 
                 <div className="p-4 md:p-5">
-                    <SosLocationSummary incident={incident} />
+                    <SosLocationSummary
+                        incident={incident}
+                        hideMap={hideLocationMap}
+                    />
                 </div>
-            </Panel>
+            </SectionCard>
 
-            <Panel className="p-4 md:p-5">
+            {isClosed && (
+                <SectionCard className="p-4 md:p-5">
+                    <h3 className="text-base font-semibold text-ink">
+                        {isResolved
+                            ? 'Closure record'
+                            : 'False alarm cancellation'}
+                    </h3>
+                    <dl className="mt-2 grid gap-x-6 md:grid-cols-2">
+                        {isResolved ? (
+                            <>
+                                <DetailPair
+                                    label="Outcome"
+                                    value={
+                                        incident.resolution_code_label ??
+                                        (incident.resolution_code
+                                            ? humanizeSosValue(
+                                                  incident.resolution_code,
+                                              )
+                                            : 'Not recorded')
+                                    }
+                                />
+                                <DetailPair
+                                    label="Resolved by"
+                                    value={
+                                        incident.resolved_by?.name ??
+                                        'Not recorded'
+                                    }
+                                />
+                                <DetailPair
+                                    label="Resolved at"
+                                    value={formatSosTimestamp(
+                                        incident.resolved_at,
+                                    )}
+                                />
+                                <DetailPair
+                                    className="md:col-span-2"
+                                    label="Closure note"
+                                    value={
+                                        incident.resolution_notes ??
+                                        'Not recorded'
+                                    }
+                                />
+                            </>
+                        ) : (
+                            <>
+                                <DetailPair
+                                    label="Outcome"
+                                    value="False alarm (cancelled)"
+                                />
+                                <DetailPair
+                                    label="Cancelled by"
+                                    value={
+                                        incident.cancelled_by?.name ??
+                                        'Not recorded'
+                                    }
+                                />
+                                <DetailPair
+                                    label="Cancelled at"
+                                    value={formatSosTimestamp(
+                                        incident.cancelled_at,
+                                    )}
+                                />
+                                <DetailPair
+                                    className="md:col-span-2"
+                                    label="Cancellation reason"
+                                    value={
+                                        incident.cancellation_reason ??
+                                        'Not recorded'
+                                    }
+                                />
+                            </>
+                        )}
+                    </dl>
+                </SectionCard>
+            )}
+
+            <SectionCard className="p-4 md:p-5">
                 <h3 className="text-base font-semibold text-ink">
                     Incident details
                 </h3>
@@ -195,9 +478,9 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                         value={formatSosTimestamp(incident.acknowledged_at)}
                     />
                 </dl>
-            </Panel>
+            </SectionCard>
 
-            <Panel className="p-4 md:p-5">
+            <SectionCard className="p-4 md:p-5">
                 <div>
                     <h3 className="text-base font-semibold text-ink">
                         Delivery evidence
@@ -238,11 +521,41 @@ export function SosIncidentDetail({ incident }: SosIncidentDetailProps) {
                         snapshot.
                     </p>
                 )}
-            </Panel>
+            </SectionCard>
 
-            <Panel className="p-4 md:p-5">
-                <SosResolutionForm incident={incident} />
-            </Panel>
+            {incident.can_resolve ? (
+                <SectionCard className="p-4 md:p-5">
+                    <SosResolutionForm incident={incident} />
+                </SectionCard>
+            ) : !isClosed && isAdminViewOnly ? (
+                <InlineNotice
+                    tone="info"
+                    title="View only for System Administrators"
+                >
+                    System Administrators can monitor SOS telemetry and delivery
+                    status. Only Operations Managers can acknowledge, resolve,
+                    or cancel active incidents.
+                </InlineNotice>
+            ) : null}
+
+            {incident.can_resolve && Boolean(incident.acknowledged_at) && (
+                <SosResolveModal
+                    incident={incident}
+                    open={resolveModalOpen}
+                    onClose={() => setResolveModalOpen(false)}
+                />
+            )}
+
+            {incident.can_cancel && (
+                <SosFalseAlarmDialog
+                    incident={incident}
+                    open={falseAlarmOpen}
+                    onClose={() => {
+                        setFalseAlarmOpen(false);
+                        moreTriggerRef.current?.focus();
+                    }}
+                />
+            )}
         </div>
     );
 }
@@ -252,11 +565,13 @@ function HeaderPlace({
     longitude,
     place: serverPlace,
     fallback,
+    onDark = false,
 }: {
     latitude: number | null | undefined;
     longitude: number | null | undefined;
     place?: PlaceViewModel | null;
     fallback: string | null;
+    onDark?: boolean;
 }) {
     const place = useSosPlaceName(latitude, longitude, serverPlace);
     const text =
@@ -280,9 +595,17 @@ function HeaderPlace({
     }
 
     return (
-        <p className="mt-1 inline-flex items-start gap-1.5 text-sm font-medium text-ink">
+        <p
+            className={cn(
+                'mt-1 inline-flex items-start gap-1.5 text-sm font-medium',
+                onDark ? 'text-white' : 'text-ink',
+            )}
+        >
             <MapPin
-                className="mt-0.5 h-4 w-4 shrink-0 text-danger"
+                className={cn(
+                    'mt-0.5 h-4 w-4 shrink-0',
+                    onDark ? 'text-white/90' : 'text-danger',
+                )}
                 aria-hidden="true"
             />
             <span>{text}</span>
@@ -363,13 +686,20 @@ function DetailPair({
     icon: Icon,
     label,
     value,
+    className,
 }: {
     icon?: typeof UserRound;
     label: string;
     value: string;
+    className?: string;
 }) {
     return (
-        <div className="grid grid-cols-[minmax(8rem,0.75fr)_minmax(0,1.25fr)] gap-3 border-b border-line py-2 text-sm">
+        <div
+            className={cn(
+                'grid grid-cols-[minmax(8rem,0.75fr)_minmax(0,1.25fr)] gap-3 border-b border-line py-2 text-sm',
+                className,
+            )}
+        >
             <dt className="inline-flex items-center gap-1.5 text-ink-soft">
                 {Icon && <Icon className="h-3.5 w-3.5" aria-hidden="true" />}
                 {label}

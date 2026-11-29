@@ -1,5 +1,6 @@
 import { fireEvent, render } from '@testing-library/react-native';
 import React from 'react';
+import { HOS_CERTIFICATION_STATEMENT } from '../screens/hos/hos-constants';
 import { HosScreen } from '../screens/HosScreen';
 import type { ShiftInfo } from '../types/index';
 import { TIMELINE_HISTORY_DAYS } from './hos-test-fixtures';
@@ -30,12 +31,9 @@ describe('HosScreen', () => {
             <HosScreen operatorName="BJ Bello" shiftInfo={onShift} />,
         );
 
-        expect(view.getByText('Duty status')).toBeTruthy();
-        expect(
-            view.getByText('BJ Bello · On shift since 08:00 AM'),
-        ).toBeTruthy();
-        // Header pill and the selector badge both read OPR.
-        expect(view.getAllByText('OPR')).toHaveLength(2);
+        expect(view.getByText('Hours of Service')).toBeTruthy();
+        expect(view.getByText('BJ Bello · No unit linked')).toBeTruthy();
+        expect(view.getByText('Since 08:00 AM')).toBeTruthy();
         expect(view.getByTestId('hos-limit-counter-value')).toHaveTextContent(
             '3h 00m',
         );
@@ -51,7 +49,7 @@ describe('HosScreen', () => {
             <HosScreen operatorName="BJ Bello" shiftInfo={offShift} />,
         );
 
-        expect(view.getByText('BJ Bello · No shift running')).toBeTruthy();
+        expect(view.getByText('No shift running')).toBeTruthy();
         expect(view.getByTestId('hos-clocks-empty')).toBeTruthy();
         expect(view.queryByText(/Unavailable/)).toBeNull();
         expect(view.getByTestId('duty-current-off_duty')).toBeTruthy();
@@ -61,8 +59,9 @@ describe('HosScreen', () => {
         const view = await render(<HosScreen />);
 
         expect(view.queryByText(/Alex Rivera/)).toBeNull();
-        // In the header and in the shift clock.
-        expect(view.getAllByText('No shift running')).toHaveLength(2);
+        // Only the shift clock says it; the strip names no operator.
+        expect(view.getAllByText('No shift running')).toHaveLength(1);
+        expect(view.getByText('No unit linked')).toBeTruthy();
         expect(view.getByTestId('duty-current-off_duty')).toBeTruthy();
     });
 
@@ -106,9 +105,7 @@ describe('HosScreen', () => {
         );
         await fireEvent.press(view.getByTestId('duty-option-driving'));
         await fireEvent.press(view.getByTestId('hos-cert-check'));
-        expect(
-            view.getByText('Change to On Duty — Driving / Transit'),
-        ).toBeTruthy();
+        expect(view.getByText('Change to driving')).toBeTruthy();
         await fireEvent.press(view.getByTestId('confirm-hos-btn'));
 
         expect(onUpdateDutyStatus).toHaveBeenCalledWith(
@@ -202,8 +199,10 @@ describe('HosScreen', () => {
         await fireEvent.press(view.getByTestId('duty-option-standby'));
 
         expect(view.getByTestId('standby-reason-helper')).toHaveTextContent(
-            'Required. Link to your machine to see reasons for it.',
+            "Choose why you're on standby.",
         );
+        // What the operator ticks is exactly what the shift record stores.
+        expect(view.getByText(HOS_CERTIFICATION_STATEMENT)).toBeTruthy();
         expect(view.queryByTestId('standby-reason-rigging_recheck')).toBeNull();
         expect(
             view.queryByTestId('standby-reason-waiting_on_concrete'),
@@ -225,7 +224,7 @@ describe('HosScreen', () => {
         await fireEvent.press(view.getByTestId('hos-cert-check'));
 
         expect(view.getByTestId('standby-reason-helper')).toHaveTextContent(
-            'Required. Reasons for CRN-501 · Mobile crane.',
+            "Choose why you're on standby with CRN-501 · Mobile crane.",
         );
         expect(view.getByTestId('standby-reason-rigging_recheck')).toBeTruthy();
         expect(
@@ -291,15 +290,16 @@ describe('HosScreen', () => {
             />,
         );
 
-        expect(view.getByText('24-HOUR DUTY TIMELINE (TODAY)')).toBeTruthy();
+        await fireEvent.press(view.getByTestId('hos-history-timeline'));
+        expect(view.getByText('TIMELINE')).toBeTruthy();
+        // Today is the newest day, so there is no Next button to fade out.
+        expect(view.queryByTestId('hos-next-day-btn')).toBeNull();
 
         await fireEvent.press(view.getByTestId('hos-prev-day-btn'));
-        expect(
-            view.getByText('24-HOUR DUTY TIMELINE — THU, SEP 4 (YESTERDAY)'),
-        ).toBeTruthy();
+        expect(view.getByText('Thu, Sep 4 (Yesterday)')).toBeTruthy();
 
         await fireEvent.press(view.getByTestId('hos-next-day-btn'));
-        expect(view.getByText('24-HOUR DUTY TIMELINE (TODAY)')).toBeTruthy();
+        expect(view.queryByTestId('hos-next-day-btn')).toBeNull();
     });
 
     it('renders a neutral empty state when a day has no accepted duty events', async () => {
@@ -330,7 +330,9 @@ describe('HosScreen', () => {
             <HosScreen timelineHistory={customHistory} />,
         );
 
+        await fireEvent.press(view.getByTestId('hos-history-log'));
         expect(view.getByText('No server-accepted duty events')).toBeTruthy();
+        await fireEvent.press(view.getByTestId('hos-history-timeline'));
         expect(view.getByText('Rest day')).toBeTruthy();
     });
 });

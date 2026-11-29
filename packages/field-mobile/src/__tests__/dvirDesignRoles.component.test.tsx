@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { ALL_DEFECTS } from '../components/inspection/defects/defect-sets';
@@ -60,7 +60,7 @@ describe.each(MODES)('DVIR design roles (%s)', (mode, theme: ThemeColors) => {
 
         expect(banner.backgroundColor).toBe(theme.hazardRedLight);
         expect(banner.borderColor).toBe(theme.hazardRed);
-        expect(textColor(view, 'UNIT WILL BE LOCKED')).toBe(
+        expect(textColor(view, 'Unit will be locked')).toBe(
             theme.hazardRedText,
         );
         expect(swap.backgroundColor).toBe(theme.brandAmber);
@@ -72,18 +72,16 @@ describe.each(MODES)('DVIR design roles (%s)', (mode, theme: ThemeColors) => {
 
     it('shows reported defects as warnings and critical defects as hazards', async () => {
         const view = await renderDvir(mode);
-        await addDefect(view, 'crane_outriggers_jacks');
+        await addDefect(view, 'crane_outrigger_floats');
         await addDefect(view, 'crane_telescopic_boom');
 
-        const warning = flat(view, 'defect-chip-crane_outriggers_jacks');
+        const warning = flat(view, 'defect-chip-crane_outrigger_floats');
         const critical = flat(view, 'defect-chip-crane_telescopic_boom');
 
-        expect([warning.backgroundColor, critical.backgroundColor]).toEqual([
-            expect.any(String),
-            theme.hazardRedLight,
-        ]);
-        expect(warning.backgroundColor).not.toBe(theme.brandAmberLight);
-        expect(critical.borderColor).toBe(theme.hazardRed);
+        expect(warning.backgroundColor).toBe(theme.warningOrangeLight);
+        expect(critical.backgroundColor).toBe(theme.hazardRedLight);
+        expect(view.getByText('Defects · 2')).toBeTruthy();
+        expect(view.getByText('Edit defects (2 added)')).toBeTruthy();
     });
 
     it('marks the blocking no-asset notice as a warning, not gold', async () => {
@@ -100,7 +98,7 @@ describe.each(MODES)('DVIR design roles (%s)', (mode, theme: ThemeColors) => {
         ).toBe(theme.warningOrangeText);
     });
 
-    it('selects an asset with Signal Gold Soft and ink text', async () => {
+    it('selects an asset with an ink fill and white text', async () => {
         const view = await renderDvir(mode, {
             assetAssignments: [
                 {
@@ -124,9 +122,36 @@ describe.each(MODES)('DVIR design roles (%s)', (mode, theme: ThemeColors) => {
 
         const pill = flat(view, 'dvir-select-asset-101');
 
-        expect(pill.backgroundColor).toBe(theme.brandAmberLight);
-        expect(pill.borderColor).toBe(theme.brandAmber);
-        expect(textColor(view, 'CRN-50')).toBe(theme.textPrimary);
+        expect(pill.backgroundColor).toBe(theme.selectionFill);
+        expect(pill.borderColor).toBe(theme.selectionFill);
+        expect(
+            StyleSheet.flatten(
+                within(view.getByTestId('dvir-select-asset-101')).getByText(
+                    'CRN-50',
+                ).props.style,
+            ).color,
+        ).toBe(theme.selectionText);
+    });
+
+    it('fills the chosen inspection type and safety status with ink and a check', async () => {
+        const view = await renderDvir(mode);
+
+        await fireEvent.press(view.getByTestId('safety-status-unsafe'));
+
+        for (const testID of ['tab-pre-trip', 'safety-status-unsafe']) {
+            const segment = flat(view, testID);
+
+            expect(segment.backgroundColor).toBe(theme.selectionFill);
+            expect(
+                within(view.getByTestId(testID)).getByTestId('selection-check'),
+            ).toBeTruthy();
+        }
+
+        expect(textColor(view, 'Unsafe')).toBe(theme.selectionText);
+        // Frame 6: the unchosen half is clear, on the control's surface.
+        expect(
+            flat(view, 'safety-status-safe').backgroundColor,
+        ).toBeUndefined();
     });
 
     it('keeps gold for actions, with dark ink on gold fills', async () => {
@@ -135,14 +160,13 @@ describe.each(MODES)('DVIR design roles (%s)', (mode, theme: ThemeColors) => {
         expect(flat(view, 'complete-dvir-button').backgroundColor).toBe(
             theme.brandAmber,
         );
-        expect(textColor(view, 'Next')).toBe(theme.surfaceDark);
+        expect(textColor(view, 'Submit inspection')).toBe(theme.surfaceDark);
 
         await fireEvent.press(view.getByTestId('tab-history'));
 
-        expect(flat(view, 'tab-history').backgroundColor).toBe(
-            theme.brandAmber,
-        );
-        expect(textColor(view, 'Form')).toBe(theme.surfaceDark);
+        // Frame 34: "Form" is a plain bordered button, not a gold action.
+        expect(flat(view, 'tab-history').backgroundColor).toBe(theme.surface);
+        expect(textColor(view, 'Form')).toBe(theme.textPrimary);
     });
 
     it('draws the screen on the theme canvas', async () => {

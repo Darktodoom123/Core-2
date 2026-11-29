@@ -1,6 +1,6 @@
 import { ChevronDown, ListFilter, Search, SearchX } from 'lucide-react';
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Button, EmptyState, Panel } from '@/components/ui';
+import { Button, EmptyState, SectionCard } from '@/components/ui';
 import { FleetAssetCard } from '@/components/workspace/fleet/fleet-asset-card';
 import type { FleetAssetCategory } from '@/components/workspace/fleet/fleet-asset-classification';
 import { FleetTriageBar } from '@/components/workspace/fleet/fleet-triage-bar';
@@ -154,10 +154,10 @@ function FleetCategoryFilterMenu({
                 aria-controls={menuId}
                 onClick={() => setIsOpen((value) => !value)}
                 className={cn(
-                    'inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden',
+                    'inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                     categoryFilter === 'all'
                         ? 'border-line-strong bg-surface-subtle text-ink hover:bg-surface'
-                        : 'border-brand-strong/40 bg-brand-soft font-semibold text-brand-strong hover:bg-brand-soft/70',
+                        : 'border-ink bg-surface-subtle font-semibold text-ink hover:bg-surface',
                 )}
             >
                 <ListFilter
@@ -199,9 +199,9 @@ function FleetCategoryFilterMenu({
                                     triggerRef.current?.focus();
                                 }}
                                 className={cn(
-                                    'flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden',
+                                    'flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                                     categoryFilter === key
-                                        ? 'bg-brand-soft font-semibold text-brand-strong'
+                                        ? 'bg-surface-subtle font-semibold text-ink'
                                         : 'text-ink hover:bg-surface-subtle',
                                 )}
                             >
@@ -226,9 +226,9 @@ function FleetCategoryFilterMenu({
                                     triggerRef.current?.focus();
                                 }}
                                 className={cn(
-                                    'flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden',
+                                    'flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                                     categoryFilter === key
-                                        ? 'bg-brand-soft font-semibold text-brand-strong'
+                                        ? 'bg-surface-subtle font-semibold text-ink'
                                         : 'text-ink hover:bg-surface-subtle',
                                 )}
                             >
@@ -253,9 +253,9 @@ function FleetCategoryFilterMenu({
                                     triggerRef.current?.focus();
                                 }}
                                 className={cn(
-                                    'flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden',
+                                    'flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden',
                                     categoryFilter === key
-                                        ? 'bg-brand-soft font-semibold text-brand-strong'
+                                        ? 'bg-surface-subtle font-semibold text-ink'
                                         : 'text-ink hover:bg-surface-subtle',
                                 )}
                             >
@@ -272,6 +272,7 @@ function FleetCategoryFilterMenu({
 }
 
 export interface FleetQueueProps {
+    title?: string;
     assets: AssetViewModel[];
     selectedAssetId: number | null;
     onSelectAsset: (assetId: number) => void;
@@ -288,6 +289,7 @@ export interface FleetQueueProps {
 }
 
 export function FleetQueue({
+    title = 'Fleet registry',
     assets,
     selectedAssetId,
     onSelectAsset,
@@ -308,12 +310,23 @@ export function FleetQueue({
             : `${assets.length} of ${counts.total} assets`;
 
     return (
-        <Panel className="flex max-h-[calc(100dvh-7rem)] min-h-0 flex-col overflow-hidden lg:h-full lg:max-h-none">
-            <div className="shrink-0 space-y-2.5 border-b border-line p-3">
+        <SectionCard
+            elevation={1}
+            className="flex max-h-[calc(100dvh-7rem)] min-h-0 flex-col overflow-hidden p-0 lg:h-full lg:max-h-none"
+        >
+            <div className="shrink-0 space-y-2.5 border-b border-line bg-surface-subtle px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-ink">
-                        Fleet registry
-                    </h2>
+                    <div className="flex items-center gap-2.5">
+                        <h2 className="text-sm font-semibold text-ink">
+                            {title}
+                        </h2>
+                        <span
+                            className="text-xs font-medium text-ink-soft tabular-nums"
+                            aria-live="polite"
+                        >
+                            {resultLabel}
+                        </span>
+                    </div>
                     {triageCounts && onTriageFilterChange && (
                         <FleetTriageBar
                             activeFilter={triageFilter}
@@ -323,46 +336,60 @@ export function FleetQueue({
                     )}
                 </div>
 
-                <label className="relative block">
-                    <span className="sr-only">Search assets</span>
-                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft" />
-                    <input
-                        type="search"
-                        value={searchQuery}
-                        onChange={(e) => onSearchChange(e.target.value)}
-                        placeholder="Search code, name, model, plate, category…"
-                        className="h-10 w-full rounded-lg border border-line-strong bg-surface-subtle pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                    />
-                </label>
-
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    <label className="relative min-w-48 flex-1">
+                        <span className="sr-only">Search assets</span>
+                        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft" />
+                        <input
+                            type="search"
+                            value={searchQuery}
+                            onChange={(e) => onSearchChange(e.target.value)}
+                            placeholder="Search code, name, model, plate, category…"
+                            className="h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                        />
+                    </label>
                     <FleetCategoryFilterMenu
                         categoryFilter={categoryFilter}
                         onCategoryFilterChange={onCategoryFilterChange}
                         counts={counts}
                     />
-                    <span
-                        className="text-xs font-medium text-ink-soft tabular-nums"
-                        aria-live="polite"
-                    >
-                        {resultLabel}
-                    </span>
                 </div>
             </div>
+
+            {assets.length > 0 && (
+                <div
+                    aria-hidden="true"
+                    className="hidden shrink-0 border-b border-line bg-surface-subtle/60 px-4 py-2 text-[11px] font-semibold tracking-[0.06em] text-ink-soft uppercase md:grid md:grid-cols-[minmax(0,1.45fr)_minmax(7.5rem,0.65fr)_minmax(0,1fr)] md:items-center md:gap-3"
+                >
+                    <span>Asset</span>
+                    <span>Status</span>
+                    <span>Compliance &amp; operator</span>
+                </div>
+            )}
 
             {assets.length === 0 ? (
                 <EmptyState
                     compact
                     icon={SearchX}
-                    title="No matching assets"
-                    message="Try another asset code, model, or filter category."
+                    title={
+                        searchQuery.trim()
+                            ? `No units match "${searchQuery.trim()}"`
+                            : 'No matching assets'
+                    }
+                    message={
+                        searchQuery.trim()
+                            ? 'Check the unit code, model, or clear the search to see the full fleet.'
+                            : 'Try another asset code, model, or filter category.'
+                    }
                     primaryAction={
                         <Button
                             variant="secondary"
                             size="sm"
                             onClick={onClearFilters}
                         >
-                            Clear filters
+                            {searchQuery.trim()
+                                ? 'Clear search'
+                                : 'Clear filters'}
                         </Button>
                     }
                 />
@@ -390,6 +417,6 @@ export function FleetQueue({
                     })}
                 </ul>
             )}
-        </Panel>
+        </SectionCard>
     );
 }

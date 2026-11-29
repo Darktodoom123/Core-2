@@ -6,7 +6,6 @@ use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,9 +16,9 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $dispatch_job_id
  * @property int $author_id
- * @property JobReportStatus $status
  * @property Carbon|null $started_at
  * @property Carbon|null $ended_at
+ * @property Carbon|null $recorded_at When the saved version was recorded on the device
  * @property Carbon|null $submitted_at
  * @property string $work_summary
  * @property string|null $remarks
@@ -27,8 +26,6 @@ use Illuminate\Support\Carbon;
  * @property string|null $meter_type
  * @property float|null $latitude
  * @property float|null $longitude
- * @property string|null $rejection_reason
- * @property int $resubmitted_count
  * @property string|null $signer_name
  * @property string|null $signer_role
  * @property Carbon|null $signed_at
@@ -48,9 +45,7 @@ class JobReport extends Model
         'longitude',
         'work_summary',
         'remarks',
-        'rejection_reason',
-        'status',
-        'resubmitted_count',
+        'recorded_at',
         'submitted_at',
         'signer_name',
         'signer_role',
@@ -62,34 +57,13 @@ class JobReport extends Model
         return [
             'started_at' => 'datetime',
             'ended_at' => 'datetime',
+            'recorded_at' => 'datetime',
             'submitted_at' => 'datetime',
             'ending_meter_value' => 'float',
             'latitude' => 'float',
             'longitude' => 'float',
-            'resubmitted_count' => 'integer',
-            'status' => JobReportStatus::class,
             'signed_at' => 'datetime',
         ];
-    }
-
-    protected static function booted(): void
-    {
-        static::creating(function (JobReport $report): void {
-            if (empty($report->signer_name) && request()->filled('signer_name')) {
-                $report->signer_name = request()->string('signer_name')->value();
-            }
-            if (empty($report->signer_role) && request()->filled('signer_role')) {
-                $report->signer_role = request()->string('signer_role')->value();
-            }
-            if (empty($report->signed_at) && request()->filled('signed_at')) {
-                $report->signed_at = request()->date('signed_at');
-            }
-        });
-    }
-
-    public function canBeResubmitted(): bool
-    {
-        return in_array($this->status, [JobReportStatus::Rejected, JobReportStatus::Draft], true);
     }
 
     /** @return BelongsTo<DispatchJob, $this> */

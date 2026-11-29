@@ -7,15 +7,11 @@ use App\Modules\Dispatch\Commands\DispatchV2Commands;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
 use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
 use App\Modules\Dispatch\Exceptions\DispatchV2CommandException;
-use App\Modules\Dispatch\Http\Requests\Api\V2\DecideEmergencyOverrideV2Request;
-use App\Modules\Dispatch\Http\Requests\Api\V2\DecidePlanApprovalV2Request;
-use App\Modules\Dispatch\Http\Requests\Api\V2\ProposeEmergencyOverrideV2Request;
+use App\Modules\Dispatch\Http\Requests\Api\V2\GrantEmergencyOverrideV2Request;
 use App\Modules\Dispatch\Http\Requests\Api\V2\SubmitPlanV2Request;
 use App\Modules\Dispatch\Http\Resources\V2\DispatchEmergencyOverrideResource;
 use App\Modules\Dispatch\Http\Resources\V2\DispatchJobV2Resource;
-use App\Modules\Dispatch\Http\Resources\V2\DispatchPlanApprovalResource;
 use App\Modules\Dispatch\Http\Resources\V2\DispatchPlanVersionResource;
-use App\Modules\Dispatch\Models\DispatchEmergencyOverride;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Idempotency\Services\IdempotentCommandService;
@@ -60,7 +56,7 @@ class DispatchPlanApprovalV2Controller extends Controller
 
             return response()->json([
                 'data' => [
-                    'plan' => (new DispatchPlanVersionResource($plan->load('approvals')))->resolve(),
+                    'plan' => (new DispatchPlanVersionResource($plan))->resolve(),
                     'job' => (new DispatchJobV2Resource($dispatchJob->fresh()))->resolve(),
                 ],
             ]);
@@ -73,8 +69,8 @@ class DispatchPlanApprovalV2Controller extends Controller
         return $execute();
     }
 
-    public function approvePlan(
-        DecidePlanApprovalV2Request $request,
+    public function grantEmergencyOverride(
+        GrantEmergencyOverrideV2Request $request,
         DispatchJob $dispatchJob,
         DispatchV2Commands $commands,
         IdempotentCommandService $idempotency
@@ -88,99 +84,7 @@ class DispatchPlanApprovalV2Controller extends Controller
         }
 
         $commandId = $idempotency->resolveCommandId($request);
-        $actionName = 'dispatch_v2.plan.approve';
-        $expectedVersion = (int) $request->validated('version');
-
-        $execute = function () use ($actor, $attempt, $dispatchJob, $commands, $expectedVersion, $commandId, $request): JsonResponse {
-            $mutation = DispatchV2Mutation::forVersion(
-                expectedVersion: $expectedVersion,
-                idempotencyKey: $commandId,
-                reason: $request->validated('reason'),
-            );
-
-            try {
-                $approval = $commands->approvePlan($actor, $attempt, $mutation);
-            } catch (DispatchV2CommandException $e) {
-                $this->handleCommandException($e, $attempt, $dispatchJob);
-            }
-
-            return response()->json([
-                'data' => [
-                    'approval' => (new DispatchPlanApprovalResource($approval))->resolve(),
-                    'job' => (new DispatchJobV2Resource($dispatchJob->fresh()))->resolve(),
-                ],
-            ]);
-        };
-
-        if ($commandId !== null) {
-            return $idempotency->process($actor, $commandId, $actionName, $expectedVersion, $execute, $request->all());
-        }
-
-        return $execute();
-    }
-
-    public function rejectPlan(
-        DecidePlanApprovalV2Request $request,
-        DispatchJob $dispatchJob,
-        DispatchV2Commands $commands,
-        IdempotentCommandService $idempotency
-    ): Response {
-        /** @var User $actor */
-        $actor = $request->user();
-
-        $attempt = $this->resolveAttempt($dispatchJob);
-        if ($attempt === null) {
-            abort(404, 'No execution attempt found for dispatch job.');
-        }
-
-        $commandId = $idempotency->resolveCommandId($request);
-        $actionName = 'dispatch_v2.plan.reject';
-        $expectedVersion = (int) $request->validated('version');
-
-        $execute = function () use ($actor, $attempt, $dispatchJob, $commands, $expectedVersion, $commandId, $request): JsonResponse {
-            $mutation = DispatchV2Mutation::forVersion(
-                expectedVersion: $expectedVersion,
-                idempotencyKey: $commandId,
-                reason: $request->validated('reason'),
-            );
-
-            try {
-                $approval = $commands->rejectPlan($actor, $attempt, $mutation);
-            } catch (DispatchV2CommandException $e) {
-                $this->handleCommandException($e, $attempt, $dispatchJob);
-            }
-
-            return response()->json([
-                'data' => [
-                    'approval' => (new DispatchPlanApprovalResource($approval))->resolve(),
-                    'job' => (new DispatchJobV2Resource($dispatchJob->fresh()))->resolve(),
-                ],
-            ]);
-        };
-
-        if ($commandId !== null) {
-            return $idempotency->process($actor, $commandId, $actionName, $expectedVersion, $execute, $request->all());
-        }
-
-        return $execute();
-    }
-
-    public function proposeEmergencyOverride(
-        ProposeEmergencyOverrideV2Request $request,
-        DispatchJob $dispatchJob,
-        DispatchV2Commands $commands,
-        IdempotentCommandService $idempotency
-    ): Response {
-        /** @var User $actor */
-        $actor = $request->user();
-
-        $attempt = $this->resolveAttempt($dispatchJob);
-        if ($attempt === null) {
-            abort(404, 'No execution attempt found for dispatch job.');
-        }
-
-        $commandId = $idempotency->resolveCommandId($request);
-        $actionName = 'dispatch_v2.override.propose';
+        $actionName = 'dispatch_v2.override.grant';
         $expectedVersion = (int) $request->validated('version');
 
         $execute = function () use ($actor, $attempt, $dispatchJob, $commands, $expectedVersion, $commandId, $request): JsonResponse {
@@ -188,11 +92,15 @@ class DispatchPlanApprovalV2Controller extends Controller
                 expectedVersion: $expectedVersion,
                 idempotencyKey: $commandId,
                 reason: (string) $request->validated('reason'),
-                payload: ['override_type' => (string) $request->validated('override_type')],
+                payload: array_filter([
+                    'blocker_codes' => $request->validated('blocker_codes'),
+                    'expires_at' => $request->validated('expires_at'),
+                    'plan_version_id' => $request->validated('plan_version_id'),
+                ], static fn (mixed $value): bool => $value !== null),
             );
 
             try {
-                $override = $commands->proposeEmergencyOverride($actor, $attempt, $mutation);
+                $override = $commands->grantEmergencyOverride($actor, $attempt, $mutation);
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }
@@ -200,58 +108,6 @@ class DispatchPlanApprovalV2Controller extends Controller
             return response()->json([
                 'data' => [
                     'override' => (new DispatchEmergencyOverrideResource($override))->resolve(),
-                    'job' => (new DispatchJobV2Resource($dispatchJob->fresh()))->resolve(),
-                ],
-            ]);
-        };
-
-        if ($commandId !== null) {
-            return $idempotency->process($actor, $commandId, $actionName, $expectedVersion, $execute, $request->all());
-        }
-
-        return $execute();
-    }
-
-    public function decideEmergencyOverride(
-        DecideEmergencyOverrideV2Request $request,
-        DispatchJob $dispatchJob,
-        DispatchEmergencyOverride $override,
-        DispatchV2Commands $commands,
-        IdempotentCommandService $idempotency
-    ): Response {
-        /** @var User $actor */
-        $actor = $request->user();
-
-        $attempt = $this->resolveAttempt($dispatchJob);
-        if ($attempt === null || $override->attempt_id !== $attempt->id) {
-            abort(404, 'Emergency override not found for this dispatch job attempt.');
-        }
-
-        $commandId = $idempotency->resolveCommandId($request);
-        $actionName = 'dispatch_v2.override.decide';
-        $expectedVersion = (int) $request->validated('version');
-        $status = (string) $request->validated('status');
-
-        $execute = function () use ($actor, $attempt, $dispatchJob, $override, $commands, $expectedVersion, $commandId, $status, $request): JsonResponse {
-            $mutation = DispatchV2Mutation::forVersion(
-                expectedVersion: $expectedVersion,
-                idempotencyKey: $commandId,
-                reason: $request->validated('reason'),
-            );
-
-            try {
-                if ($status === 'approved') {
-                    $decided = $commands->approveEmergencyOverride($actor, $override, $mutation);
-                } else {
-                    $decided = $commands->rejectEmergencyOverride($actor, $override, $mutation);
-                }
-            } catch (DispatchV2CommandException $e) {
-                $this->handleCommandException($e, $attempt, $dispatchJob);
-            }
-
-            return response()->json([
-                'data' => [
-                    'override' => (new DispatchEmergencyOverrideResource($decided))->resolve(),
                     'job' => (new DispatchJobV2Resource($dispatchJob->fresh()))->resolve(),
                 ],
             ]);

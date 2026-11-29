@@ -16,7 +16,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import loginHero from '../../assets/login-hero.png';
 import { Icon } from '../components/common/Icon';
 import { colors } from '../components/nativeStyles';
+import { AlibatonLockup } from './alibaton-lockup';
 import { useAuth } from './AuthContext';
+import { CodeBoxes } from './code-boxes';
 
 export interface LoginScreenProps {
     onLoginSuccess?: () => void;
@@ -44,7 +46,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
     const [isPasswordVisible, setIsPasswordVisible] = useState(false);
     const passwordRef = useRef<TextInput>(null);
     const [focusedField, setFocusedField] = useState<
-        'username' | 'password' | 'code' | null
+        'username' | 'password' | null
     >(null);
 
     // Verification Challenge State
@@ -53,21 +55,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
     const [isVerifyingChallenge, setIsVerifyingChallenge] = useState(false);
     const [isResendingChallenge, setIsResendingChallenge] = useState(false);
     const [challengeCooldown, setChallengeCooldown] = useState(45);
-    const [prevChallengeId, setPrevChallengeId] = useState<string | null>(null);
-
-    if (
-        isChallenging &&
-        challengeData &&
-        challengeData.challenge_id !== prevChallengeId
-    ) {
-        setPrevChallengeId(challengeData.challenge_id);
-        setChallengeCooldown(challengeData.cooldown_seconds ?? 45);
-        setChallengeCode('');
-        setTrustDevice(false);
-    }
+    const prevChallengeIdRef = useRef<string | null>(null);
 
     useEffect(() => {
-        if (challengeCooldown <= 0 || !isChallenging) {
+        if (!isChallenging || !challengeData) {
+            prevChallengeIdRef.current = null;
+
+            return;
+        }
+
+        if (challengeData.challenge_id !== prevChallengeIdRef.current) {
+            prevChallengeIdRef.current = challengeData.challenge_id;
+            setChallengeCooldown(challengeData.cooldown_seconds ?? 45);
+            setChallengeCode('');
+            setTrustDevice(false);
+        }
+    }, [isChallenging, challengeData]);
+
+    const hasCooldown = challengeCooldown > 0;
+
+    useEffect(() => {
+        if (!hasCooldown || !isChallenging) {
             return;
         }
 
@@ -76,7 +84,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
         }, 1000);
 
         return () => clearInterval(timer);
-    }, [challengeCooldown, isChallenging]);
+    }, [hasCooldown, isChallenging]);
 
     const handleVerifyChallenge = async () => {
         if (challengeCode.length !== 6 || isVerifyingChallenge) {
@@ -105,7 +113,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
         try {
             await resendChallenge();
-            setChallengeCooldown(45);
         } finally {
             setIsResendingChallenge(false);
         }
@@ -199,23 +206,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                             ]}
                         >
                             <View style={styles.header}>
-                                <View style={styles.brandLockup}>
-                                    <Text style={styles.wordmark}>
-                                        <Text style={styles.wordmarkDark}>
-                                            Core{' '}
-                                        </Text>
-                                        <Text style={styles.wordmarkAmber}>
-                                            2
-                                        </Text>
-                                        <Text style={styles.wordmarkDark}>
-                                            {' '}
-                                            Field
-                                        </Text>
-                                    </Text>
-                                    <Text style={styles.brandDescriptor}>
-                                        Field operations
-                                    </Text>
-                                </View>
+                                <AlibatonLockup />
                             </View>
 
                             {error ? (
@@ -329,49 +320,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                                 >
                                     <View style={styles.challengeHeader}>
                                         <Text style={styles.challengeTitle}>
-                                            Device Verification
+                                            Enter the code we emailed you
                                         </Text>
                                         <Text style={styles.challengeText}>
-                                            A 6-digit verification code was sent
-                                            to{' '}
+                                            We sent a 6-digit code to{' '}
                                             <Text style={styles.boldEmail}>
                                                 {challengeData.email_obfuscated}
                                             </Text>
-                                            . Enter it below to sign in.
+                                            . It confirms this phone is yours.
                                         </Text>
                                     </View>
 
                                     <View style={styles.fieldGroup}>
                                         <Text style={styles.label}>
-                                            Verification Code
+                                            Verification code
                                         </Text>
-                                        <TextInput
-                                            value={challengeCode}
-                                            onChangeText={(val) =>
-                                                setChallengeCode(
-                                                    val
-                                                        .replace(/[^0-9]/g, '')
-                                                        .slice(0, 6),
-                                                )
-                                            }
-                                            placeholder="123456"
-                                            placeholderTextColor={colors.muted}
-                                            keyboardType="number-pad"
-                                            maxLength={6}
-                                            autoFocus
+                                        <CodeBoxes
                                             editable={!isVerifyingChallenge}
-                                            style={[
-                                                styles.input,
-                                                styles.codeInput,
-                                                focusedField === 'code' &&
-                                                    styles.inputFocused,
-                                            ]}
-                                            onFocus={() =>
-                                                setFocusedField('code')
-                                            }
-                                            onBlur={() => setFocusedField(null)}
-                                            testID="verification-code-input"
-                                            accessibilityLabel="6-digit verification code"
+                                            onChange={setChallengeCode}
+                                            value={challengeCode}
                                         />
                                     </View>
 
@@ -385,7 +352,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                                         accessibilityState={{
                                             checked: trustDevice,
                                         }}
-                                        accessibilityLabel="Trust this device for 30 days. Only on a device you control."
+                                        accessibilityLabel="Trust this phone for 30 days. Only on a phone you control."
                                         testID="trust-device-checkbox"
                                     >
                                         <View
@@ -396,9 +363,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                                             ]}
                                         >
                                             {trustDevice ? (
-                                                <Text style={styles.checkmark}>
-                                                    ✓
-                                                </Text>
+                                                <Icon
+                                                    color={colors.surface}
+                                                    name="check"
+                                                    size={16}
+                                                />
                                             ) : null}
                                         </View>
                                         <View
@@ -407,12 +376,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                                             }
                                         >
                                             <Text style={styles.checkboxLabel}>
-                                                Trust this device for 30 days.
+                                                Trust this phone for 30 days
                                             </Text>
                                             <Text
                                                 style={styles.checkboxSubtext}
                                             >
-                                                Only on a device you control.
+                                                Only on a phone you control.
                                             </Text>
                                         </View>
                                     </Pressable>
@@ -445,7 +414,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                                             <Text
                                                 style={styles.submitButtonText}
                                             >
-                                                Verify and Sign In
+                                                Verify and sign in
                                             </Text>
                                         )}
                                     </Pressable>
@@ -529,6 +498,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                                                 autoCapitalize="none"
                                                 autoCorrect={false}
                                                 autoComplete="username"
+                                                placeholder="Work username"
+                                                placeholderTextColor={
+                                                    colors.muted
+                                                }
                                                 textContentType="username"
                                                 editable={!formDisabled}
                                                 style={styles.inputInShell}
@@ -576,6 +549,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                                                 />
                                             </View>
                                             <TextInput
+                                                placeholder="Password"
+                                                placeholderTextColor={
+                                                    colors.muted
+                                                }
                                                 ref={passwordRef}
                                                 value={password}
                                                 onChangeText={setPassword}
@@ -674,15 +651,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
                             <View style={styles.secureRow}>
                                 <Icon
-                                    name="shield-check"
+                                    name="lock"
                                     size={16}
-                                    color={colors.greenDark}
+                                    color={colors.muted}
                                 />
+                                {/* Field accounts are reset by a supervisor, not by email. */}
                                 <Text style={styles.secureText}>
-                                    <Text style={styles.secureTitle}>
-                                        Secure access
-                                    </Text>
-                                    {' · Built for your field team and device.'}
+                                    Forgot your password? Ask your supervisor to
+                                    reset it.
                                 </Text>
                             </View>
                         </View>
@@ -728,8 +704,9 @@ const styles = StyleSheet.create({
         borderWidth: 0,
         overflow: 'visible',
     },
+    // 390 x 330 on a phone, so the photo carries the brand above the sheet.
     hero: {
-        aspectRatio: 3 / 2,
+        aspectRatio: 39 / 33,
         width: '100%',
         backgroundColor: colors.surfaceMuted,
     },
@@ -739,32 +716,13 @@ const styles = StyleSheet.create({
     mobileContent: {
         flexGrow: 1,
         backgroundColor: colors.background,
-        borderTopLeftRadius: 24,
-        borderTopRightRadius: 24,
+        borderTopLeftRadius: 16,
+        borderTopRightRadius: 16,
         marginTop: -24,
         paddingTop: 28,
         paddingBottom: 20,
     },
     header: { marginBottom: 28 },
-    brandLockup: {
-        marginBottom: 0,
-    },
-    wordmark: {
-        fontSize: 30,
-        fontWeight: '800',
-        lineHeight: 38,
-        letterSpacing: -0.6,
-    },
-    wordmarkDark: { color: colors.text },
-    wordmarkAmber: { color: colors.amber },
-    brandDescriptor: {
-        color: colors.muted,
-        fontSize: 12,
-        fontWeight: '700',
-        letterSpacing: 0.8,
-        marginTop: 4,
-        textTransform: 'uppercase',
-    },
     title: {
         color: colors.text,
         fontSize: 25,
@@ -921,10 +879,6 @@ const styles = StyleSheet.create({
         marginTop: 'auto',
         paddingTop: 28,
     },
-    secureTitle: {
-        color: colors.text,
-        fontWeight: '700',
-    },
     secureText: {
         color: colors.muted,
         fontSize: 12,
@@ -944,7 +898,7 @@ const styles = StyleSheet.create({
     challengeTitle: {
         color: colors.text,
         fontSize: 18,
-        fontWeight: '800',
+        fontWeight: '700',
     },
     challengeText: {
         color: colors.secondary,
@@ -956,50 +910,45 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         color: colors.text,
     },
-    codeInput: {
-        fontSize: 22,
-        letterSpacing: 6,
-        textAlign: 'center',
-        fontWeight: '700',
-    },
+    // A bordered row, so the whole 72dp card is the touch target.
     checkboxRow: {
+        alignItems: 'center',
+        backgroundColor: colors.surface,
+        borderColor: colors.border,
+        borderRadius: 12,
+        borderWidth: 1,
         flexDirection: 'row',
-        alignItems: 'flex-start',
-        gap: 10,
-        paddingVertical: 6,
+        gap: 12,
+        minHeight: 72,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
     },
     checkbox: {
-        width: 22,
-        height: 22,
-        borderRadius: 4,
+        width: 24,
+        height: 24,
+        borderRadius: 6,
         borderWidth: 1.5,
-        borderColor: colors.borderStrong,
+        borderColor: colors.secondary,
         backgroundColor: colors.surface,
         alignItems: 'center',
         justifyContent: 'center',
-        marginTop: 2,
     },
+    // Checked is an ink fill, the same as every other selection.
     checkboxChecked: {
-        backgroundColor: colors.primary,
-        borderColor: colors.primaryBorder,
-    },
-    checkmark: {
-        color: colors.text,
-        fontSize: 14,
-        fontWeight: '800',
-        lineHeight: 16,
+        backgroundColor: colors.text,
+        borderColor: colors.text,
     },
     checkboxLabelContainer: {
         flex: 1,
     },
     checkboxLabel: {
         color: colors.text,
-        fontSize: 14,
-        fontWeight: '600',
+        fontSize: 16,
+        fontWeight: '500',
     },
     checkboxSubtext: {
-        color: colors.muted,
-        fontSize: 12,
+        color: colors.secondary,
+        fontSize: 14,
         marginTop: 2,
     },
     challengeActionsRow: {
@@ -1009,11 +958,11 @@ const styles = StyleSheet.create({
         marginTop: 10,
     },
     textAction: {
-        minHeight: 44,
+        minHeight: 48,
         justifyContent: 'center',
     },
     textActionLabel: {
-        color: colors.amber,
+        color: colors.text,
         fontSize: 14,
         fontWeight: '700',
     },

@@ -301,10 +301,12 @@ final class AlibatonPersonnelSeeder extends Seeder
                     'username' => Username::fromEmail($data['email']),
                     'phone' => $data['phone'],
                     'password' => Hash::make('password'),
-                    'is_active' => true,
-                    'email_verified_at' => Carbon::now(),
                 ]
             );
+            $user->forceFill([
+                'is_active' => true,
+                'email_verified_at' => Carbon::now(),
+            ])->save();
 
             $user->syncRoles([$data['role']->value]);
 

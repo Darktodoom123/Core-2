@@ -7,7 +7,7 @@ import {
     Construction,
     LoaderCircle,
     RefreshCw,
-    Sparkles,
+    Cpu,
     Truck,
     User,
     Users,
@@ -76,54 +76,78 @@ export function DispatchAdvisoryCard({
     const processing = rec?.status === 'processing';
     const pending = busy || queued || processing;
 
-    const [prevRecKey, setPrevRecKey] = useState<string | null>(() =>
-        rec ? `${rec.id}:${rec.context_hash}:${rec.status}` : null,
-    );
-    const [selectedPersonnelIds, setSelectedPersonnelIds] = useState<number[]>(
-        () =>
-            (rec?.proposed_personnel ?? [])
-                .filter((person) => !person.optional)
-                .map((person) => person.user_id),
-    );
-    const [selectedAssetIds, setSelectedAssetIds] = useState<number[]>(() =>
-        (rec?.proposed_assets ?? [])
-            .filter((asset) => !asset.optional)
-            .map((asset) => asset.operational_asset_id),
-    );
-    const [clockNow, setClockNow] = useState(() => Date.now());
-
     const currentRecKey = rec
         ? `${rec.id}:${rec.context_hash}:${rec.status}`
         : null;
-
-    if (currentRecKey !== prevRecKey) {
-        setPrevRecKey(currentRecKey);
-        setSelectedPersonnelIds(
-            (rec?.proposed_personnel ?? [])
-                .filter((person) => !person.optional)
-                .map((person) => person.user_id),
-        );
-        setSelectedAssetIds(
-            (rec?.proposed_assets ?? [])
-                .filter((asset) => !asset.optional)
-                .map((asset) => asset.operational_asset_id),
-        );
-    }
+    const defaultPersonnelIds = (rec?.proposed_personnel ?? [])
+        .filter((person) => !person.optional)
+        .map((person) => person.user_id);
+    const defaultAssetIds = (rec?.proposed_assets ?? [])
+        .filter((asset) => !asset.optional)
+        .map((asset) => asset.operational_asset_id);
+    const [selectionState, setSelectionState] = useState<{
+        recKey: string | null;
+        personnelIds: number[];
+        assetIds: number[];
+    }>(() => ({
+        recKey: currentRecKey,
+        personnelIds: defaultPersonnelIds,
+        assetIds: defaultAssetIds,
+    }));
+    const selectedPersonnelIds =
+        selectionState.recKey === currentRecKey
+            ? selectionState.personnelIds
+            : defaultPersonnelIds;
+    const selectedAssetIds =
+        selectionState.recKey === currentRecKey
+            ? selectionState.assetIds
+            : defaultAssetIds;
+    const [clockNow, setClockNow] = useState(() => Date.now());
+    const [elapsedState, setElapsedState] = useState<{
+        key: string | null;
+        seconds: number;
+    }>({ key: currentRecKey, seconds: 0 });
+    const elapsedSeconds =
+        pending && elapsedState.key === currentRecKey
+            ? elapsedState.seconds
+            : 0;
 
     const togglePersonnel = (userId: number) => {
-        setSelectedPersonnelIds((prev) =>
-            prev.includes(userId)
-                ? prev.filter((id) => id !== userId)
-                : [...prev, userId],
-        );
+        setSelectionState((prev) => {
+            const currentIds =
+                prev.recKey === currentRecKey
+                    ? prev.personnelIds
+                    : defaultPersonnelIds;
+            const currentAssets =
+                prev.recKey === currentRecKey ? prev.assetIds : defaultAssetIds;
+
+            return {
+                recKey: currentRecKey,
+                personnelIds: currentIds.includes(userId)
+                    ? currentIds.filter((id) => id !== userId)
+                    : [...currentIds, userId],
+                assetIds: currentAssets,
+            };
+        });
     };
 
     const toggleAsset = (assetId: number) => {
-        setSelectedAssetIds((prev) =>
-            prev.includes(assetId)
-                ? prev.filter((id) => id !== assetId)
-                : [...prev, assetId],
-        );
+        setSelectionState((prev) => {
+            const currentIds =
+                prev.recKey === currentRecKey ? prev.assetIds : defaultAssetIds;
+            const currentPersonnel =
+                prev.recKey === currentRecKey
+                    ? prev.personnelIds
+                    : defaultPersonnelIds;
+
+            return {
+                recKey: currentRecKey,
+                personnelIds: currentPersonnel,
+                assetIds: currentIds.includes(assetId)
+                    ? currentIds.filter((id) => id !== assetId)
+                    : [...currentIds, assetId],
+            };
+        });
     };
 
     const selectedPersonnelCount = selectedPersonnelIds.length;
@@ -131,30 +155,22 @@ export function DispatchAdvisoryCard({
     const totalSelected = selectedPersonnelCount + selectedAssetCount;
     const hasConflicts = Boolean(rec?.conflicts && rec.conflicts.length > 0);
 
-    const [prevPending, setPrevPending] = useState(pending);
-    const [elapsedSeconds, setElapsedSeconds] = useState(0);
-
-    if (prevPending !== pending) {
-        setPrevPending(pending);
-
-        if (!pending) {
-            setElapsedSeconds(0);
-        }
-    }
-
     useEffect(() => {
         if (!pending) {
             return;
         }
 
         const timer = window.setInterval(() => {
-            setElapsedSeconds((prev) => prev + 1);
+            setElapsedState((prev) => ({
+                key: currentRecKey,
+                seconds: prev.key === currentRecKey ? prev.seconds + 1 : 1,
+            }));
         }, 1000);
 
         return () => {
             window.clearInterval(timer);
         };
-    }, [pending]);
+    }, [currentRecKey, pending]);
 
     useEffect(() => {
         if (!rec?.expires_at || rec.status === 'accepted') {
@@ -256,7 +272,7 @@ export function DispatchAdvisoryCard({
             ? 'bg-brand-soft text-brand-strong'
             : 'bg-surface-subtle text-ink-soft'
         : ready || accepted
-          ? 'bg-success-soft text-success-strong'
+          ? 'border border-line bg-surface-subtle text-success-strong'
           : expired || stale
             ? 'border-line bg-surface-subtle text-ink-soft'
             : rec?.status === 'failed'
@@ -292,15 +308,12 @@ export function DispatchAdvisoryCard({
                         id={`dispatch-gpt-advisory-${jobId}`}
                         className="flex items-center gap-1.5 text-sm font-semibold text-ink"
                     >
-                        <Sparkles
+                        <Cpu
                             className="h-4 w-4 shrink-0 text-brand-strong"
                             aria-hidden="true"
                         />
-                        <span>AI assistance</span>
+                        <span>AI suggestion</span>
                     </h3>
-                    <h4 className="mt-0.5 text-xs font-semibold text-ink">
-                        GPT dispatch advisory
-                    </h4>
                     {rec && canViewHistory && (
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
                             <span className="font-medium text-ink-soft">
@@ -523,7 +536,7 @@ export function DispatchAdvisoryCard({
                                                         )
                                                     }
                                                     aria-label={`Select ${displayName}`}
-                                                    className="h-4 w-4 cursor-pointer rounded border-line-strong text-brand-strong accent-brand transition-shadow focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-hidden"
+                                                    className="h-4 w-4 cursor-pointer rounded border-line-strong text-brand-strong accent-brand transition-shadow focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                                     disabled={busy}
                                                 />
                                             </label>
@@ -660,7 +673,7 @@ export function DispatchAdvisoryCard({
                                                             )
                                                         }
                                                         aria-label={`Select ${assetLabel}`}
-                                                        className="h-4 w-4 cursor-pointer rounded border-line-strong text-brand-strong accent-brand transition-shadow focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-hidden"
+                                                        className="h-4 w-4 cursor-pointer rounded border-line-strong text-brand-strong accent-brand transition-shadow focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                                         disabled={busy}
                                                     />
                                                 </label>
@@ -853,7 +866,7 @@ export function DispatchAdvisoryCard({
 
                 {!pending && rec && (rec.response_summary || details) && (
                     <details className="group text-xs">
-                        <summary className="cursor-pointer rounded py-2 font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                        <summary className="cursor-pointer rounded py-2 font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">
                             Why this suggestion?
                         </summary>
                         <div className="space-y-3 pt-1 leading-relaxed break-words text-ink-soft">

@@ -1,5 +1,4 @@
 import type {
-    DispatchJobViewModel,
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
 } from '@/types/workspace';
@@ -49,37 +48,6 @@ export function isIncomingQueuePage(
     );
 }
 
-/**
- * A manual draft for the same client may already cover this order.
- * Client-name similarity only flags a possible match; the dispatcher decides.
- */
-export function findPossibleDuplicate(
-    clientName: string,
-    jobs: DispatchJobViewModel[],
-): DispatchJobViewModel | null {
-    const client = clientName.trim().toLowerCase();
-
-    if (client === '') {
-        return null;
-    }
-
-    return (
-        jobs.find((job) => {
-            const isManual =
-                job.source === null ||
-                job.source.type === 'manual' ||
-                job.source.type === 'direct';
-            const jobClient = job.client.trim().toLowerCase();
-
-            return (
-                isManual &&
-                jobClient !== '' &&
-                (jobClient.includes(client) || client.includes(jobClient))
-            );
-        }) ?? null
-    );
-}
-
 export function toLocalDateTime(value: string | null): string {
     if (value === null) {
         return '';
@@ -112,4 +80,41 @@ export function addHours(value: string, hours: number): string {
     date.setHours(date.getHours() + hours);
 
     return toLocalDateTime(date.toISOString());
+}
+
+const REQUESTED_DAY = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+});
+
+/** "Wed 11 Nov", or "No date" when Core 1 sent none. */
+export function requestedDay(value: string | null): string {
+    if (value === null) {
+        return 'No date';
+    }
+
+    // Plain dates ("2026-10-02") are calendar days, not UTC midnights.
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? new Date(`${value}T00:00:00`)
+        : new Date(value);
+
+    return Number.isNaN(date.getTime())
+        ? 'No date'
+        : REQUESTED_DAY.format(date).replace(',', '');
+}
+
+const REQUESTED_TIME = new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+});
+
+/** "Wed 11 Nov · 14:00" for a Core 1 requested start. */
+export function requestedWhen(value: string | null): string {
+    const date = value === null ? null : new Date(value);
+
+    return date === null || Number.isNaN(date.getTime())
+        ? 'Not set'
+        : `${requestedDay(value)} · ${REQUESTED_TIME.format(date)}`;
 }

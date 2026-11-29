@@ -8,11 +8,12 @@ import {
     Text,
     View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { FieldApiClient } from '../../services/apiClient';
-import { useTheme, useThemedStyles } from '../../theme';
+import { useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { EquipmentHandoverClaimResponse } from '../../types/index';
-import { Icon } from '../common/Icon';
+import { TileScreenHeader } from '../layout/tile-screen-header';
 import { IncomingClaim } from './relief-handover/incoming-claim';
 import { OutgoingHandover } from './relief-handover/outgoing-handover';
 
@@ -25,6 +26,8 @@ export interface ReliefHandoverModalProps {
     jobId?: number | null;
     /** Outgoing: the unit's code, shown until the server confirms it. */
     assetCode?: string;
+    /** Outgoing: the job's reference, for the context strip. */
+    jobReference?: string;
     /** Relief: called only after the server accepted the claim. */
     onClaimed?: (result: EquipmentHandoverClaimResponse) => void;
     onClose: () => void;
@@ -42,11 +45,14 @@ export const ReliefHandoverModal: React.FC<ReliefHandoverModalProps> = ({
     isOnline,
     jobId,
     assetCode,
+    jobReference,
     onClaimed,
     onClose,
 }) => {
-    const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
+    const insets = useSafeAreaInsets();
+    const topInset = insets.top;
+    const bottomInset = insets.bottom;
     const isOutgoing = mode === 'outgoing_offer';
 
     if (!visible) {
@@ -54,70 +60,67 @@ export const ReliefHandoverModal: React.FC<ReliefHandoverModalProps> = ({
     }
 
     return (
-        <Modal
-            animationType="slide"
-            onRequestClose={onClose}
-            transparent
-            visible
-        >
+        <Modal animationType="slide" onRequestClose={onClose} visible>
             <KeyboardAvoidingView
                 behavior="padding"
-                style={styles.root}
+                style={[styles.root, { paddingTop: topInset }]}
                 testID="relief-handover-modal"
             >
-                <Pressable
-                    accessibilityLabel="Close handover"
-                    accessibilityRole="button"
-                    onPress={onClose}
-                    style={[StyleSheet.absoluteFill, styles.scrim]}
+                <TileScreenHeader
+                    backAccessibilityLabel="Close handover"
+                    backIcon="close"
+                    backTestID="relief-handover-close"
+                    context={
+                        isOutgoing
+                            ? [assetCode, jobReference]
+                                  .filter(Boolean)
+                                  .join(' · ') || undefined
+                            : 'Relief handover'
+                    }
+                    onBack={onClose}
+                    title={isOutgoing ? 'Hand over this unit' : 'Claim a unit'}
                 />
-                <View style={styles.dialog}>
-                    <View style={styles.header}>
-                        <Text accessibilityRole="header" style={styles.title}>
-                            {isOutgoing
-                                ? 'Hand over this unit'
-                                : 'Claim a unit'}
-                        </Text>
+                <ScrollView
+                    contentContainerStyle={styles.content}
+                    keyboardShouldPersistTaps="handled"
+                >
+                    {isOutgoing ? (
+                        <OutgoingHandover
+                            apiClient={apiClient}
+                            assetCode={assetCode}
+                            jobId={jobId}
+                        />
+                    ) : (
+                        <IncomingClaim
+                            apiClient={apiClient}
+                            isOnline={isOnline}
+                            onClaimed={(result) => {
+                                onClaimed?.(result);
+                                onClose();
+                            }}
+                        />
+                    )}
+                </ScrollView>
+                {isOutgoing ? (
+                    <View
+                        style={[
+                            styles.bar,
+                            { paddingBottom: bottomInset + 16 },
+                        ]}
+                    >
                         <Pressable
-                            accessibilityLabel="Close handover"
                             accessibilityRole="button"
-                            hitSlop={8}
                             onPress={onClose}
                             style={({ pressed }) => [
-                                styles.close,
+                                styles.done,
                                 pressed && styles.pressed,
                             ]}
-                            testID="relief-handover-close"
+                            testID="relief-handover-done"
                         >
-                            <Icon
-                                color={theme.textPrimary}
-                                name="close"
-                                size={20}
-                            />
+                            <Text style={styles.doneText}>Done</Text>
                         </Pressable>
                     </View>
-                    <ScrollView
-                        contentContainerStyle={styles.content}
-                        keyboardShouldPersistTaps="handled"
-                    >
-                        {isOutgoing ? (
-                            <OutgoingHandover
-                                apiClient={apiClient}
-                                assetCode={assetCode}
-                                jobId={jobId}
-                            />
-                        ) : (
-                            <IncomingClaim
-                                apiClient={apiClient}
-                                isOnline={isOnline}
-                                onClaimed={(result) => {
-                                    onClaimed?.(result);
-                                    onClose();
-                                }}
-                            />
-                        )}
-                    </ScrollView>
-                </View>
+                ) : null}
             </KeyboardAvoidingView>
         </Modal>
     );
@@ -126,46 +129,35 @@ export const ReliefHandoverModal: React.FC<ReliefHandoverModalProps> = ({
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         root: {
+            backgroundColor: theme.canvas,
             flex: 1,
-            justifyContent: 'flex-end',
-        },
-        scrim: {
-            backgroundColor: theme.surfaceDark,
-            opacity: 0.6,
-        },
-        dialog: {
-            backgroundColor: theme.surface,
-            borderTopLeftRadius: 20,
-            borderTopRightRadius: 20,
-            elevation: 12,
-            maxHeight: '90%',
-        },
-        header: {
-            alignItems: 'center',
-            borderBottomColor: theme.border,
-            borderBottomWidth: 1,
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            paddingHorizontal: 20,
-            paddingVertical: 12,
-        },
-        title: {
-            color: theme.textPrimary,
-            fontSize: 20,
-            fontWeight: '700',
-        },
-        close: {
-            alignItems: 'center',
-            borderColor: theme.border,
-            borderRadius: 12,
-            borderWidth: 1,
-            height: 48,
-            justifyContent: 'center',
-            width: 48,
         },
         content: {
-            padding: 20,
+            gap: 16,
+            padding: 16,
             paddingBottom: 32,
+            paddingTop: 24,
+        },
+        bar: {
+            backgroundColor: theme.surface,
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
+            paddingHorizontal: 16,
+            paddingTop: 16,
+        },
+        done: {
+            alignItems: 'center',
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderRadius: 12,
+            borderWidth: 1,
+            justifyContent: 'center',
+            minHeight: 56,
+        },
+        doneText: {
+            color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
         },
         pressed: {
             transform: [{ scale: 0.985 }],

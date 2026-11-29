@@ -1,8 +1,16 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useTheme } from '../../theme';
+import {
+    Modal,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme, useThemedStyles } from '../../theme';
+import type { ThemeColors } from '../../theme';
 import { Icon } from '../common/Icon';
-import { shadows } from '../nativeStyles';
 
 export interface OnSiteConfirmationModalProps {
     visible: boolean;
@@ -11,99 +19,95 @@ export interface OnSiteConfirmationModalProps {
     onCancel: () => void;
 }
 
+/**
+ * Confirms the operator is at the unit before it starts, as a bottom sheet.
+ * Starting the unit is not jobsite arrival: "on site" means the jobsite only.
+ */
 export const OnSiteConfirmationModal: React.FC<
     OnSiteConfirmationModalProps
 > = ({ visible, assetCode = 'your unit', onConfirm, onCancel }) => {
-    const { isDarkHud } = useTheme();
+    const { theme } = useTheme();
+    const insets = useSafeAreaInsets();
+    const styles = useThemedStyles(createStyles);
 
     return (
         <Modal
-            animationType="fade"
+            animationType="slide"
             onRequestClose={onCancel}
             transparent
             visible={visible}
         >
             <View style={styles.overlay} testID="on-site-confirmation-modal">
-                <View style={[styles.dialog, isDarkHud && styles.darkDialog]}>
-                    {/* Icon Badge */}
-                    <View
-                        style={[
-                            styles.iconBadge,
-                            isDarkHud && styles.darkIconBadge,
-                        ]}
+                <View style={[styles.sheet, { paddingBottom: insets.bottom }]}>
+                    <View style={styles.handle} />
+                    <ScrollView
+                        bounces={false}
+                        style={styles.bodyScroll}
+                        testID="on-site-confirmation-scroll"
                     >
-                        <Icon
-                            color={isDarkHud ? '#34D399' : '#059669'}
-                            name="location"
-                            size={28}
-                        />
-                    </View>
+                        <View style={styles.body}>
+                            <View style={styles.titleRow}>
+                                <View style={styles.iconCircle}>
+                                    <Icon
+                                        color={theme.successEmeraldText}
+                                        name="pin"
+                                        size={24}
+                                    />
+                                </View>
+                                <Text
+                                    accessibilityRole="header"
+                                    style={styles.title}
+                                >
+                                    Start {assetCode}?
+                                </Text>
+                            </View>
 
-                    {/* Header */}
-                    <Text
-                        accessibilityRole="header"
-                        style={[styles.title, isDarkHud && styles.darkTitle]}
-                    >
-                        Confirm Physical Arrival
-                    </Text>
+                            <Text style={styles.prompt}>
+                                Confirm you're at {assetCode}. Location sharing
+                                turns on for this unit.
+                            </Text>
 
-                    {/* PRD Specified Verification Prompt */}
-                    <Text
-                        style={[
-                            styles.promptText,
-                            isDarkHud && styles.darkPromptText,
-                        ]}
-                    >
-                        Are you physically at Unit{' '}
-                        <Text style={styles.assetHighlight}>{assetCode}</Text>?
-                        Live GPS broadcasting will begin immediately.
-                    </Text>
+                            <View
+                                style={styles.privacy}
+                                testID="on-site-privacy-note"
+                            >
+                                <Icon
+                                    color={theme.textSecondary}
+                                    name="alert-circle"
+                                    size={20}
+                                />
+                                <Text style={styles.privacyText}>
+                                    Your location isn't shared on the way here,
+                                    only while you run this unit.
+                                </Text>
+                            </View>
+                        </View>
+                    </ScrollView>
 
-                    <Text
-                        style={[
-                            styles.privacyNotice,
-                            isDarkHud && styles.darkPrivacyNotice,
-                        ]}
-                    >
-                        Personal coordinates remain private during your commute.
-                        Telemetry only binds to heavy equipment once on site.
-                    </Text>
-
-                    {/* Action Buttons */}
-                    <View style={styles.actionRow}>
+                    <View style={styles.actions}>
                         <Pressable
-                            accessibilityLabel="Cancel on site confirmation"
+                            accessibilityLabel="Cancel starting the unit"
                             accessibilityRole="button"
                             onPress={onCancel}
-                            style={[
-                                styles.cancelButton,
-                                isDarkHud && styles.darkCancelButton,
+                            style={({ pressed }) => [
+                                styles.cancel,
+                                pressed && styles.pressed,
                             ]}
                             testID="cancel-on-site-btn"
                         >
-                            <Text
-                                style={[
-                                    styles.cancelButtonText,
-                                    isDarkHud && styles.darkCancelButtonText,
-                                ]}
-                            >
-                                Cancel
-                            </Text>
+                            <Text style={styles.cancelText}>Cancel</Text>
                         </Pressable>
-
                         <Pressable
-                            accessibilityLabel="Confirm on-site and start unit"
+                            accessibilityLabel="Start unit"
                             accessibilityRole="button"
                             onPress={onConfirm}
-                            style={[
-                                styles.confirmButton,
-                                isDarkHud && styles.darkConfirmButton,
+                            style={({ pressed }) => [
+                                styles.confirm,
+                                pressed && styles.pressed,
                             ]}
                             testID="confirm-on-site-btn"
                         >
-                            <Text style={styles.confirmButtonText}>
-                                Confirm On-Site
-                            </Text>
+                            <Text style={styles.confirmText}>Start unit</Text>
                         </Pressable>
                     </View>
                 </View>
@@ -112,118 +116,113 @@ export const OnSiteConfirmationModal: React.FC<
     );
 };
 
-const styles = StyleSheet.create({
-    overlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.65)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 24,
-    },
-    dialog: {
-        width: '100%',
-        maxWidth: 400,
-        backgroundColor: '#FFFFFF',
-        borderRadius: 20,
-        padding: 24,
-        alignItems: 'center',
-        ...shadows.lg,
-    },
-    darkDialog: {
-        backgroundColor: '#1E293B',
-        borderColor: '#334155',
-        borderWidth: 1,
-    },
-    iconBadge: {
-        width: 60,
-        height: 60,
-        borderRadius: 30,
-        backgroundColor: '#ECFDF5',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 16,
-    },
-    darkIconBadge: {
-        backgroundColor: '#064E3B',
-    },
-    title: {
-        fontSize: 19,
-        fontWeight: '700',
-        color: '#0F172A',
-        marginBottom: 10,
-        textAlign: 'center',
-    },
-    darkTitle: {
-        color: '#F8FAFC',
-    },
-    promptText: {
-        fontSize: 15,
-        lineHeight: 22,
-        color: '#64748B',
-        textAlign: 'center',
-        marginBottom: 12,
-    },
-    darkPromptText: {
-        color: '#94A3B8',
-    },
-    assetHighlight: {
-        fontWeight: '700',
-        color: '#059669',
-    },
-    privacyNotice: {
-        fontSize: 12,
-        lineHeight: 17,
-        color: '#64748B',
-        textAlign: 'center',
-        marginBottom: 24,
-        backgroundColor: '#F8FAFC',
-        padding: 10,
-        borderRadius: 8,
-        width: '100%',
-    },
-    darkPrivacyNotice: {
-        backgroundColor: '#090D16',
-        color: '#94A3B8',
-    },
-    actionRow: {
-        flexDirection: 'row',
-        gap: 12,
-        width: '100%',
-    },
-    cancelButton: {
-        flex: 1,
-        paddingVertical: 14,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: '#E2E8F0',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    darkCancelButton: {
-        borderColor: '#334155',
-    },
-    cancelButtonText: {
-        fontSize: 15,
-        fontWeight: '600',
-        color: '#64748B',
-    },
-    darkCancelButtonText: {
-        color: '#94A3B8',
-    },
-    confirmButton: {
-        flex: 1.3,
-        paddingVertical: 14,
-        borderRadius: 12,
-        backgroundColor: '#059669',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    darkConfirmButton: {
-        backgroundColor: '#10B981',
-    },
-    confirmButtonText: {
-        fontSize: 15,
-        fontWeight: '700',
-        color: '#FFFFFF',
-    },
-});
+const createStyles = (theme: ThemeColors) =>
+    StyleSheet.create({
+        overlay: {
+            backgroundColor: `${theme.surfaceDark}B8`,
+            flex: 1,
+            justifyContent: 'flex-end',
+        },
+        sheet: {
+            backgroundColor: theme.surfaceElevated,
+            borderTopLeftRadius: 16,
+            borderTopRightRadius: 16,
+            maxHeight: '90%',
+            paddingTop: 8,
+        },
+        bodyScroll: {
+            flexShrink: 1,
+        },
+        handle: {
+            alignSelf: 'center',
+            backgroundColor: theme.borderStrong,
+            borderRadius: 2,
+            height: 4,
+            marginBottom: 12,
+            width: 32,
+        },
+        body: {
+            gap: 12,
+            paddingBottom: 24,
+            paddingHorizontal: 16,
+        },
+        titleRow: {
+            alignItems: 'center',
+            flexDirection: 'row',
+            gap: 12,
+        },
+        iconCircle: {
+            alignItems: 'center',
+            backgroundColor: theme.successEmeraldLight,
+            borderRadius: 20,
+            height: 40,
+            justifyContent: 'center',
+            width: 40,
+        },
+        title: {
+            color: theme.textPrimary,
+            flex: 1,
+            fontSize: 18,
+            fontWeight: '700',
+        },
+        prompt: {
+            color: theme.textPrimary,
+            fontSize: 16,
+            lineHeight: 22,
+        },
+        privacy: {
+            alignItems: 'flex-start',
+            backgroundColor: theme.surfaceHighlight,
+            borderColor: theme.border,
+            borderRadius: 12,
+            borderWidth: 1,
+            flexDirection: 'row',
+            gap: 12,
+            padding: 12,
+        },
+        privacyText: {
+            color: theme.textSecondary,
+            flex: 1,
+            fontSize: 14,
+            lineHeight: 20,
+        },
+        actions: {
+            alignItems: 'center',
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
+            flexDirection: 'row',
+            gap: 12,
+            padding: 16,
+        },
+        cancel: {
+            alignItems: 'center',
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderRadius: 12,
+            borderWidth: 1,
+            flex: 1,
+            justifyContent: 'center',
+            minHeight: 48,
+        },
+        cancelText: {
+            color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
+        },
+        confirm: {
+            alignItems: 'center',
+            backgroundColor: theme.brandAmber,
+            borderRadius: 12,
+            flex: 2,
+            justifyContent: 'center',
+            minHeight: 56,
+        },
+        confirmText: {
+            color: theme.surfaceDark,
+            fontSize: 16,
+            fontWeight: '700',
+        },
+        pressed: {
+            transform: [{ scale: 0.985 }],
+        },
+    });

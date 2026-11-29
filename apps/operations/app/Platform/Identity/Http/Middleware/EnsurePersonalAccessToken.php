@@ -11,10 +11,18 @@ final class EnsurePersonalAccessToken
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (! $request->user()?->currentAccessToken() instanceof PersonalAccessToken) {
+        $user = $request->user();
+
+        if (! $user?->currentAccessToken() instanceof PersonalAccessToken) {
             return response()->json([
                 'message' => 'A bearer device token is required for this API.',
             ], Response::HTTP_UNAUTHORIZED);
+        }
+
+        if (! $user->tokenCan('api-token')) {
+            return response()->json([
+                'message' => 'This bearer token lacks the required api-token ability.',
+            ], Response::HTTP_FORBIDDEN);
         }
 
         return $next($request);

@@ -63,9 +63,11 @@ final class AssignRentalOperator
             $operatorType = RentalOperatorType::tryFrom((string) $attributes['operator_type']);
             $expectedType = RentalOperatorType::forAsset($asset);
             if ($operatorType === null || $expectedType !== $operatorType) {
-                $label = $expectedType === null ? 'a qualified operator' : $expectedType->value;
+                $required = $expectedType === null
+                    ? 'a qualified operator'
+                    : 'a '.str_replace('_', ' ', $expectedType->value);
                 throw ValidationException::withMessages([
-                    'operator_type' => "This equipment requires a {$label}.",
+                    'operator_type' => "This equipment requires {$required}.",
                 ]);
             }
 

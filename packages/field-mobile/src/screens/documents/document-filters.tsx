@@ -53,7 +53,7 @@ export const AssetSelector: React.FC<AssetSelectorProps> = ({
                             <Icon
                                 color={
                                     isSelected
-                                        ? theme.textPrimary
+                                        ? theme.selectionText
                                         : theme.textSecondary
                                 }
                                 name="truck"
@@ -94,7 +94,7 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({
                 <TextInput
                     accessibilityLabel="Search documents"
                     onChangeText={onChange}
-                    placeholder="Search permits, cert number, or agency..."
+                    placeholder="Search permits, cert number, or agency"
                     placeholderTextColor={theme.textMuted}
                     style={styles.searchInput}
                     testID="docs-search-input"
@@ -216,9 +216,10 @@ const createStyles = (theme: ThemeColors) =>
             minHeight: 48,
             paddingHorizontal: 14,
         },
+        // Selected filter: ink fill, the same as every other segment.
         chipSelected: {
-            backgroundColor: theme.brandAmberLight,
-            borderColor: theme.brandAmber,
+            backgroundColor: theme.selectionFill,
+            borderColor: theme.selectionFill,
         },
         chipText: {
             color: theme.textSecondary,
@@ -226,7 +227,7 @@ const createStyles = (theme: ThemeColors) =>
             fontWeight: '500',
         },
         chipTextSelected: {
-            color: theme.textPrimary,
+            color: theme.selectionText,
             fontWeight: '700',
         },
         countTag: {
@@ -238,7 +239,7 @@ const createStyles = (theme: ThemeColors) =>
             paddingVertical: 1,
         },
         countTagSelected: {
-            backgroundColor: theme.brandAmber,
+            backgroundColor: 'transparent',
         },
         countTagText: {
             color: theme.textSecondary,
@@ -246,7 +247,7 @@ const createStyles = (theme: ThemeColors) =>
             fontWeight: '700',
         },
         countTagTextSelected: {
-            color: theme.surfaceDark,
+            color: theme.selectionText,
         },
         pressed: {
             transform: [{ scale: 0.97 }],

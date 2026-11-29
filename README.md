@@ -5,7 +5,7 @@
 A modern full-stack web and mobile platform for heavy-equipment operations, dispatch scheduling, and field resource management, built with **Laravel 13**, **Inertia 3**, **React 19**, **TypeScript**, **Vite 8**, and **Tailwind CSS v4**, paired with a **React Native / Expo** mobile application for real-time tracking and field service monitoring. Powered by OpenAI **GPT-5-mini** advisory dispatch intelligence.
 
 ### 5 Main Operational Modules
-1. **Dispatch Job and Scheduling (Real-Time Activation)** — Client service requests, dispatch job creation, priority/emergency approvals, schedule boards, multi-phase project planning, and real-time activation.
+1. **Dispatch Job and Scheduling (Real-Time Activation)** — Client service requests, dispatch job creation, routine/priority/emergency activation, schedule boards, multi-phase project planning, and real-time activation.
 2. **Assign Driver/Operator and Equipment** — Worker eligibility, qualification credential checks, equipment assignment, and conflict detection with integrated Hours of Service (HoS) compliance.
 3. **Fleet Management** — Fleet vehicles, transport trucks, trailers, roadworthiness, and integrated Driver Vehicle Inspection Reports (DVIR) with walkaround photo verification.
 4. **Crane and Equipment Management** — Mobile/tower crane specifications, boom/tonnage capacity charts, pre-use safety checklists, rigging gear inspections, and defect lockouts.
@@ -14,12 +14,12 @@ A modern full-stack web and mobile platform for heavy-equipment operations, disp
 ### System Users
 The platform strictly serves **3 User Roles**:
 - **System Administrator** (`system_administrator`) — User provisioning, security, master data, and break-glass administrative overrides.
-- **Operations Manager** (`operations_manager`) — Central dispatch authority, schedule boards, resource assignments, approvals, fleet readiness, and operations oversight.
+- **Operations Manager** (`operations_manager`) — Central dispatch authority, schedule boards, resource assignments, activation, fleet readiness, and operations oversight.
 - **Operator** (`operator` / `crane_operator`) — Field mobile user advancing dispatch milestones, vehicle inspections, duty logging, and real-time GPS tracking.
 
 *(Crews are staffed by Operators only; Core-2 has no Rigger role or rigger crew slot.)*
 
-See the [Alibaton business context and CT2 capstone scope](Docs/product/alibaton-business-scope.md) for the commercial transaction boundary.
+See the [SRS overview](Docs/srs/overview.md) for the commercial transaction boundary.
 
 ---
 
@@ -85,17 +85,10 @@ Initialize dependencies, application keys, database migrations, and frontend ass
 composer run setup
 ```
 
-*(This command installs dependencies for `apps/operations` and `apps/tracking`, copies default `.env` files if missing, generates the Operations application key, migrates the Operations database, installs workspace npm packages, and builds the frontend bundle.)*
-
-For the Tracking service, generate its application key and migrate its separate database if running locally:
-
-```bash
-php apps/tracking/artisan key:generate
-php apps/tracking/artisan migrate
-```
+*(This command installs dependencies for `apps/operations` and `apps/tracking`, copies default `.env` files if missing, generates `APP_KEY` for each service only when empty, migrates both databases (`core2` for Operations and `core2_ms_tracking` for Tracking by default), installs workspace npm packages, and builds the frontend bundle. It does **not** seed data.)*
 
 ### 4. Seed Database with Default Data
-Seed default roles, permissions, and initial admin and operational accounts:
+Database seeding is intentionally separate and must be run manually when needed to seed default roles, permissions, and initial admin and operational accounts:
 
 ```bash
 php apps/operations/artisan db:seed
@@ -266,4 +259,4 @@ Detailed architecture, business rules, product requirements, database design, AP
 - Read [`Docs/README.md`](Docs/README.md) for the complete navigation index across all product and architecture documentation.
 - Read the [Deployment & Hosting Guide](Docs/architecture/deployment.md) for HostForge Platform production hosting and runtime environment.
 - Read the [Docker Operations Guide](Docs/architecture/docker.md) for container topology, runtime commands, and persistence.
-- Read the [Microservice Implementation Guide](Docs/microservice/README.md) and [Target Architecture](Docs/microservice/architecture.md) for the 2-service boundary specifications.
+- Read the [services architecture](Docs/architecture/services.md) for the 2-service boundary specifications.

@@ -9,6 +9,7 @@ export interface FleetInputProps {
     type?: string;
     placeholder?: string;
     required?: boolean;
+    max?: string;
     className?: string;
 }
 
@@ -20,6 +21,7 @@ export function FleetInput({
     type = 'text',
     placeholder,
     required = false,
+    max,
     className,
 }: FleetInputProps) {
     return (
@@ -29,6 +31,7 @@ export function FleetInput({
             <input
                 type={type}
                 placeholder={placeholder}
+                max={max}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
                 aria-invalid={error ? 'true' : undefined}
@@ -36,7 +39,7 @@ export function FleetInput({
                     'mt-1 h-11 w-full rounded-lg border bg-surface px-3 text-sm text-ink transition-colors placeholder:text-ink-soft/60 focus-visible:outline-hidden',
                     error
                         ? 'border-danger focus-visible:border-danger focus-visible:ring-2 focus-visible:ring-danger'
-                        : 'border-line-strong focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong',
+                        : 'border-line-strong focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring',
                 )}
             />
             {error && (

@@ -1,3 +1,8 @@
+import type {
+    SosIncidentStatusValue,
+    SosIncidentViewModel,
+} from '@/types/workspace';
+
 export function humanizeSosValue(value: string): string {
     return value
         .replaceAll('_', ' ')
@@ -40,6 +45,81 @@ export function formatSosAge(value: string, now = Date.now()): string {
     }
 
     return `${Math.floor(minutes / 60)}h ${minutes % 60}m old`;
+}
+
+/** Age for the SOS strip: "just now", "8 min" or "1 h 5 min". */
+export function formatSosMinutes(value: string, now = Date.now()): string {
+    const timestamp = value ? new Date(value).getTime() : Number.NaN;
+
+    if (Number.isNaN(timestamp)) {
+        return 'age unknown';
+    }
+
+    const minutes = Math.max(0, Math.floor((now - timestamp) / 60_000));
+
+    if (minutes < 1) {
+        return 'just now';
+    }
+
+    if (minutes < 60) {
+        return `${minutes} min`;
+    }
+
+    return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+const SOS_URGENCY: Record<SosIncidentStatusValue, number> = {
+    escalated: 0,
+    active: 1,
+    acknowledged: 2,
+    resolved: 3,
+    cancelled: 3,
+};
+
+function sosState(incident: SosIncidentViewModel): string {
+    switch (incident.status.value) {
+        case 'escalated':
+            return 'escalated, not acknowledged';
+        case 'acknowledged':
+            return 'acknowledged, not resolved';
+        default:
+            return 'not acknowledged';
+    }
+}
+
+export interface SosStripText {
+    what: string;
+    detail: string;
+    status: string;
+    more: number;
+}
+
+/**
+ * One line for the SOS strip: the most urgent incident (escalated first, then
+ * the oldest), who raised it, where, how long ago and its state.
+ */
+export function describeSosStrip(
+    incidents: SosIncidentViewModel[],
+    now = Date.now(),
+): SosStripText {
+    const lead = [...incidents].sort(
+        (left, right) =>
+            SOS_URGENCY[left.status.value] - SOS_URGENCY[right.status.value] ||
+            new Date(left.received_at).getTime() -
+                new Date(right.received_at).getTime(),
+    )[0];
+    const where =
+        lead.dispatch?.site ??
+        lead.location?.place?.primary ??
+        lead.location?.context ??
+        null;
+
+    return {
+        what: `SOS: ${lead.category.label}`,
+        detail: [lead.worker.name, where].filter(Boolean).join(' · '),
+        status: `${formatSosMinutes(lead.received_at, now)}, ${sosState(lead)}`,
+        more: incidents.length - 1,
+    };
 }
 
 // Six decimal places is about 0.1 m: finer than any phone GPS fix, so the
@@ -106,4 +186,171 @@ export function describeSosAccuracy(accuracyMetres: number | null): {
     }
 
     return { label, quality: 'Imprecise', tone: 'danger' };
+}
+
+export const SOS_ESCALATED_COPY =
+    'Escalation recorded. Delivery to contacts is not active; contact them yourself.';
+
+export type SosEscalationPhase =
+    'arrival' | 'escalating' | 'final-30s' | 'escalated' | 'acknowledged';
+
+export interface SosEscalationState {
+    phase: SosEscalationPhase;
+    remainingSeconds: number | null;
+    countdownLabel: string | null;
+    escalatedCopy: string | null;
+}
+
+const DEFAULT_SOS_ESCALATION_MS = 180_000;
+
+function formatEscalationCountdown(totalSeconds: number): string {
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+
+    return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+export function describeSosEscalation(
+    incidents: ReadonlyArray<SosIncidentViewModel>,
+    now = Date.now(),
+): SosEscalationState {
+    if (
+        incidents.length > 0 &&
+        incidents.every((incident) => incident.status.value === 'acknowledged')
+    ) {
+        return {
+            phase: 'acknowledged',
+            remainingSeconds: null,
+            countdownLabel: null,
+            escalatedCopy: null,
+        };
+    }
+
+    const lead = [...incidents].sort(
+        (left, right) =>
+            SOS_URGENCY[left.status.value] - SOS_URGENCY[right.status.value] ||
+            new Date(left.received_at).getTime() -
+                new Date(right.received_at).getTime(),
+    )[0];
+
+    if (!lead || lead.status.value === 'escalated') {
+        return {
+            phase: 'escalated',
+            remainingSeconds: 0,
+            countdownLabel: null,
+            escalatedCopy: SOS_ESCALATED_COPY,
+        };
+    }
+
+    const receivedMs = lead.received_at
+        ? Date.parse(lead.received_at)
+        : Number.NaN;
+    const dueParsed = lead.escalation_due_at
+        ? Date.parse(lead.escalation_due_at)
+        : Number.NaN;
+    const dueMs = !Number.isNaN(dueParsed)
+        ? dueParsed
+        : !Number.isNaN(receivedMs)
+          ? receivedMs + DEFAULT_SOS_ESCALATION_MS
+          : Number.NaN;
+
+    if (Number.isNaN(dueMs)) {
+        return {
+            phase: 'arrival',
+            remainingSeconds: null,
+            countdownLabel: null,
+            escalatedCopy: null,
+        };
+    }
+
+    const remainingSeconds = Math.max(0, Math.ceil((dueMs - now) / 1000));
+
+    if (remainingSeconds === 0) {
+        return {
+            phase: 'escalated',
+            remainingSeconds: 0,
+            countdownLabel: null,
+            escalatedCopy: SOS_ESCALATED_COPY,
+        };
+    }
+
+    const elapsedSeconds = Number.isNaN(receivedMs)
+        ? 0
+        : Math.max(0, Math.floor((now - receivedMs) / 1000));
+    const countdown = formatEscalationCountdown(remainingSeconds);
+
+    if (remainingSeconds <= 30) {
+        return {
+            phase: 'final-30s',
+            remainingSeconds,
+            countdownLabel: `escalates in ${countdown}`,
+            escalatedCopy: null,
+        };
+    }
+
+    if (elapsedSeconds >= 60) {
+        return {
+            phase: 'escalating',
+            remainingSeconds,
+            countdownLabel: `escalates in ${countdown}`,
+            escalatedCopy: null,
+        };
+    }
+
+    return {
+        phase: 'arrival',
+        remainingSeconds,
+        countdownLabel: null,
+        escalatedCopy: null,
+    };
+}
+
+export interface MappedSosHistoryIncident {
+    incident: SosIncidentViewModel;
+    latitude: number;
+    longitude: number;
+}
+
+/**
+ * Closed SOS incidents whose trigger-time GPS coordinates are finite and still
+ * retained (not pruned after 30 days under BR-SOS-008).
+ */
+export function getMappedSosHistoryIncidents(
+    incidents: ReadonlyArray<SosIncidentViewModel>,
+): MappedSosHistoryIncident[] {
+    const mapped: MappedSosHistoryIncident[] = [];
+
+    for (const incident of incidents) {
+        const rawLatitude = incident.location?.latitude;
+        const rawLongitude = incident.location?.longitude;
+
+        if (rawLatitude === null || rawLatitude === undefined) {
+            continue;
+        }
+
+        if (rawLongitude === null || rawLongitude === undefined) {
+            continue;
+        }
+
+        const latitude = Number(rawLatitude);
+        const longitude = Number(rawLongitude);
+
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+            continue;
+        }
+
+        mapped.push({ incident, latitude, longitude });
+    }
+
+    return mapped;
+}
+
+export function getSosHistoryCoordinateStatus(
+    incident: SosIncidentViewModel,
+): 'pinned' | 'pruned' | 'unavailable' {
+    if (getMappedSosHistoryIncidents([incident]).length > 0) {
+        return 'pinned';
+    }
+
+    return incident.location_pruned_at ? 'pruned' : 'unavailable';
 }

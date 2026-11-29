@@ -207,14 +207,44 @@ it('accepts signed requests routed through api prefix', function (): void {
         ->assertJsonStructure(['data']);
 });
 
-it('accepts signed GET requests with query parameters', function (): void {
-    $headers = $this->generateSignatureHeaders('GET', '/internal/v1/locations', '');
+it('accepts signed GET requests with query parameters using canonical sorted query string', function (): void {
+    $headers = $this->generateSignatureHeaders('GET', '/internal/v1/locations?limit=5&user_id=101', '');
 
     $response = $this->withHeaders($headers)
         ->getJson('/internal/v1/locations?user_id=101&limit=5');
 
     $response->assertOk()
         ->assertJsonStructure(['data']);
+});
+
+it('accepts signed GET requests with trailing slash when query string is also signed', function (): void {
+    $headers = $this->generateSignatureHeaders('GET', '/internal/v1/locations?limit=5&user_id=101', '');
+
+    $response = $this->withHeaders($headers)
+        ->getJson('/internal/v1/locations/?user_id=101&limit=5');
+
+    $response->assertOk()
+        ->assertJsonStructure(['data']);
+});
+
+it('rejects queryless signature when request includes query parameters', function (): void {
+    $headers = $this->generateSignatureHeaders('GET', '/internal/v1/locations', '');
+
+    $response = $this->withHeaders($headers)
+        ->getJson('/internal/v1/locations?user_id=101&limit=5');
+
+    $response->assertStatus(401)
+        ->assertJsonPath('error', 'unauthorized');
+});
+
+it('rejects GET request when query parameters are tampered after signing', function (): void {
+    $headers = $this->generateSignatureHeaders('GET', '/internal/v1/locations?user_id=101&limit=5', '');
+
+    $response = $this->withHeaders($headers)
+        ->getJson('/internal/v1/locations?user_id=999&limit=5');
+
+    $response->assertStatus(401)
+        ->assertJsonPath('error', 'unauthorized');
 });
 
 it('rejects requests in production when tracking secret is insecure or development placeholder', function (): void {

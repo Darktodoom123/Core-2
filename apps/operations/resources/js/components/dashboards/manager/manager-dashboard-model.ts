@@ -251,10 +251,6 @@ export function fuelNextStep(
             return capabilities.approve_fuel ? 'Approve or reject' : null;
         case 'approved':
             return capabilities.verify_fuel ? 'Verify allocation' : null;
-        case 'verified':
-            return capabilities.record_fuel && (request.logs?.length ?? 0) === 0
-                ? 'Record fuel log'
-                : null;
         default:
             return null;
     }

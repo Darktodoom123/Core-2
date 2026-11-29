@@ -185,19 +185,18 @@
 </table>
 @endif
 
-<h2>Job reports</h2>
+<h2>Completion records</h2>
 @if ($report['job_reports'] === [])
-    <div class="empty">No job reports filed for this asset's jobs this week.</div>
+    <div class="empty">No completion records for this asset's jobs this week.</div>
 @else
 <table class="data">
-    <thead><tr><th>#</th><th>Job</th><th>Author</th><th>Status</th><th class="num">Duration</th><th class="num">Ending meter</th><th>Sign-off</th><th style="width:34%">Work summary</th></tr></thead>
+    <thead><tr><th>#</th><th>Job</th><th>Author</th><th class="num">Duration</th><th class="num">Ending meter</th><th>Sign-off</th><th style="width:34%">Work summary</th></tr></thead>
     <tbody>
     @foreach ($report['job_reports'] as $i => $r)
         <tr class="{{ $i % 2 ? 'alt' : '' }}">
             <td>{{ $r['id'] }}</td>
             <td>{{ F::text($r['job_reference']) }}</td>
             <td>{{ F::text($r['author']) }}</td>
-            <td>{{ $r['status'] }}</td>
             <td class="num">{{ $r['duration_minutes'] === null ? F::EMPTY : F::hours($r['duration_minutes']) }}</td>
             <td class="num">{{ F::number($r['ending_meter_value'], 1, $r['meter_unit'] ? ' '.$r['meter_unit'] : '') }}</td>
             <td>{{ F::text($r['signer_name']) }}</td>

@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
  * @property int $id
@@ -97,6 +98,25 @@ class DispatchJob extends Model
         ];
     }
 
+    /**
+     * Change status only along the DispatchStatus transition table
+     * (Docs/srs/m1-dispatch.md §1.3). New jobs set their first status directly.
+     *
+     * @param  array<string, mixed>  $attributes  other columns written in the same update
+     *
+     * @throws ValidationException when the move is not allowed
+     */
+    public function transitionTo(DispatchStatus $next, array $attributes = []): void
+    {
+        if (! $this->status->canTransitionTo($next)) {
+            throw ValidationException::withMessages([
+                'status' => "This dispatch is {$this->status->label()} and cannot move to {$next->label()}. Refresh and review it again.",
+            ]);
+        }
+
+        $this->update(['status' => $next, ...$attributes]);
+    }
+
     /** @return BelongsTo<User, $this> */
     public function creator(): BelongsTo
     {
@@ -162,10 +182,14 @@ class DispatchJob extends Model
         return $this->hasMany(ApprovalRequest::class, 'subject_id')->where('subject_type', $this->getMorphClass());
     }
 
-    /** @return HasMany<JobReport, $this> */
-    public function reports(): HasMany
+    /**
+     * The job's one completion record.
+     *
+     * @return HasOne<JobReport, $this>
+     */
+    public function report(): HasOne
     {
-        return $this->hasMany(JobReport::class);
+        return $this->hasOne(JobReport::class);
     }
 
     /** @return HasMany<DvirInspection, $this> */

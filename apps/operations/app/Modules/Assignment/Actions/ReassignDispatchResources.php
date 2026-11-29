@@ -85,8 +85,7 @@ final class ReassignDispatchResources
                 DispatchStatus::Arrived,
                 DispatchStatus::Working,
             ], true);
-            $requiresApproval = ($isPostActivation || $job->priority->requiresApproval())
-                && ! $actor->can(PermissionName::AssignmentsOverride->value);
+            $requiresApproval = $isPostActivation && ! $actor->can(PermissionName::AssignmentsOverride->value);
 
             if ($requiresApproval) {
                 $this->assertNoPendingApproval($job);
@@ -126,7 +125,7 @@ final class ReassignDispatchResources
                 );
 
                 return new ReassignmentResult(
-                    $job->load(['personnelAssignments.user', 'assetAssignments.asset', 'approvals']),
+                    $job->load(['personnelAssignments.user', 'assetAssignments.asset']),
                     $approval,
                 );
             }

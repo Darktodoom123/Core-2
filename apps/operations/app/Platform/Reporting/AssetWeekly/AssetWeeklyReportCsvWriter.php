@@ -2,6 +2,8 @@
 
 namespace App\Platform\Reporting\AssetWeekly;
 
+use App\Platform\Reporting\Support\CsvFormulaGuard;
+
 /**
  * Writes the asset weekly report as one CSV with titled sections, so it opens
  * cleanly in Excel or Sheets. Money columns are plain numbers labelled PHP.
@@ -35,6 +37,9 @@ final class AssetWeeklyReportCsvWriter
             ['Shifts on Asset', $summary['shifts']],
             ['On-Duty Hours on Asset', $this->hours($summary['on_duty_minutes'])],
             ['Recorded Operating Hours', $this->hours($summary['operating_minutes'])],
+            ['Scheduled Hours on Asset', $this->hours($summary['scheduled_minutes'] ?? null)],
+            ['In-Use Hours (Operating + Driving)', $this->hours($summary['utilized_minutes'] ?? null)],
+            ['Utilization (%)', $this->utilization($summary)],
             ['Job Reports', $summary['job_reports']],
             ['Reported Work Hours', $this->hours($summary['reported_work_minutes'])],
             ['Fuel Logs', $summary['fuel_logs']],
@@ -110,8 +115,8 @@ final class AssetWeeklyReportCsvWriter
             $job['reference'], $job['title'], $job['client'], $job['site'], $job['status'], $job['scheduled_start'], $job['scheduled_end'],
         ], $report['jobs']));
 
-        $this->section($handle, 'Job Reports', ['Report ID', 'Job', 'Author', 'Status', 'Started At', 'Ended At', 'Duration (Minutes)', 'Ending Meter', 'Meter Unit', 'Client Sign-Off', 'Submitted At', 'Work Summary'], array_map(fn (array $r) => [
-            $r['id'], $r['job_reference'], $r['author'], $r['status'], $r['started_at'], $r['ended_at'], $r['duration_minutes'],
+        $this->section($handle, 'Job Reports', ['Report ID', 'Job', 'Author', 'Started At', 'Ended At', 'Duration (Minutes)', 'Ending Meter', 'Meter Unit', 'Client Sign-Off', 'Submitted At', 'Work Summary'], array_map(fn (array $r) => [
+            $r['id'], $r['job_reference'], $r['author'], $r['started_at'], $r['ended_at'], $r['duration_minutes'],
             $r['ending_meter_value'], $r['meter_unit'], $r['signer_name'], $r['submitted_at'], $r['work_summary'],
         ], $report['job_reports']));
 
@@ -153,22 +158,34 @@ final class AssetWeeklyReportCsvWriter
 
     private function cell(mixed $value): string
     {
-        if ($value === null) {
-            return '';
-        }
-
-        if (is_int($value) || is_float($value)) {
-            return (string) $value;
-        }
-
-        $text = (string) $value;
-
-        // Spreadsheet formula injection guard (matches the export job writer).
-        return $text !== '' && in_array($text[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'".$text : $text;
+        return CsvFormulaGuard::sanitize($value);
     }
 
     private function hours(int|float|null $minutes): ?float
     {
         return $minutes === null ? null : round($minutes / 60, 2);
+    }
+
+    /**
+     * FR-AST-006 utilization cell. Summaries written before the utilization keys existed
+     * leave the cell blank; a null percent means no scheduled time, not zero use.
+     *
+     * @param  array<string, mixed>  $summary
+     */
+    private function utilization(array $summary): string|float
+    {
+        if (! array_key_exists('scheduled_minutes', $summary)) {
+            return '';
+        }
+
+        if (($summary['utilization_percent'] ?? null) === null) {
+            return 'No scheduled time';
+        }
+
+        $percent = (float) $summary['utilization_percent'];
+
+        return ($summary['utilization_capped'] ?? false) === true
+            ? $percent.' (capped)'
+            : $percent;
     }
 }

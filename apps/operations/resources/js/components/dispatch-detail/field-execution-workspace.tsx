@@ -21,6 +21,7 @@ import type {
     DispatchDetailPageProps,
     PersonnelCandidateViewModel,
 } from '@/types/workspace';
+import { CompletionRecordPanel } from './completion-record-panel';
 import { CurrentAssignments } from './current-assignments';
 
 export function FieldExecutionWorkspace({
@@ -70,7 +71,7 @@ export function FieldExecutionWorkspace({
             >
                 <a
                     href="#field-execution"
-                    className="rounded px-1.5 py-0.5 font-semibold text-brand-strong underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                    className="rounded px-1.5 py-0.5 font-semibold text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
                     Execution
                 </a>
@@ -78,15 +79,23 @@ export function FieldExecutionWorkspace({
                     job.source?.type === 'rental_reservation') && (
                     <a
                         href="#handoff-evidence"
-                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     >
                         Evidence
+                    </a>
+                )}
+                {execution.completion_record && (
+                    <a
+                        href="#completion-record"
+                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    >
+                        Completion record
                     </a>
                 )}
                 {execution.delays && execution.delays.length > 0 && (
                     <a
                         href="#reported-delays"
-                        className="rounded px-1.5 py-0.5 font-medium text-amber-700 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden dark:text-brand"
+                        className="rounded px-1.5 py-0.5 font-medium text-warning-strong underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     >
                         Delays ({execution.delays.length})
                     </a>
@@ -94,7 +103,7 @@ export function FieldExecutionWorkspace({
                 {execution.activity.length > 0 && (
                     <a
                         href="#execution-activity"
-                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     >
                         Activity
                     </a>
@@ -102,7 +111,7 @@ export function FieldExecutionWorkspace({
                 {(assignmentCount > 0 || capabilities.reassign_resources) && (
                     <a
                         href="#assignment-summary"
-                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                        className="rounded px-1.5 py-0.5 text-ink-soft underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     >
                         Resources
                     </a>
@@ -174,7 +183,7 @@ export function FieldExecutionWorkspace({
                                 value={
                                     <span className="inline-flex items-start gap-2">
                                         <CalendarDays
-                                            className="mt-0.5 size-4 shrink-0 text-brand-strong"
+                                            className="mt-0.5 size-4 shrink-0 text-ink-soft"
                                             aria-hidden="true"
                                         />
                                         <span>
@@ -312,6 +321,10 @@ export function FieldExecutionWorkspace({
                 </aside>
 
                 <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
+                    <CompletionRecordPanel
+                        record={execution.completion_record}
+                        finished={execution.status.value === 'completed'}
+                    />
                     <ReportedDelays delays={execution.delays} />
                     <SiteEvidence execution={execution} />
                     <ExecutionActivity activity={execution.activity} />
@@ -725,7 +738,7 @@ function ExecutionActivity({
                                 />
                             ) : (
                                 <Activity
-                                    className="mt-0.5 size-4 shrink-0 text-brand-strong"
+                                    className="mt-0.5 size-4 shrink-0 text-ink-soft"
                                     aria-hidden="true"
                                 />
                             )}
@@ -842,13 +855,13 @@ function HandoffEvidencePanel({
     return (
         <Panel
             id="handoff-evidence"
-            className="scroll-mt-24 overflow-hidden border-brand-strong/30"
+            className="scroll-mt-24 overflow-hidden border-line"
         >
             <div className="border-b border-line bg-surface-subtle/50 px-4 py-4 sm:px-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-semibold text-success-strong">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-subtle px-2.5 py-0.5 text-xs font-semibold text-success-strong">
                                 <CheckCircle2
                                     className="size-3.5"
                                     aria-hidden="true"
@@ -857,7 +870,7 @@ function HandoffEvidencePanel({
                             </span>
                             <a
                                 href="/operations/rental-reservations"
-                                className="font-mono text-xs text-ink-soft underline decoration-dotted hover:text-brand-strong"
+                                className="font-mono text-xs text-ink-soft underline decoration-dotted hover:text-ink"
                                 title="Open commercial rental orders workspace"
                             >
                                 {evidence.source_reference}{' '}
@@ -871,7 +884,7 @@ function HandoffEvidencePanel({
                             Submitted by{' '}
                             <span className="font-medium text-ink">
                                 {evidence.submitted_by?.name ||
-                                    'Assigned Operator'}
+                                    'Assigned operator'}
                             </span>
                             {evidence.submitted_at
                                 ? ` · Captured: ${formatDateTime(evidence.submitted_at)}`
@@ -1054,7 +1067,7 @@ function HandoffEvidencePanel({
                 )}
 
                 {/* Managerial Authoritative Action Box */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-strong/20 bg-brand-soft/30 p-3 sm:p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-subtle p-3 sm:p-4">
                     <div className="max-w-xl text-xs">
                         <p className="font-semibold text-ink">
                             Commercial Order State &amp; Managerial Control
@@ -1084,7 +1097,7 @@ function HandoffEvidencePanel({
                             >
                                 {actionPending
                                     ? 'Processing…'
-                                    : 'Process Authoritative Checkout'}
+                                    : 'Process authoritative checkout'}
                             </Button>
                         )}
                         {evidence.can_return && (
@@ -1099,7 +1112,7 @@ function HandoffEvidencePanel({
                             >
                                 {actionPending
                                     ? 'Processing…'
-                                    : 'Process Authoritative Return'}
+                                    : 'Process authoritative return'}
                             </Button>
                         )}
                     </div>

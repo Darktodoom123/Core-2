@@ -7,7 +7,7 @@ import {
     Wrench,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
-import React, { useState } from 'react';
+import React, { useEffect, useReducer, useState } from 'react';
 import { Button, InlineNotice, Modal } from '@/components/ui';
 import {
     FleetEmptyState,
@@ -24,17 +24,47 @@ export interface FleetMaintenanceSectionProps {
     canMaintain: boolean;
 }
 
+type OrderActionState =
+    | { mode: 'complete'; orderId: number }
+    | { mode: 'release'; orderId: number }
+    | null;
+
+type OrderActionEvent =
+    | { type: 'OPEN_COMPLETE'; orderId: number }
+    | { type: 'OPEN_RELEASE'; orderId: number }
+    | { type: 'CLOSE' };
+
+function orderActionReducer(
+    _state: OrderActionState,
+    action: OrderActionEvent,
+): OrderActionState {
+    switch (action.type) {
+        case 'OPEN_COMPLETE':
+            return { mode: 'complete', orderId: action.orderId };
+        case 'OPEN_RELEASE':
+            return { mode: 'release', orderId: action.orderId };
+        case 'CLOSE':
+            return null;
+    }
+}
+
 export function FleetMaintenanceSection({
     asset,
     canMaintain,
 }: FleetMaintenanceSectionProps) {
     const [showOpenForm, setShowOpenForm] = useState(false);
-    const [completingOrderId, setCompletingOrderId] = useState<number | null>(
+    const [activeOrderAction, dispatchOrderAction] = useReducer(
+        orderActionReducer,
         null,
     );
-    const [releasingOrderId, setReleasingOrderId] = useState<number | null>(
-        null,
-    );
+    const completingOrderId =
+        activeOrderAction?.mode === 'complete'
+            ? activeOrderAction.orderId
+            : null;
+    const releasingOrderId =
+        activeOrderAction?.mode === 'release'
+            ? activeOrderAction.orderId
+            : null;
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
     const openForm = useForm({
@@ -55,6 +85,24 @@ export function FleetMaintenanceSection({
         parts: '',
         remarks: '',
     });
+
+    const resetCompleteForm = () => {
+        completeForm.reset();
+        completeForm.clearErrors();
+    };
+
+    const resetReleaseForm = () => {
+        releaseForm.reset();
+        releaseForm.clearErrors();
+    };
+
+    useEffect(() => {
+        dispatchOrderAction({ type: 'CLOSE' });
+        completeForm.reset();
+        completeForm.clearErrors();
+        releaseForm.reset();
+        releaseForm.clearErrors();
+    }, [asset.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const submitOpen = (e: FormEvent) => {
         e.preventDefault();
@@ -87,8 +135,8 @@ export function FleetMaintenanceSection({
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
-                setCompletingOrderId(null);
-                completeForm.reset();
+                dispatchOrderAction({ type: 'CLOSE' });
+                resetCompleteForm();
                 setSuccessMessage('Repair completion recorded.');
             },
         });
@@ -111,8 +159,8 @@ export function FleetMaintenanceSection({
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
-                setReleasingOrderId(null);
-                releaseForm.reset();
+                dispatchOrderAction({ type: 'CLOSE' });
+                resetReleaseForm();
                 setSuccessMessage('Work order released after verification.');
             },
         });
@@ -147,6 +195,70 @@ export function FleetMaintenanceSection({
         (order) => !order.released_at && order.dispatch_blocking,
     ).length;
 
+    const completingOrder =
+        completingOrderId !== null
+            ? (asset.maintenance_work_orders.find(
+                  (order) => order.id === completingOrderId,
+              ) ?? null)
+            : null;
+    const releasingOrder =
+        releasingOrderId !== null
+            ? (asset.maintenance_work_orders.find(
+                  (order) => order.id === releasingOrderId,
+              ) ?? null)
+            : null;
+
+    const isOrderPostRepairVerified = (
+        order: (typeof asset.maintenance_work_orders)[number],
+    ): boolean => {
+        const qualifyingInspection = order.completed_at
+            ? [...(asset.inspections ?? [])]
+                  .sort(
+                      (a, b) =>
+                          new Date(b.completed_at ?? 0).getTime() -
+                              new Date(a.completed_at ?? 0).getTime() ||
+                          b.id - a.id,
+                  )
+                  .find(
+                      (i) =>
+                          i.result === 'passed' &&
+                          i.type === 'post_repair' &&
+                          i.completed_at &&
+                          new Date(i.completed_at).getTime() >=
+                              new Date(order.completed_at!).getTime(),
+                  )
+            : null;
+        const verifiedAt = qualifyingInspection?.completed_at
+            ? new Date(qualifyingInspection.completed_at).getTime()
+            : null;
+        const hasSubsequentDefect =
+            verifiedAt !== null &&
+            (asset.inspections.some(
+                (inspection) =>
+                    inspection.result !== 'passed' &&
+                    inspection.completed_at &&
+                    (new Date(inspection.completed_at).getTime() > verifiedAt ||
+                        (new Date(inspection.completed_at).getTime() ===
+                            verifiedAt &&
+                            inspection.id > qualifyingInspection!.id)),
+            ) ||
+                [
+                    ...(asset.dvir_inspections ?? []),
+                    ...(asset.latest_dvir ? [asset.latest_dvir] : []),
+                ].some(
+                    (dvir) =>
+                        (dvir.has_defects || dvir.critical_defects_count > 0) &&
+                        dvir.completed_at &&
+                        new Date(dvir.completed_at).getTime() > verifiedAt,
+                ));
+
+        return Boolean(qualifyingInspection && !hasSubsequentDefect);
+    };
+
+    const releasingOrderVerified = releasingOrder
+        ? isOrderPostRepairVerified(releasingOrder)
+        : false;
+
     const openWorkOrderDialog = () => {
         setSuccessMessage(null);
         openForm.clearErrors();
@@ -157,6 +269,16 @@ export function FleetMaintenanceSection({
         setShowOpenForm(false);
     };
 
+    const closeCompleteDialog = () => {
+        dispatchOrderAction({ type: 'CLOSE' });
+        resetCompleteForm();
+    };
+
+    const closeReleaseDialog = () => {
+        dispatchOrderAction({ type: 'CLOSE' });
+        resetReleaseForm();
+    };
+
     return (
         <div className="space-y-5">
             <FleetSectionHeader
@@ -165,7 +287,7 @@ export function FleetMaintenanceSection({
                 action={
                     canMaintain && (
                         <Button
-                            variant="primary"
+                            variant="secondary"
                             size="sm"
                             onClick={openWorkOrderDialog}
                         >
@@ -211,21 +333,22 @@ export function FleetMaintenanceSection({
                 onClose={closeWorkOrderDialog}
                 title="Open maintenance work order"
                 description={`${asset.code} · ${asset.name}`}
-                size="lg"
+                size="sm"
                 closeOnBackdrop={false}
                 contentClassName="p-5 sm:p-6"
                 footer={
-                    <div className="flex w-full flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <p className="max-w-sm text-xs leading-5 text-ink-soft">
+                    <div className="flex w-full flex-col gap-3">
+                        <p className="text-xs leading-5 text-ink-soft">
                             This creates a maintenance record for the selected
                             asset. You can close this dialog without losing
                             unfinished entries.
                         </p>
-                        <div className="flex shrink-0 flex-col-reverse gap-2 sm:flex-row">
+                        <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
                             <Button
                                 variant="secondary"
                                 onClick={closeWorkOrderDialog}
                                 aria-label="Close work order dialog"
+                                className="whitespace-nowrap"
                             >
                                 Close
                             </Button>
@@ -287,7 +410,7 @@ export function FleetMaintenanceSection({
                                     e.target.checked,
                                 )
                             }
-                            className="h-5 w-5 shrink-0 rounded border-line-strong text-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                            className="h-5 w-5 shrink-0 rounded border-line-strong text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                         <span>
                             Dispatch blocking
@@ -455,6 +578,30 @@ export function FleetMaintenanceSection({
                                         </span>
                                     </div>
 
+                                    {(order.technician_name ||
+                                        order.release_verified_by_name) && (
+                                        <p className="text-xs text-ink-soft">
+                                            {[
+                                                order.technician_name &&
+                                                    `Opened by ${order.technician_name}`,
+                                                order.release_verified_by_name &&
+                                                    `Released by ${order.release_verified_by_name}`,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' · ')}
+                                        </p>
+                                    )}
+
+                                    {order.release_override_reason && (
+                                        <p className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-ink">
+                                            <span className="font-semibold text-warning-strong">
+                                                Released by managerial override
+                                            </span>
+                                            {' — '}
+                                            {order.release_override_reason}
+                                        </p>
+                                    )}
+
                                     <ol
                                         className="flex items-center gap-1.5"
                                         aria-label="Work order progress"
@@ -553,11 +700,14 @@ export function FleetMaintenanceSection({
                                                             variant="secondary"
                                                             size="sm"
                                                             onClick={() => {
-                                                                setCompletingOrderId(
-                                                                    order.id,
-                                                                );
-                                                                setReleasingOrderId(
-                                                                    null,
+                                                                resetCompleteForm();
+                                                                resetReleaseForm();
+                                                                dispatchOrderAction(
+                                                                    {
+                                                                        type: 'OPEN_COMPLETE',
+                                                                        orderId:
+                                                                            order.id,
+                                                                    },
                                                                 );
                                                             }}
                                                         >
@@ -570,11 +720,14 @@ export function FleetMaintenanceSection({
                                                             variant="secondary"
                                                             size="sm"
                                                             onClick={() => {
-                                                                setReleasingOrderId(
-                                                                    order.id,
-                                                                );
-                                                                setCompletingOrderId(
-                                                                    null,
+                                                                resetCompleteForm();
+                                                                resetReleaseForm();
+                                                                dispatchOrderAction(
+                                                                    {
+                                                                        type: 'OPEN_RELEASE',
+                                                                        orderId:
+                                                                            order.id,
+                                                                    },
                                                                 );
                                                             }}
                                                         >
@@ -583,247 +736,6 @@ export function FleetMaintenanceSection({
                                                     )}
                                                 </div>
                                             )}
-
-                                        {isCompletingThis && (
-                                            <form
-                                                onSubmit={(e) =>
-                                                    submitComplete(e, order.id)
-                                                }
-                                                className="space-y-3"
-                                                noValidate
-                                            >
-                                                <p className="rounded-lg bg-brand-soft/60 px-3 py-2 text-xs leading-5 text-brand-strong">
-                                                    Record the physical repair
-                                                    first. Post-repair
-                                                    verification happens next,
-                                                    in the Inspections tab.
-                                                </p>
-                                                <label className="block text-sm font-medium text-ink">
-                                                    Work performed * (One task
-                                                    per line)
-                                                    <textarea
-                                                        rows={2}
-                                                        value={
-                                                            completeForm.data
-                                                                .work_performed
-                                                        }
-                                                        onChange={(e) =>
-                                                            completeForm.setData(
-                                                                'work_performed',
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                        className="mt-1 w-full rounded-lg border border-line-strong bg-surface p-2 text-sm text-ink transition-colors focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                                                    />
-                                                </label>
-                                                <FleetInput
-                                                    label="Parts used (comma separated)"
-                                                    value={
-                                                        completeForm.data.parts
-                                                    }
-                                                    onChange={(v) =>
-                                                        completeForm.setData(
-                                                            'parts',
-                                                            v,
-                                                        )
-                                                    }
-                                                />
-                                                <FleetInput
-                                                    label="Remarks"
-                                                    value={
-                                                        completeForm.data
-                                                            .remarks
-                                                    }
-                                                    onChange={(v) =>
-                                                        completeForm.setData(
-                                                            'remarks',
-                                                            v,
-                                                        )
-                                                    }
-                                                />
-                                                <FleetInput
-                                                    label="Completion timestamp (Optional, defaults to now)"
-                                                    value={
-                                                        completeForm.data
-                                                            .completed_at
-                                                    }
-                                                    onChange={(v) =>
-                                                        completeForm.setData(
-                                                            'completed_at',
-                                                            v,
-                                                        )
-                                                    }
-                                                    placeholder="YYYY-MM-DD HH:MM:SS"
-                                                />
-                                                {(
-                                                    completeForm.errors as Record<
-                                                        string,
-                                                        string
-                                                    >
-                                                ).completed_at && (
-                                                    <p className="text-xs font-semibold text-danger">
-                                                        {
-                                                            (
-                                                                completeForm.errors as Record<
-                                                                    string,
-                                                                    string
-                                                                >
-                                                            ).completed_at
-                                                        }
-                                                    </p>
-                                                )}
-                                                {(
-                                                    completeForm.errors as Record<
-                                                        string,
-                                                        string
-                                                    >
-                                                ).work_performed && (
-                                                    <p className="text-xs font-semibold text-danger">
-                                                        {
-                                                            (
-                                                                completeForm.errors as Record<
-                                                                    string,
-                                                                    string
-                                                                >
-                                                            ).work_performed
-                                                        }
-                                                    </p>
-                                                )}
-                                                <div className="flex justify-end gap-2">
-                                                    <Button
-                                                        type="button"
-                                                        variant="secondary"
-                                                        onClick={() =>
-                                                            setCompletingOrderId(
-                                                                null,
-                                                            )
-                                                        }
-                                                    >
-                                                        Cancel
-                                                    </Button>
-                                                    <Button
-                                                        type="submit"
-                                                        variant="primary"
-                                                        disabled={
-                                                            completeForm.processing ||
-                                                            !completeForm.data.work_performed.trim()
-                                                        }
-                                                    >
-                                                        {completeForm.processing
-                                                            ? 'Recording…'
-                                                            : 'Record repair completion'}
-                                                    </Button>
-                                                </div>
-                                            </form>
-                                        )}
-
-                                        {isReleasingThis && (
-                                            <form
-                                                onSubmit={(e) =>
-                                                    submitRelease(e, order.id)
-                                                }
-                                                className="space-y-3"
-                                                noValidate
-                                            >
-                                                <div className="rounded-lg bg-warning-soft/60 px-3 py-2 text-xs leading-5 text-warning-strong">
-                                                    Releasing requires a passing
-                                                    safety inspection completed
-                                                    after repair was completed
-                                                    {order.completed_at
-                                                        ? ` on ${formatDateTime(order.completed_at)}`
-                                                        : ''}
-                                                    .
-                                                </div>
-                                                <label className="block text-sm font-medium text-ink">
-                                                    Work performed * (One task
-                                                    per line)
-                                                    <textarea
-                                                        rows={2}
-                                                        value={
-                                                            releaseForm.data
-                                                                .work_performed
-                                                        }
-                                                        onChange={(e) =>
-                                                            releaseForm.setData(
-                                                                'work_performed',
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                        className="mt-1 w-full rounded-lg border border-line-strong bg-surface p-2 text-sm text-ink transition-colors focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                                                    />
-                                                </label>
-                                                <FleetInput
-                                                    label="Parts used (comma separated)"
-                                                    value={
-                                                        releaseForm.data.parts
-                                                    }
-                                                    onChange={(v) =>
-                                                        releaseForm.setData(
-                                                            'parts',
-                                                            v,
-                                                        )
-                                                    }
-                                                />
-                                                {(
-                                                    releaseForm.errors as Record<
-                                                        string,
-                                                        string
-                                                    >
-                                                ).completed_at && (
-                                                    <p className="text-xs font-semibold text-danger">
-                                                        {
-                                                            (
-                                                                releaseForm.errors as Record<
-                                                                    string,
-                                                                    string
-                                                                >
-                                                            ).completed_at
-                                                        }
-                                                    </p>
-                                                )}
-                                                {(
-                                                    releaseForm.errors as Record<
-                                                        string,
-                                                        string
-                                                    >
-                                                ).inspection && (
-                                                    <p className="text-xs font-semibold text-danger">
-                                                        {
-                                                            (
-                                                                releaseForm.errors as Record<
-                                                                    string,
-                                                                    string
-                                                                >
-                                                            ).inspection
-                                                        }
-                                                    </p>
-                                                )}
-                                                <div className="flex justify-end gap-2">
-                                                    <Button
-                                                        type="button"
-                                                        variant="secondary"
-                                                        onClick={() =>
-                                                            setReleasingOrderId(
-                                                                null,
-                                                            )
-                                                        }
-                                                    >
-                                                        Cancel
-                                                    </Button>
-                                                    <Button
-                                                        type="submit"
-                                                        variant="primary"
-                                                        disabled={
-                                                            releaseForm.processing
-                                                        }
-                                                    >
-                                                        {releaseForm.processing
-                                                            ? 'Releasing…'
-                                                            : 'Confirm release'}
-                                                    </Button>
-                                                </div>
-                                            </form>
-                                        )}
                                     </div>
                                 )}
                             </li>
@@ -831,6 +743,269 @@ export function FleetMaintenanceSection({
                     })}
                 </ul>
             )}
+
+            {/* F37 · Complete repair modal (520px) */}
+            <Modal
+                open={Boolean(completingOrder) && canMaintain}
+                onClose={closeCompleteDialog}
+                title={
+                    completingOrder
+                        ? `Complete repair · #WO-${completingOrder.id}`
+                        : 'Complete repair'
+                }
+                description={
+                    completingOrder
+                        ? `${asset.code} · ${completingOrder.defect}`
+                        : undefined
+                }
+                size="sm"
+                closeOnBackdrop={false}
+                contentClassName="p-5 sm:p-6"
+                footer={
+                    <div className="flex w-full flex-col gap-3">
+                        <p className="text-xs leading-5 text-ink-soft">
+                            The order is marked complete. The unit stays in
+                            maintenance until you release it.
+                        </p>
+                        <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={closeCompleteDialog}
+                                className="whitespace-nowrap"
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                form={`maintenance-complete-form-${asset.id}`}
+                                variant="primary"
+                                className="whitespace-nowrap"
+                                disabled={
+                                    completeForm.processing ||
+                                    !completeForm.data.work_performed.trim()
+                                }
+                            >
+                                {completeForm.processing
+                                    ? 'Recording…'
+                                    : 'Record repair completion'}
+                            </Button>
+                        </div>
+                    </div>
+                }
+            >
+                {completingOrder && (
+                    <form
+                        id={`maintenance-complete-form-${asset.id}`}
+                        onSubmit={(e) => submitComplete(e, completingOrder.id)}
+                        className="space-y-4"
+                        noValidate
+                    >
+                        <p className="rounded-lg bg-info-soft/60 px-3 py-2 text-xs leading-5 text-info-strong">
+                            Record the physical repair first. Post-repair
+                            verification happens next, in the Inspections tab.
+                        </p>
+                        <label className="block text-sm font-medium text-ink">
+                            Work performed * (One task per line)
+                            <textarea
+                                rows={3}
+                                data-autofocus
+                                value={completeForm.data.work_performed}
+                                onChange={(e) =>
+                                    completeForm.setData(
+                                        'work_performed',
+                                        e.target.value,
+                                    )
+                                }
+                                className="mt-1 w-full rounded-lg border border-line-strong bg-surface p-2.5 text-sm text-ink transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                        </label>
+                        <FleetInput
+                            label="Parts used (comma separated)"
+                            value={completeForm.data.parts}
+                            onChange={(v) => completeForm.setData('parts', v)}
+                        />
+                        <FleetInput
+                            label="Remarks"
+                            value={completeForm.data.remarks}
+                            onChange={(v) => completeForm.setData('remarks', v)}
+                        />
+                        <FleetInput
+                            label="Completion timestamp (Optional, defaults to now)"
+                            value={completeForm.data.completed_at}
+                            onChange={(v) =>
+                                completeForm.setData('completed_at', v)
+                            }
+                            placeholder="YYYY-MM-DD HH:MM:SS"
+                        />
+                        {(completeForm.errors as Record<string, string>)
+                            .completed_at && (
+                            <p
+                                role="alert"
+                                className="text-xs font-semibold text-danger"
+                            >
+                                {
+                                    (
+                                        completeForm.errors as Record<
+                                            string,
+                                            string
+                                        >
+                                    ).completed_at
+                                }
+                            </p>
+                        )}
+                        {(completeForm.errors as Record<string, string>)
+                            .work_performed && (
+                            <p
+                                role="alert"
+                                className="text-xs font-semibold text-danger"
+                            >
+                                {
+                                    (
+                                        completeForm.errors as Record<
+                                            string,
+                                            string
+                                        >
+                                    ).work_performed
+                                }
+                            </p>
+                        )}
+                    </form>
+                )}
+            </Modal>
+
+            {/* F38 · Release to service modal (520px) */}
+            <Modal
+                open={Boolean(releasingOrder) && canMaintain}
+                onClose={closeReleaseDialog}
+                title={`Release ${asset.code} to service`}
+                description={
+                    releasingOrder
+                        ? `#WO-${releasingOrder.id} · ${releasingOrder.defect} · completed`
+                        : undefined
+                }
+                size="sm"
+                closeOnBackdrop={false}
+                contentClassName="p-5 sm:p-6"
+                footer={
+                    <div className="flex w-full flex-col gap-3">
+                        <p className="text-xs leading-5 text-ink-soft">
+                            The unit becomes Available for dispatch. Without a
+                            passed post-repair inspection, only a manager
+                            override with a reason can release it.
+                        </p>
+                        <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={closeReleaseDialog}
+                                className="whitespace-nowrap"
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                form={`maintenance-release-form-${asset.id}`}
+                                variant="primary"
+                                className="whitespace-nowrap"
+                                disabled={releaseForm.processing}
+                            >
+                                {releaseForm.processing
+                                    ? 'Releasing…'
+                                    : 'Confirm release'}
+                            </Button>
+                        </div>
+                    </div>
+                }
+            >
+                {releasingOrder && (
+                    <form
+                        id={`maintenance-release-form-${asset.id}`}
+                        onSubmit={(e) => submitRelease(e, releasingOrder.id)}
+                        className="space-y-4"
+                        noValidate
+                    >
+                        <div
+                            className={cn(
+                                'rounded-lg border px-3.5 py-2.5 text-xs leading-5',
+                                releasingOrderVerified
+                                    ? 'border-line bg-surface-subtle text-ink'
+                                    : 'border-warning/30 bg-warning-soft/60 text-warning-strong',
+                            )}
+                        >
+                            <p className="text-[11px] font-bold tracking-[0.06em] uppercase">
+                                Before release
+                            </p>
+                            <p className="mt-1">
+                                {releasingOrderVerified
+                                    ? 'Passing post-repair verification inspection recorded after repair completion.'
+                                    : `Releasing requires a passing safety inspection completed after repair was completed${
+                                          releasingOrder.completed_at
+                                              ? ` on ${formatDateTime(releasingOrder.completed_at)}`
+                                              : ''
+                                      }.`}
+                            </p>
+                        </div>
+                        <label className="block text-sm font-medium text-ink">
+                            Work performed * (One task per line)
+                            <textarea
+                                rows={3}
+                                data-autofocus
+                                value={releaseForm.data.work_performed}
+                                onChange={(e) =>
+                                    releaseForm.setData(
+                                        'work_performed',
+                                        e.target.value,
+                                    )
+                                }
+                                className="mt-1 w-full rounded-lg border border-line-strong bg-surface p-2.5 text-sm text-ink transition-colors focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            />
+                        </label>
+                        <FleetInput
+                            label="Parts used (comma separated)"
+                            value={releaseForm.data.parts}
+                            onChange={(v) => releaseForm.setData('parts', v)}
+                        />
+                        <FleetInput
+                            label="Remarks"
+                            value={releaseForm.data.remarks}
+                            onChange={(v) => releaseForm.setData('remarks', v)}
+                        />
+                        {(releaseForm.errors as Record<string, string>)
+                            .completed_at && (
+                            <p
+                                role="alert"
+                                className="text-xs font-semibold text-danger"
+                            >
+                                {
+                                    (
+                                        releaseForm.errors as Record<
+                                            string,
+                                            string
+                                        >
+                                    ).completed_at
+                                }
+                            </p>
+                        )}
+                        {(releaseForm.errors as Record<string, string>)
+                            .inspection && (
+                            <p
+                                role="alert"
+                                className="text-xs font-semibold text-danger"
+                            >
+                                {
+                                    (
+                                        releaseForm.errors as Record<
+                                            string,
+                                            string
+                                        >
+                                    ).inspection
+                                }
+                            </p>
+                        )}
+                    </form>
+                )}
+            </Modal>
         </div>
     );
 }

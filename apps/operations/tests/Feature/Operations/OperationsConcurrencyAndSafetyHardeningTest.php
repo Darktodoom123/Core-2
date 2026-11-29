@@ -16,6 +16,7 @@ use App\Platform\Storage\Contracts\StorageFallbackServiceInterface;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\QueryException;
@@ -32,6 +33,7 @@ beforeEach(function (): void {
 it('replays HOS start shift idempotently with Idempotency-Key header', function (): void {
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     $commandId = (string) Str::uuid();
 
@@ -70,6 +72,7 @@ it('replays HOS start shift idempotently with Idempotency-Key header', function 
 it('replays HOS duty status transition idempotently with X-Command-Id header', function (): void {
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $this->withToken($token)->postJson('/api/v1/hos/shifts/start', [
@@ -106,6 +109,7 @@ it('replays HOS duty status transition idempotently with X-Command-Id header', f
 it('replays HOS shift certification idempotently with command_id body', function (): void {
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $this->withToken($token)->postJson('/api/v1/hos/shifts/start', [
@@ -173,10 +177,12 @@ it('enforces partial unique index preventing concurrent active shifts per operat
 });
 
 it('replays DVIR inspection idempotently with Idempotency-Key preventing duplicate lockouts and photos', function (): void {
-    Storage::fake('public');
+    config(['filesystems.protected_disk' => 'private']);
+    Storage::fake('private');
 
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $asset = OperationalAsset::query()->create([
@@ -186,8 +192,15 @@ it('replays DVIR inspection idempotently with Idempotency-Key preventing duplica
         'status' => AssetStatus::Available,
     ]);
 
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
+    ]);
+
     $commandId = (string) Str::uuid();
-    $sampleBase64 = 'data:image/jpeg;base64,'.base64_encode('fake-dvir-image-data');
+    $sampleBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
     $payload = [
         'inspection_type' => 'pre_trip',
@@ -246,12 +259,14 @@ it('replays DVIR inspection idempotently with Idempotency-Key preventing duplica
 });
 
 it('compensates and deletes uploaded DVIR photos when database transaction fails', function (): void {
-    Storage::fake('public');
+    config(['filesystems.protected_disk' => 'private']);
+    Storage::fake('private');
 
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::OperationsManager->value]);
 
-    $sampleBase64 = 'data:image/jpeg;base64,'.base64_encode('compensation-test-photo-data');
+    $sampleBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
     // Create a request with an asset that does not exist in operational_asset_id,
     // but checks have a critical defect so applySafetyLockout will attempt lockForUpdate()->findOrFail() and fail
@@ -272,8 +287,8 @@ it('compensates and deletes uploaded DVIR photos when database transaction fails
         'photos' => [
             [
                 'angle' => 'front',
-                'file_name' => 'broken_brake.jpg',
-                'file_size' => 1024,
+                'file_name' => 'broken_brake.png',
+                'file_size' => 68,
                 'base64' => $sampleBase64,
             ],
         ],
@@ -282,7 +297,7 @@ it('compensates and deletes uploaded DVIR photos when database transaction fails
 
     $action = app(CreateDvirInspectionAction::class);
 
-    $uploadedFilesBefore = Storage::disk('public')->allFiles();
+    $uploadedFilesBefore = Storage::disk('private')->allFiles();
 
     try {
         $action->execute($request, $operator);
@@ -293,7 +308,7 @@ it('compensates and deletes uploaded DVIR photos when database transaction fails
     }
 
     // Verify compensation deleted any uploaded photos
-    $uploadedFilesAfter = Storage::disk('public')->allFiles();
+    $uploadedFilesAfter = Storage::disk('private')->allFiles();
     expect($uploadedFilesAfter)->toEqual($uploadedFilesBefore);
     expect(DvirInspection::query()->count())->toBe(0);
     expect(DvirInspectionPhoto::query()->count())->toBe(0);
@@ -366,11 +381,27 @@ it('validates version and increments DispatchJob version on assignment', functio
 });
 
 it('uploads DVIR photos strictly outside the database transaction', function (): void {
-    Storage::fake('public');
+    config(['filesystems.protected_disk' => 'private']);
+    Storage::fake('private');
 
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'TX-CHECK-001',
+        'name' => 'TX Check Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
+    ]);
 
     $initialTransactionLevel = DB::transactionLevel();
     $observedTransactionLevel = null;
@@ -407,12 +438,14 @@ it('uploads DVIR photos strictly outside the database transaction', function ():
 
         public function resolveProtectedDisk(?string $desired = null, string $fallback = 'private'): string
         {
+            $this->observedLevel = DB::transactionLevel();
+
             return $this->inner->resolveProtectedDisk($desired, $fallback);
         }
     };
     app()->instance(StorageFallbackServiceInterface::class, $storageService);
 
-    $sampleBase64 = 'data:image/jpeg;base64,'.base64_encode('transaction-level-photo-check');
+    $sampleBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
     $payload = [
         'inspection_type' => 'pre_trip',
@@ -456,6 +489,7 @@ it('uploads DVIR photos strictly outside the database transaction', function ():
 it('validates HOS start shift rejects invalid duty status with 422', function (): void {
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $response = $this->withToken($token)
@@ -470,6 +504,7 @@ it('validates HOS start shift rejects invalid duty status with 422', function ()
 it('validates conflicting Idempotency-Key and X-Command-Id headers return 422', function (): void {
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $uuid1 = (string) Str::uuid();
@@ -489,6 +524,7 @@ it('validates conflicting Idempotency-Key and X-Command-Id headers return 422', 
 it('replays HOS start shift with matching X-Command-Id and command_id body', function (): void {
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     $commandId = (string) Str::uuid();
 

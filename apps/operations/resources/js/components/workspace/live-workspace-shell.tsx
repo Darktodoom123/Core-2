@@ -1,169 +1,219 @@
-import { usePage } from '@inertiajs/react';
-import {
-    Archive,
-    Bell,
-    ChevronDown,
-    ClipboardList,
-    Cpu,
-    FileText,
-    History,
-    LayoutDashboard,
-    Fuel,
-    MapPin,
-    Menu,
-    PanelLeftClose,
-    PanelLeftOpen,
-    RefreshCw,
-    ShieldAlert,
-    ShieldCheck,
-    Truck,
-    Users,
-    X,
-} from 'lucide-react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { Menu, RefreshCw } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { PropsWithChildren } from 'react';
-import { ApplicationLogo } from '@/components/application-logo';
+import type { CSSProperties, PropsWithChildren } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { SosTopStrip, sosStripHeight } from '@/components/sos/sos-top-strip';
 import { Button } from '@/components/ui';
+import { CommandPaletteModal } from '@/components/workspace/command-palette-modal';
+import { HelpDrawer } from '@/components/workspace/help-drawer';
 import { NotificationCenterPopover } from '@/components/workspace/notification-center-popover';
-import { UserAccountMenu } from '@/components/workspace/user-account-menu';
+import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
+import type { NavigationBadge } from '@/components/workspace/workspace-sidebar';
 import { cn } from '@/lib/utils';
+import { activeNavigationItem, navKey } from '@/lib/workspace-navigation';
 import type {
     NotificationViewModel,
+    SosIncidentViewModel,
     WorkspaceNavigationItem,
     WorkspaceSection,
 } from '@/types/workspace';
 
 const WORKSPACE_SIDEBAR_BREAKPOINT = 840;
-const localDateFormatter = new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-});
-const localTimeFormatter = new Intl.DateTimeFormat(undefined, {
-    timeStyle: 'short',
-});
+const EMPTY_SOS: SosIncidentViewModel[] = [];
 
-const sectionIcons: Record<WorkspaceSection, LucideIcon> = {
-    overview: LayoutDashboard,
-    dispatch: ClipboardList,
-    assets: Truck,
-    fuel: Fuel,
-    tracking: MapPin,
-    approvals: ShieldCheck,
-    reports: FileText,
-    notifications: Bell,
-    archive: Archive,
-    'gpt-recommendations': Cpu,
-    users: Users,
-    audit: History,
-    sos: ShieldCheck,
+/** Titles for sections that no sidebar item opens directly. */
+const SECTION_TITLES: Partial<Record<WorkspaceSection, string>> = {
+    sos: 'SOS incidents',
+    notifications: 'Notifications',
+    assets: 'Fleet',
+    tracking: 'Live tracking',
+    approvals: 'Approvals',
+    reports: 'Reports',
 };
 
-interface NavGroupDefinition {
-    id: string;
+export interface WorkspacePrimaryAction {
+    id?: string;
     label: string;
-    sections: WorkspaceSection[];
+    icon?: LucideIcon;
+    variant?: 'primary' | 'secondary';
+    ariaExpanded?: boolean;
+    ariaControls?: string;
+    onClick: () => void;
 }
 
-const NAV_GROUPS: NavGroupDefinition[] = [
-    {
-        id: 'operations',
-        label: 'Core Operations',
-        sections: ['overview', 'dispatch', 'assets', 'fuel', 'tracking'],
-    },
-    {
-        id: 'governance',
-        label: 'Field Governance',
-        sections: ['reports', 'archive'],
-    },
-    {
-        id: 'system',
-        label: 'System',
-        sections: ['gpt-recommendations', 'users', 'audit'],
-    },
-];
+/** "13:50" in local time, for the header's data freshness. */
+function freshnessTime(value: string | null | undefined): string | null {
+    const date = value ? new Date(value) : null;
 
+    if (date === null || Number.isNaN(date.getTime())) {
+        return null;
+    }
+
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function urlSearch(url: string): string {
+    const index = url.indexOf('?');
+
+    return index === -1 ? '' : url.slice(index);
+}
+
+/**
+ * The v2 workspace shell (Docs/design/Design.md, "Web redesign v2"): the
+ * 232px sidebar and a page header with the title, a short subtitle, the SOS
+ * badge while an incident is open, the notifications bell and at most one
+ * primary action. There is no separate top bar.
+ */
 export function LiveWorkspaceShell({
     navigation,
     section,
     stale,
     refreshing,
-    canShareLocation,
-    locationPending,
-    unreadNotificationCount = 0,
+    updatedAt = null,
     pendingApprovalCount = 0,
     pendingFuelCount = 0,
-    activeSosCount = 0,
     blockingAssetCount = 0,
+    blockingAssetsByScope = {},
     notifications = [],
+    unreadNotificationCount,
+    notificationsLoading = false,
+    sosIncidents: sosIncidentsProp,
+    primaryAction = null,
+    headerBadge,
+    headerExtras,
+    detailOpen = false,
+    title: titleOverride,
+    subtitle,
+    back,
+    breadcrumb,
+    showNotifications = true,
+    allowTracking = false,
+    onNavigate,
     onSectionChange,
     onRefresh,
     onRefreshNotifications,
-    onShareLocation,
     children,
 }: PropsWithChildren<{
     navigation: WorkspaceNavigationItem[];
     section: WorkspaceSection | null;
     stale: boolean;
     refreshing: boolean;
-    canShareLocation: boolean;
-    locationPending: boolean;
-    unreadNotificationCount?: number;
+    /** When the workspace data was last refreshed; shown in the header when stale or refreshing. */
+    updatedAt?: string | null;
     pendingApprovalCount?: number;
     pendingFuelCount?: number;
-    activeSosCount?: number;
     blockingAssetCount?: number;
+    /** Assets with a dispatch-blocking work order, by `asset_scope`. */
+    blockingAssetsByScope?: Record<string, number>;
     notifications?: NotificationViewModel[];
-    onSectionChange: (section: WorkspaceSection) => void;
+    unreadNotificationCount?: number;
+    notificationsLoading?: boolean;
+    /** Unresolved incidents for the header badge; empty when the user may not see SOS. */
+    sosIncidents?: SosIncidentViewModel[];
+    primaryAction?: WorkspacePrimaryAction | null;
+    /** Optional status badge beside the title/subtitle (e.g. Live pill on Today). */
+    headerBadge?: React.ReactNode;
+    /** Optional extra controls right beside the bell button (e.g. Assign date stepper). */
+    headerExtras?: React.ReactNode;
+    /** Demotes the header CTA to secondary while a docked detail panel owns the primary gold CTA. */
+    detailOpen?: boolean;
+    /** For pages outside the workspace sections, such as Account. */
+    title?: string;
+    /** Concise inline subtitle shown beside/under the open-canvas title. */
+    subtitle?: string;
+    /** v3 M14: a ← button before the title, back to where the user came from. */
+    back?: {
+        href: string;
+        label: string;
+        onClick?: (event: React.MouseEvent<Element>) => void;
+    };
+    /** v3 M14: a small trail above the title ("Dispatch / DSP-2026-0103"). */
+    breadcrumb?: string;
+    /** Pages that do not load notifications leave the bell out rather than show it empty. */
+    showNotifications?: boolean;
+    /** Exposes Live tracking inside Command Palette when tracking is permitted. */
+    allowTracking?: boolean;
+    onNavigate: (item: WorkspaceNavigationItem) => void;
+    onSectionChange: (
+        section: WorkspaceSection,
+        options?: { params?: Record<string, string> },
+    ) => void;
     onRefresh: () => void;
-    onRefreshNotifications: () => void;
-    onShareLocation: () => void;
+    onRefreshNotifications: () => void | Promise<void>;
 }>) {
-    const { auth } = usePage().props;
-    const [collapsed, setCollapsed] = useState(false);
+    const page = usePage();
+    // Pages outside the workspace (dispatch detail, account) use the shared
+    // `sos_strip` prop, so the v3 SOS strip stays on every in-app screen.
+    const sosIncidents =
+        sosIncidentsProp ??
+        (page.props.sos_strip as SosIncidentViewModel[] | undefined) ??
+        EMPTY_SOS;
     const [mobileOpen, setMobileOpen] = useState(false);
-    const [userMenuOpen, setUserMenuOpen] = useState(false);
+    const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+    const [helpOpen, setHelpOpen] = useState(false);
+    const helpButtonRef = useRef<HTMLButtonElement>(null);
     const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
     const mobileCloseButtonRef = useRef<HTMLButtonElement>(null);
     const navigationRef = useRef<HTMLElement>(null);
-    const userMenuTriggerRef = useRef<HTMLButtonElement>(null);
     const previouslyFocusedElementRef = useRef<HTMLElement | null>(null);
 
-    const canManageUsers = useMemo(() => {
-        if (navigation.some((item) => item.id === 'users')) {
-            return true;
+    const activeItem = activeNavigationItem(
+        navigation,
+        section,
+        urlSearch(page.url ?? ''),
+    );
+    const title =
+        titleOverride ??
+        activeItem?.label ??
+        (section ? SECTION_TITLES[section] : undefined) ??
+        'Workspace';
+    const updated = freshnessTime(updatedAt);
+
+    const badges = useMemo(() => {
+        const result: Record<string, NavigationBadge | undefined> = {};
+
+        for (const item of navigation) {
+            const key = navKey(item);
+            const scope = item.params?.asset_scope;
+
+            if (key === 'fuel') {
+                result[key] = {
+                    count: pendingFuelCount,
+                    label: 'fuel requests waiting',
+                    tone: 'warning',
+                };
+            } else if (key === 'dispatch') {
+                result[key] = {
+                    count: pendingApprovalCount,
+                    label: 'approvals waiting',
+                    tone: 'neutral',
+                };
+            } else if (item.id === 'assets') {
+                const scopedTotal =
+                    (blockingAssetsByScope.fleet ?? 0) +
+                    (blockingAssetsByScope.equipment ?? 0);
+
+                result[key] = {
+                    count: scope
+                        ? (blockingAssetsByScope[scope] ?? 0)
+                        : blockingAssetCount || scopedTotal,
+                    label: 'blocked from dispatch',
+                    tone: 'neutral',
+                };
+            }
         }
 
-        const role = (auth.role ?? '').toLowerCase();
-        const roleLabel = (auth.role_label ?? '').toLowerCase();
-
-        if (
-            role.includes('admin') ||
-            role.includes('manager') ||
-            roleLabel.includes('admin') ||
-            roleLabel.includes('manager')
-        ) {
-            return true;
-        }
-
-        return (
-            auth.permissions?.includes('manage_users') ||
-            auth.permissions?.includes('view_users') ||
-            false
-        );
-    }, [navigation, auth.role, auth.role_label, auth.permissions]);
-
-    const userInitials = useMemo(() => {
-        const name = auth.user?.name || '';
-        const parts = name.trim().split(/\s+/);
-
-        if (parts.length >= 2) {
-            return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-        }
-
-        return (name.slice(0, 2) || 'OM').toUpperCase();
-    }, [auth.user?.name]);
+        return result;
+    }, [
+        navigation,
+        pendingFuelCount,
+        pendingApprovalCount,
+        blockingAssetCount,
+        blockingAssetsByScope,
+    ]);
 
     const openMobileNavigation = useCallback(() => {
         previouslyFocusedElementRef.current = mobileMenuButtonRef.current;
@@ -174,19 +224,341 @@ export function LiveWorkspaceShell({
         setMobileOpen(false);
     }, []);
 
+    const openCommandPalette = useCallback(() => {
+        setMobileOpen(false);
+        setCommandPaletteOpen(true);
+    }, []);
+
+    useEffect(() => {
+        const handleGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
+            if (
+                (event.ctrlKey || event.metaKey) &&
+                !event.altKey &&
+                !event.shiftKey &&
+                event.key.toLowerCase() === 'k'
+            ) {
+                const target = event.target;
+                const isEditable =
+                    target instanceof HTMLElement &&
+                    (target.tagName === 'INPUT' ||
+                        target.tagName === 'TEXTAREA' ||
+                        target.tagName === 'SELECT' ||
+                        target.isContentEditable);
+
+                if (isEditable && !commandPaletteOpen) {
+                    return;
+                }
+
+                event.preventDefault();
+                setMobileOpen(false);
+                setCommandPaletteOpen((open) => !open);
+            }
+        };
+
+        window.addEventListener('keydown', handleGlobalKeyDown);
+
+        return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+    }, [commandPaletteOpen]);
+
+    useMobileNavigationFocus(
+        mobileOpen,
+        navigationRef,
+        mobileCloseButtonRef,
+        previouslyFocusedElementRef,
+        closeMobileNavigation,
+    );
+
+    const PrimaryIcon = primaryAction?.icon;
+    const primaryActionVariant =
+        primaryAction?.variant ?? (detailOpen ? 'secondary' : 'primary');
+
+    const stripHeight = sosStripHeight(sosIncidents);
+    const shellStyle = {
+        '--sos-strip-h': stripHeight,
+    } as CSSProperties;
+
+    // Drawers and modals render in a portal on <body>, outside this shell, so the
+    // strip height must also live on <html> for them to start below the strip.
+    useEffect(() => {
+        const root = document.documentElement;
+        root.style.setProperty('--sos-strip-h', stripHeight);
+
+        return () => {
+            root.style.removeProperty('--sos-strip-h');
+        };
+    }, [stripHeight]);
+    const currentUrl =
+        typeof page?.url === 'string'
+            ? page.url
+            : typeof window !== 'undefined'
+              ? window.location.pathname
+              : '';
+    const isAccountActive =
+        currentUrl === '/account' ||
+        currentUrl.startsWith('/account/') ||
+        currentUrl.startsWith('/account?');
+
+    return (
+        <MotionConfig reducedMotion="user">
+            <div
+                className="min-h-screen min-w-0 bg-canvas text-ink min-[840px]:grid min-[840px]:grid-cols-[232px_minmax(0,1fr)]"
+                style={shellStyle}
+            >
+                {sosIncidents.length > 0 && (
+                    <a
+                        href="#sos-alert-strip"
+                        className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+                    >
+                        Skip to active SOS
+                    </a>
+                )}
+
+                <a
+                    href="#workspace-content"
+                    className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+                >
+                    Skip to workspace
+                </a>
+
+                <SosTopStrip
+                    incidents={sosIncidents}
+                    onOpen={() => onSectionChange('sos')}
+                    onOpenHidden={section === 'sos'}
+                />
+
+                <AnimatePresence>
+                    {mobileOpen && (
+                        <motion.button
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.15, ease: 'easeOut' }}
+                            type="button"
+                            className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-[35] bg-(--scrim) min-[840px]:hidden"
+                            onClick={closeMobileNavigation}
+                            aria-label="Close navigation"
+                            tabIndex={-1}
+                        />
+                    )}
+                </AnimatePresence>
+
+                <WorkspaceSidebar
+                    ref={navigationRef}
+                    closeButtonRef={mobileCloseButtonRef}
+                    navigation={navigation}
+                    activeKey={activeItem ? navKey(activeItem) : null}
+                    isAccountActive={isAccountActive}
+                    badges={badges}
+                    mobileOpen={mobileOpen}
+                    onNavigate={onNavigate}
+                    onCloseMobile={closeMobileNavigation}
+                    onOpenCommandPalette={openCommandPalette}
+                />
+
+                <div
+                    className="min-w-0 pt-[var(--sos-strip-offset,var(--sos-strip-h,0px))] min-[840px]:col-start-2"
+                    inert={mobileOpen || undefined}
+                    aria-hidden={mobileOpen ? true : undefined}
+                >
+                    <header
+                        data-open-canvas-header="true"
+                        className="sticky top-0 z-(--z-header) flex min-h-16 items-center gap-2 border-b border-line/80 bg-canvas/95 px-3 min-[840px]:static min-[840px]:min-h-0 min-[840px]:border-b-0 min-[840px]:bg-transparent min-[840px]:pt-[18px] min-[840px]:pr-6 min-[840px]:pb-[22px] min-[840px]:pl-8 sm:gap-3"
+                    >
+                        <button
+                            type="button"
+                            ref={mobileMenuButtonRef}
+                            onClick={openMobileNavigation}
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface/70 min-[840px]:hidden"
+                            aria-label="Open navigation"
+                            aria-expanded={mobileOpen}
+                            aria-controls="workspace-navigation"
+                        >
+                            <Menu className="h-5 w-5" aria-hidden="true" />
+                        </button>
+
+                        {back && (
+                            <Link
+                                href={back.href}
+                                onClick={back.onClick}
+                                aria-label={back.label}
+                                className="mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-control bg-surface text-base font-bold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:h-11 max-md:w-11 min-[840px]:mt-1 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                            >
+                                <span aria-hidden="true">←</span>
+                            </Link>
+                        )}
+                        <div className="relative min-w-0 flex-1 py-1.5 min-[840px]:flex min-[840px]:min-h-10 min-[840px]:flex-col min-[840px]:justify-center min-[840px]:py-0">
+                            {breadcrumb && (
+                                <p className="truncate text-xs text-ink-soft min-[840px]:absolute min-[840px]:-top-4 min-[840px]:left-0">
+                                    {breadcrumb}
+                                </p>
+                            )}
+                            <div className="flex flex-wrap items-baseline gap-x-[26px] gap-y-1">
+                                <h1 className="text-xl leading-tight font-bold text-ink sm:text-[28px] sm:leading-[34px]">
+                                    {title}
+                                </h1>
+                                {subtitle && (
+                                    <p className="truncate text-sm text-ink-soft">
+                                        {subtitle}
+                                    </p>
+                                )}
+                                {headerBadge}
+                            </div>
+                            {(stale || refreshing) && updated !== null && (
+                                <p
+                                    className={cn(
+                                        'mt-0.5 flex items-center gap-1 truncate text-xs',
+                                        stale
+                                            ? 'font-medium text-warning-strong'
+                                            : 'text-ink-soft',
+                                    )}
+                                >
+                                    <time dateTime={updatedAt ?? undefined}>
+                                        Updated {updated}
+                                    </time>
+                                    {stale && (
+                                        <span className="hidden sm:inline">
+                                            · may be out of date
+                                        </span>
+                                    )}
+                                    <span aria-hidden="true">·</span>
+                                    <button
+                                        type="button"
+                                        onClick={onRefresh}
+                                        disabled={refreshing}
+                                        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none disabled:no-underline disabled:opacity-60 min-[840px]:min-h-0 min-[840px]:min-w-0"
+                                        aria-label={
+                                            refreshing
+                                                ? 'Refreshing workspace'
+                                                : 'Refresh workspace'
+                                        }
+                                    >
+                                        <RefreshCw
+                                            className={cn(
+                                                'h-3 w-3',
+                                                refreshing && 'animate-spin',
+                                            )}
+                                            aria-hidden="true"
+                                        />
+                                        {refreshing ? 'Refreshing' : 'Refresh'}
+                                    </button>
+                                </p>
+                            )}
+                        </div>
+
+                        <div className="ml-auto flex shrink-0 items-center gap-3">
+                            {headerExtras}
+                            {primaryAction && (
+                                <Button
+                                    id={primaryAction.id}
+                                    variant={primaryActionVariant}
+                                    size="lg"
+                                    onClick={primaryAction.onClick}
+                                    aria-expanded={primaryAction.ariaExpanded}
+                                    aria-controls={primaryAction.ariaControls}
+                                    className="gap-2 pr-[27px] pl-3.5"
+                                >
+                                    {PrimaryIcon && (
+                                        <PrimaryIcon
+                                            className="h-4 w-4"
+                                            aria-hidden="true"
+                                        />
+                                    )}
+                                    <span className="sr-only sm:not-sr-only">
+                                        {primaryAction.label}
+                                    </span>
+                                </Button>
+                            )}
+                            <div className="flex items-center gap-2">
+                                <button
+                                    ref={helpButtonRef}
+                                    type="button"
+                                    onClick={() => setHelpOpen(true)}
+                                    aria-label="Help"
+                                    aria-haspopup="dialog"
+                                    aria-expanded={helpOpen}
+                                    className="flex h-10 w-10 items-center justify-center rounded-lg text-lg font-bold text-ink hover:bg-surface/70 max-md:h-11 max-md:w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                                >
+                                    <span aria-hidden="true">?</span>
+                                </button>
+                                {showNotifications && (
+                                    <NotificationCenterPopover
+                                        notifications={notifications}
+                                        unreadCount={unreadNotificationCount}
+                                        loading={notificationsLoading}
+                                        onOpen={onRefreshNotifications}
+                                        onViewAll={() =>
+                                            onSectionChange('notifications')
+                                        }
+                                        onNavigate={onSectionChange}
+                                    />
+                                )}
+                            </div>
+                        </div>
+                    </header>
+
+                    <main
+                        id="workspace-content"
+                        className="min-w-0"
+                        tabIndex={-1}
+                    >
+                        <ErrorBoundary name="Workspace Section">
+                            {children}
+                        </ErrorBoundary>
+                    </main>
+                </div>
+
+                <HelpDrawer
+                    open={helpOpen}
+                    onClose={() => setHelpOpen(false)}
+                    pageTitle={title}
+                    section={isAccountActive ? 'account' : section}
+                />
+
+                <CommandPaletteModal
+                    open={commandPaletteOpen}
+                    onClose={() => setCommandPaletteOpen(false)}
+                    navigation={navigation}
+                    canViewTracking={allowTracking}
+                    onNavigate={(item) => {
+                        setCommandPaletteOpen(false);
+                        onNavigate(item);
+                    }}
+                    onNavigateUrl={(url) => {
+                        setCommandPaletteOpen(false);
+                        router.visit(url);
+                    }}
+                    onOpenNotifications={
+                        showNotifications
+                            ? () => onSectionChange('notifications')
+                            : undefined
+                    }
+                    canOpenNotifications={navigation.length > 0}
+                />
+            </div>
+        </MotionConfig>
+    );
+}
+
+/**
+ * The phone drawer: focus moves into it, Tab stays inside, Escape closes it,
+ * focus returns to the menu button, and it closes when the window widens.
+ */
+function useMobileNavigationFocus(
+    mobileOpen: boolean,
+    navigationRef: React.RefObject<HTMLElement | null>,
+    closeButtonRef: React.RefObject<HTMLButtonElement | null>,
+    previouslyFocusedElementRef: React.RefObject<HTMLElement | null>,
+    close: () => void,
+) {
     useEffect(() => {
         if (!mobileOpen) {
             return;
         }
 
-        const focusFirstControl = () => {
-            mobileCloseButtonRef.current?.focus({ preventScroll: true });
-        };
-
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 event.preventDefault();
-                closeMobileNavigation();
+                close();
 
                 return;
             }
@@ -195,11 +567,9 @@ export function LiveWorkspaceShell({
                 return;
             }
 
-            const focusableElements = getFocusableElements(
-                navigationRef.current,
-            );
-            const first = focusableElements[0];
-            const last = focusableElements[focusableElements.length - 1];
+            const focusable = getFocusableElements(navigationRef.current);
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
 
             if (!first || !last) {
                 event.preventDefault();
@@ -224,40 +594,43 @@ export function LiveWorkspaceShell({
             }
         };
 
-        const animationFrame = window.requestAnimationFrame(focusFirstControl);
+        const animationFrame = window.requestAnimationFrame(() =>
+            closeButtonRef.current?.focus({ preventScroll: true }),
+        );
         document.addEventListener('keydown', handleKeyDown, true);
 
         return () => {
             window.cancelAnimationFrame(animationFrame);
             document.removeEventListener('keydown', handleKeyDown, true);
         };
-    }, [closeMobileNavigation, mobileOpen]);
+    }, [close, closeButtonRef, mobileOpen, navigationRef]);
 
     useEffect(() => {
         if (mobileOpen) {
             return;
         }
 
-        const previouslyFocusedElement = previouslyFocusedElementRef.current;
+        const previous = previouslyFocusedElementRef.current;
         previouslyFocusedElementRef.current = null;
 
-        if (
-            previouslyFocusedElement?.isConnected &&
-            previouslyFocusedElement.getClientRects().length > 0
-        ) {
+        if (previous?.isConnected && previous.getClientRects().length > 0) {
             window.requestAnimationFrame(() =>
-                previouslyFocusedElement.focus({ preventScroll: true }),
+                previous.focus({ preventScroll: true }),
             );
         }
-    }, [mobileOpen]);
+    }, [mobileOpen, previouslyFocusedElementRef]);
 
     useEffect(() => {
+        if (typeof window.matchMedia !== 'function') {
+            return;
+        }
+
         const mediaQuery = window.matchMedia(
             `(min-width: ${WORKSPACE_SIDEBAR_BREAKPOINT}px)`,
         );
         const closeOnDesktop = () => {
             if (mediaQuery.matches) {
-                closeMobileNavigation();
+                close();
             }
         };
 
@@ -265,616 +638,7 @@ export function LiveWorkspaceShell({
         mediaQuery.addEventListener('change', closeOnDesktop);
 
         return () => mediaQuery.removeEventListener('change', closeOnDesktop);
-    }, [closeMobileNavigation]);
-
-    const getBadgeInfo = useCallback(
-        (id: WorkspaceSection) => {
-            if (id === 'sos') {
-                return {
-                    count: activeSosCount,
-                    label: 'active emergency',
-                    tone: 'danger' as const,
-                    pulse: true,
-                    display: activeSosCount > 9 ? '9+' : `${activeSosCount}`,
-                };
-            }
-
-            if (id === 'fuel') {
-                return {
-                    count: pendingFuelCount,
-                    label: 'pending fuel requests',
-                    tone: 'warning' as const,
-                    pulse: false,
-                    display:
-                        pendingFuelCount > 9 ? '9+' : `${pendingFuelCount}`,
-                };
-            }
-
-            if (id === 'approvals') {
-                return {
-                    count: pendingApprovalCount,
-                    label: 'pending approvals',
-                    tone: 'warning' as const,
-                    pulse: false,
-                    display:
-                        pendingApprovalCount > 9
-                            ? '9+'
-                            : `${pendingApprovalCount}`,
-                };
-            }
-
-            if (id === 'notifications') {
-                return {
-                    count: unreadNotificationCount,
-                    label: 'unread notifications',
-                    tone: 'danger' as const,
-                    pulse: false,
-                    display:
-                        unreadNotificationCount > 9
-                            ? '9+'
-                            : `${unreadNotificationCount}`,
-                };
-            }
-
-            if (id === 'assets' && blockingAssetCount > 0) {
-                return {
-                    count: blockingAssetCount,
-                    label: 'blocked assets',
-                    tone: 'danger' as const,
-                    pulse: false,
-                    display:
-                        blockingAssetCount > 9 ? '9+' : `${blockingAssetCount}`,
-                };
-            }
-
-            return null;
-        },
-        [
-            activeSosCount,
-            pendingFuelCount,
-            pendingApprovalCount,
-            unreadNotificationCount,
-            blockingAssetCount,
-        ],
-    );
-
-    const groupedNavigation = useMemo(() => {
-        const groups: Array<{
-            id: string;
-            label: string;
-            items: WorkspaceNavigationItem[];
-        }> = [];
-
-        const assignedSectionIds = new Set<WorkspaceSection>();
-
-        for (const groupDef of NAV_GROUPS) {
-            const matchingItems = navigation.filter((item) =>
-                groupDef.sections.includes(item.id),
-            );
-
-            if (matchingItems.length > 0) {
-                matchingItems.forEach((item) =>
-                    assignedSectionIds.add(item.id),
-                );
-                groups.push({
-                    id: groupDef.id,
-                    label: groupDef.label,
-                    items: matchingItems,
-                });
-            }
-        }
-
-        const unassignedItems = navigation.filter(
-            (item) => !assignedSectionIds.has(item.id),
-        );
-
-        if (unassignedItems.length > 0) {
-            groups.push({
-                id: 'other',
-                label: 'Other modules',
-                items: unassignedItems,
-            });
-        }
-
-        return groups;
-    }, [navigation]);
-
-    return (
-        <MotionConfig reducedMotion="user">
-            <div
-                className={cn(
-                    'min-h-screen min-w-0 bg-canvas text-ink min-[840px]:grid',
-                    collapsed
-                        ? 'min-[840px]:grid-cols-[4.75rem_minmax(0,1fr)]'
-                        : 'min-[840px]:grid-cols-[15.5rem_minmax(0,1fr)]',
-                )}
-            >
-                <a
-                    href="#workspace-content"
-                    className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
-                >
-                    Skip to workspace
-                </a>
-
-                <AnimatePresence>
-                    {mobileOpen && (
-                        <motion.button
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ duration: 0.15, ease: 'easeOut' }}
-                            type="button"
-                            className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs min-[840px]:hidden"
-                            onClick={closeMobileNavigation}
-                            aria-label="Close navigation"
-                            tabIndex={-1}
-                        />
-                    )}
-                </AnimatePresence>
-
-                <aside
-                    id="workspace-navigation"
-                    ref={navigationRef}
-                    role={mobileOpen ? 'dialog' : undefined}
-                    aria-modal={mobileOpen ? true : undefined}
-                    aria-label={mobileOpen ? 'Workspace navigation' : undefined}
-                    tabIndex={mobileOpen ? -1 : undefined}
-                    className={cn(
-                        'fixed inset-y-0 left-0 z-50 flex h-dvh w-[15.5rem] flex-col border-r border-line bg-surface text-ink transition-[width,transform] duration-200 ease-out min-[840px]:translate-x-0',
-                        mobileOpen ? 'translate-x-0' : '-translate-x-full',
-                        collapsed && 'min-[840px]:w-[4.75rem]',
-                    )}
-                >
-                    <div
-                        className={cn(
-                            'flex h-[4.5rem] items-center border-b border-line px-4',
-                            collapsed ? 'justify-center' : 'gap-3',
-                        )}
-                    >
-                        <ApplicationLogo variant="badge" />
-                        {!collapsed && (
-                            <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-semibold text-ink">
-                                    Core Transaction 2
-                                </p>
-                                <p className="truncate text-xs text-ink-soft">
-                                    {auth.role_label}
-                                </p>
-                            </div>
-                        )}
-                        <button
-                            type="button"
-                            ref={mobileCloseButtonRef}
-                            onClick={closeMobileNavigation}
-                            className="flex h-11 w-11 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink min-[840px]:hidden"
-                            aria-label="Close navigation"
-                        >
-                            <X className="h-5 w-5" aria-hidden="true" />
-                        </button>
-                    </div>
-
-                    <nav
-                        className="min-h-0 flex-1 overflow-y-auto p-3"
-                        aria-label="Available operations modules"
-                    >
-                        <div className="space-y-4">
-                            {groupedNavigation.map((group, groupIndex) => (
-                                <div
-                                    key={group.id}
-                                    className={groupIndex > 0 ? 'pt-2' : ''}
-                                >
-                                    {!collapsed && (
-                                        <p className="px-3 pb-1.5 text-[10px] font-bold tracking-wider text-ink-soft uppercase">
-                                            {group.label}
-                                        </p>
-                                    )}
-                                    {collapsed && groupIndex > 0 && (
-                                        <div
-                                            className="mx-2 mb-2 h-px bg-line"
-                                            aria-hidden="true"
-                                        />
-                                    )}
-                                    <ul className="space-y-1">
-                                        {group.items.map((item) => {
-                                            const badge = getBadgeInfo(item.id);
-                                            const showBadge =
-                                                badge !== null &&
-                                                badge.count > 0;
-                                            const Icon =
-                                                item.id === 'sos' && showBadge
-                                                    ? ShieldAlert
-                                                    : sectionIcons[item.id];
-                                            const active = item.id === section;
-
-                                            return (
-                                                <li key={item.id}>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            onSectionChange(
-                                                                item.id,
-                                                            );
-                                                            closeMobileNavigation();
-                                                        }}
-                                                        className={cn(
-                                                            'relative flex min-h-11 w-full items-center rounded-lg text-sm transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
-                                                            collapsed
-                                                                ? 'justify-center'
-                                                                : 'gap-3 px-3',
-                                                            active
-                                                                ? 'bg-surface-subtle font-semibold text-ink'
-                                                                : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
-                                                        )}
-                                                        aria-current={
-                                                            active
-                                                                ? 'page'
-                                                                : undefined
-                                                        }
-                                                        aria-label={
-                                                            collapsed
-                                                                ? showBadge
-                                                                    ? `${item.label} (${badge.count} ${badge.label})`
-                                                                    : item.label
-                                                                : undefined
-                                                        }
-                                                        title={
-                                                            collapsed
-                                                                ? showBadge
-                                                                    ? `${item.label} (${badge.count} ${badge.label})`
-                                                                    : item.label
-                                                                : undefined
-                                                        }
-                                                    >
-                                                        {active && (
-                                                            <motion.span
-                                                                layoutId="active-nav-indicator"
-                                                                transition={{
-                                                                    duration: 0.18,
-                                                                    ease: 'easeOut',
-                                                                }}
-                                                                className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-brand"
-                                                                aria-hidden="true"
-                                                            />
-                                                        )}
-                                                        {/* Icon + badge wrapper */}
-                                                        <span className="relative shrink-0">
-                                                            <Icon
-                                                                className={cn(
-                                                                    'h-5 w-5',
-                                                                    active
-                                                                        ? 'text-brand-strong'
-                                                                        : 'text-ink-soft',
-                                                                    item.id ===
-                                                                        'sos' &&
-                                                                        showBadge &&
-                                                                        'animate-pulse text-danger',
-                                                                )}
-                                                                aria-hidden="true"
-                                                            />
-                                                            {showBadge && (
-                                                                <span
-                                                                    className={cn(
-                                                                        'absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none font-bold text-white',
-                                                                        badge.tone ===
-                                                                            'danger'
-                                                                            ? 'bg-danger'
-                                                                            : 'bg-warning-strong text-white',
-                                                                        badge.pulse &&
-                                                                            'animate-pulse ring-2 ring-danger/40',
-                                                                    )}
-                                                                    aria-hidden="true"
-                                                                >
-                                                                    {
-                                                                        badge.display
-                                                                    }
-                                                                </span>
-                                                            )}
-                                                        </span>
-                                                        {!collapsed && (
-                                                            <span className="flex flex-1 items-center justify-between text-left font-medium">
-                                                                <span
-                                                                    className={
-                                                                        item.id ===
-                                                                            'sos' &&
-                                                                        showBadge
-                                                                            ? 'font-semibold text-danger'
-                                                                            : undefined
-                                                                    }
-                                                                >
-                                                                    {item.label}
-                                                                </span>
-                                                                {showBadge && (
-                                                                    <span
-                                                                        className={cn(
-                                                                            'ml-auto flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold',
-                                                                            badge.tone ===
-                                                                                'danger'
-                                                                                ? 'bg-danger text-white'
-                                                                                : 'bg-warning-soft text-warning-strong',
-                                                                            badge.pulse &&
-                                                                                'animate-pulse ring-2 ring-danger/40',
-                                                                        )}
-                                                                    >
-                                                                        {
-                                                                            badge.display
-                                                                        }
-                                                                    </span>
-                                                                )}
-                                                            </span>
-                                                        )}
-                                                        {showBadge && (
-                                                            <span className="sr-only">
-                                                                {badge.count}{' '}
-                                                                {badge.label}
-                                                            </span>
-                                                        )}
-                                                    </button>
-                                                </li>
-                                            );
-                                        })}
-                                    </ul>
-                                </div>
-                            ))}
-                        </div>
-                    </nav>
-                </aside>
-
-                <div
-                    className="min-w-0 min-[840px]:col-start-2"
-                    inert={mobileOpen || undefined}
-                    aria-hidden={mobileOpen ? true : undefined}
-                >
-                    <header className="sticky top-0 z-30 flex min-h-[4.5rem] items-center gap-1.5 border-b border-line bg-surface px-2.5 min-[840px]:gap-2 min-[840px]:px-6 sm:px-4">
-                        <button
-                            type="button"
-                            ref={mobileMenuButtonRef}
-                            onClick={openMobileNavigation}
-                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface-subtle min-[840px]:hidden"
-                            aria-label="Open navigation"
-                            aria-expanded={mobileOpen}
-                            aria-controls="workspace-navigation"
-                        >
-                            <Menu className="h-5 w-5" aria-hidden="true" />
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setCollapsed((value) => !value)}
-                            className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none min-[840px]:flex"
-                            aria-label={
-                                collapsed
-                                    ? 'Expand sidebar'
-                                    : 'Collapse sidebar'
-                            }
-                            title={
-                                collapsed
-                                    ? 'Expand sidebar'
-                                    : 'Collapse sidebar'
-                            }
-                            aria-expanded={!collapsed}
-                            aria-controls="workspace-navigation"
-                        >
-                            {collapsed ? (
-                                <PanelLeftOpen
-                                    className="h-5 w-5"
-                                    aria-hidden="true"
-                                />
-                            ) : (
-                                <PanelLeftClose
-                                    className="h-5 w-5"
-                                    aria-hidden="true"
-                                />
-                            )}
-                        </button>
-                        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-subtle text-ink min-[840px]:hidden">
-                                {section && sectionIcons[section] ? (
-                                    (() => {
-                                        const Icon = sectionIcons[section];
-
-                                        return (
-                                            <Icon
-                                                className="h-4 w-4 text-brand-strong"
-                                                aria-hidden="true"
-                                            />
-                                        );
-                                    })()
-                                ) : (
-                                    <LayoutDashboard
-                                        className="h-4 w-4 text-brand-strong"
-                                        aria-hidden="true"
-                                    />
-                                )}
-                            </div>
-                            <div className="min-w-0">
-                                <h1 className="truncate text-sm font-semibold text-ink">
-                                    {section
-                                        ? (navigation.find(
-                                              (n) => n.id === section,
-                                          )?.label ?? 'Workspace')
-                                        : 'Workspace'}
-                                </h1>
-                                {stale && (
-                                    <p className="truncate text-xs text-ink-soft">
-                                        <span className="block max-w-full truncate font-medium text-warning-strong">
-                                            Data may be stale · Refresh to sync
-                                        </span>
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-                        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2.5">
-                            {/* Emergency SOS Pill: only renders when an active SOS exists */}
-                            {activeSosCount > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => onSectionChange('sos')}
-                                    className="hidden min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-danger-soft px-2.5 py-1 text-xs font-semibold text-ink ring-1 ring-danger/40 hover:bg-danger-soft/80 focus-visible:ring-2 focus-visible:ring-danger focus-visible:outline-none min-[480px]:flex lg:min-h-8"
-                                    title={`${activeSosCount} active emergency in queue · Click to open`}
-                                >
-                                    <span className="h-2 w-2 rounded-full bg-danger" />
-                                    <span>{activeSosCount} Active SOS</span>
-                                </button>
-                            )}
-
-                            {canShareLocation && (
-                                <Button
-                                    variant="quiet"
-                                    onClick={onShareLocation}
-                                    disabled={locationPending}
-                                    className="hidden min-[480px]:inline-flex"
-                                    aria-label={
-                                        locationPending
-                                            ? 'Sharing current location'
-                                            : 'Share current location'
-                                    }
-                                >
-                                    <MapPin
-                                        className="h-4 w-4"
-                                        aria-hidden="true"
-                                    />
-                                    <span className="hidden sm:inline">
-                                        {locationPending
-                                            ? 'Sharing…'
-                                            : 'Share location'}
-                                    </span>
-                                </Button>
-                            )}
-
-                            <WorkspaceClock />
-
-                            {/* Bell notification button */}
-                            <NotificationCenterPopover
-                                notifications={notifications}
-                                onOpen={onRefreshNotifications}
-                                onViewAll={() =>
-                                    onSectionChange('notifications')
-                                }
-                                onNavigate={onSectionChange}
-                            />
-
-                            <Button
-                                size="icon"
-                                variant="quiet"
-                                onClick={onRefresh}
-                                disabled={refreshing}
-                                aria-label={
-                                    refreshing
-                                        ? 'Refreshing workspace'
-                                        : 'Refresh workspace'
-                                }
-                                title="Refresh workspace"
-                            >
-                                <RefreshCw
-                                    className={cn(
-                                        'h-5 w-5',
-                                        refreshing && 'animate-spin',
-                                    )}
-                                    aria-hidden="true"
-                                />
-                            </Button>
-
-                            {/* User Avatar & Account Dropdown Menu */}
-                            <div className="relative">
-                                <button
-                                    ref={userMenuTriggerRef}
-                                    type="button"
-                                    id="user-menu-trigger"
-                                    onClick={() =>
-                                        setUserMenuOpen((prev) => !prev)
-                                    }
-                                    className={cn(
-                                        'flex min-h-11 min-w-11 shrink-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-sm transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
-                                        userMenuOpen && 'bg-surface-subtle',
-                                    )}
-                                    aria-expanded={userMenuOpen}
-                                    aria-haspopup="menu"
-                                    aria-controls="user-account-menu"
-                                    aria-label="User account menu"
-                                >
-                                    <span className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-brand-soft text-xs font-bold text-brand-strong ring-1 ring-brand-strong/20">
-                                        {userInitials}
-                                        <span
-                                            className="absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-surface"
-                                            aria-hidden="true"
-                                        />
-                                    </span>
-                                    <div className="hidden leading-none md:block">
-                                        <span className="block max-w-[12rem] truncate text-xs font-semibold text-ink">
-                                            {auth.user?.name ?? 'User'}
-                                        </span>
-                                        <span className="mt-0.5 block max-w-[12rem] truncate text-[10px] text-ink-soft">
-                                            {auth.role_label ?? 'Operations'}
-                                        </span>
-                                    </div>
-                                    <ChevronDown
-                                        className={cn(
-                                            'hidden h-3.5 w-3.5 text-ink-soft transition-transform duration-200 md:block',
-                                            userMenuOpen &&
-                                                'rotate-180 text-ink',
-                                        )}
-                                        aria-hidden="true"
-                                    />
-                                </button>
-
-                                <AnimatePresence>
-                                    {userMenuOpen && (
-                                        <UserAccountMenu
-                                            user={auth.user}
-                                            roleLabel={auth.role_label}
-                                            userInitials={userInitials}
-                                            isOpen={userMenuOpen}
-                                            onClose={() =>
-                                                setUserMenuOpen(false)
-                                            }
-                                            triggerRef={userMenuTriggerRef}
-                                            canManageUsers={canManageUsers}
-                                            onNavigateSection={onSectionChange}
-                                        />
-                                    )}
-                                </AnimatePresence>
-                            </div>
-                        </div>
-                    </header>
-
-                    <main
-                        id="workspace-content"
-                        className="min-w-0"
-                        tabIndex={-1}
-                    >
-                        <ErrorBoundary name="Workspace Section">
-                            {children}
-                        </ErrorBoundary>
-                    </main>
-                </div>
-            </div>
-        </MotionConfig>
-    );
-}
-
-function WorkspaceClock() {
-    const [now, setNow] = useState(() => new Date());
-
-    useEffect(() => {
-        const interval = window.setInterval(() => setNow(new Date()), 30_000);
-
-        return () => window.clearInterval(interval);
-    }, []);
-
-    const dateLabel = localDateFormatter.format(now);
-    const timeLabel = localTimeFormatter.format(now);
-
-    return (
-        <time
-            dateTime={now.toISOString()}
-            aria-label={`Current local date and time: ${dateLabel}, ${timeLabel}`}
-            className="hidden min-w-28 flex-col items-end gap-0.5 border-l border-line pl-3 leading-tight tabular-nums min-[1000px]:flex"
-        >
-            <span className="text-[10px] font-medium text-ink-soft">
-                {dateLabel}
-            </span>
-            <span className="text-xs font-semibold text-ink">{timeLabel}</span>
-        </time>
-    );
+    }, [close]);
 }
 
 function getFocusableElements(container: HTMLElement | null): HTMLElement[] {

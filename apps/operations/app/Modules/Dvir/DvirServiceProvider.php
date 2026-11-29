@@ -2,6 +2,10 @@
 
 namespace App\Modules\Dvir;
 
+use App\Modules\Dvir\Models\DvirInspection;
+use App\Modules\Dvir\Models\DvirInspectionPhoto;
+use App\Modules\Dvir\Policies\DvirInspectionPolicy;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
 class DvirServiceProvider extends ServiceProvider
@@ -13,6 +17,9 @@ class DvirServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // Module bootstrap logic
+        Gate::policy(DvirInspection::class, DvirInspectionPolicy::class);
+        Gate::policy(DvirInspectionPhoto::class, DvirInspectionPolicy::class);
+
+        $this->loadRoutesFrom(__DIR__.'/Routes/web.php');
     }
 }

@@ -114,11 +114,11 @@ it('requires authenticated authorized access and scopes jobs and personnel to th
             'assignment_type' => 'operator', 'assigned_by' => $manager->id,
         ]);
     }
-    $this->actingAs($operator)->getJson('/operations/dispatch-desk/jobs?view=history')
-        ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('jobs.0.id', $visible->id)
-        ->assertJsonCount(1, 'jobs.0.personnel_assignments')
-        ->assertJsonPath('jobs.0.personnel_assignments.0.user_id', $operator->id);
-    $this->getJson('/operations/dispatch-desk/jobs?view=history&q=nonexistent')
+    // Operators see their jobs in the field app; the web desk refuses them.
+    $this->actingAs($operator)->getJson('/operations/dispatch-desk/jobs?view=history')->assertForbidden();
+    $this->actingAs($manager)->getJson('/operations/dispatch-desk/jobs?view=history')
+        ->assertOk()->assertJsonPath('total', 2);
+    $this->actingAs($manager)->getJson('/operations/dispatch-desk/jobs?view=history&q=nonexistent')
         ->assertOk()->assertJsonPath('total', 0);
 });
 

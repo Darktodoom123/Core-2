@@ -122,19 +122,25 @@ final class FieldDispatchJobHistoryController extends Controller
     /** @return array<string, mixed>|null */
     private function report(User $user, DispatchJob $job): ?array
     {
+        // The job's one record, whoever on the crew saved it.
         $report = JobReport::query()
             ->where('dispatch_job_id', $job->id)
-            ->where('author_id', $user->id)
-            ->latest('id')
             ->first();
 
         return $report === null ? null : [
             'id' => $report->id,
-            'status' => $report->status->value,
-            'status_label' => $report->status->label(),
+            // Deprecated: kept for field-app builds released before review was
+            // retired (2026-10-10). Remove once those builds are gone.
+            'status' => 'submitted',
+            'status_label' => 'Saved',
+            'rejection_reason' => null,
             'work_summary' => $report->work_summary,
             'remarks' => $report->remarks,
-            'rejection_reason' => $report->rejection_reason,
+            'ending_meter_value' => $report->ending_meter_value,
+            'meter_type' => $report->meter_type,
+            'signer_name' => $report->signer_name,
+            'signer_role' => $report->signer_role,
+            'signed_at' => $report->signed_at?->toIso8601String(),
             'submitted_at' => $report->submitted_at?->toIso8601String(),
         ];
     }

@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import { Button } from '@/components/ui';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import type {
@@ -7,6 +7,41 @@ import type {
     GptRecommendationViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
+
+interface BlockerAdvisoryState {
+    requesting: boolean;
+    error: string | null;
+    pollingStoppedFor: number | null;
+}
+
+type BlockerAdvisoryAction =
+    | { type: 'REQUEST_START' }
+    | { type: 'REQUEST_ERROR'; message: string }
+    | { type: 'REQUEST_FINISH' }
+    | { type: 'POLLING_STOPPED'; pendingId: number }
+    | { type: 'POLLING_RESET' };
+
+function blockerAdvisoryReducer(
+    state: BlockerAdvisoryState,
+    action: BlockerAdvisoryAction,
+): BlockerAdvisoryState {
+    switch (action.type) {
+        case 'REQUEST_START':
+            return {
+                requesting: true,
+                error: null,
+                pollingStoppedFor: null,
+            };
+        case 'REQUEST_ERROR':
+            return { ...state, error: action.message };
+        case 'REQUEST_FINISH':
+            return { ...state, requesting: false };
+        case 'POLLING_STOPPED':
+            return { ...state, pollingStoppedFor: action.pendingId };
+        case 'POLLING_RESET':
+            return { ...state, pollingStoppedFor: null };
+    }
+}
 
 export function DispatchBlockerAdvisory({
     job,
@@ -18,11 +53,15 @@ export function DispatchBlockerAdvisory({
     capabilities: WorkspaceCapabilities;
 }) {
     const page = usePage();
-    const [requesting, setRequesting] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [pollingStoppedFor, setPollingStoppedFor] = useState<number | null>(
-        null,
+    const [advisoryState, dispatchAdvisory] = useReducer(
+        blockerAdvisoryReducer,
+        {
+            requesting: false,
+            error: null,
+            pollingStoppedFor: null,
+        },
     );
+    const { requesting, error, pollingStoppedFor } = advisoryState;
     const [clockNow, setClockNow] = useState(() => Date.now());
     const rec = useMemo(
         () =>
@@ -40,10 +79,13 @@ export function DispatchBlockerAdvisory({
                 ),
         [job.id, recommendations],
     );
-    const pending =
-        requesting || rec?.status === 'draft' || rec?.status === 'processing';
+    const isPendingRecommendation =
+        rec?.status === 'draft' || rec?.status === 'processing';
+    const pending = requesting || isPendingRecommendation;
     const pendingId = rec?.id ?? -job.id;
     const pollingStopped = pending && pollingStoppedFor === pendingId;
+    const shouldPoll =
+        !requesting && isPendingRecommendation && !pollingStopped;
     const expiresAt = rec?.expires_at ? Date.parse(rec.expires_at) : null;
     const expired =
         rec?.status !== 'accepted' &&
@@ -84,7 +126,7 @@ export function DispatchBlockerAdvisory({
     }, [rec?.expires_at, rec?.status]);
 
     useEffect(() => {
-        if (!pending || pollingStopped) {
+        if (!shouldPoll) {
             return;
         }
 
@@ -95,16 +137,15 @@ export function DispatchBlockerAdvisory({
 
             if (attempts >= 25) {
                 window.clearInterval(timer);
-                setPollingStoppedFor(pendingId);
+                dispatchAdvisory({ type: 'POLLING_STOPPED', pendingId });
             }
         }, 3500);
 
         return () => window.clearInterval(timer);
-    }, [pending, pendingId, pollingStopped]);
+    }, [pendingId, shouldPoll]);
 
     const request = (refresh: boolean) => {
-        setRequesting(true);
-        setError(null);
+        dispatchAdvisory({ type: 'REQUEST_START' });
         router.post(
             '/operations/gpt-recommendations',
             {
@@ -117,8 +158,12 @@ export function DispatchBlockerAdvisory({
                 preserveScroll: true,
                 errorBag: `dispatchAdvisory${job.id}`,
                 only: ['gptRecommendations', 'errors', 'flash'],
-                onError: (errors) => setError(Object.values(errors).join(' ')),
-                onFinish: () => setRequesting(false),
+                onError: (errors) =>
+                    dispatchAdvisory({
+                        type: 'REQUEST_ERROR',
+                        message: Object.values(errors).join(' '),
+                    }),
+                onFinish: () => dispatchAdvisory({ type: 'REQUEST_FINISH' }),
             },
         );
     };
@@ -143,7 +188,7 @@ export function DispatchBlockerAdvisory({
                 {rec && capabilities.view_gpt_governance && (
                     <Link
                         href={`/?view=gpt-recommendations&selected=${rec.id}`}
-                        className="inline-flex min-h-11 items-center text-xs text-brand-strong underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        className="inline-flex min-h-11 items-center text-xs text-brand-strong underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     >
                         Advice history
                     </Link>
@@ -321,7 +366,7 @@ export function DispatchBlockerAdvisory({
                                                     <Link
                                                         href={url}
                                                         aria-label={`Review ${candidateName} for ${humanize(option.assignment_type)}`}
-                                                        className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-line px-3 text-xs font-medium text-brand-strong underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                                        className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-line px-3 text-xs font-medium text-brand-strong underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                                     >
                                                         Review {candidateName}
                                                     </Link>
@@ -360,7 +405,7 @@ export function DispatchBlockerAdvisory({
                                 variant="secondary"
                                 className="min-h-11"
                                 onClick={() => {
-                                    setPollingStoppedFor(null);
+                                    dispatchAdvisory({ type: 'POLLING_RESET' });
                                     router.reload({
                                         only: ['gptRecommendations'],
                                     });
@@ -385,7 +430,7 @@ export function DispatchBlockerAdvisory({
                         )}
                         <Link
                             href={manualUrl}
-                            className="inline-flex min-h-11 items-center text-xs font-medium text-brand-strong underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                            className="inline-flex min-h-11 items-center text-xs font-medium text-brand-strong underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         >
                             Review assignments manually
                         </Link>

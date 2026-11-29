@@ -105,6 +105,7 @@ export function FuelLogForm({
     const [station, setStation] = useState('');
     const [receiptNumber, setReceiptNumber] = useState('');
     const [remarks, setRemarks] = useState('');
+    const [moreOpen, setMoreOpen] = useState(false);
     const [receipt, setReceipt] = useState<PhotoAttachment | null>(null);
     const [picking, setPicking] = useState(false);
     const [reasonSheet, setReasonSheet] = useState(false);
@@ -258,8 +259,19 @@ export function FuelLogForm({
             >
                 <View style={{ flex: 1, gap: 6 }}>
                     <FuelStatusPill status="verified" />
+                    {/* The server reference is long; it reads as a detail, not the title. */}
                     <Text
                         style={[styles.reference, { color: theme.textPrimary }]}
+                    >
+                        Approved request
+                    </Text>
+                    <Text
+                        selectable
+                        style={[
+                            styles.referenceCode,
+                            { color: theme.textSecondary },
+                        ]}
+                        testID="fuel-log-request-reference"
                     >
                         {request.reference}
                     </Text>
@@ -281,15 +293,21 @@ export function FuelLogForm({
                 />
             </View>
 
+            <Text
+                accessibilityRole="header"
+                style={[styles.group, { color: theme.textSecondary }]}
+            >
+                What you received
+            </Text>
             <FuelUnitField
-                label="Actual quantity (liters)"
+                label="Actual quantity"
                 unit="L"
                 value={quantity}
                 onChangeText={setQuantity}
                 keyboardType="decimal-pad"
                 editable={!locked}
                 error={errors.quantity}
-                helper={`Enter what was actually dispensed. Requested: ${request.quantity_litres} L.`}
+                helper={`Requested ${request.quantity_litres} L. Enter what was actually dispensed.`}
             />
             {metered && (
                 <FuelUnitField
@@ -303,7 +321,7 @@ export function FuelLogForm({
                     helper={
                         request.asset?.meter_value !== null &&
                         request.asset?.meter_value !== undefined
-                            ? `Last recorded: ${request.asset.meter_value}`
+                            ? `Last recorded: ${request.asset.meter_value} ${hours ? 'hr' : 'km'}`
                             : undefined
                     }
                 />
@@ -318,24 +336,6 @@ export function FuelLogForm({
                 editable={!locked}
                 error={errors.cost}
             />
-            <FuelField
-                label="Fuel source (optional)"
-                value={station}
-                onChangeText={setStation}
-                maxLength={255}
-                editable={!locked}
-                placeholder="e.g. On-site bowser 04"
-            />
-            <FuelField
-                label="Receipt number (optional)"
-                value={receiptNumber}
-                onChangeText={setReceiptNumber}
-                maxLength={64}
-                autoCapitalize="characters"
-                editable={!locked}
-                placeholder="e.g. OR-01482"
-            />
-
             <View style={fuelStyles.field}>
                 <Text style={[styles.group, { color: theme.textPrimary }]}>
                     Receipt photo
@@ -510,14 +510,53 @@ export function FuelLogForm({
                 <FuelFieldError message={errors.receipt} />
             </View>
 
-            <FuelField
-                label="Remarks (optional)"
-                value={remarks}
-                onChangeText={setRemarks}
-                maxLength={2000}
-                multiline
-                editable={!locked}
-            />
+            <Pressable
+                accessibilityLabel="More details"
+                accessibilityRole="button"
+                accessibilityState={{ expanded: moreOpen }}
+                onPress={() => setMoreOpen((open) => !open)}
+                style={[styles.moreRow, { borderColor: theme.border }]}
+                testID="fuel-log-more-details"
+            >
+                <Text style={[styles.moreText, { color: theme.textPrimary }]}>
+                    More details
+                </Text>
+                <Icon
+                    color={theme.textSecondary}
+                    name={moreOpen ? 'chevron-up' : 'chevron-down'}
+                    size={20}
+                />
+            </Pressable>
+            {moreOpen ? (
+                <>
+                    <FuelField
+                        label="Fuel source"
+                        value={station}
+                        onChangeText={setStation}
+                        maxLength={255}
+                        editable={!locked}
+                        placeholder="e.g. On-site bowser 04"
+                    />
+                    <FuelField
+                        label="Receipt number"
+                        value={receiptNumber}
+                        onChangeText={setReceiptNumber}
+                        maxLength={64}
+                        autoCapitalize="characters"
+                        editable={!locked}
+                        placeholder="e.g. OR-01482"
+                    />
+                    <FuelField
+                        label="Remarks"
+                        value={remarks}
+                        onChangeText={setRemarks}
+                        maxLength={2000}
+                        multiline
+                        editable={!locked}
+                        placeholder="Anything the office should know"
+                    />
+                </>
+            ) : null}
 
             <View style={{ gap: 10 }}>
                 <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
@@ -532,11 +571,7 @@ export function FuelLogForm({
                     disabled={locked || !outboxReady}
                     testID="fuel-save-log-button"
                 />
-                <FuelButton
-                    title="Cancel logging"
-                    onPress={onCancel}
-                    disabled={busy}
-                />
+                <FuelButton title="Cancel" onPress={onCancel} disabled={busy} />
             </View>
 
             <FuelSheet
@@ -619,8 +654,21 @@ function SmallAction({
 }
 
 const styles = StyleSheet.create({
+    moreRow: {
+        alignItems: 'center',
+        borderBottomWidth: 1,
+        borderTopWidth: 1,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        minHeight: 56,
+    },
+    moreText: {
+        fontSize: 16,
+        fontWeight: '500',
+    },
     context: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     reference: { fontSize: 18, fontWeight: '700' },
+    referenceCode: { fontSize: 12, fontWeight: '500' },
     group: { fontSize: 15, fontWeight: '700' },
     attached: { flexDirection: 'row', gap: 12, alignItems: 'center' },
     thumb: { width: 72, height: 88, borderRadius: 8 },

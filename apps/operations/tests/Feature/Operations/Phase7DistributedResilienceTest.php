@@ -990,22 +990,6 @@ it('rejects command replay with a modified payload yielding an explicit HTTP 409
     Event::assertNotDispatched(WorkspaceUpdated::class, function (WorkspaceUpdated $event): bool {
         return $event->resourceType === 'tracking';
     });
-
-    // 3. Assert Operations web controller (/operations/locations) also propagates HTTP 409 Conflict
-    $webCommandId = (string) Str::uuid();
-    $webResponse = $this->actingAs($operator)
-        ->withHeader('Idempotency-Key', $webCommandId)
-        ->postJson('/operations/locations', [
-            'dispatch_job_id' => $job->id,
-            'latitude' => 14.6200,
-            'longitude' => 120.9950,
-            'sharing_enabled' => true,
-            'captured_at' => now()->toIso8601String(),
-        ]);
-
-    $webResponse->assertStatus(409)
-        ->assertJsonPath('error', 'conflict')
-        ->assertJsonPath('message', 'This command ID was already used for a different command payload.');
 });
 
 it('strictly rejects forged HMAC signatures with HTTP 401 Unauthorized', function (): void {

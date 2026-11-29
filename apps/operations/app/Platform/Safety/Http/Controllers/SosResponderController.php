@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Platform\Safety\Actions\AcknowledgeSosIncident;
 use App\Platform\Safety\Actions\CancelSosIncident;
 use App\Platform\Safety\Actions\ResolveSosIncident;
+use App\Platform\Safety\Enums\SosIncidentStatus;
 use App\Platform\Safety\Enums\SosResolutionCode;
 use App\Platform\Safety\Http\Requests\AcknowledgeSosIncidentRequest;
 use App\Platform\Safety\Http\Requests\CancelSosIncidentRequest;
@@ -22,7 +23,19 @@ final class SosResponderController extends Controller
     public function index(Request $request): JsonResponse
     {
         Gate::authorize('viewAny', SosIncident::class);
-        $incidents = SosIncident::query()->unresolved()->with(['reporter', 'dispatchJob', 'operationalAsset', 'acknowledgedBy'])->latest('received_at')->limit(100)->get();
+        $scope = $request->query('scope', 'active');
+        $query = SosIncident::query()->with(['reporter', 'dispatchJob', 'operationalAsset', 'acknowledgedBy', 'resolvedBy', 'cancelledBy']);
+
+        if ($scope === 'history') {
+            $query->whereIn('status', [SosIncidentStatus::Resolved->value, SosIncidentStatus::Cancelled->value])
+                ->orderByRaw('COALESCE(resolved_at, cancelled_at, received_at) DESC');
+        } elseif ($scope === 'all') {
+            $query->latest('received_at');
+        } else {
+            $query->unresolved()->latest('received_at');
+        }
+
+        $incidents = $query->limit(100)->get();
 
         return response()->json(['data' => SosIncidentResource::collection($incidents)]);
     }
@@ -31,7 +44,7 @@ final class SosResponderController extends Controller
     {
         Gate::authorize('view', $sosIncident);
 
-        return response()->json(['data' => new SosIncidentResource($sosIncident->load(['reporter', 'dispatchJob', 'operationalAsset', 'acknowledgedBy']))]);
+        return response()->json(['data' => new SosIncidentResource($sosIncident->load(['reporter', 'dispatchJob', 'operationalAsset', 'acknowledgedBy', 'resolvedBy', 'cancelledBy']))]);
     }
 
     public function acknowledge(AcknowledgeSosIncidentRequest $request, SosIncident $sosIncident, AcknowledgeSosIncident $action): JsonResponse|RedirectResponse

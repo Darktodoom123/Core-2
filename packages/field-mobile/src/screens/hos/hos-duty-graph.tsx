@@ -56,9 +56,15 @@ const HOUR_MARKS = ['00:00', '06:00', '12:00', '18:00', '24:00'];
 export const HosDutyGraph: React.FC<HosDutyGraphProps> = ({ selectedDay }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
+    const graphSummary = `${selectedDay.dayLabel}, ${selectedDay.dateFormatted}. Driving ${selectedDay.driveHoursFormatted}, On Duty ${selectedDay.onDutyHoursFormatted}, Off Duty ${selectedDay.offDutyHoursFormatted}, Total shift ${selectedDay.totalShiftFormatted}.`;
 
     return (
-        <View style={styles.graphContainer}>
+        <View
+            accessible
+            accessibilityLabel={graphSummary}
+            style={styles.graphContainer}
+            testID="hos-duty-graph"
+        >
             <View style={styles.graphLegendRow}>
                 {ROWS.map((row) => (
                     <View key={row.key} style={styles.legendItem}>
@@ -149,8 +155,9 @@ const createStyles = (theme: ThemeColors) =>
         graphRowLabelGroup: {
             alignItems: 'center',
             flexDirection: 'row',
+            flexShrink: 0,
             gap: 4,
-            width: 38,
+            minWidth: 44,
         },
         graphRowTrack: {
             backgroundColor: theme.border,

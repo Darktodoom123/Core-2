@@ -4,17 +4,23 @@ namespace App\Shared\Assets\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Fleet\Enums\AssetDocumentCategory;
+use App\Modules\Fleet\Enums\AssetDocumentStatus;
 use App\Modules\Fleet\Models\AssetDocument;
 use App\Platform\Attachments\Actions\UploadAttachmentAction;
+use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Shared\Assets\Models\OperationalAsset;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 final class AssetDocumentController extends Controller
 {
@@ -39,7 +45,7 @@ final class AssetDocumentController extends Controller
                 Rule::exists('asset_documents', 'id')
                     ->where('operational_asset_id', $operationalAsset->id)
                     ->where('category', (string) $request->input('category'))
-                    ->where('status', 'active'),
+                    ->where('status', AssetDocumentStatus::Active->value),
             ],
         ]);
 
@@ -53,7 +59,7 @@ final class AssetDocumentController extends Controller
             'issued_at' => $validated['issued_at'] ?? null,
             'expires_at' => $validated['expires_at'] ?? null,
             'notes' => $validated['notes'] ?? null,
-            'status' => 'active',
+            'status' => AssetDocumentStatus::Active,
             'created_by' => $request->user()->id,
         ]);
 
@@ -65,24 +71,31 @@ final class AssetDocumentController extends Controller
                 kind: 'asset_document'
             );
         } catch (\Throwable $e) {
-            $document->delete();
+            $document->forceDelete();
             throw $e;
         }
 
         // Supersede only after the new file is stored, so a failed upload leaves the old permit in force.
         $supersededId = isset($validated['supersedes_document_id']) ? (int) $validated['supersedes_document_id'] : null;
-        if ($supersededId !== null) {
-            AssetDocument::query()->whereKey($supersededId)->where('status', 'active')->update([
-                'status' => 'superseded',
-                'updated_by' => $request->user()->id,
-            ]);
-        }
+        try {
+            DB::transaction(function () use ($request, $operationalAsset, $document, $attachment, $supersededId, $audit): void {
+                if ($supersededId !== null) {
+                    AssetDocument::query()->whereKey($supersededId)->where('status', AssetDocumentStatus::Active->value)->lockForUpdate()->first()?->update([
+                        'status' => AssetDocumentStatus::Superseded,
+                        'updated_by' => $request->user()->id,
+                    ]);
+                }
 
-        $audit->handle($request->user(), $operationalAsset, 'asset.document_added', null, [
-            'document_id' => $document->id,
-            'attachment_id' => $attachment->id,
-            'supersedes_document_id' => $supersededId,
-        ]);
+                $audit->handle($request->user(), $operationalAsset, 'asset.document_added', null, [
+                    'document_id' => $document->id,
+                    'attachment_id' => $attachment->id,
+                    'supersedes_document_id' => $supersededId,
+                ]);
+            });
+        } catch (\Throwable $e) {
+            $this->discardUnsavedDocument($document, $attachment);
+            throw $e;
+        }
 
         if ($request->header('X-Inertia')) {
             return back()->with('status', 'Document added successfully.');
@@ -105,15 +118,26 @@ final class AssetDocumentController extends Controller
             'issued_at' => ['nullable', 'date'],
             'expires_at' => ['nullable', 'date', 'after_or_equal:issued_at'],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'status' => ['sometimes', 'in:active,revoked,superseded'],
+            'status' => ['sometimes', Rule::enum(AssetDocumentStatus::class)],
         ]);
 
-        $before = $document->toArray();
-        $document->update($validated);
-        $document->updated_by = $request->user()->id;
-        $document->save();
+        DB::transaction(function () use ($request, $operationalAsset, $document, $validated, $audit): void {
+            $locked = AssetDocument::query()->lockForUpdate()->findOrFail($document->id);
+            if (isset($validated['status'])) {
+                $targetStatus = AssetDocumentStatus::from((string) $validated['status']);
+                if (! $locked->status->canTransitionTo($targetStatus)) {
+                    throw ValidationException::withMessages([
+                        'status' => "Cannot transition a {$locked->status->label()} document to {$targetStatus->label()}.",
+                    ]);
+                }
+            }
+            $before = $locked->toArray();
+            $locked->fill($validated);
+            $locked->updated_by = $request->user()->id;
+            $locked->save();
 
-        $audit->handle($request->user(), $operationalAsset, 'asset.document_updated', $before, $document->fresh()->toArray());
+            $audit->handle($request->user(), $operationalAsset, 'asset.document_updated', $before, $locked->fresh()?->toArray());
+        });
 
         if ($request->header('X-Inertia')) {
             return back()->with('status', 'Document updated successfully.');
@@ -134,15 +158,13 @@ final class AssetDocumentController extends Controller
             'expires_at' => ['nullable', 'date'],
         ]);
 
-        if (array_key_exists('notes', $validated)) {
-            $document->notes = $validated['notes'];
+        if (! $document->status->isActive()) {
+            throw ValidationException::withMessages([
+                'status' => 'Only active documents can be replaced.',
+            ]);
         }
-        if (array_key_exists('expires_at', $validated)) {
-            $document->expires_at = $validated['expires_at'];
-        }
-        $document->updated_by = $request->user()->id;
-        $document->save();
 
+        // Store the new file first (remote I/O stays outside the transaction).
         $attachment = $uploadAction->execute(
             uploader: $request->user(),
             owner: $document,
@@ -150,18 +172,41 @@ final class AssetDocumentController extends Controller
             kind: 'asset_document'
         );
 
-        // Safely remove older attachments belonging only to this document
-        $document->attachments()->where('id', '!=', $attachment->id)->each(function ($old): void {
-            if (Storage::disk($old->disk)->exists($old->path)) {
-                Storage::disk($old->disk)->delete($old->path);
-            }
-            $old->delete();
-        });
+        try {
+            /** @var Collection<int, Attachment> $replaced */
+            $replaced = DB::transaction(function () use ($request, $operationalAsset, $document, $validated, $attachment, $audit): Collection {
+                $locked = AssetDocument::query()->lockForUpdate()->findOrFail($document->id);
+                if (! $locked->status->isActive()) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Only active documents can be replaced.',
+                    ]);
+                }
+                if (array_key_exists('notes', $validated)) {
+                    $locked->notes = $validated['notes'];
+                }
+                if (array_key_exists('expires_at', $validated)) {
+                    $locked->expires_at = $validated['expires_at'];
+                }
+                $locked->updated_by = $request->user()->id;
+                $locked->save();
 
-        $audit->handle($request->user(), $operationalAsset, 'asset.document_replaced', null, [
-            'document_id' => $document->id,
-            'attachment_id' => $attachment->id,
-        ]);
+                $replaced = $locked->attachments()->where('id', '!=', $attachment->id)->lockForUpdate()->get();
+                Attachment::query()->whereKey($replaced->modelKeys())->delete();
+
+                $audit->handle($request->user(), $operationalAsset, 'asset.document_replaced', null, [
+                    'document_id' => $locked->id,
+                    'attachment_id' => $attachment->id,
+                ]);
+
+                return $replaced;
+            });
+        } catch (\Throwable $e) {
+            $this->discardAttachment($attachment);
+            throw $e;
+        }
+
+        // Old files are removed only after the database change has committed.
+        $replaced->each(fn (Attachment $old) => $this->deleteStoredFile($old));
 
         if ($request->header('X-Inertia')) {
             return back()->with('status', 'Document replaced successfully.');
@@ -176,24 +221,69 @@ final class AssetDocumentController extends Controller
         Gate::authorize(($isFleet ? PermissionName::FleetUpdateStatus : PermissionName::EquipmentUpdateStatus)->value);
         abort_unless($document->operational_asset_id === $operationalAsset->id, 404);
 
-        $docData = $document->toArray();
+        // Soft delete: the record and its file stay on hand as compliance evidence.
+        DB::transaction(function () use ($request, $operationalAsset, $document, $audit): void {
+            $locked = AssetDocument::query()->lockForUpdate()->findOrFail($document->id);
+            $before = $locked->toArray();
+            $locked->delete();
 
-        // Safely remove only attachments belonging to this record
-        $document->attachments()->each(function ($attachment): void {
-            if (Storage::disk($attachment->disk)->exists($attachment->path)) {
-                Storage::disk($attachment->disk)->delete($attachment->path);
-            }
-            $attachment->delete();
+            $audit->handle($request->user(), $operationalAsset, 'asset.document_removed', $before, [
+                'deleted_at' => $locked->deleted_at?->toIso8601String(),
+            ]);
         });
-
-        $document->delete();
-
-        $audit->handle($request->user(), $operationalAsset, 'asset.document_removed', $docData, null);
 
         if ($request->header('X-Inertia')) {
             return back()->with('status', 'Document removed successfully.');
         }
 
         return response()->json(['message' => 'Document removed successfully.']);
+    }
+
+    public function restore(Request $request, OperationalAsset $operationalAsset, AssetDocument $document, RecordAuditEvent $audit): JsonResponse|RedirectResponse
+    {
+        $isFleet = in_array($operationalAsset->kind, ['truck', 'vehicle'], true);
+        Gate::authorize(($isFleet ? PermissionName::FleetUpdateStatus : PermissionName::EquipmentUpdateStatus)->value);
+        // The route binds trashed models, so also reject a removed asset and a document that was never removed.
+        abort_unless(! $operationalAsset->trashed() && $document->operational_asset_id === $operationalAsset->id && $document->trashed(), 404);
+
+        $restored = DB::transaction(function () use ($request, $operationalAsset, $document, $audit): AssetDocument {
+            $locked = AssetDocument::onlyTrashed()->lockForUpdate()->findOrFail($document->id);
+            $before = ['deleted_at' => $locked->deleted_at?->toIso8601String()];
+            $locked->updated_by = $request->user()->id;
+            $locked->restore();
+
+            $audit->handle($request->user(), $operationalAsset, 'asset.document_restored', $before, [
+                'document_id' => $locked->id,
+                'deleted_at' => null,
+            ]);
+
+            return $locked;
+        });
+
+        if ($request->header('X-Inertia')) {
+            return back()->with('status', 'Document restored successfully.');
+        }
+
+        return response()->json(['data' => $restored->load('latestAttachment')]);
+    }
+
+    private function discardUnsavedDocument(AssetDocument $document, Attachment $attachment): void
+    {
+        $this->discardAttachment($attachment);
+        $document->forceDelete();
+    }
+
+    private function discardAttachment(Attachment $attachment): void
+    {
+        $attachment->delete();
+        $this->deleteStoredFile($attachment);
+    }
+
+    private function deleteStoredFile(Attachment $attachment): void
+    {
+        $disk = Storage::disk($attachment->disk);
+        if ($disk->exists($attachment->path) && ! $disk->delete($attachment->path)) {
+            Log::warning('attachment.file_cleanup_failed', ['attachment_id' => $attachment->id, 'disk' => $attachment->disk]);
+        }
     }
 }

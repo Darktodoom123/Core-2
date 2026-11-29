@@ -41,7 +41,7 @@ use RuntimeException;
  *
  * Safe to re-run before each rehearsal: it cancels jobs still open for the demo operators,
  * ends their open shifts, and tops up the Core 1 queue. Outside local it runs only with
- * DEMO_SEED=true and a DEMO_OPERATOR_PASSWORD. See Docs/product/defense-presentation.md.
+ * DEMO_SEED=true and a DEMO_OPERATOR_PASSWORD.
  */
 final class DefensePresentationSeeder extends Seeder
 {
@@ -109,7 +109,7 @@ final class DefensePresentationSeeder extends Seeder
 
         $this->command->info('Defense presentation ready.');
         $this->command->table(['Account', 'Name', 'Role'], [
-            ['manager', $this->manager->name, 'Operations Manager (web): converts, links, approves, activates'],
+            ['manager', $this->manager->name, 'Operations Manager (web): converts, links, activates'],
             ...array_map(static fn (User $user): array => [$user->username, $user->name, 'Operator (field app)'], $operators),
         ]);
         $this->command->line(sprintf('Documents with files: %d new. Core 1 requests waiting: %d.', $files, $this->waitingRequests()->count()));
@@ -169,11 +169,13 @@ final class DefensePresentationSeeder extends Seeder
                     'name' => $names[$number - 1],
                     'email' => $this->spareEmail($bj, $number),
                     'password' => Hash::make($this->sparePassword),
-                    'email_verified_at' => now(),
-                    'is_active' => true,
-                    'suspended_at' => null,
                 ],
             );
+            $user->forceFill([
+                'email_verified_at' => now(),
+                'is_active' => true,
+                'suspended_at' => null,
+            ])->save();
             $user->syncRoles([RoleName::CraneOperator->value]);
             $spares[] = $user;
         }

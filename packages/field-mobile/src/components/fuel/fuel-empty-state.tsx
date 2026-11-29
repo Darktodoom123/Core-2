@@ -1,8 +1,8 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useTheme, useThemedStyles } from '../../theme';
+import { useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
-import { Icon } from '../common/Icon';
+import { EmptyStateIllustration } from '../common/empty-state-illustration';
 import type { IconName } from '../common/Icon';
 
 export interface FuelEmptyStateProps {
@@ -11,19 +11,26 @@ export interface FuelEmptyStateProps {
     body: string;
 }
 
-/** A calm, bordered empty state so an empty list never reads as a blank page. */
+/**
+ * An empty list's message, centred in the open space with no card around it
+ * (frame 38): seamless isometric V6 diesel dispenser bay, a title, and one line
+ * of guidance.
+ */
 export const FuelEmptyState: React.FC<FuelEmptyStateProps> = ({
-    icon,
     title,
     body,
 }) => {
-    const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
 
     return (
         <View style={styles.card} testID="fuel-empty-state">
-            <View style={styles.iconWrap}>
-                <Icon color={theme.textSecondary} name={icon} size={26} />
+            <View style={styles.illustrationWrap}>
+                <EmptyStateIllustration
+                    height={108}
+                    testID="fuel-empty-illustration"
+                    variant="empty-fuel"
+                    width={162}
+                />
             </View>
             <Text style={styles.title}>{title}</Text>
             <Text style={styles.body}>{body}</Text>
@@ -35,26 +42,16 @@ const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         card: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 16,
-            borderWidth: 1,
             gap: 8,
-            paddingHorizontal: 20,
-            paddingVertical: 28,
+            paddingHorizontal: 16,
+            paddingVertical: 48,
         },
-        iconWrap: {
-            alignItems: 'center',
-            backgroundColor: theme.surfaceHighlight,
-            borderRadius: 28,
-            height: 56,
-            justifyContent: 'center',
-            marginBottom: 4,
-            width: 56,
+        illustrationWrap: {
+            marginBottom: 8,
         },
         title: {
             color: theme.textPrimary,
-            fontSize: 17,
+            fontSize: 18,
             fontWeight: '700',
             textAlign: 'center',
         },

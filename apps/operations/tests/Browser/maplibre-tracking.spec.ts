@@ -59,16 +59,11 @@ async function openTracking(page: Page) {
     const fixtures = browserFixtures();
 
     await signIn(page, fixtures.users.manager, fixtures.password);
-    await page.goto('/?view=assets');
+    // Fleet opens on its list; the map view is part of the URL.
+    await page.goto('/?view=assets&asset_view=map');
     await expect(
         page.getByRole('region', { name: 'assets section loading' }),
     ).toBeHidden({ timeout: 20_000 });
-
-    const showMapButton = page.getByRole('button', { name: /show map/i });
-
-    if (await showMapButton.isVisible()) {
-        await showMapButton.click();
-    }
 }
 
 async function expectMapReady(page: Page) {
@@ -80,6 +75,15 @@ async function expectMapReady(page: Page) {
             name: /Interactive live field location map/i,
         }),
     ).toBeVisible();
+    await expect(
+        page.getByRole('application', {
+            name: /Interactive live field location map/i,
+        }),
+    ).not.toHaveAttribute('tabindex', /.*/);
+    await expect(page.locator('canvas.maplibregl-canvas')).toHaveAttribute(
+        'tabindex',
+        '0',
+    );
     await expect(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
     await expect(
         page.getByRole('button', {
@@ -174,6 +178,8 @@ test('loads the configured MapLibre surface with attribution and accessible cont
     expect(tileRequests).toHaveLength(0);
     await expectSynchronizedList(page);
 
+    // The asset detail and filters belong to the list view.
+    await page.getByRole('button', { name: 'Show list' }).click();
     const quickActions = page.getByRole('toolbar', {
         name: 'Asset quick actions',
     });
@@ -183,24 +189,25 @@ test('loads the configured MapLibre surface with attribution and accessible cont
             .getByRole('region', { name: 'Asset detail content' })
             .getByRole('toolbar', { name: 'Asset quick actions' }),
     ).toHaveCount(0);
+    await expect(
+        page.getByRole('button', { name: /^Needs attention \(/i }),
+    ).toBeVisible();
 
-    const list = page.getByRole('complementary', {
-        name: 'Synchronized mapped location list',
-    });
-
-    const needsAttention = page.getByRole('button', {
-        name: /^Needs attention \(/i,
-    });
-    await expect(needsAttention).toBeVisible();
-    await needsAttention.click();
+    const exceptions = page.getByRole('button', { name: 'Exceptions' });
+    await exceptions.click();
     await expect(
         page.getByRole('menu', { name: 'Fleet exception filters' }),
     ).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(needsAttention).toBeFocused();
+    await expect(exceptions).toBeFocused();
     await expect(
         page.getByRole('region', { name: 'Exception triage toolbar' }),
     ).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Show map' }).click();
+    const list = page.getByRole('complementary', {
+        name: 'Synchronized mapped location list',
+    });
 
     await list.getByRole('button', { name: 'Hide asset list' }).click();
     await expect(list).toBeHidden();

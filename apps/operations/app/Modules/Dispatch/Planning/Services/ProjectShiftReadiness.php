@@ -27,7 +27,7 @@ final class ProjectShiftReadiness
             throw ValidationException::withMessages(['project_plan' => 'The execution schedule differs from the confirmed project shift.']);
         }
 
-        // Approval of a different execution plan must not imply confirmation of its resources.
+        // A confirmed execution plan must not imply confirmation of different resources.
         $confirmedCrew = $job->personnelAssignments()->whereNull('active_until')->get()
             ->map(fn ($assignment) => $assignment->user_id.':'.$assignment->assignment_type)->sort()->values()->all();
         $executionCrew = $attempt->offers()->where('plan_version_id', $executionPlan->id)
@@ -71,14 +71,11 @@ final class ProjectShiftReadiness
         if ($job->trashed()) {
             $blockers[] = 'Restore the archived project shift before dispatch.';
         }
-        if ($plan->status !== 'approved' || $plan->approved_version === null) {
-            $blockers[] = 'The project baseline needs independent approval.';
-        }
-        if ($shift->pending_roster !== null) {
-            $blockers[] = 'A locked-shift crew change is awaiting independent approval.';
+        if (! $plan->statusEnum()->isApproved() || $plan->approved_version === null) {
+            $blockers[] = 'Confirm the project baseline.';
         }
         if ($shift->confirmed_plan_version === null || $shift->confirmed_plan_version !== $plan->approved_version) {
-            $blockers[] = 'Confirm crew coverage against the current approved baseline.';
+            $blockers[] = 'Confirm crew coverage against the current baseline.';
         }
         $crew = $job->personnelAssignments()->whereNull('active_until')->where('response_status', '<>', 'rejected')->get();
         foreach ($phase->coverage as $role => $required) {

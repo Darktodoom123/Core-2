@@ -3,11 +3,13 @@ import {
     fireEvent,
     render,
     waitFor,
+    within,
 } from '@testing-library/react-native/pure';
 import '@testing-library/react-native/matchers';
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import { useAuth } from '../auth/AuthContext';
+import { CodeBoxes } from '../auth/code-boxes';
 import { LoginScreen } from '../auth/LoginScreen';
 
 jest.mock('../auth/AuthContext', () => ({
@@ -51,20 +53,36 @@ describe('LoginScreen', () => {
 
         const view = await render(<LoginScreen />);
 
-        const wordmark = view.getByText('Core 2 Field');
-        expect(wordmark).toBeTruthy();
+        const wordmark = view.getByText('ALIBATON');
         expect(StyleSheet.flatten(wordmark.props.style)).toMatchObject({
             fontSize: 30,
-            lineHeight: 38,
+            fontWeight: '700',
+            letterSpacing: 1.8,
         });
         expect(view.getByText('Field operations')).toBeTruthy();
+        expect(
+            view.getByTestId('alibaton-lockup').props.accessibilityLabel,
+        ).toBe('Alibaton, field operations');
+        expect(view.queryByText('Core 2 Field')).toBeNull();
+        expect(view.getByTestId('login-username-input').props.placeholder).toBe(
+            'Work username',
+        );
+        expect(view.getByTestId('login-password-input').props.placeholder).toBe(
+            'Password',
+        );
         expect(view.queryByText('Sign in to your account')).toBeNull();
         expect(
             view.queryByText(
                 'Access assigned field jobs and equipment dispatches.',
             ),
         ).toBeNull();
-        expect(view.getByText('Secure access')).toBeTruthy();
+        // A recovery path instead of a slogan.
+        expect(
+            view.getByText(
+                'Forgot your password? Ask your supervisor to reset it.',
+            ),
+        ).toBeTruthy();
+        expect(view.queryByText('Secure access')).toBeNull();
     });
 
     it('removes the card chrome on mobile widths', async () => {
@@ -182,15 +200,18 @@ describe('LoginScreen', () => {
 
             const view = await render(<LoginScreen />);
 
-            expect(view.getByText('Device Verification')).toBeTruthy();
+            expect(
+                view.getByText('Enter the code we emailed you'),
+            ).toBeTruthy();
             expect(view.getByText('t***@example.com')).toBeTruthy();
+            expect(view.getByText('Verification code')).toBeTruthy();
             expect(view.getByTestId('verification-code-input')).toBeTruthy();
-            expect(
-                view.getByText('Trust this device for 30 days.'),
-            ).toBeTruthy();
-            expect(
-                view.getByText('Only on a device you control.'),
-            ).toBeTruthy();
+            expect(view.getByTestId('code-box-0')).toBeTruthy();
+            expect(view.getByTestId('code-box-5')).toBeTruthy();
+            expect(view.getByText('Trust this phone for 30 days')).toBeTruthy();
+            expect(view.getByText('Only on a phone you control.')).toBeTruthy();
+            expect(view.getByText('Verify and sign in')).toBeTruthy();
+            expect(view.getByText('ALIBATON')).toBeTruthy();
 
             const verifyBtn = view.getByTestId('verify-code-button');
             expect(verifyBtn).toBeDisabled();
@@ -218,9 +239,15 @@ describe('LoginScreen', () => {
             await fireEvent.press(checkbox);
             expect(checkbox.props.accessibilityState.checked).toBe(true);
 
-            // Enter 6-digit code
+            // Enter 6-digit code; each digit shows in its own box
             await fireEvent.changeText(codeInput, '123456');
             expect(verifyBtn).not.toBeDisabled();
+            expect(
+                within(view.getByTestId('code-box-0')).getByText('1'),
+            ).toBeTruthy();
+            expect(
+                within(view.getByTestId('code-box-5')).getByText('6'),
+            ).toBeTruthy();
 
             // Submit
             await fireEvent.press(verifyBtn);
@@ -257,6 +284,31 @@ describe('LoginScreen', () => {
             // Cancel button
             await fireEvent.press(cancelBtn);
             expect(cancelChallenge).toHaveBeenCalled();
+        });
+
+        it('sizes CodeBoxes flexibly at 320px width without fixed 48dp overflow', async () => {
+            const spy = jest.spyOn(Dimensions, 'get').mockReturnValue({
+                width: 320,
+                height: 640,
+                scale: 1,
+                fontScale: 1,
+            });
+
+            try {
+                const view = await render(
+                    <CodeBoxes editable value="12" onChange={jest.fn()} />,
+                );
+                const firstBox = StyleSheet.flatten(
+                    view.getByTestId('code-box-0').props.style,
+                );
+
+                expect(firstBox.flex).toBe(1);
+                expect(firstBox.maxWidth).toBe(48);
+                expect(firstBox.width).toBeUndefined();
+                expect(firstBox.height).toBeGreaterThanOrEqual(48);
+            } finally {
+                spy.mockRestore();
+            }
         });
     });
 });

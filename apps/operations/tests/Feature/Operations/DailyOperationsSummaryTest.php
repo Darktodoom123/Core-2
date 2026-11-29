@@ -40,8 +40,8 @@ it('provides permission-scoped daily operations summary and logs access audit', 
 
     expect(AuditEvent::query()->where('action', 'reports.daily_summary_viewed')->exists())->toBeTrue();
 
-    // Driver summary (scoped)
+    // Operators have no web workspace, so the summary is refused
     $this->actingAs($driver)
         ->getJson('/operations/reports/daily-summary')
-        ->assertStatus(200);
+        ->assertForbidden();
 });

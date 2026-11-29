@@ -1,13 +1,17 @@
 import { Head, router, useForm } from '@inertiajs/react';
+import { Button } from '@/components/ui';
 import { AuthShell } from './auth-shell';
 
 export default function VerifyEmail({ status }: { status?: string }) {
     const form = useForm({});
 
     return (
-        <AuthShell>
+        <AuthShell illustration="key-reset">
             <Head title="Verify email" />
-            <h1 id="auth-title" className="text-2xl font-semibold text-ink">
+            <h1
+                id="auth-title"
+                className="text-2xl font-semibold tracking-[-0.02em] text-ink"
+            >
                 Verify your email
             </h1>
             <p className="mt-2 text-sm leading-6 text-ink-soft">
@@ -17,27 +21,32 @@ export default function VerifyEmail({ status }: { status?: string }) {
             {status === 'verification-link-sent' && (
                 <p
                     role="status"
-                    className="mt-4 rounded-lg bg-success-soft px-3 py-2 text-sm text-green-800"
+                    className="mt-4 rounded-lg border border-success-strong/20 bg-success-soft px-3.5 py-2.5 text-sm font-medium text-success-strong"
                 >
                     A new verification link was sent.
                 </p>
             )}
             <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-                <button
+                <Button
+                    type="button"
+                    variant="primary"
                     onClick={() =>
                         form.post('/email/verification-notification')
                     }
                     disabled={form.processing}
-                    className="min-h-11 flex-1 rounded-lg bg-brand px-4 text-sm font-semibold text-ink disabled:opacity-60"
+                    aria-busy={form.processing}
+                    className="flex-1"
                 >
-                    Resend verification
-                </button>
-                <button
+                    {form.processing ? 'Resending…' : 'Resend verification'}
+                </Button>
+                <Button
+                    type="button"
+                    variant="secondary"
                     onClick={() => router.post('/logout')}
-                    className="min-h-11 flex-1 rounded-lg border border-line px-4 text-sm font-semibold text-ink"
+                    className="flex-1"
                 >
                     Sign out
-                </button>
+                </Button>
             </div>
         </AuthShell>
     );

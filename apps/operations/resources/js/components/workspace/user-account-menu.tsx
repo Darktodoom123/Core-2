@@ -19,6 +19,8 @@ export interface UserAccountMenuProps {
     canManageUsers?: boolean;
     /** @deprecated Secondary navigation items are consolidated in My Account */
     onNavigateSection?: (section: WorkspaceSection) => void;
+    /** Opens below the trigger by default; `above` for a trigger at the bottom of the sidebar. */
+    placement?: 'below' | 'above';
 }
 
 const THEME_OPTIONS = [
@@ -34,10 +36,12 @@ export function UserAccountMenu({
     isOpen,
     onClose,
     triggerRef,
+    placement = 'below',
 }: UserAccountMenuProps) {
     const { theme, setTheme } = useTheme();
     const shouldReduceMotion = useReducedMotion();
     const menuRef = useRef<HTMLDivElement>(null);
+    const offsetY = placement === 'above' ? 4 : -4;
 
     // Initial focus on menu opening
     useEffect(() => {
@@ -123,7 +127,7 @@ export function UserAccountMenu({
         );
         const themeButtons = Array.from(
             menuRef.current.querySelectorAll<HTMLButtonElement>(
-                'button[role="radio"]',
+                'button[role="menuitemradio"]',
             ),
         );
         const signOutBtn = menuRef.current.querySelector<HTMLButtonElement>(
@@ -251,23 +255,28 @@ export function UserAccountMenu({
             aria-label="User account options"
             tabIndex={-1}
             onKeyDown={handleMenuKeyDown}
-            initial={{ opacity: 0, scale: 0.96, y: -4 }}
+            initial={{ opacity: 0, scale: 0.96, y: offsetY }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: -4 }}
+            exit={{ opacity: 0, scale: 0.96, y: offsetY }}
             transition={{
                 duration: shouldReduceMotion ? 0 : 0.15,
                 ease: [0.16, 1, 0.3, 1],
             }}
-            className="absolute top-full right-0 z-50 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-line bg-surface p-1.5 shadow-xl shadow-ink/10 dark:shadow-2xl dark:ring-1 dark:shadow-black/70 dark:ring-white/[0.08]"
+            className={cn(
+                'absolute z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-line bg-surface p-1.5 shadow-xl shadow-ink/10 dark:shadow-2xl dark:ring-1 dark:shadow-black/70 dark:ring-white/[0.08]',
+                placement === 'above'
+                    ? 'bottom-full left-0 mb-1.5'
+                    : 'top-full right-0 mt-1.5',
+            )}
         >
             {/* Identity Header */}
             <div className="flex items-center gap-2.5 px-2 py-1.5">
                 <div className="relative shrink-0">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-soft text-xs font-bold text-brand-strong ring-1 ring-brand-strong/20">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-brand-strong">
                         {userInitials}
                     </span>
                     <span
-                        className="absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-surface"
+                        className="absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full bg-success ring-2 ring-surface"
                         title="Active session"
                         aria-label="Active session status: live"
                     />
@@ -278,12 +287,12 @@ export function UserAccountMenu({
                         {user?.name ?? 'Operations User'}
                     </p>
                     {user?.email && (
-                        <p className="truncate text-[11px] text-ink-soft">
+                        <p className="truncate text-xs text-ink-soft">
                             {user.email}
                         </p>
                     )}
                     <div className="mt-1 flex items-center">
-                        <span className="inline-flex items-center rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-soft">
+                        <span className="inline-flex items-center rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-xs font-medium text-ink-soft">
                             {roleLabel ?? 'Operations'}
                         </span>
                     </div>
@@ -297,14 +306,14 @@ export function UserAccountMenu({
                 <Link
                     href="/account"
                     onClick={onClose}
-                    className="group flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium text-ink transition-all duration-150 hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none active:scale-[0.99]"
+                    className="group flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium text-ink transition-all duration-150 hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:outline-none active:scale-[0.99]"
                     role="menuitem"
                 >
                     <UserIcon
                         className="h-4 w-4 shrink-0 text-ink-soft transition-colors group-hover:text-ink"
                         aria-hidden="true"
                     />
-                    <span className="truncate">My Account</span>
+                    <span className="truncate">My account</span>
                 </Link>
             </div>
 
@@ -313,7 +322,7 @@ export function UserAccountMenu({
             {/* Appearance Segmented Control */}
             <div className="p-0.5" role="group" aria-label="Theme">
                 <div
-                    role="radiogroup"
+                    role="group"
                     aria-label="Theme selection"
                     className="grid grid-cols-3 gap-1 rounded-xl border border-line/70 bg-surface-subtle/80 p-1 dark:border-white/[0.06] dark:bg-black/35"
                 >
@@ -324,13 +333,13 @@ export function UserAccountMenu({
                             <button
                                 key={value}
                                 type="button"
-                                role="radio"
+                                role="menuitemradio"
                                 aria-checked={isSelected}
                                 tabIndex={isSelected ? 0 : -1}
                                 onClick={() => setTheme(value)}
                                 className={cn(
                                     'relative flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors duration-150',
-                                    'focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
+                                    'focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:outline-none',
                                     isSelected
                                         ? 'text-ink dark:text-white'
                                         : 'text-ink-soft hover:bg-surface/50 hover:text-ink dark:text-ink-soft dark:hover:bg-white/[0.04] dark:hover:text-white',
@@ -357,7 +366,7 @@ export function UserAccountMenu({
                                         className={cn(
                                             'h-3.5 w-3.5 shrink-0 transition-colors',
                                             isSelected
-                                                ? 'text-brand-strong'
+                                                ? 'text-ink'
                                                 : 'text-ink-soft',
                                         )}
                                         aria-hidden="true"
@@ -386,7 +395,7 @@ export function UserAccountMenu({
                     type="button"
                     data-action="logout"
                     onClick={handleSignOut}
-                    className="group flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium text-danger transition-all duration-150 hover:bg-danger-soft/70 hover:text-danger-strong focus-visible:ring-2 focus-visible:ring-danger focus-visible:outline-none active:scale-[0.99]"
+                    className="group flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium text-danger transition-all duration-150 hover:bg-danger-soft/70 hover:text-danger-strong focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:outline-none active:scale-[0.99]"
                     role="menuitem"
                 >
                     <LogOut

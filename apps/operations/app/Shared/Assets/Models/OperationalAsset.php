@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
@@ -28,6 +29,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $location
  * @property array<string, mixed>|null $specifications
  * @property string|null $registration_number
+ * @property string|null $serial_number
+ * @property Carbon|null $purchase_date
  * @property string|null $manufacturer
  * @property string|null $model
  * @property string|null $rated_capacity
@@ -48,11 +51,17 @@ class OperationalAsset extends Model
 {
     use SoftDeletes;
 
-    protected $fillable = ['code', 'name', 'kind', 'subtype', 'status', 'location', 'specifications', 'registration_number', 'manufacturer', 'model', 'rated_capacity', 'capacity_unit', 'meter_type', 'meter_value', 'baseline_burn_rate', 'burn_rate_unit'];
+    /** Matches BR-AST-001 and WorkspaceAssetsQuery::SCOPE_KINDS. */
+    public const FLEET_KINDS = ['truck', 'vehicle'];
+
+    /** Matches BR-AST-001 and WorkspaceAssetsQuery::SCOPE_KINDS. */
+    public const EQUIPMENT_KINDS = ['crane', 'mobile_crane', 'tower_crane', 'equipment'];
+
+    protected $fillable = ['code', 'name', 'kind', 'subtype', 'status', 'location', 'specifications', 'registration_number', 'serial_number', 'purchase_date', 'manufacturer', 'model', 'rated_capacity', 'capacity_unit', 'meter_type', 'meter_value', 'baseline_burn_rate', 'burn_rate_unit'];
 
     protected function casts(): array
     {
-        return ['status' => AssetStatus::class, 'specifications' => 'array', 'rated_capacity' => 'decimal:2', 'meter_value' => 'decimal:2', 'baseline_burn_rate' => 'decimal:2'];
+        return ['status' => AssetStatus::class, 'specifications' => 'array', 'purchase_date' => 'date:Y-m-d', 'rated_capacity' => 'decimal:2', 'meter_value' => 'decimal:2', 'baseline_burn_rate' => 'decimal:2'];
     }
 
     /** @return HasMany<MaintenanceWorkOrder, $this> */

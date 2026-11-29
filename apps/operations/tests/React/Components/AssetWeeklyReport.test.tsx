@@ -169,4 +169,28 @@ describe('AssetWeeklyReportView', () => {
             ),
         );
     });
+
+    it('renders the shared UtilizationMeter and C6 shift-overlap caveat', async () => {
+        const report = makeReport({
+            summary: {
+                ...makeReport().summary,
+                scheduled_minutes: 480,
+                utilized_minutes: 360,
+                utilization_percent: 75,
+                utilization_capped: false,
+            },
+        });
+        mockFetch(report);
+        render(<AssetWeeklyReportView initialAssetId={7} />);
+
+        const meter = await screen.findByRole('meter', {
+            name: 'Weekly asset utilization',
+        });
+        expect(meter).toHaveAttribute('aria-valuenow', '75');
+        expect(
+            screen.getByText(
+                "A shift's full operating minutes count in every week it overlaps.",
+            ),
+        ).toBeInTheDocument();
+    });
 });

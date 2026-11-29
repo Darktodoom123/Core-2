@@ -1,9 +1,7 @@
 <?php
 
 use App\Modules\Assignment\Queries\DispatchActivationReadinessQuery;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
-use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
@@ -79,7 +77,7 @@ test('a manual dispatch without typed requirements cannot activate and can be re
         'active_from' => $job->scheduled_start,
     ]);
 
-    $readiness = app(DispatchActivationReadinessQuery::class)->make($job->load('personnelAssignments.user', 'assetAssignments.asset', 'approvals'));
+    $readiness = app(DispatchActivationReadinessQuery::class)->make($job->load('personnelAssignments.user', 'assetAssignments.asset'));
     expect(implode(' ', $readiness['blockers']))->toContain('Record required crew roles and equipment types');
     $this->actingAs($this->manager)->post("/operations/dispatch-jobs/{$job->id}/activate", ['version' => $job->version])
         ->assertSessionHasErrors('resource_requirements');
@@ -106,18 +104,6 @@ test('a manual dispatch without typed requirements cannot activate and can be re
         'assigned_by' => $this->manager->id,
         'active_from' => $job->scheduled_start,
     ]);
-    $reviewer = User::factory()->create();
-    $reviewer->syncRoles([RoleName::OperationsManager->value]);
-    ApprovalRequest::query()->create([
-        'subject_type' => $job->getMorphClass(),
-        'subject_id' => $job->id,
-        'kind' => 'dispatch_activation',
-        'status' => ApprovalStatus::Approved,
-        'requested_by' => $this->manager->id,
-        'decided_by' => $reviewer->id,
-        'decided_at' => now(),
-        'reason' => 'Reviewed required resources',
-    ]);
     $this->actingAs($this->manager)->post("/operations/dispatch-jobs/{$job->id}/activate", ['version' => 2])
         ->assertSessionHasNoErrors();
     expect($job->refresh()->status)->toBe(DispatchStatus::Dispatched);
@@ -137,28 +123,4 @@ test('manual requirement updates validate types and reject users without dispatc
         'version' => 1,
         'resource_requirements' => ['personnel' => ['driver' => 1], 'assets' => ['truck' => 1]],
     ])->assertForbidden();
-});
-
-test('changing an approved manual resource plan requires a new independent approval', function (): void {
-    $job = requirementJob($this, $this->manager, ['personnel' => ['driver' => 1], 'assets' => ['truck' => 1]]);
-    $reviewer = User::factory()->create();
-    $reviewer->syncRoles([RoleName::OperationsManager->value]);
-    ApprovalRequest::query()->create([
-        'subject_type' => $job->getMorphClass(),
-        'subject_id' => $job->id,
-        'kind' => 'dispatch_activation',
-        'status' => ApprovalStatus::Approved,
-        'requested_by' => $this->manager->id,
-        'decided_by' => $reviewer->id,
-        'decided_at' => now(),
-    ]);
-
-    $this->actingAs($this->manager)->patch("/operations/dispatch-jobs/{$job->id}/resource-requirements", [
-        'version' => $job->version,
-        'resource_requirements' => ['personnel' => ['driver' => 2], 'assets' => ['truck' => 1]],
-    ])->assertSessionHasNoErrors();
-
-    expect($job->refresh()->version)->toBe(2)
-        ->and($job->approvals()->latest('id')->firstOrFail()->status)->toBe(ApprovalStatus::Pending)
-        ->and($job->approvals()->latest('id')->firstOrFail()->requested_by)->toBe($this->manager->id);
 });

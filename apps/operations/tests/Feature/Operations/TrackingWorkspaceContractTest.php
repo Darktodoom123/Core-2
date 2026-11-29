@@ -60,8 +60,9 @@ it('broadcasts one tracking workspace update for each successful location write'
     $job = trackingContractJob($driver);
     Event::fake([WorkspaceUpdated::class]);
 
-    $this->actingAs($driver)
-        ->post('/operations/locations', [
+    actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', Str::uuid()->toString())
+        ->postJson('/api/v1/locations', [
             'latitude' => 14.5995,
             'longitude' => 120.9842,
             'accuracy_metres' => 8,
@@ -69,10 +70,11 @@ it('broadcasts one tracking workspace update for each successful location write'
             'sharing_enabled' => true,
             'dispatch_job_id' => $job->id,
         ])
-        ->assertRedirect('/');
+        ->assertCreated();
 
     $token = $driver->createToken('tracking-contract')->plainTextToken;
     $this->app['auth']->forgetGuards();
+    $this->flushHeaders();
 
     $this->withToken($token)
         ->postJson('/api/v1/locations', [
@@ -94,7 +96,7 @@ it('broadcasts one tracking workspace update for each successful location write'
     });
 });
 
-it('exposes scope-aware tracking freshness and only the authenticated user sharing state', function (): void {
+it('exposes scope-aware tracking freshness without any field user sharing state', function (): void {
     $driver = trackingContractUser(RoleName::CraneOperator);
     $dispatcher = trackingContractUser(RoleName::OperationsManager);
 
@@ -117,14 +119,5 @@ it('exposes scope-aware tracking freshness and only the authenticated user shari
             ->where('workspace.tracking.current_user.sharing_enabled', null)
             ->where('workspace.tracking.current_user.captured_at', null)
             ->where('workspace.tracking.current_user.received_at', null)
-        );
-
-    $this->actingAs($driver)
-        ->get('/')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->where('workspace.tracking.current_user.sharing_enabled', false)
-            ->where('workspace.tracking.current_user.captured_at', $update->capturedAt->toIso8601String())
-            ->where('workspace.tracking.current_user.received_at', $update->receivedAt->toIso8601String())
         );
 });

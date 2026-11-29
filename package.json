@@ -45,6 +45,13 @@
         "mobile:sprint2:native": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File packages/field-mobile/scripts/session1-native-external.ps1 -EvidenceScope sprint2 -DetoxTestPath e2e/session2-outbox.e2e.test.js",
         "mobile:sprint2:native:api30": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File packages/field-mobile/scripts/session1-native-external.ps1 -EvidenceScope sprint2 -DetoxTestPath e2e/session2-outbox.e2e.test.js -AndroidAvd core2_api_30_phone",
         "mobile:sprint2:native:api36": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File packages/field-mobile/scripts/session1-native-external.ps1 -EvidenceScope sprint2 -DetoxTestPath e2e/session2-outbox.e2e.test.js -AndroidAvd core2_api_36",
+        "local-state:backup": "node scripts/local-state/cli.cjs backup",
+        "local-state:list": "node scripts/local-state/cli.cjs list",
+        "local-state:restore": "node scripts/local-state/cli.cjs restore",
+        "local-state:check": "node scripts/local-state/cli.cjs check",
+        "local-state:install-hook": "node scripts/local-state/cli.cjs install-hook",
+        "test:local-state": "node --test scripts/local-state/local-state.test.cjs",
+        "test:t3-setup": "node --test scripts/t3-setup-worktree.test.cjs",
         "security:image-size": "node scripts/test-image-size-hardening.cjs",
         "audit:gauntlet": "node scripts/gauntlet-audit.cjs",
         "audit:lighthouse": "node scripts/run-lighthouse.cjs",
@@ -74,7 +81,7 @@
         "fontaine": "^0.8.0",
         "image-size": "file:third_party/image-size",
         "jsdom": "^29.1.1",
-        "nx": "23.2.0",
+        "nx": "23.3.3",
         "prettier": "^3.4.2",
         "prettier-plugin-tailwindcss": "^0.6.11",
         "react-native": "0.86.2",
@@ -88,12 +95,21 @@
         "lightningcss-linux-x64-gnu": "^1.29.1"
     },
     "overrides": {
+        "axios": "1.20.0",
+        "shell-quote": "1.12.0",
         "metro": {
             "image-size": "$image-size"
         },
         "nanoid": "3.3.18",
         "xcode@3.0.1": {
             "uuid": "11.1.1"
+        },
+        "vite": "^8.3.8",
+        "nx": {
+            "undici": "7.30.2"
+        },
+        "expo": {
+            "@expo/cli": "^57.0.35"
         }
     },
     "version": "1.0.0",

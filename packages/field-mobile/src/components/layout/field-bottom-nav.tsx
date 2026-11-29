@@ -1,9 +1,10 @@
 import React, { useContext } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
-import { useTheme } from '../../theme';
+import { useTheme, useThemedStyles } from '../../theme';
+import type { ThemeColors } from '../../theme';
 import { Icon } from '../common/Icon';
-import { colors } from '../nativeStyles';
+import type { IconName } from '../common/Icon';
 import { EmergencySosButton } from '../sos/emergency-sos-button';
 
 export type FieldNavItem = 'today' | 'profile';
@@ -16,6 +17,50 @@ export interface FieldBottomNavProps {
     sosDisabled?: boolean;
 }
 
+interface NavTabProps {
+    item: FieldNavItem;
+    label: string;
+    icon: IconName;
+    selected: boolean;
+    onSelect: (item: FieldNavItem) => void;
+    testID: string;
+}
+
+/** One tab: an ink line on the top edge marks the open one (tab selection rule). */
+const NavTab: React.FC<NavTabProps> = ({
+    item,
+    label,
+    icon,
+    selected,
+    onSelect,
+    testID,
+}) => {
+    const { theme } = useTheme();
+    const styles = useThemedStyles(createStyles);
+    const color = selected ? theme.textPrimary : theme.textSecondary;
+
+    return (
+        <Pressable
+            accessibilityLabel={label}
+            accessibilityRole="tab"
+            accessibilityState={{ selected }}
+            onPress={() => onSelect(item)}
+            style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+            testID={testID}
+        >
+            <View style={[styles.marker, selected && styles.markerOn]} />
+            <Icon color={color} name={icon} size={24} />
+            <Text style={[styles.label, selected && styles.labelOn]}>
+                {label}
+            </Text>
+        </Pressable>
+    );
+};
+
+/**
+ * The bottom bar (frame 3): a flat, full-width bar on the surface colour
+ * with Home, the raised SOS button, and Profile.
+ */
 export const FieldBottomNav: React.FC<FieldBottomNavProps> = ({
     activeItem,
     onSelect,
@@ -24,199 +69,94 @@ export const FieldBottomNav: React.FC<FieldBottomNavProps> = ({
 }) => {
     const insets = useContext(SafeAreaInsetsContext);
     const bottomInset = insets?.bottom ?? 0;
-    const { isDarkHud, theme } = useTheme();
+    const styles = useThemedStyles(createStyles);
 
     return (
         <View
-            pointerEvents="box-none"
+            accessibilityLabel="Field mobile navigation"
+            style={[styles.bar, { paddingBottom: Math.max(12, bottomInset) }]}
             testID="field-bottom-nav-dock"
-            style={[
-                styles.floatingWrapper,
-                { paddingBottom: Math.max(16, bottomInset + 4) },
-            ]}
         >
-            <View
-                accessibilityLabel="Field mobile navigation"
-                style={[styles.container, isDarkHud && styles.darkContainer]}
-                testID="bottom-nav-bar"
-            >
-                {/* Home: Documents already has a tile on the Home grid. */}
-                <Pressable
-                    accessibilityLabel="Home"
-                    accessibilityRole="tab"
-                    accessibilityState={{
-                        selected: activeItem === 'today',
-                    }}
-                    onPress={() => onSelect('today')}
-                    style={({ pressed }) => [
-                        styles.item,
-                        activeItem === 'today' && styles.itemSelected,
-                        pressed && styles.pressed,
-                    ]}
+            <View style={styles.row} testID="bottom-nav-bar">
+                <NavTab
+                    icon="home"
+                    item="today"
+                    label="Home"
+                    onSelect={onSelect}
+                    selected={activeItem === 'today'}
                     testID="bottom-nav-home"
-                >
-                    <View style={styles.indicator}>
-                        <Icon
-                            color={
-                                activeItem === 'today'
-                                    ? theme.brandAmberText
-                                    : isDarkHud
-                                      ? '#94A3B8'
-                                      : '#64748B'
-                            }
-                            name="home"
-                            size={20}
-                        />
-                    </View>
-                    <Text
-                        style={[
-                            styles.label,
-                            activeItem === 'today' && {
-                                color: theme.brandAmberText,
-                                fontWeight: '700',
-                            },
-                            isDarkHud &&
-                                activeItem !== 'today' &&
-                                styles.darkLabel,
-                        ]}
-                    >
-                        Home
-                    </Text>
-                </Pressable>
-
-                {/* Central Floating SOS Control */}
+                />
                 <View style={styles.sosItem} testID="bottom-nav-sos-slot">
                     <EmergencySosButton
                         disabled={sosDisabled}
                         onHoldComplete={onSosHoldComplete}
                     />
                 </View>
-
-                {/* Profile Tab */}
-                <Pressable
-                    accessibilityLabel="Profile"
-                    accessibilityRole="tab"
-                    accessibilityState={{
-                        selected: activeItem === 'profile',
-                    }}
-                    onPress={() => onSelect('profile')}
-                    style={({ pressed }) => [
-                        styles.item,
-                        activeItem === 'profile' && styles.itemSelected,
-                        isDarkHud &&
-                            activeItem === 'profile' &&
-                            styles.darkItemSelected,
-                        pressed && styles.pressed,
-                    ]}
+                <NavTab
+                    icon="profile"
+                    item="profile"
+                    label="Profile"
+                    onSelect={onSelect}
+                    selected={activeItem === 'profile'}
                     testID="bottom-nav-profile"
-                >
-                    <View style={styles.indicator}>
-                        <Icon
-                            color={
-                                activeItem === 'profile'
-                                    ? theme.brandAmberText
-                                    : isDarkHud
-                                      ? '#94A3B8'
-                                      : '#64748B'
-                            }
-                            name="profile"
-                            size={20}
-                        />
-                    </View>
-                    <Text
-                        style={[
-                            styles.label,
-                            isDarkHud &&
-                                activeItem !== 'profile' &&
-                                styles.darkLabel,
-                            // Gold ink, not plain Signal Gold: #FFBF00 text on
-                            // the white nav is about 1.6:1.
-                            activeItem === 'profile' && {
-                                color: theme.brandAmberText,
-                                fontWeight: '700',
-                            },
-                        ]}
-                    >
-                        Profile
-                    </Text>
-                </Pressable>
+                />
             </View>
         </View>
     );
 };
 
-const styles = StyleSheet.create({
-    floatingWrapper: {
-        alignItems: 'center',
-        paddingHorizontal: 16,
-        paddingTop: 8,
-    },
-    container: {
-        alignItems: 'center',
-        backgroundColor: 'rgba(255, 255, 255, 0.96)',
-        borderColor: 'rgba(226, 232, 240, 0.95)',
-        borderRadius: 36,
-        borderWidth: 1,
-        elevation: 10,
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        maxWidth: 440,
-        overflow: 'visible',
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        shadowColor: '#0F172A',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.1,
-        shadowRadius: 10,
-        width: '100%',
-    },
-    darkContainer: {
-        backgroundColor: 'rgba(30, 41, 59, 0.96)',
-        borderColor: '#334155',
-        shadowColor: '#000000',
-        shadowOpacity: 0.35,
-    },
-    item: {
-        alignItems: 'center',
-        borderRadius: 22,
-        flex: 1,
-        justifyContent: 'center',
-        marginHorizontal: 2,
-        minHeight: 48,
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-    },
-    itemSelected: {
-        backgroundColor: 'transparent',
-    },
-    darkItemSelected: {
-        backgroundColor: 'transparent',
-    },
-    sosItem: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'visible',
-        paddingHorizontal: 8,
-        zIndex: 10,
-    },
-    indicator: {
-        alignItems: 'center',
-        height: 22,
-        justifyContent: 'center',
-        marginBottom: 2,
-    },
-    label: {
-        color: colors.secondary,
-        fontSize: 12,
-        fontWeight: '600',
-        letterSpacing: -0.1,
-        textAlign: 'center',
-    },
-    darkLabel: {
-        color: '#94A3B8',
-    },
-    pressed: {
-        opacity: 0.75,
-        transform: [{ scale: 0.96 }],
-    },
-});
+const createStyles = (theme: ThemeColors) =>
+    StyleSheet.create({
+        bar: {
+            backgroundColor: theme.surfaceDock,
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
+            elevation: 6,
+            overflow: 'visible',
+            shadowColor: theme.surfaceShadow,
+            shadowOffset: { width: 0, height: -2 },
+            shadowOpacity: 0.08,
+            shadowRadius: 6,
+        },
+        row: {
+            alignItems: 'flex-start',
+            flexDirection: 'row',
+            overflow: 'visible',
+        },
+        item: {
+            alignItems: 'center',
+            flex: 1,
+            gap: 2,
+            minHeight: 64,
+            paddingBottom: 6,
+        },
+        marker: {
+            backgroundColor: 'transparent',
+            borderBottomLeftRadius: 2,
+            borderBottomRightRadius: 2,
+            height: 3,
+            marginBottom: 7,
+            width: 48,
+        },
+        markerOn: {
+            backgroundColor: theme.selectionFill,
+        },
+        label: {
+            color: theme.textSecondary,
+            fontSize: 12,
+            fontWeight: '500',
+        },
+        labelOn: {
+            color: theme.textPrimary,
+            fontWeight: '700',
+        },
+        sosItem: {
+            alignItems: 'center',
+            overflow: 'visible',
+            paddingHorizontal: 8,
+            zIndex: 10,
+        },
+        pressed: {
+            opacity: 0.75,
+        },
+    });

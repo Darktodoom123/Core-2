@@ -3,6 +3,7 @@
 namespace App\Modules\Fleet\Models;
 
 use App\Modules\Fleet\Enums\AssetDocumentCategory;
+use App\Modules\Fleet\Enums\AssetDocumentStatus;
 use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
 /**
@@ -25,12 +27,13 @@ use Illuminate\Support\Carbon;
  * @property string $issuing_authority
  * @property Carbon|null $issued_at
  * @property Carbon|null $expires_at
- * @property string $status
+ * @property AssetDocumentStatus $status
  * @property string|null $notes
  * @property int|null $created_by
  * @property int|null $updated_by
  * @property Carbon $created_at
  * @property Carbon $updated_at
+ * @property Carbon|null $deleted_at
  * @property-read OperationalAsset $operationalAsset
  * @property-read Attachment|null $latestAttachment
  * @property-read User|null $creator
@@ -38,6 +41,8 @@ use Illuminate\Support\Carbon;
  */
 class AssetDocument extends Model
 {
+    use SoftDeletes;
+
     protected $fillable = [
         'operational_asset_id',
         'category',
@@ -58,6 +63,7 @@ class AssetDocument extends Model
         return [
             'issued_at' => 'date',
             'expires_at' => 'date',
+            'status' => AssetDocumentStatus::class,
         ];
     }
 
@@ -119,11 +125,11 @@ class AssetDocument extends Model
 
     public function validityStatus(?CarbonInterface $now = null): string
     {
-        if ($this->status === 'revoked') {
+        if ($this->status === AssetDocumentStatus::Revoked) {
             return 'revoked';
         }
 
-        if ($this->status === 'superseded') {
+        if ($this->status === AssetDocumentStatus::Superseded) {
             return 'superseded';
         }
 

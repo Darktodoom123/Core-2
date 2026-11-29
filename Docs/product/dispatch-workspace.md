@@ -1,6 +1,6 @@
 # Office dispatch workspace
 
-Implemented behavior, updated 2026-09-27.
+Implemented behavior, updated 2026-10-08.
 
 Core 1 owns project management. Core 2 schedules dispatch jobs, assigns eligible
 people and assets, coordinates operational coverage, and follows field execution.
@@ -11,21 +11,26 @@ Creating a local coverage record does not create or synchronize a Core 1 project
 1. **Incoming work:** job orders (Core 1 Job Order Registration) and delivery
    rentals (Core 1 Rental Management) wait in a server-paginated list, sorted
    emergencies first, then by requested date, and filterable by type. Opening
-   one shows its Core 1 details read-only, the fleet unit it needs with an
-   operator, and an automatic duplicate hint when a manual draft exists for
-   the same client. **Create dispatch** assigns the reference on the server
+   one shows its Core 1 details read-only and the fleet unit it needs with an
+   operator. **Create dispatch** assigns the reference on the server
    (`DSP-SRV-…` for job orders, `REN-DSP-{id}` for rentals), sends times with
    the browser's offset, and opens
    the Schedule on that day with the new dispatch selected for crew and
    equipment assignment. **Create direct dispatch** covers work that did not
    come from Core 1; unsaved drafts retain exit protection.
    Core 1 is not connected yet. `Core1IncomingWorkSeeder` fills the list with
-   sample orders for real fleet units, and **Simulate Core 1 order** (users who
-   can create service requests) adds one through the existing service-request
-   route.
-2. **Schedule:** the default view starts today. Search and filter permitted jobs,
-   select a job, review its requirements and recorded resources, and follow its
-   next action. List uses the selected day. Calendar supports day/week/month.
+   sample orders for real fleet units until it is; there is no in-app order
+   simulator.
+2. **Schedule:** the default view starts today. The date shows in words
+   ("Today, Wed 7 Oct"), with previous and next buttons and the native date
+   picker behind it. The list is a table of time, dispatch, crew, next step and
+   status. Selecting a row opens a detail panel beside it with the work window,
+   site, three readiness lines (crew, equipment, before activation) and one
+   **Open dispatch** link; status hides while the panel is open. Nothing is open
+   until a row is selected. An empty list says why: no filter match (with
+   **Clear filters**) or nothing on that day (with **Review incoming work** and
+   **Go to today**). List uses the selected day. Calendar supports
+   day/week/month. Phones get the list only, with stacked rows.
 3. **In progress:** follow active dispatches and open their execution details.
 4. **History:** search all permitted terminal dispatches and page through their recorded outcomes.
 
@@ -59,8 +64,8 @@ shows permitted personnel profiles, recorded account/availability state, fleet
 readiness, and commitments found in the currently loaded dispatches for a chosen
 date. Missing commitments are explicitly not treated as proof of availability.
 Asset rows distinguish a maintenance block, missing or failed workshop inspection clearance, and
-a non-dispatchable operational status. Selecting a dispatch continues to show
-its assigned personnel and assigned equipment as separate groups.
+a non-dispatchable operational status. The selected dispatch's readiness
+lines show its saved crew and saved equipment separately.
 An Available asset awaiting its first workshop inspection can be selected for
 planning, with that inspection shown as an activation constraint. Activation
 requires a completed passing workshop inspection. A clean DVIR cannot replace
@@ -69,7 +74,8 @@ The operator performs the assigned job's signed pre-trip DVIR after activation,
 before advancing to route or work. The Ready for service transition retains its
 separate post-maintenance verification rule.
 
-Each selected non-terminal dispatch also has **AI assistance**. Completed and
+Each selected non-terminal dispatch also has **AI assistance**, collapsed
+behind a button in the detail panel. Completed and
 cancelled records show historical resources and recorded outcome evidence without
 assignment or AI request controls. With
 `OPENAI_BLOCKER_RESOLUTION_ENABLED=true`, it addresses one actionable resource
@@ -143,8 +149,7 @@ by type separately from the free-text job brief. A draft may be saved with an
 incomplete minimum plan, but activation is blocked until at least one crew
 role and one equipment type are recorded and active assignments satisfy every
 count. The Operations Manager can revise the plan on a draft or scheduled
-dispatch; the change uses the job version and requires another approval when
-an approved plan is revised. Older manual jobs without a typed plan also show
+dispatch; the change uses the job version and does not open an approval. Older manual jobs without a typed plan also show
 a blocker and can be completed from the preparation view. Upstream service and
 rental handoffs retain their source-specific requirements until their own
 typed mapping is defined.
@@ -172,8 +177,7 @@ and preparation controls are omitted from this active view.
 
 The initial workspace snapshot still loads at most 100 jobs, prioritizing active
 and preparation work. The paginated desk search removes that limit for finding
-and browsing jobs. Possible matching drafts in reconciliation are identified
-from the loaded job snapshot, so a match outside that snapshot may not be shown.
+and browsing jobs.
 People & assets commitments combine the initial snapshot and the current search
 page and do not
 include Core 1 reservations unless they exist in Core 2's records. Core 1

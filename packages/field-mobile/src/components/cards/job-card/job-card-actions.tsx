@@ -8,11 +8,10 @@ import type {
     OutboxCommand,
 } from '../../../types/index';
 import { Icon } from '../../common/Icon';
-import type { IconName } from '../../common/Icon';
 import { DeclineReasonSheet } from '../../sheets/DeclineReasonSheet';
-import { HoldToConfirmTransitButton } from './hold-to-confirm-button';
 import { JobCardDelayBanner } from './job-card-delay-banner';
 import { JobDirectionsButton } from './job-directions-button';
+import { hasPrimaryAction, JobPrimaryAction } from './job-primary-action';
 
 export interface JobCardResponseActionsProps {
     job: DispatchJob;
@@ -74,7 +73,7 @@ export const JobCardResponseActions: React.FC<JobCardResponseActionsProps> = ({
             </View>
             <View style={styles.twoButtonRow}>
                 <Pressable
-                    accessibilityLabel={`Accept dispatch ${job.reference}`}
+                    accessibilityLabel={`Accept assignment ${job.reference}`}
                     accessibilityRole="button"
                     onPress={() => {
                         if (assignmentId) {
@@ -92,11 +91,11 @@ export const JobCardResponseActions: React.FC<JobCardResponseActionsProps> = ({
                     testID={`accept-assignment-btn-${job.id}`}
                 >
                     <Icon color={theme.surfaceDark} name="check" size={16} />
-                    <Text style={styles.btnAcceptText}>Accept Dispatch</Text>
+                    <Text style={styles.btnAcceptText}>Accept</Text>
                 </Pressable>
 
                 <Pressable
-                    accessibilityLabel={`Decline dispatch ${job.reference}`}
+                    accessibilityLabel={`Decline assignment ${job.reference}`}
                     accessibilityRole="button"
                     onPress={() => {
                         if (assignmentId) {
@@ -127,15 +126,8 @@ export interface JobCardProgressActionsProps {
     ) => void;
     onRequestCompletion: () => void;
     onReportDelay?: (job: DispatchJob) => void;
-}
-
-interface HoldStep {
-    next: DispatchStatus;
-    label: string;
-    icon: IconName;
-    testID: string;
-    progressTestID: string;
-    a11y: string;
+    /** False when the screen shows this job's action in its bottom bar. */
+    showPrimary?: boolean;
 }
 
 const HEADING_TO_SITE: DispatchStatus[] = [
@@ -143,34 +135,6 @@ const HEADING_TO_SITE: DispatchStatus[] = [
     'dispatched',
     'en_route',
 ];
-
-function holdStepFor(job: DispatchJob): HoldStep | null {
-    const status = job.status?.value || 'scheduled';
-
-    if (status === 'accepted' || status === 'dispatched') {
-        return {
-            next: 'en_route',
-            label: 'Start Transit',
-            icon: 'route',
-            testID: `action-en-route-btn-${job.id}`,
-            progressTestID: `transit-hold-progress-${job.id}`,
-            a11y: `Start transit for ${job.reference}`,
-        };
-    }
-
-    if (status === 'en_route') {
-        return {
-            next: 'arrived',
-            label: 'Arrived On Site',
-            icon: 'pin',
-            testID: `action-arrive-btn-${job.id}`,
-            progressTestID: `arrive-hold-progress-${job.id}`,
-            a11y: `Arrived on site for ${job.reference}`,
-        };
-    }
-
-    return null;
-}
 
 /**
  * The card's one gold primary action for the next lifecycle step, then any
@@ -182,85 +146,23 @@ export const JobCardProgressActions: React.FC<JobCardProgressActionsProps> = ({
     onTransitionStatus,
     onRequestCompletion,
     onReportDelay,
+    showPrimary = true,
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
     const status = job.status?.value || 'scheduled';
-    const canProgress =
-        onTransitionStatus && job.capabilities?.can_update_status !== false;
-    const holdStep = holdStepFor(job);
-
-    const renderStep = () => {
-        if (!canProgress) {
-            return null;
-        }
-
-        if (holdStep) {
-            return (
-                <HoldToConfirmTransitButton
-                    accessibilityLabel={holdStep.a11y}
-                    icon={holdStep.icon}
-                    label={holdStep.label}
-                    onConfirm={() =>
-                        onTransitionStatus(job.id, holdStep.next, job.version)
-                    }
-                    progressTestID={holdStep.progressTestID}
-                    testID={holdStep.testID}
-                />
-            );
-        }
-
-        if (status === 'arrived' || status === 'working') {
-            const isWorking = status === 'working';
-
-            return (
-                <Pressable
-                    accessibilityLabel={
-                        isWorking
-                            ? `Complete job for ${job.reference}`
-                            : `Begin work for ${job.reference}`
-                    }
-                    accessibilityRole="button"
-                    onPress={() =>
-                        isWorking
-                            ? onRequestCompletion()
-                            : onTransitionStatus(job.id, 'working', job.version)
-                    }
-                    style={({ pressed }) => [
-                        styles.btnPrimary,
-                        pressed && styles.btnPressed,
-                    ]}
-                    testID={
-                        isWorking
-                            ? `action-complete-btn-${job.id}`
-                            : `action-start-work-btn-${job.id}`
-                    }
-                >
-                    <Icon
-                        color={theme.surfaceDark}
-                        name={isWorking ? 'check' : 'crane'}
-                        size={16}
-                    />
-                    <Text style={styles.btnPrimaryText}>
-                        {isWorking ? 'Complete Job' : 'Begin Work'}
-                    </Text>
-                </Pressable>
-            );
-        }
-
-        return null;
-    };
-
-    const step = renderStep();
+    const step = showPrimary ? (
+        <JobPrimaryAction
+            job={job}
+            onRequestCompletion={onRequestCompletion}
+            onTransitionStatus={onTransitionStatus}
+        />
+    ) : null;
 
     return (
         <View style={styles.nonPendingActionsContainer}>
-            {step ? (
+            {step && hasPrimaryAction(job) ? (
                 <View style={styles.progressionActionRow}>{step}</View>
-            ) : null}
-
-            {HEADING_TO_SITE.includes(status) ? (
-                <JobDirectionsButton job={job} />
             ) : null}
 
             <JobCardDelayBanner
@@ -268,20 +170,36 @@ export const JobCardProgressActions: React.FC<JobCardProgressActionsProps> = ({
                 queuedDelayCommand={queuedDelayCommand}
             />
 
-            {onReportDelay ? (
-                <Pressable
-                    accessibilityLabel={`Report delay for ${job.reference}`}
-                    accessibilityRole="button"
-                    onPress={() => onReportDelay(job)}
-                    style={({ pressed }) => [
-                        styles.btnReportDelay,
-                        pressed && styles.btnPressed,
-                    ]}
-                    testID={`report-delay-btn-${job.id}`}
+            {HEADING_TO_SITE.includes(status) || onReportDelay ? (
+                <View
+                    style={styles.secondaryRow}
+                    testID={`job-secondary-actions-${job.id}`}
                 >
-                    <Icon color={theme.textPrimary} name="clock" size={16} />
-                    <Text style={styles.btnReportDelayText}>Report Delay</Text>
-                </Pressable>
+                    {HEADING_TO_SITE.includes(status) ? (
+                        <JobDirectionsButton job={job} />
+                    ) : null}
+                    {onReportDelay ? (
+                        <Pressable
+                            accessibilityLabel={`Report delay for ${job.reference}`}
+                            accessibilityRole="button"
+                            onPress={() => onReportDelay(job)}
+                            style={({ pressed }) => [
+                                styles.btnReportDelay,
+                                pressed && styles.btnPressed,
+                            ]}
+                            testID={`report-delay-btn-${job.id}`}
+                        >
+                            <Icon
+                                color={theme.textPrimary}
+                                name="clock"
+                                size={18}
+                            />
+                            <Text style={styles.btnReportDelayText}>
+                                Report delay
+                            </Text>
+                        </Pressable>
+                    ) : null}
+                </View>
             ) : null}
         </View>
     );
@@ -357,32 +275,22 @@ const createStyles = (theme: ThemeColors) =>
         progressionActionRow: {
             marginBottom: 4,
         },
-        btnPrimary: {
-            alignItems: 'center',
-            backgroundColor: theme.brandAmber,
-            borderRadius: 12,
+        // Under a divider, the secondary actions sit side by side as text.
+        secondaryRow: {
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
             flexDirection: 'row',
-            gap: 8,
-            justifyContent: 'center',
-            minHeight: 52,
-            paddingHorizontal: 16,
-        },
-        btnPrimaryText: {
-            color: theme.surfaceDark,
-            fontSize: 15,
-            fontWeight: '700',
+            flexWrap: 'wrap',
+            marginTop: 4,
+            paddingTop: 4,
         },
         btnReportDelay: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.borderStrong,
             borderRadius: 12,
-            borderWidth: 1,
             flexDirection: 'row',
             gap: 8,
-            justifyContent: 'center',
             minHeight: 48,
-            paddingHorizontal: 14,
+            paddingHorizontal: 12,
         },
         btnReportDelayText: {
             color: theme.textPrimary,

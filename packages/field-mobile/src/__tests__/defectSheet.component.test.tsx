@@ -73,21 +73,30 @@ describe.each(MODES)('Add defects sheet (%s)', (mode, theme: ThemeColors) => {
         expect(onChooseUnitType).toHaveBeenCalledWith('tower_crane');
     });
 
-    it('offers common problems for the type as quick picks', async () => {
+    it('offers common problems for the type as a checklist', async () => {
         const view = await renderSheet(mode);
         const picks = view.getByTestId('defect-quick-picks');
 
-        expect(within(picks).getByText('COMMON ON TOWER CRANES')).toBeTruthy();
+        expect(within(picks).getByText('Common on tower cranes')).toBeTruthy();
 
-        await fireEvent.press(
-            within(picks).getByTestId('quick-pick-crane_hoist_wire_rope'),
+        const row = within(picks).getByTestId(
+            'quick-pick-crane_hoist_wire_rope',
         );
+        expect(row.props.accessibilityRole).toBe('checkbox');
+        expect(within(row).getByTestId('severity-tag')).toBeTruthy();
 
-        const chip = flat(
-            within(picks).getByTestId('quick-pick-crane_hoist_wire_rope'),
-        );
-        expect(chip.backgroundColor).toBe(theme.brandAmberLight);
-        expect(chip.borderColor).toBe(theme.brandAmber);
+        await fireEvent.press(row);
+
+        // Checked is an ink fill with a check, like every other selection.
+        expect(
+            flat(
+                within(
+                    within(picks).getByTestId(
+                        'quick-pick-crane_hoist_wire_rope',
+                    ),
+                ).getByTestId('defect-checkbox'),
+            ).backgroundColor,
+        ).toBe(theme.selectionFill);
         expect(view.getByText('Add 1 defect')).toBeTruthy();
     });
 
@@ -125,8 +134,11 @@ describe.each(MODES)('Add defects sheet (%s)', (mode, theme: ThemeColors) => {
         const critical = view.getByTestId('defect-item-tower_main_jib_lattice');
         const minor = view.getByTestId('defect-item-tower_catwalk_lifeline');
 
-        expect(within(critical).getByText('CRITICAL')).toBeTruthy();
-        expect(within(minor).getByText('ATTENTION')).toBeTruthy();
+        expect(within(critical).getByText('Critical')).toBeTruthy();
+        expect(within(minor).getByText('Attention')).toBeTruthy();
+        expect(flat(within(critical).getByTestId('severity-tag')).height).toBe(
+            28,
+        );
         expect(
             flat(within(critical).getByTestId('severity-tag')).backgroundColor,
         ).toBe(theme.hazardRedLight);

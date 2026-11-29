@@ -82,6 +82,11 @@ export interface StatProps
     };
 }
 
+/**
+ * A metric tile for a set of comparable figures, such as a summary row. Don't
+ * use it to box a single value; show a lone value inline (`DataPair`) or in a
+ * section header instead (Design.md, Surface rules).
+ */
 export const Stat = forwardRef<HTMLDivElement, StatProps>(
     (
         {
@@ -132,7 +137,7 @@ export const Stat = forwardRef<HTMLDivElement, StatProps>(
                 className={cn(
                     statVariants({ size: resolvedSize, tone: resolvedTone }),
                     isInteractive &&
-                        'cursor-pointer transition-all hover:bg-surface-subtle active:scale-[0.99] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-strong/50',
+                        'cursor-pointer transition-all hover:bg-surface-subtle active:scale-[0.99] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring',
                     selected && toneSelectedClasses[resolvedTone],
                     className,
                 )}
@@ -142,7 +147,7 @@ export const Stat = forwardRef<HTMLDivElement, StatProps>(
                     <div className="flex items-center justify-between gap-2">
                         <span
                             className={cn(
-                                'text-xs font-semibold uppercase tracking-wider',
+                                'text-xs font-medium',
                                 resolvedTone === 'default'
                                     ? 'text-ink-soft'
                                     : toneValueClasses[resolvedTone],

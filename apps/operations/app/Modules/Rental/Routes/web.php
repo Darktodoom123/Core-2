@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Rental\Http\Controllers\RentalHandoverEvidenceController;
 use App\Modules\Rental\Http\Controllers\RentalReservationController;
 use Illuminate\Support\Facades\Route;
 
@@ -11,5 +12,12 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
     Route::post('/rental-reservations/{rentalReservation}/operators', [RentalReservationController::class, 'assignOperator'])->name('rental.assign-operator');
     Route::post('/rental-reservations/{rentalReservation}/checkout', [RentalReservationController::class, 'checkout'])->name('rental.checkout');
     Route::post('/rental-reservations/{rentalReservation}/return', [RentalReservationController::class, 'returnReservation'])->name('rental.return');
-    Route::post('/rental-reservations/{rentalReservation}/operation-authorization', [RentalReservationController::class, 'authorizeOperation'])->name('rental.operation-authorization');
+
+    Route::middleware('throttle:downloads')->group(function (): void {
+        Route::get('/rental-handover-evidences/{rentalHandoverEvidence}/signature', [RentalHandoverEvidenceController::class, 'signature'])
+            ->name('rental.handover-evidence.signature');
+        Route::get('/rental-handover-evidences/{rentalHandoverEvidence}/photos/{photoIndex}', [RentalHandoverEvidenceController::class, 'photo'])
+            ->whereNumber('photoIndex')
+            ->name('rental.handover-evidence.photo');
+    });
 });

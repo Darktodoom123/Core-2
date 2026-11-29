@@ -96,7 +96,7 @@ const surfaces: Surface[] = [
                 .click();
         },
     },
-    { id: 'assets-tracking', url: '/?view=tracking' },
+    { id: 'assets-tracking', url: '/?view=assets&asset_view=map' },
     { id: 'fuel', url: '/?view=fuel' },
     { id: 'reports-and-exports', url: '/?view=reports' },
     { id: 'notifications', url: '/?view=notifications' },
@@ -175,9 +175,9 @@ test.describe('responsive operations workspace contract', () => {
 
         await expect(page.locator('#workspace-content')).toBeVisible();
         await expect(
-            page.locator('#workspace-content').getByRole('heading', {
-                name: 'Operation Dashboard',
-            }),
+            page
+                .locator('#workspace-content')
+                .getByRole('region', { name: 'Readiness', exact: true }),
         ).toBeVisible();
         await expect(
             page.getByRole('button', { name: 'Open navigation' }),
@@ -225,12 +225,10 @@ test.describe('responsive operations workspace contract', () => {
         await page.setViewportSize({ width: 840, height: 900 });
         await page.waitForTimeout(50);
         await expect(openTrigger).toBeHidden();
-        await expect(
-            page.getByRole('button', {
-                name: /Collapse sidebar|Expand sidebar/,
-            }),
-        ).toBeVisible();
+        await expect(navigation).toBeVisible();
         await expect(navigation).toHaveCSS('position', 'fixed');
+        await expect(navigation).toHaveCSS('width', '232px');
+        await expect(navigation).not.toHaveAttribute('role', 'dialog');
     });
 
     test('keeps the fleet sidebar in the viewport while the page scrolls', async ({
@@ -241,6 +239,7 @@ test.describe('responsive operations workspace contract', () => {
 
         const navigation = page.locator('#workspace-navigation');
         await expect(navigation).toHaveCSS('position', 'fixed');
+        await expect(navigation).toHaveCSS('width', '232px');
         await page.locator('#workspace-content').evaluate((content) => {
             const spacer = document.createElement('div');
             spacer.style.height = '1000px';
@@ -251,21 +250,18 @@ test.describe('responsive operations workspace contract', () => {
         );
         expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 
+        const sosStrip = page.locator('#sos-alert-strip');
+        const stripH = (await sosStrip.isVisible())
+            ? Math.round((await sosStrip.boundingBox())?.height ?? 0)
+            : 0;
         const bounds = await navigation.boundingBox();
-        expect(bounds?.y).toBe(0);
-        expect(bounds?.height).toBe(640);
+        expect(bounds?.x).toBe(0);
+        expect(bounds?.y).toBe(stripH);
+        expect(bounds?.width).toBe(232);
+        expect(bounds?.height).toBe(640 - stripH);
         expect(
             (await page.locator('#workspace-content').boundingBox())?.x,
-        ).toBe(248);
-
-        await page.getByRole('button', { name: 'Collapse sidebar' }).click();
-        await expect(navigation).toHaveCSS('width', '76px');
-        await expect
-            .poll(
-                async () =>
-                    (await page.locator('#workspace-content').boundingBox())?.x,
-            )
-            .toBe(76);
+        ).toBe(232);
     });
 
     test('keeps operational attention tabs roving and status text available', async ({
@@ -303,9 +299,9 @@ test.describe('responsive operations workspace contract', () => {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto('/?view=overview', { waitUntil: 'domcontentloaded' });
         await expect(
-            page.locator('#workspace-content').getByRole('heading', {
-                name: 'Operation Dashboard',
-            }),
+            page
+                .locator('#workspace-content')
+                .getByRole('region', { name: 'Readiness', exact: true }),
         ).toBeVisible();
         await expect
             .poll(() =>
@@ -496,38 +492,42 @@ async function assertResponsiveContract(
 
     const navigation = page.locator('#workspace-navigation');
     const openTrigger = page.getByRole('button', { name: 'Open navigation' });
-    const collapseControl = page.getByRole('button', {
-        name: /Collapse sidebar|Expand sidebar/,
-    });
 
     if (viewport.width < 840) {
         await expect(openTrigger).toBeVisible();
-        await expect(collapseControl).toBeHidden();
+        await expect(navigation).toBeHidden();
         await expect(navigation).toHaveCSS('position', 'fixed');
     } else {
         await expect(openTrigger).toBeHidden();
-        await expect(collapseControl).toBeVisible();
+        await expect(navigation).toBeVisible();
         await expect(navigation).toHaveCSS('position', 'fixed');
+        await expect(navigation).toHaveCSS('width', '232px');
     }
 
-    const heading = page.locator('#workspace-content h1').first();
+    // Page headers are a single wrapping row: the title stays whole and on
+    // screen, and nothing beside it pushes it out at any width.
+    const heading = page.getByRole('heading', { level: 1 }).first();
     await expect(heading).toBeVisible();
-    const headingLayout = await heading.evaluate((element) => {
-        let container = element.parentElement;
+    const headingFit = await heading.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
 
-        while (
-            container &&
-            (getComputedStyle(container).display !== 'flex' ||
-                !container.classList.contains('flex-col'))
-        ) {
-            container = container.parentElement;
-        }
-
-        return container ? getComputedStyle(container).flexDirection : null;
+        return {
+            left: rect.left,
+            right: rect.right,
+            clipped: element.scrollWidth > element.clientWidth + 1,
+        };
     });
 
     expect(
-        headingLayout,
-        `${surface.id}@${viewport.width}: heading layout`,
-    ).toBe(viewport.width < 1024 ? 'column' : 'row');
+        headingFit.left,
+        `${surface.id}@${viewport.width}: heading left edge`,
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+        headingFit.right,
+        `${surface.id}@${viewport.width}: heading right edge`,
+    ).toBeLessThanOrEqual(viewport.width + 1);
+    expect(
+        headingFit.clipped,
+        `${surface.id}@${viewport.width}: heading clipped`,
+    ).toBe(false);
 }

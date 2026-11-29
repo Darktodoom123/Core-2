@@ -9,7 +9,6 @@ import {
 import type { OutboxProjection } from '../../../services/outboxProjection';
 import { useTheme, useThemedStyles } from '../../../theme';
 import type { ThemeColors } from '../../../theme';
-import { Icon } from '../../common/Icon';
 
 export type OutboxFilterTab = 'all' | 'attention' | 'waiting' | 'completed';
 
@@ -27,35 +26,18 @@ export interface OutboxSummaryProps {
 export const OutboxSummary: React.FC<OutboxSummaryProps> = ({
     projection,
     isOnline,
-    onSyncNow,
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
-    const hasAttention = projection.counts.attention > 0;
-    const isCritical = projection.headerPill.tone === 'failed';
-    const edge = isCritical
-        ? theme.hazardRed
-        : hasAttention
-          ? theme.warningOrange
-          : theme.border;
     const dot =
         isOnline === true
             ? theme.successEmerald
             : isOnline === false
               ? theme.warningOrange
               : theme.textSecondary;
-    const canRetry =
-        hasAttention && projection.sections.attention.some((i) => i.retryable);
-    const showSync =
-        onSyncNow &&
-        isOnline === true &&
-        (projection.canSyncNow || projection.isProcessing);
 
     return (
-        <View
-            style={[styles.card, { borderColor: edge }]}
-            testID="outbox-overview-card"
-        >
+        <View style={styles.card} testID="outbox-overview-card">
             <View style={styles.row}>
                 <View style={[styles.dot, { backgroundColor: dot }]} />
                 <Text style={styles.connection}>
@@ -79,33 +61,58 @@ export const OutboxSummary: React.FC<OutboxSummaryProps> = ({
             <Text style={styles.guidance} testID="outbox-sheet-guidance">
                 {projection.syncGuidance}
             </Text>
-
-            {showSync ? (
-                <Pressable
-                    accessibilityHint="Sends waiting actions and retries the ones that can be retried"
-                    accessibilityLabel="Sync outbox now"
-                    accessibilityRole="button"
-                    accessibilityState={{ busy: projection.isProcessing }}
-                    disabled={projection.isProcessing}
-                    onPress={onSyncNow}
-                    style={({ pressed }) => [
-                        styles.syncButton,
-                        projection.isProcessing && styles.busy,
-                        pressed && styles.pressed,
-                    ]}
-                    testID="sheet-sync-now-btn"
-                >
-                    <Icon color={theme.surfaceDark} name="sync" size={16} />
-                    <Text style={styles.syncText}>
-                        {projection.isProcessing
-                            ? 'Sending…'
-                            : canRetry
-                              ? 'Retry and sync'
-                              : `Sync now (${projection.counts.waiting})`}
-                    </Text>
-                </Pressable>
-            ) : null}
         </View>
+    );
+};
+
+export interface OutboxSyncButtonProps {
+    projection: OutboxProjection;
+    isOnline: boolean | null;
+    onSyncNow?: () => void;
+}
+
+/** The sheet's one main action, pinned under the list. */
+export const OutboxSyncButton: React.FC<OutboxSyncButtonProps> = ({
+    projection,
+    isOnline,
+    onSyncNow,
+}) => {
+    const styles = useThemedStyles(createStyles);
+    const canRetry =
+        projection.counts.attention > 0 &&
+        projection.sections.attention.some((i) => i.retryable);
+
+    if (
+        !onSyncNow ||
+        isOnline !== true ||
+        !(projection.canSyncNow || projection.isProcessing)
+    ) {
+        return null;
+    }
+
+    return (
+        <Pressable
+            accessibilityHint="Sends waiting actions and retries the ones that can be retried"
+            accessibilityLabel="Sync outbox now"
+            accessibilityRole="button"
+            accessibilityState={{ busy: projection.isProcessing }}
+            disabled={projection.isProcessing}
+            onPress={onSyncNow}
+            style={({ pressed }) => [
+                styles.syncButton,
+                projection.isProcessing && styles.busy,
+                pressed && styles.pressed,
+            ]}
+            testID="sheet-sync-now-btn"
+        >
+            <Text style={styles.syncText}>
+                {projection.isProcessing
+                    ? 'Sending…'
+                    : canRetry
+                      ? 'Retry and sync'
+                      : `Sync now (${projection.counts.waiting})`}
+            </Text>
+        </Pressable>
     );
 };
 
@@ -160,7 +167,9 @@ export const OutboxFilterTabs: React.FC<OutboxFilterTabsProps> = ({
                                 selected && styles.tabTextSelected,
                             ]}
                         >
-                            {tab.label} ({tab.count})
+                            {tab.count > 0
+                                ? `${tab.label} ${tab.count}`
+                                : tab.label}
                         </Text>
                     </Pressable>
                 );
@@ -169,40 +178,13 @@ export const OutboxFilterTabs: React.FC<OutboxFilterTabsProps> = ({
     );
 };
 
-export interface OutboxTelemetryCardProps {
-    count: number;
-}
-
-/** Background GPS pings are batched automatically; nothing to act on. */
-export const OutboxTelemetryCard: React.FC<OutboxTelemetryCardProps> = ({
-    count,
-}) => {
-    const { theme } = useTheme();
-    const styles = useThemedStyles(createStyles);
-
-    return (
-        <View style={styles.telemetry} testID="outbox-telemetry-card">
-            <View style={styles.row}>
-                <Icon color={theme.actionCobalt} name="location" size={18} />
-                <Text style={styles.telemetryTitle}>Background GPS</Text>
-            </View>
-            <Text style={styles.guidance}>
-                {count} location ping{count === 1 ? '' : 's'} waiting. They send
-                automatically in batches when there is a connection.
-            </Text>
-        </View>
-    );
-};
-
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
+        // Connection and one line of guidance, flat under the title.
         card: {
             backgroundColor: theme.surface,
-            borderRadius: 14,
-            borderWidth: 1.5,
-            gap: 10,
+            gap: 4,
             marginBottom: 12,
-            padding: 14,
         },
         row: {
             alignItems: 'center',
@@ -233,15 +215,17 @@ const createStyles = (theme: ThemeColors) =>
         syncButton: {
             alignItems: 'center',
             backgroundColor: theme.brandAmber,
+            borderBottomColor: theme.brandAmberLip,
+            borderBottomWidth: 3,
             borderRadius: 12,
             flexDirection: 'row',
             gap: 8,
             justifyContent: 'center',
-            minHeight: 52,
+            minHeight: 56,
         },
         syncText: {
             color: theme.surfaceDark,
-            fontSize: 15,
+            fontSize: 16,
             fontWeight: '700',
         },
         busy: {
@@ -251,46 +235,31 @@ const createStyles = (theme: ThemeColors) =>
             opacity: 0.85,
         },
         tabs: {
+            borderBottomColor: theme.border,
+            borderBottomWidth: 1,
             flexDirection: 'row',
-            gap: 6,
             marginBottom: 12,
         },
         tab: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 10,
-            borderWidth: 1,
+            borderBottomColor: 'transparent',
+            borderBottomWidth: 3,
             flex: 1,
             justifyContent: 'center',
             minHeight: 48,
             paddingHorizontal: 4,
         },
+        // Selected filter: an ink underline, like the Dispatch tabs.
         tabSelected: {
-            backgroundColor: theme.brandAmberLight,
-            borderColor: theme.brandAmber,
+            borderBottomColor: theme.textPrimary,
         },
         tabText: {
             color: theme.textSecondary,
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: '500',
         },
         tabTextSelected: {
             color: theme.textPrimary,
-            fontWeight: '700',
-        },
-        telemetry: {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 14,
-            borderWidth: 1,
-            gap: 6,
-            marginBottom: 10,
-            padding: 14,
-        },
-        telemetryTitle: {
-            color: theme.textPrimary,
-            fontSize: 15,
             fontWeight: '700',
         },
     });

@@ -14,7 +14,6 @@ use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Assets\Enums\AssetStatus;
@@ -60,21 +59,19 @@ test('fuel request passes through 5-stage lifecycle with monotonic meter enforce
     ]);
 
     // 1. Submit Fuel Request
-    $response = $this->actingAs($operator)->post('/operations/fuel-requests', [
+    submitFieldFuelRequest($operator, [
         'operational_asset_id' => $asset->id,
         'operator_shift_id' => $shift->id,
         'quantity_litres' => 100,
         'fuel_type' => 'diesel',
         'purpose' => 'Site foundation lift shift refill',
     ]);
-
-    $response->assertRedirect();
     $fuel = FuelRequest::query()->where('operational_asset_id', $asset->id)->firstOrFail();
     expect($fuel->status)->toBe(FuelRequestStatus::Submitted)
         ->and($fuel->operator_shift_id)->toBe($shift->id);
 
     // 2. Forward Request (Lead/Supervisor)
-    $response = $this->actingAs($lead)->post("/operations/fuel-requests/{$fuel->id}/status", [
+    $response = $this->actingAs($lead, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", [
         'status' => 'forwarded',
         'reason' => 'Shift allocation verified',
     ]);
@@ -83,7 +80,7 @@ test('fuel request passes through 5-stage lifecycle with monotonic meter enforce
     expect($fuel->status)->toBe(FuelRequestStatus::Forwarded);
 
     // 3. Approve Request (Dispatcher/Manager)
-    $response = $this->actingAs($dispatcher)->post("/operations/fuel-requests/{$fuel->id}/status", [
+    $response = $this->actingAs($dispatcher, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", [
         'status' => 'approved',
         'reason' => 'Approved for Shell Subic refueling',
     ]);
@@ -92,7 +89,7 @@ test('fuel request passes through 5-stage lifecycle with monotonic meter enforce
     expect($fuel->status)->toBe(FuelRequestStatus::Approved);
 
     // 4. Verify Request
-    $response = $this->actingAs($dispatcher)->post("/operations/fuel-requests/{$fuel->id}/status", [
+    $response = $this->actingAs($dispatcher, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", [
         'status' => 'verified',
     ]);
     $response->assertRedirect();
@@ -100,19 +97,17 @@ test('fuel request passes through 5-stage lifecycle with monotonic meter enforce
     expect($fuel->status)->toBe(FuelRequestStatus::Verified);
 
     // 5. Attempt Log with Monotonic Violation (entered meter < asset meter: 1400 < 1500)
-    $response = $this->actingAs($operator)->post("/operations/fuel-requests/{$fuel->id}/status", [
-        'status' => 'logged',
+    $response = actingAsFieldApp($operator)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
         'no_receipt_reason' => 'on_site_bowser',
         'quantity_litres' => 100,
         'hour_meter' => 1400.0, // Less than current 1500.0
         'fuel_station' => 'Shell Subic',
     ]);
-    $response->assertSessionHasErrors('hour_meter');
+    $response->assertJsonValidationErrors('hour_meter');
 
     // 6. Successful Log with Monotonic Meter Reading and Receipt
     $receipt = UploadedFile::fake()->image('fuel_receipt.jpg');
-    $response = $this->actingAs($operator)->post("/operations/fuel-requests/{$fuel->id}/status", [
-        'status' => 'logged',
+    $response = actingAsFieldApp($operator)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
         'quantity_litres' => 100,
         'hour_meter' => 1505.0, // Progressed by 5 hours
         'price_per_litre' => 60.00,
@@ -122,7 +117,7 @@ test('fuel request passes through 5-stage lifecycle with monotonic meter enforce
         'receipt' => $receipt,
     ]);
 
-    $response->assertRedirect();
+    $response->assertCreated();
     $fuel->refresh();
     $asset->refresh();
 
@@ -166,15 +161,14 @@ test('fuel logging calculates consumption variance and flags anomalies', functio
 
     // Log: asset operated 2 hours (100 -> 102 hrs), expected consumption = 2 hrs * 10 L/hr = 20 L.
     // Actual dispensed = 50 L. Variance = (50 - 20) / 20 = +150% (>= 15% threshold!).
-    $response = $this->actingAs($operator)->post("/operations/fuel-requests/{$fuel->id}/status", [
-        'status' => 'logged',
+    $response = actingAsFieldApp($operator)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
         'no_receipt_reason' => 'on_site_bowser',
         'quantity_litres' => 50,
         'hour_meter' => 102.0,
         'fuel_station' => 'Petron Depot',
     ]);
 
-    $response->assertRedirect();
+    $response->assertCreated();
     $fuel->refresh();
     $log = $fuel->logs->first();
 
@@ -251,7 +245,6 @@ test('OperationsWorkspaceViewModel serializes Job Reports with signatures, delay
     $report = JobReport::query()->create([
         'dispatch_job_id' => $job->id,
         'author_id' => $author->id,
-        'status' => JobReportStatus::Submitted,
         'work_summary' => 'Completed excavation on Pier 3 foundation according to civil engineering drawings.',
         'ending_meter_value' => 450.5,
         'meter_type' => 'engine_hours',

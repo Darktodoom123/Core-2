@@ -33,8 +33,12 @@ export interface DispatchDeskProps {
     gptRecommendations?: GptRecommendationViewModel[];
     capabilities: WorkspaceCapabilities;
     canCreate: boolean;
+    headerCreateHandled?: boolean;
     refreshing: boolean;
     initialServiceRequestId?: number | null;
+    pendingViewSwitch?: DispatchDeskView | null;
+    onConsumePendingViewSwitch?: () => void;
+    onDetailOpenChange?: (open: boolean) => void;
     resourceCoverage?: ReactNode;
 }
 

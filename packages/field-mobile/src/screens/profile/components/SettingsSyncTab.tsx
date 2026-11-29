@@ -8,6 +8,10 @@ import {
     View,
 } from 'react-native';
 import { Icon } from '../../../components/common/Icon';
+import {
+    createSelectionStyles,
+    SelectionCheck,
+} from '../../../components/common/selection';
 import { appVersionLabel } from '../../../services/appVersion';
 import { projectOutbox } from '../../../services/outboxProjection';
 import { useTheme, useThemedStyles } from '../../../theme';
@@ -42,6 +46,7 @@ export const SettingsSyncTab: React.FC<SettingsSyncTabProps> = ({
 }) => {
     const { isDarkHud, setMode, theme } = useTheme();
     const styles = useThemedStyles(createStyles);
+    const selection = useThemedStyles(createSelectionStyles);
     const [signOutModalVisible, setSignOutModalVisible] = useState(false);
 
     const projection = useMemo(
@@ -68,16 +73,16 @@ export const SettingsSyncTab: React.FC<SettingsSyncTabProps> = ({
         ? pendingCount + attentionCount
         : queuedCount;
 
-    let outboxStatusText = '✓ All actions synced';
+    let savedActionsText = 'All sent';
 
     if (!isAuthenticated) {
-        outboxStatusText = '⚠️ Sign in required to sync';
+        savedActionsText = 'Sign in required to sync';
     } else if (hasAttention) {
-        outboxStatusText = `⚠️ ${attentionCount} action${attentionCount > 1 ? 's' : ''} need attention`;
+        savedActionsText = `${attentionCount} action${attentionCount > 1 ? 's need' : ' needs'} attention`;
     } else if (submittingCount > 0) {
-        outboxStatusText = '⏳ Submitting to dispatch…';
+        savedActionsText = 'Sending to dispatch…';
     } else if (waitingCount > 0) {
-        outboxStatusText = `⏳ ${waitingCount} unsynced action${waitingCount > 1 ? 's' : ''}`;
+        savedActionsText = 'Not sent yet';
     }
 
     const triggerHaptic = () => {
@@ -88,453 +93,207 @@ export const SettingsSyncTab: React.FC<SettingsSyncTabProps> = ({
         }
     };
 
+    const chip = (
+        label: string,
+        tone: 'ok' | 'warn' | 'queued' | 'neutral',
+    ) => (
+        <View style={[styles.chip, styles[`${tone}Chip`]]}>
+            <Text style={[styles.chipText, styles[`${tone}Text`]]}>
+                {label}
+            </Text>
+        </View>
+    );
+
+    const themeOption = (
+        value: 'light' | 'dark_hud',
+        label: string,
+        testID: string,
+        a11y: string,
+    ) => {
+        const selected = value === 'dark_hud' ? isDarkHud : !isDarkHud;
+
+        return (
+            <Pressable
+                accessibilityLabel={a11y}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => {
+                    triggerHaptic();
+                    setMode(value);
+                }}
+                style={({ pressed }) => [
+                    styles.segment,
+                    selected && selection.segmentSelected,
+                    pressed && styles.pressed,
+                ]}
+                testID={testID}
+            >
+                {selected ? <SelectionCheck /> : null}
+                <Text
+                    style={[
+                        styles.segmentText,
+                        selected && selection.segmentTextSelected,
+                    ]}
+                >
+                    {label}
+                </Text>
+            </Pressable>
+        );
+    };
+
     return (
         <View style={styles.container} testID="settings-sync-tab">
-            {/* Display & Lighting Card */}
-            <View style={[styles.card]}>
-                <Text style={[styles.cardTitle]}>Display & Lighting</Text>
-                <Text style={[styles.cardSubtitle]}>
-                    Configure color mode for direct sunlight or dark cabin
-                    environments
-                </Text>
-
-                <View
-                    style={[
-                        styles.themeSelectorCard,
-                        isDarkHud && styles.darkThemeSelectorCard,
-                    ]}
-                    testID="theme-selector-card"
-                >
-                    {/* Daylight Option */}
-                    <Pressable
-                        accessibilityHint="Switches to high-contrast outdoor daylight theme"
-                        accessibilityLabel="Daylight outdoor theme"
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: !isDarkHud }}
-                        onPress={() => {
-                            triggerHaptic();
-                            setMode('light');
-                        }}
-                        style={({ pressed }) => [
-                            styles.themeOption,
-                            isDarkHud && styles.darkThemeOption,
-                            !isDarkHud && styles.themeOptionActive,
-                            pressed && styles.pressedCard,
-                        ]}
-                        testID="theme-option-light"
-                    >
-                        <View style={styles.themeOptionHeader}>
-                            <View
-                                style={[
-                                    styles.themeIconSquircle,
-                                    !isDarkHud
-                                        ? styles.themeIconSquircleActive
-                                        : styles.themeIconSquircleInactive,
-                                ]}
-                            >
-                                <Icon
-                                    color={theme.brandAmber}
-                                    name="sun"
-                                    size={20}
-                                />
-                            </View>
-                            <View
-                                style={[
-                                    styles.checkCircle,
-                                    !isDarkHud
-                                        ? styles.checkCircleActive
-                                        : styles.checkCircleInactive,
-                                ]}
-                            >
-                                {!isDarkHud ? (
-                                    <Text style={styles.themeCheckmark}>✓</Text>
-                                ) : null}
-                            </View>
-                        </View>
-
-                        <View style={styles.themeOptionCopy}>
-                            <Text
-                                style={[
-                                    styles.themeOptionTitle,
-                                    !isDarkHud && styles.themeOptionTitleActive,
-                                ]}
-                            >
-                                Daylight
-                            </Text>
-                            <Text
-                                style={[
-                                    styles.themeOptionSublabel,
-                                    !isDarkHud &&
-                                        styles.themeOptionSublabelActive,
-                                ]}
-                            >
-                                Outdoor High-Contrast
-                            </Text>
-                        </View>
-                    </Pressable>
-
-                    {/* Cockpit HUD Option */}
-                    <Pressable
-                        accessibilityHint="Switches to low-glare cockpit night HUD theme"
-                        accessibilityLabel="Cockpit HUD night theme"
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: isDarkHud }}
-                        onPress={() => {
-                            triggerHaptic();
-                            setMode('dark_hud');
-                        }}
-                        style={({ pressed }) => [
-                            styles.themeOption,
-                            isDarkHud && styles.darkThemeOption,
-                            isDarkHud && styles.themeOptionActiveDark,
-                            pressed && styles.pressedCard,
-                        ]}
-                        testID="theme-option-dark"
-                    >
-                        <View style={styles.themeOptionHeader}>
-                            <View
-                                style={[
-                                    styles.themeIconSquircle,
-                                    isDarkHud
-                                        ? styles.themeIconSquircleActiveDark
-                                        : styles.themeIconSquircleInactive,
-                                ]}
-                            >
-                                <Icon
-                                    color={
-                                        isDarkHud
-                                            ? theme.brandAmber
-                                            : theme.textSecondary
-                                    }
-                                    name="moon"
-                                    size={20}
-                                />
-                            </View>
-                            <View
-                                style={[
-                                    styles.checkCircle,
-                                    isDarkHud
-                                        ? styles.checkCircleActiveDark
-                                        : styles.checkCircleInactive,
-                                ]}
-                            >
-                                {isDarkHud ? (
-                                    <Text style={styles.themeCheckmarkDark}>
-                                        ✓
-                                    </Text>
-                                ) : null}
-                            </View>
-                        </View>
-
-                        <View style={styles.themeOptionCopy}>
-                            <Text
-                                style={[
-                                    styles.themeOptionTitle,
-                                    isDarkHud &&
-                                        styles.themeOptionTitleActiveDark,
-                                ]}
-                            >
-                                Cockpit HUD
-                            </Text>
-                            <Text
-                                style={[
-                                    styles.themeOptionSublabel,
-                                    isDarkHud &&
-                                        styles.themeOptionSublabelActiveDark,
-                                ]}
-                            >
-                                Night Ops & In-Cab
-                            </Text>
-                        </View>
-                    </Pressable>
-                </View>
+            <Text accessibilityRole="header" style={styles.heading}>
+                Display
+            </Text>
+            <View style={styles.segments} testID="theme-selector-card">
+                {themeOption(
+                    'light',
+                    'Daylight',
+                    'theme-option-light',
+                    'Daylight outdoor theme',
+                )}
+                {themeOption(
+                    'dark_hud',
+                    'Dark HUD',
+                    'theme-option-dark',
+                    'Dark HUD night theme',
+                )}
             </View>
+            <Text style={styles.caption}>
+                Daylight for bright sun. Dark HUD for night and in the cab.
+            </Text>
 
-            {/* System & Sync Health Card */}
-            <View style={[styles.card]}>
-                <Text style={[styles.cardTitle]}>System & Sync Health</Text>
-                <Text style={[styles.cardSubtitle]}>
-                    Local storage cache and network communication state
-                </Text>
-
-                <View
-                    style={[
-                        styles.healthInsetContainer,
-                        isDarkHud && styles.darkHealthInsetContainer,
-                    ]}
-                >
-                    {/* Connection Status Row */}
-                    <View style={styles.healthRow}>
-                        <View style={styles.healthLeft}>
-                            <View
-                                style={[
-                                    styles.healthSquircle,
-                                    isOnline === false
-                                        ? isDarkHud
-                                            ? styles.darkHealthSquircleWarning
-                                            : styles.healthSquircleWarning
-                                        : isDarkHud
-                                          ? styles.darkHealthSquircleSuccess
-                                          : styles.healthSquircleSuccess,
-                                ]}
-                            >
-                                <Icon
-                                    color={
-                                        isOnline === false
-                                            ? theme.hazardRed
-                                            : theme.successEmerald
-                                    }
-                                    name="cloud"
-                                    size={18}
-                                />
-                            </View>
-                            <Text style={[styles.healthLabel]}>Connection</Text>
-                        </View>
-                        <View style={styles.statusPill}>
-                            <View
-                                style={[
-                                    styles.statusDot,
-                                    isOnline === false
-                                        ? styles.statusDotOffline
-                                        : styles.statusDotOnline,
-                                ]}
-                            />
-                            <Text style={[styles.healthValue]}>
-                                {isOnline === false
-                                    ? 'Offline (Saved locally)'
-                                    : 'Online'}
-                            </Text>
-                        </View>
+            <Text accessibilityRole="header" style={styles.heading}>
+                Sync
+            </Text>
+            <View style={styles.surface}>
+                <View style={styles.row}>
+                    <View style={styles.iconCircle}>
+                        <Icon
+                            color={theme.textPrimary}
+                            name="cloud"
+                            size={20}
+                        />
                     </View>
+                    <View style={styles.flex}>
+                        <Text style={styles.rowTitle}>Connection</Text>
+                        <Text style={styles.secondary}>
+                            {lastSuccessfulSyncAt
+                                ? `Last synced ${syncedAgo(lastSuccessfulSyncAt)}`
+                                : 'Not synced yet'}
+                        </Text>
+                    </View>
+                    {isOnline === false
+                        ? chip('Offline', 'warn')
+                        : chip('Online', 'ok')}
+                </View>
 
-                    <View style={[styles.hairlineDivider]} />
-
-                    {/* Outbox Data Row */}
-                    <View style={styles.healthRow}>
-                        <View style={styles.healthLeft}>
-                            <View
-                                style={[
-                                    styles.healthSquircle,
-                                    !isAuthenticated || hasAttention
-                                        ? isDarkHud
-                                            ? styles.darkHealthSquircleAttention
-                                            : styles.healthSquircleAttention
-                                        : pendingCount > 0
-                                          ? isDarkHud
-                                              ? styles.darkHealthSquircleWarning
-                                              : styles.healthSquircleWarning
-                                          : isDarkHud
-                                            ? styles.darkHealthSquircleSuccess
-                                            : styles.healthSquircleSuccess,
-                                ]}
-                            >
-                                <Icon
-                                    color={
-                                        !isAuthenticated || hasAttention
-                                            ? theme.hazardRed
-                                            : pendingCount > 0
-                                              ? theme.brandAmberText
-                                              : theme.successEmerald
-                                    }
-                                    name="sync"
-                                    size={18}
-                                />
-                            </View>
-                            <Text style={[styles.healthLabel]}>
-                                Outbox Data
-                            </Text>
-                        </View>
-                        <Text
-                            style={[
-                                styles.healthValue,
-                                (!isAuthenticated || hasAttention) &&
-                                    (isDarkHud
-                                        ? styles.darkHealthValueAttention
-                                        : styles.healthValueAttention),
-                                isAuthenticated &&
-                                    !hasAttention &&
-                                    pendingCount > 0 &&
-                                    (isDarkHud
-                                        ? styles.darkHealthValueWarning
-                                        : styles.healthValueWarning),
+                <Pressable
+                    accessibilityHint="Opens the saved actions sheet"
+                    accessibilityLabel="View saved actions"
+                    accessibilityRole="button"
+                    disabled={!onOpenOutboxDetails}
+                    onPress={onOpenOutboxDetails}
+                    style={({ pressed }) => [
+                        styles.row,
+                        styles.divider,
+                        pressed && styles.rowPressed,
+                    ]}
+                    testID="open-outbox-sheet-btn"
+                >
+                    <View style={styles.iconCircle}>
+                        <Icon color={theme.textPrimary} name="sync" size={20} />
+                    </View>
+                    <View style={styles.flex}>
+                        <Text style={styles.rowTitle}>Saved actions</Text>
+                        <Text style={styles.secondary}>{savedActionsText}</Text>
+                    </View>
+                    {hasAttention || !isAuthenticated
+                        ? chip('Needs attention', 'warn')
+                        : pendingCount > 0
+                          ? chip(`${pendingCount} waiting to sync`, 'queued')
+                          : chip('Synced', 'ok')}
+                </Pressable>
+                {(pendingCount > 0 || hasAttention) &&
+                isOnline !== false &&
+                onSyncNow ? (
+                    <View style={styles.inset}>
+                        <Pressable
+                            accessibilityLabel="Sync saved actions now"
+                            accessibilityRole="button"
+                            onPress={() => {
+                                triggerHaptic();
+                                onSyncNow();
+                            }}
+                            style={({ pressed }) => [
+                                styles.primaryButton,
+                                pressed && styles.pressed,
                             ]}
+                            testID="sync-outbox-now-btn"
                         >
-                            {outboxStatusText}
-                        </Text>
-                    </View>
-
-                    {onOpenOutboxDetails ? (
-                        <View style={styles.syncBtnContainer}>
-                            <Pressable
-                                accessibilityHint="Opens full outbox synchronization sheet"
-                                accessibilityLabel="View full outbox synchronization queue"
-                                accessibilityRole="button"
-                                onPress={onOpenOutboxDetails}
-                                style={({ pressed }) => [
-                                    styles.viewOutboxBtn,
-                                    isDarkHud && styles.darkViewOutboxBtn,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="open-outbox-sheet-btn"
-                            >
-                                <Icon
-                                    color={theme.dutyDriving}
-                                    name="sync"
-                                    size={16}
-                                />
-                                <Text
-                                    style={[
-                                        styles.viewOutboxBtnText,
-                                        isDarkHud &&
-                                            styles.darkViewOutboxBtnText,
-                                    ]}
-                                >
-                                    View Outbox Queue →
-                                </Text>
-                            </Pressable>
-                        </View>
-                    ) : null}
-
-                    {(pendingCount > 0 || hasAttention) &&
-                    isOnline !== false &&
-                    onSyncNow ? (
-                        <View style={styles.syncBtnContainer}>
-                            <Pressable
-                                accessibilityLabel="Sync queued outbox items"
-                                accessibilityRole="button"
-                                onPress={() => {
-                                    triggerHaptic();
-                                    onSyncNow();
-                                }}
-                                style={({ pressed }) => [
-                                    styles.syncNowBtn,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="sync-outbox-now-btn"
-                            >
-                                <Icon
-                                    color={theme.brandAmberText}
-                                    name="sync"
-                                    size={16}
-                                />
-                                <Text style={[styles.syncNowBtnText]}>
-                                    Sync Outbox Now ({unsyncedCount})
-                                </Text>
-                            </Pressable>
-                        </View>
-                    ) : null}
-
-                    <View style={[styles.hairlineDivider]} />
-
-                    {/* Push Alerts Row */}
-                    <View style={styles.healthRow}>
-                        <View style={styles.healthLeft}>
-                            <View
-                                style={[
-                                    styles.healthSquircle,
-                                    pushNotificationsEnabled !== true
-                                        ? isDarkHud
-                                            ? styles.darkHealthSquircleNeutral
-                                            : styles.healthSquircleNeutral
-                                        : isDarkHud
-                                          ? styles.darkHealthSquircleSuccess
-                                          : styles.healthSquircleSuccess,
-                                ]}
-                            >
-                                <Icon
-                                    color={
-                                        pushNotificationsEnabled !== true
-                                            ? theme.textSecondary
-                                            : theme.successEmerald
-                                    }
-                                    name="bell"
-                                    size={18}
-                                />
-                            </View>
-                            <Text style={[styles.healthLabel]}>
-                                Push Alerts
+                            <Text style={styles.primaryButtonText}>
+                                Sync now ({unsyncedCount})
                             </Text>
-                        </View>
-                        <View style={styles.statusPill}>
-                            <View
-                                style={[
-                                    styles.statusDot,
-                                    pushNotificationsEnabled !== true
-                                        ? styles.statusDotOffline
-                                        : styles.statusDotOnline,
-                                ]}
-                            />
-                            <Text style={[styles.healthValue]}>
-                                {pushNotificationsEnabled === null
-                                    ? 'Checking…'
-                                    : pushNotificationsEnabled
-                                      ? 'Active'
-                                      : 'Disabled'}
-                            </Text>
-                        </View>
+                        </Pressable>
                     </View>
+                ) : null}
 
-                    {pushNotificationsEnabled === false &&
-                    onRequestPushPermissions ? (
-                        <View style={styles.syncBtnContainer}>
-                            <Pressable
-                                accessibilityLabel="Enable push notifications"
-                                accessibilityRole="button"
-                                onPress={() => {
-                                    triggerHaptic();
-                                    onRequestPushPermissions();
-                                }}
-                                style={({ pressed }) => [
-                                    styles.pushPermBtn,
-                                    isDarkHud && styles.darkPushPermBtn,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="enable-push-btn"
-                            >
-                                <Text style={[styles.pushPermBtnText]}>
-                                    Enable Push Alerts
-                                </Text>
-                            </Pressable>
-                        </View>
-                    ) : null}
-
-                    <View style={[styles.hairlineDivider]} />
-
-                    {/* Field App Version Row */}
-                    <View style={styles.healthRow}>
-                        <View style={styles.healthLeft}>
-                            <View
-                                style={[
-                                    styles.healthSquircle,
-                                    isDarkHud
-                                        ? styles.darkHealthSquircleNeutral
-                                        : styles.healthSquircleNeutral,
-                                ]}
-                            >
-                                <Icon
-                                    color={theme.textSecondary}
-                                    name="smartphone"
-                                    size={18}
-                                />
-                            </View>
-                            <Text style={[styles.healthLabel]}>
-                                Field App Version
-                            </Text>
-                        </View>
-                        <Text style={[styles.healthValueMuted]}>
-                            {appVersionLabel()}
-                        </Text>
+                <View style={[styles.row, styles.divider]}>
+                    <View style={styles.iconCircle}>
+                        <Icon color={theme.textPrimary} name="bell" size={20} />
                     </View>
+                    <Text style={[styles.rowTitle, styles.flex]}>
+                        Push alerts
+                    </Text>
+                    {pushNotificationsEnabled === null
+                        ? chip('Checking…', 'neutral')
+                        : pushNotificationsEnabled
+                          ? chip('Active', 'ok')
+                          : chip('Disabled', 'warn')}
+                </View>
+                {pushNotificationsEnabled === false &&
+                onRequestPushPermissions ? (
+                    <View style={styles.inset}>
+                        <Pressable
+                            accessibilityLabel="Enable push notifications"
+                            accessibilityRole="button"
+                            onPress={() => {
+                                triggerHaptic();
+                                onRequestPushPermissions();
+                            }}
+                            style={({ pressed }) => [
+                                styles.secondaryButton,
+                                pressed && styles.pressed,
+                            ]}
+                            testID="enable-push-btn"
+                        >
+                            <Text style={styles.secondaryButtonText}>
+                                Enable push alerts
+                            </Text>
+                        </Pressable>
+                    </View>
+                ) : null}
+
+                <View style={[styles.row, styles.divider]}>
+                    <View style={styles.iconCircle}>
+                        <Icon
+                            color={theme.textPrimary}
+                            name="tablet"
+                            size={20}
+                        />
+                    </View>
+                    <Text style={[styles.rowTitle, styles.flex]}>
+                        Field app version
+                    </Text>
+                    <Text style={styles.version}>{appVersionLabel()}</Text>
                 </View>
             </View>
 
-            {/* Standalone Destructive Sign Out Cell */}
-            <View
-                style={[
-                    styles.signOutCard,
-                    isDarkHud && styles.darkSignOutCard,
-                ]}
-            >
+            <Text accessibilityRole="header" style={styles.heading}>
+                Account
+            </Text>
+            <View style={styles.surface}>
                 <Pressable
                     accessibilityLabel="Start sign out"
                     accessibilityRole="button"
@@ -544,47 +303,34 @@ export const SettingsSyncTab: React.FC<SettingsSyncTabProps> = ({
                         setSignOutModalVisible(true);
                     }}
                     style={({ pressed }) => [
-                        styles.signOutRow,
-                        pressed && styles.pressed,
+                        styles.row,
+                        pressed && styles.rowPressed,
                     ]}
                     testID="btn-sign-out"
                 >
-                    <View style={styles.signOutLeft}>
-                        <View
-                            style={[
-                                styles.signOutIconWrap,
-                                isDarkHud && styles.darkSignOutIconWrap,
-                            ]}
-                        >
-                            <Icon
-                                color={theme.hazardRed}
-                                name="log-out"
-                                size={20}
-                            />
-                        </View>
-                        <View style={styles.signOutCopy}>
-                            <Text
-                                style={[
-                                    styles.signOutTitle,
-                                    isDarkHud && styles.darkSignOutTitle,
-                                ]}
-                            >
-                                Sign out
-                            </Text>
-                            <Text style={[styles.signOutDescription]}>
-                                End this field session on this device
-                            </Text>
-                        </View>
+                    <View style={[styles.iconCircle, styles.dangerCircle]}>
+                        <Icon
+                            color={theme.hazardRedText}
+                            name="log-out"
+                            size={20}
+                        />
+                    </View>
+                    <View style={styles.flex}>
+                        <Text style={[styles.rowTitle, styles.danger]}>
+                            Sign out
+                        </Text>
+                        <Text style={styles.secondary}>
+                            End this field session on this phone
+                        </Text>
                     </View>
                     <Icon
                         color={theme.textSecondary}
                         name="chevron-right"
-                        size={18}
+                        size={20}
                     />
                 </Pressable>
             </View>
 
-            {/* Sign Out Confirmation Modal */}
             <Modal
                 animationType="fade"
                 onRequestClose={() => setSignOutModalVisible(false)}
@@ -600,76 +346,52 @@ export const SettingsSyncTab: React.FC<SettingsSyncTabProps> = ({
                     <Pressable
                         accessibilityLabel="Dismiss sign out dialog"
                         onPress={() => setSignOutModalVisible(false)}
-                        style={styles.modalScrim}
+                        style={StyleSheet.absoluteFill}
                     />
-                    <View style={[styles.confirmDialog]}>
-                        <View style={styles.confirmIconBadge}>
-                            <Icon
-                                color={theme.hazardRed}
-                                name="log-out"
-                                size={24}
-                            />
-                        </View>
-
+                    <View style={styles.dialog}>
                         <Text
                             accessibilityRole="header"
-                            style={[styles.confirmTitle]}
+                            style={styles.dialogTitle}
                         >
                             Sign out of the field app?
                         </Text>
-
-                        {unsyncedCount > 0 ? (
-                            <View style={styles.warningCallout}>
-                                <Text style={styles.warningCalloutText}>
-                                    You have {unsyncedCount} unsynced action(s)
-                                    stored on this device. Signing out will
-                                    pause syncing until you log back in.
-                                </Text>
-                            </View>
-                        ) : (
-                            <Text style={[styles.confirmMessage]}>
-                                You can sign back in when you need to access
-                                field work.
-                            </Text>
-                        )}
-
-                        <View style={styles.confirmActions}>
+                        <Text style={styles.dialogBody}>
+                            {unsyncedCount > 0
+                                ? `You have ${unsyncedCount} unsynced action(s) stored on this device. Signing out will pause syncing until you log back in.`
+                                : 'You can sign back in when you need to access field work.'}
+                        </Text>
+                        <View style={styles.dialogActions}>
                             <Pressable
                                 accessibilityLabel="Cancel sign out"
+                                accessibilityRole="button"
                                 onPress={() => setSignOutModalVisible(false)}
                                 style={({ pressed }) => [
-                                    styles.confirmCancelBtn,
-                                    isDarkHud && styles.darkConfirmCancelBtn,
+                                    styles.secondaryButton,
+                                    styles.flex,
                                     pressed && styles.pressed,
                                 ]}
                                 testID="cancel-profile-sign-out"
                             >
-                                <Text
-                                    style={[
-                                        styles.confirmCancelText,
-                                        isDarkHud &&
-                                            styles.darkConfirmCancelText,
-                                    ]}
-                                >
+                                <Text style={styles.secondaryButtonText}>
                                     Cancel
                                 </Text>
                             </Pressable>
-
                             <Pressable
                                 accessibilityLabel="Confirm sign out"
+                                accessibilityRole="button"
                                 onPress={() => {
                                     triggerHaptic();
                                     setSignOutModalVisible(false);
                                     onLogout?.();
                                 }}
                                 style={({ pressed }) => [
-                                    styles.confirmSubmitBtn,
+                                    styles.dangerButton,
                                     pressed && styles.pressed,
                                 ]}
                                 testID="confirm-profile-sign-out"
                             >
-                                <Text style={styles.confirmSubmitText}>
-                                    Sign Out
+                                <Text style={styles.dangerButtonText}>
+                                    Sign out
                                 </Text>
                             </Pressable>
                         </View>
@@ -680,464 +402,226 @@ export const SettingsSyncTab: React.FC<SettingsSyncTabProps> = ({
     );
 };
 
+/** "2 min ago", "3 h ago", or the date for older syncs. */
+function syncedAgo(iso: string): string {
+    const time = new Date(iso).getTime();
+
+    if (Number.isNaN(time)) {
+        return 'earlier';
+    }
+
+    const minutes = Math.max(0, Math.round((Date.now() - time) / 60_000));
+
+    if (minutes < 1) {
+        return 'just now';
+    }
+
+    if (minutes < 60) {
+        return `${minutes} min ago`;
+    }
+
+    const hours = Math.round(minutes / 60);
+
+    if (hours < 24) {
+        return `${hours} h ago`;
+    }
+
+    return new Date(iso).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+    });
+}
+
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         container: {
-            gap: 16,
+            gap: 8,
         },
-        card: {
-            backgroundColor: theme.surface,
-            borderRadius: 16,
-            padding: 16,
-            borderWidth: 1,
-            borderColor: theme.border,
-            elevation: 1,
-            overflow: 'hidden',
-        },
-        cardTitle: {
-            fontSize: 16,
-            fontWeight: '700',
-            color: theme.textPrimary,
-        },
-        cardSubtitle: {
-            fontSize: 12,
-            color: theme.textSecondary,
-            marginTop: 2,
-        },
-        themeSelectorCard: {
-            flexDirection: 'row',
-            gap: 12,
-            marginTop: 14,
-        },
-        darkThemeSelectorCard: {},
-        darkThemeOption: {
-            backgroundColor: theme.textInverse,
-            borderColor: theme.border,
-        },
-        themeOption: {
+        flex: {
             flex: 1,
-            padding: 14,
-            borderRadius: 14,
-            borderWidth: 1.5,
-            borderColor: theme.border,
-            backgroundColor: theme.surfaceHighlight,
-            minHeight: 96,
-            justifyContent: 'space-between',
-            gap: 12,
+            minWidth: 0,
         },
-        themeOptionHeader: {
+        heading: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            fontWeight: '700',
+            marginTop: 16,
+        },
+        segments: {
             flexDirection: 'row',
-            justifyContent: 'space-between',
+            gap: 8,
+        },
+        segment: {
             alignItems: 'center',
-        },
-        themeIconSquircle: {
-            width: 36,
-            height: 36,
-            borderRadius: 10,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        themeIconSquircleActive: {
-            backgroundColor: theme.brandAmberLight,
-        },
-        themeIconSquircleActiveDark: {
-            backgroundColor: `${theme.brandAmberLight}40`,
-        },
-        themeIconSquircleInactive: {
-            backgroundColor: theme.border,
-        },
-        checkCircle: {
-            width: 22,
-            height: 22,
-            borderRadius: 11,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        checkCircleActive: {
-            backgroundColor: theme.brandAmberLight,
-            borderWidth: 1.5,
-            borderColor: theme.brandAmber,
-        },
-        checkCircleActiveDark: {
-            backgroundColor: theme.brandAmberLight,
-            borderWidth: 1.5,
-            borderColor: theme.brandAmber,
-        },
-        checkCircleInactive: {
-            borderWidth: 1.5,
+            backgroundColor: theme.surface,
             borderColor: theme.borderStrong,
-        },
-        themeOptionActive: {
-            borderColor: theme.brandAmber,
-            backgroundColor: theme.brandAmberLight,
-        },
-        themeOptionActiveDark: {
-            borderColor: theme.brandAmber,
-            backgroundColor: `${theme.brandAmberLight}26`,
-        },
-        themeOptionCopy: {
-            gap: 2,
-        },
-        themeOptionTitle: {
-            fontSize: 14,
-            fontWeight: '700',
-            color: theme.textPrimary,
-        },
-        themeOptionTitleActive: {
-            color: theme.brandAmberText,
-        },
-        themeOptionTitleActiveDark: {
-            color: theme.brandAmber,
-        },
-        themeOptionSublabel: {
-            fontSize: 12,
-            color: theme.textSecondary,
-        },
-        themeOptionSublabelActive: {
-            color: theme.brandAmberText,
-        },
-        themeOptionSublabelActiveDark: {
-            color: theme.brandAmber,
-        },
-        themeCheckmark: {
-            fontSize: 12,
-            fontWeight: '800',
-            color: theme.brandAmber,
-        },
-        themeCheckmarkDark: {
-            fontSize: 12,
-            fontWeight: '800',
-            color: theme.brandAmber,
-        },
-        healthInsetContainer: {
-            marginTop: 14,
-            borderRadius: 14,
+            borderRadius: 12,
             borderWidth: 1,
-            borderColor: theme.border,
-            backgroundColor: theme.surfaceHighlight,
-            overflow: 'hidden',
-        },
-        darkHealthInsetContainer: {
-            backgroundColor: theme.textInverse,
-            borderColor: theme.border,
-        },
-        healthLeft: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-        },
-        healthSquircle: {
-            width: 32,
-            height: 32,
-            borderRadius: 8,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        healthSquircleSuccess: {
-            backgroundColor: theme.successEmeraldLight,
-        },
-        darkHealthSquircleSuccess: {
-            backgroundColor: `${theme.successEmeraldLight}60`,
-        },
-        healthSquircleWarning: {
-            backgroundColor: theme.brandAmberLight,
-        },
-        darkHealthSquircleWarning: {
-            backgroundColor: `${theme.brandAmberLight}60`,
-        },
-        healthSquircleNeutral: {
-            backgroundColor: theme.canvas,
-        },
-        darkHealthSquircleNeutral: {
-            backgroundColor: theme.border,
-        },
-        healthSquircleAttention: {
-            backgroundColor: theme.hazardRedLight,
-        },
-        darkHealthSquircleAttention: {
-            backgroundColor: `${theme.hazardRedLight}60`,
-        },
-        hairlineDivider: {
-            height: StyleSheet.hairlineWidth,
-            marginLeft: 54,
-            backgroundColor: theme.border,
-        },
-        syncBtnContainer: {
-            paddingHorizontal: 12,
-            paddingBottom: 12,
-            paddingTop: 4,
-        },
-        healthRows: {
-            marginTop: 14,
-            gap: 12,
-        },
-        healthRow: {
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            paddingHorizontal: 12,
-            paddingVertical: 12,
-            minHeight: 48,
-        },
-        healthLabel: {
-            fontSize: 13,
-            fontWeight: '600',
-            color: theme.textSecondary,
-        },
-        healthValue: {
-            fontSize: 13,
-            fontWeight: '600',
-            color: theme.textPrimary,
-        },
-        healthValueWarning: {
-            color: theme.brandAmber,
-        },
-        darkHealthValueWarning: {
-            color: theme.brandAmberText,
-        },
-        healthValueAttention: {
-            color: theme.hazardRed,
-        },
-        darkHealthValueAttention: {
-            color: theme.hazardRedText,
-        },
-        healthValueMuted: {
-            fontSize: 12,
-            color: theme.textMuted,
-        },
-        statusPill: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-        },
-        statusDot: {
-            width: 8,
-            height: 8,
-            borderRadius: 4,
-        },
-        statusDotOnline: {
-            backgroundColor: theme.hudGlowEmerald,
-        },
-        statusDotOffline: {
-            backgroundColor: theme.hazardRed,
-        },
-        viewOutboxBtn: {
-            minHeight: 44,
-            borderRadius: 10,
-            backgroundColor: theme.actionCobaltLight,
-            borderWidth: 1,
-            borderColor: theme.actionCobalt,
+            flex: 1,
             flexDirection: 'row',
             gap: 8,
             justifyContent: 'center',
-            alignItems: 'center',
-            marginBottom: 8,
+            minHeight: 56,
         },
-        darkViewOutboxBtn: {
-            backgroundColor: `${theme.actionCobalt}26`,
-            borderColor: `${theme.actionCobalt}59`,
-        },
-        viewOutboxBtnText: {
-            fontSize: 13,
-            fontWeight: '700',
-            color: theme.actionCobalt,
-        },
-        darkViewOutboxBtnText: {
-            color: theme.dutyDriving,
-        },
-        syncNowBtn: {
-            minHeight: 48,
-            borderRadius: 10,
-            backgroundColor: theme.brandAmberLight,
-            borderWidth: 1,
-            borderColor: theme.brandAmberLight,
-            flexDirection: 'row',
-            gap: 8,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        syncNowBtnText: {
-            fontSize: 13,
-            fontWeight: '700',
-            color: theme.brandAmberText,
-        },
-        pushPermBtn: {
-            minHeight: 48,
-            borderRadius: 10,
-            backgroundColor: theme.canvas,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        darkPushPermBtn: {
-            backgroundColor: theme.border,
-        },
-        pushPermBtnText: {
-            fontSize: 13,
-            fontWeight: '700',
+        segmentText: {
             color: theme.textPrimary,
-        },
-        signOutCard: {
-            backgroundColor: theme.surface,
-            borderRadius: 16,
-            padding: 16,
-            borderWidth: 1,
-            borderColor: theme.hazardRed,
-            elevation: 1,
-            overflow: 'hidden',
-        },
-        darkSignOutCard: {
-            backgroundColor: theme.surface,
-            borderColor: `${theme.hazardRedLight}60`,
-        },
-        signOutRow: {
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            minHeight: 48,
-        },
-        signOutLeft: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            flex: 1,
-        },
-        signOutIconWrap: {
-            width: 36,
-            height: 36,
-            borderRadius: 10,
-            backgroundColor: theme.hazardRedLight,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        darkSignOutIconWrap: {
-            backgroundColor: `${theme.hazardRedLight}40`,
-        },
-        signOutCopy: {
-            flex: 1,
-        },
-        signOutTitle: {
-            fontSize: 14,
-            fontWeight: '700',
-            color: theme.hazardRed,
-        },
-        darkSignOutTitle: {
-            color: theme.hazardRedText,
-        },
-        signOutDescription: {
-            fontSize: 12,
-            color: theme.textSecondary,
-            marginTop: 1,
-        },
-        chevron: {
-            fontSize: 18,
-            color: theme.textMuted,
-            fontWeight: '700',
-        },
-        modalOverlay: {
-            flex: 1,
-            backgroundColor: `${theme.surfaceDark}B8`,
-            justifyContent: 'center',
-            alignItems: 'center',
-            padding: 20,
-        },
-        modalScrim: {
-            ...StyleSheet.absoluteFill,
-        },
-        confirmDialog: {
-            width: '100%',
-            maxWidth: 400,
-            backgroundColor: theme.surface,
-            borderRadius: 24,
-            padding: 24,
-            alignItems: 'center',
-            borderWidth: 1,
-            borderColor: theme.border,
-            shadowColor: theme.surfaceDark,
-            shadowOffset: { width: 0, height: 8 },
-            shadowOpacity: 0.15,
-            shadowRadius: 20,
-            elevation: 8,
-        },
-        confirmIconBadge: {
-            width: 52,
-            height: 52,
-            borderRadius: 16,
-            backgroundColor: theme.hazardRedLight,
-            justifyContent: 'center',
-            alignItems: 'center',
-            marginBottom: 16,
-        },
-        confirmTitle: {
-            fontSize: 18,
-            fontWeight: '700',
-            color: theme.textPrimary,
-            textAlign: 'center',
-            marginBottom: 8,
-        },
-        confirmMessage: {
-            fontSize: 14,
-            color: theme.textSecondary,
-            textAlign: 'center',
-            lineHeight: 20,
-            marginBottom: 20,
-        },
-        warningCallout: {
-            backgroundColor: theme.brandAmberLight,
-            borderRadius: 10,
-            padding: 12,
-            marginBottom: 20,
-            borderWidth: 1,
-            borderColor: theme.brandAmberLight,
-        },
-        warningCalloutText: {
-            fontSize: 13,
-            color: theme.brandAmberText,
-            lineHeight: 18,
-            textAlign: 'center',
+            fontSize: 16,
             fontWeight: '500',
         },
-        confirmActions: {
-            flexDirection: 'row',
-            gap: 12,
-            width: '100%',
-        },
-        confirmCancelBtn: {
-            flex: 1,
-            minHeight: 48,
-            borderRadius: 10,
-            backgroundColor: theme.canvas,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        darkConfirmCancelBtn: {
-            backgroundColor: theme.border,
-        },
-        confirmCancelText: {
-            fontSize: 14,
-            fontWeight: '700',
+        caption: {
             color: theme.textSecondary,
-        },
-        darkConfirmCancelText: {
-            color: theme.textPrimary,
-        },
-        confirmSubmitBtn: {
-            flex: 1,
-            minHeight: 48,
-            borderRadius: 10,
-            backgroundColor: theme.hazardRed,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        confirmSubmitText: {
             fontSize: 14,
+            lineHeight: 20,
+        },
+        surface: {
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+            borderRadius: 12,
+            borderWidth: 1,
+            overflow: 'hidden',
+        },
+        row: {
+            alignItems: 'center',
+            flexDirection: 'row',
+            gap: 16,
+            minHeight: 64,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+        },
+        rowPressed: {
+            backgroundColor: theme.surfaceHighlight,
+        },
+        divider: {
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
+        },
+        inset: {
+            paddingBottom: 12,
+            paddingHorizontal: 16,
+        },
+        iconCircle: {
+            alignItems: 'center',
+            backgroundColor: theme.borderSubtle,
+            borderRadius: 20,
+            height: 40,
+            justifyContent: 'center',
+            width: 40,
+        },
+        dangerCircle: {
+            backgroundColor: theme.hazardRedLight,
+        },
+        rowTitle: {
+            color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
+        },
+        danger: {
+            color: theme.hazardRedText,
+        },
+        secondary: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            lineHeight: 19,
+        },
+        version: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            fontWeight: '500',
+        },
+        chip: {
+            alignItems: 'center',
+            borderRadius: 999,
+            justifyContent: 'center',
+            minHeight: 28,
+            paddingHorizontal: 10,
+        },
+        chipText: {
+            fontSize: 12,
             fontWeight: '700',
-            color: theme.textOnDark,
+        },
+        okChip: { backgroundColor: theme.successEmeraldLight },
+        okText: { color: theme.successEmeraldText },
+        warnChip: { backgroundColor: theme.warningOrangeLight },
+        warnText: { color: theme.warningOrangeText },
+        queuedChip: { backgroundColor: theme.actionCobaltLight },
+        queuedText: {
+            color:
+                theme.mode === 'dark_hud'
+                    ? theme.textPrimary
+                    : theme.actionCobalt,
+        },
+        neutralChip: { backgroundColor: theme.surfaceHighlight },
+        neutralText: { color: theme.textSecondary },
+        primaryButton: {
+            alignItems: 'center',
+            backgroundColor: theme.brandAmber,
+            borderRadius: 12,
+            justifyContent: 'center',
+            minHeight: 56,
+        },
+        primaryButtonText: {
+            color: theme.surfaceDark,
+            fontSize: 16,
+            fontWeight: '700',
+        },
+        secondaryButton: {
+            alignItems: 'center',
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderRadius: 12,
+            borderWidth: 1,
+            justifyContent: 'center',
+            minHeight: 48,
+        },
+        secondaryButtonText: {
+            color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
+        },
+        dangerButton: {
+            alignItems: 'center',
+            backgroundColor: theme.hazardRed,
+            borderRadius: 12,
+            flex: 1,
+            justifyContent: 'center',
+            minHeight: 48,
+        },
+        dangerButtonText: {
+            color: theme.textInverse,
+            fontSize: 16,
+            fontWeight: '700',
         },
         pressed: {
-            opacity: 0.75,
-        },
-        pressedCard: {
-            transform: [{ scale: 0.98 }],
             opacity: 0.85,
+        },
+        modalOverlay: {
+            alignItems: 'center',
+            backgroundColor: `${theme.surfaceDark}B8`,
+            flex: 1,
+            justifyContent: 'center',
+            padding: 24,
+        },
+        dialog: {
+            backgroundColor: theme.surface,
+            borderRadius: 16,
+            gap: 12,
+            maxWidth: 420,
+            padding: 20,
+            width: '100%',
+        },
+        dialogTitle: {
+            color: theme.textPrimary,
+            fontSize: 18,
+            fontWeight: '700',
+        },
+        dialogBody: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            lineHeight: 20,
+        },
+        dialogActions: {
+            flexDirection: 'row',
+            gap: 12,
+            marginTop: 8,
         },
     });

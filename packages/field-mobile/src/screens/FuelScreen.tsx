@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-    ActivityIndicator,
     BackHandler,
     KeyboardAvoidingView,
     Platform,
@@ -9,10 +8,11 @@ import {
     Text,
     View,
 } from 'react-native';
+import { ListSurface } from '../components/common/list-row';
+import { SkeletonList } from '../components/common/skeleton-list';
 import {
     FuelBanner,
     FuelButton,
-    FuelSegmented,
     fuelStyles,
 } from '../components/fuel/fuel-controls';
 import { FuelEmptyState } from '../components/fuel/fuel-empty-state';
@@ -24,6 +24,7 @@ import {
 } from '../components/fuel/fuel-request-detail';
 import { FuelRequestForm } from '../components/fuel/fuel-request-form';
 import { fuelSections } from '../components/fuel/fuel-sections';
+import { FuelTabs } from '../components/fuel/fuel-tabs';
 import { TileScreenHeader } from '../components/layout/tile-screen-header';
 import { useFuelManagement } from '../hooks/useFuelManagement';
 import type { FuelCommandQueue } from '../hooks/useFuelManagement';
@@ -42,6 +43,8 @@ export interface FuelScreenProps {
     draftStore?: FuelDraftStore;
     /** Opens this request directly, e.g. from a fuel notification tap. */
     initialRequestId?: number | null;
+    /** The context strip, e.g. "BJ Bello · CRN-2504". */
+    context?: string;
 }
 
 function emptyStateFor(
@@ -88,6 +91,7 @@ export function FuelScreen({
     onBack,
     draftStore,
     initialRequestId = null,
+    context,
 }: FuelScreenProps) {
     const { theme } = useTheme();
     const fuel = useFuelManagement(
@@ -178,9 +182,8 @@ export function FuelScreen({
             testID="fuel-management-screen"
         >
             <TileScreenHeader
-                category="Fuel"
-                title="Fuel Management"
-                subtitle="Request fuel, refuel, capture the receipt"
+                context={context}
+                title={creating ? 'Request fuel' : 'Fuel'}
                 onBack={
                     fuel.busy
                         ? undefined
@@ -337,22 +340,6 @@ export function FuelScreen({
                     />
                 ) : (
                     <View style={{ gap: 12 }}>
-                        <FuelButton
-                            title={
-                                hasDraft
-                                    ? 'Continue fuel draft'
-                                    : 'Request fuel'
-                            }
-                            primary
-                            onPress={() => setCreating(true)}
-                            disabled={
-                                fuel.options?.can_request === false ||
-                                !fuel.draftReady ||
-                                !isOutboxReady ||
-                                (fuel.options?.can_request !== true &&
-                                    !draft.pending)
-                            }
-                        />
                         {hasDraft && fuel.draftNotice ? (
                             <Text
                                 style={[
@@ -370,13 +357,16 @@ export function FuelScreen({
                             />
                         )}
 
-                        <FuelSegmented
+                        <FuelTabs
+                            counts={{
+                                requests:
+                                    fuel.requests.length +
+                                    fuel.queuedRequests.length,
+                                logs: fuel.requests.filter(
+                                    (item) => item.logs.length > 0,
+                                ).length,
+                            }}
                             onChange={setTab}
-                            options={[
-                                { value: 'requests', label: 'Requests' },
-                                { value: 'logs', label: 'Fuel logs' },
-                            ]}
-                            testIDPrefix="fuel-tab"
                             value={tab}
                         />
 
@@ -389,7 +379,10 @@ export function FuelScreen({
                             ))}
 
                         {fuel.loading && fuel.requests.length === 0 && (
-                            <ActivityIndicator accessibilityLabel="Loading fuel requests" />
+                            <SkeletonList
+                                label="Loading fuel requests"
+                                testID="fuel-loading"
+                            />
                         )}
 
                         {!fuel.loading &&
@@ -408,31 +401,33 @@ export function FuelScreen({
                         {sections.map((section) => (
                             <View
                                 key={section.title ?? 'logs'}
-                                style={{ gap: 12 }}
+                                style={{ gap: 8 }}
                             >
                                 {section.title ? (
                                     <Text
                                         accessibilityRole="header"
                                         testID={`fuel-section-${section.title}`}
                                         style={{
-                                            color: theme.textPrimary,
+                                            color: theme.textSecondary,
                                             fontWeight: '700',
-                                            fontSize: 15,
+                                            fontSize: 14,
                                         }}
                                     >
                                         {section.title}
                                     </Text>
                                 ) : null}
-                                {section.requests.map((request) => (
-                                    <FuelRequestListItem
-                                        key={request.id}
-                                        request={request}
-                                        onPress={() => {
-                                            fuel.dismissNotice();
-                                            showRequest(request);
-                                        }}
-                                    />
-                                ))}
+                                <ListSurface>
+                                    {section.requests.map((request) => (
+                                        <FuelRequestListItem
+                                            key={request.id}
+                                            request={request}
+                                            onPress={() => {
+                                                fuel.dismissNotice();
+                                                showRequest(request);
+                                            }}
+                                        />
+                                    ))}
+                                </ListSurface>
                             </View>
                         ))}
 
@@ -446,6 +441,32 @@ export function FuelScreen({
                     </View>
                 )}
             </ScrollView>
+            {!creating && !selected ? (
+                <View
+                    style={{
+                        backgroundColor: theme.surface,
+                        borderTopColor: theme.border,
+                        borderTopWidth: 1,
+                        padding: 16,
+                    }}
+                    testID="fuel-action-bar"
+                >
+                    <FuelButton
+                        title={
+                            hasDraft ? 'Continue fuel draft' : 'Request fuel'
+                        }
+                        primary
+                        onPress={() => setCreating(true)}
+                        disabled={
+                            fuel.options?.can_request === false ||
+                            !fuel.draftReady ||
+                            !isOutboxReady ||
+                            (fuel.options?.can_request !== true &&
+                                !draft.pending)
+                        }
+                    />
+                </View>
+            ) : null}
         </KeyboardAvoidingView>
     );
 }

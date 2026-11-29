@@ -233,7 +233,13 @@ final class AssetCandidateQuery
                 : "{$facts['maintenance']} open maintenance items block dispatch.";
         }
 
-        if ($this->inspectionReadiness->hasUnsafeEvidence($facts['inspections'], $facts['dvir'])) {
+        // Planning only refuses recorded unsafe evidence; activation also needs a passing
+        // workshop inspection, the same rule DispatchResourceEligibility enforces.
+        if ($facts['activation']) {
+            if ($this->inspectionReadiness->lacksPassingClearance($facts['inspections'], $facts['dvir'])) {
+                $reasons[] = 'A completed passing workshop inspection is required before activation; a later defect removes clearance.';
+            }
+        } elseif ($this->inspectionReadiness->hasUnsafeEvidence($facts['inspections'], $facts['dvir'])) {
             $reasons[] = 'Recorded failed inspection or DVIR defects must be cleared before assignment.';
         }
 

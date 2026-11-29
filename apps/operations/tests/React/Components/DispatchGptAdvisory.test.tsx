@@ -20,19 +20,13 @@ function capabilities(
 ): WorkspaceCapabilities {
     return {
         create_dispatch: false,
-        create_client: false,
-        create_service_request: false,
         convert_service_request: false,
         create_rental_dispatch: false,
-        share_location: false,
         view_tracking: false,
-        request_fuel: false,
         forward_fuel: false,
         approve_fuel: false,
         verify_fuel: false,
-        record_fuel: false,
         decide_approval: false,
-        update_assigned_dispatch_status: false,
         update_asset_status: false,
         safety_lockdown_asset: false,
         inspect_asset: false,
@@ -42,15 +36,13 @@ function capabilities(
         proactive_gpt_assistance: false,
         decide_gpt_recommendation: true,
         retry_gpt_recommendation: true,
-        create_job_report: false,
-        attachment_upload: false,
         attachment_policy: {
             owner_type: 'job_report',
             max_bytes: 1,
             max_count: 1,
             accepted_mime_types: [],
         },
-        review_job_report: false,
+        view_asset_reports: false,
         export_reports: false,
         manage_notifications: false,
         view_archive: false,
@@ -463,7 +455,7 @@ describe('dispatch GPT advisory', () => {
         );
 
         expect(
-            screen.getByRole('heading', { name: 'AI assistance' }),
+            screen.getByRole('heading', { name: 'AI suggestion' }),
         ).toBeInTheDocument();
         expect(screen.getByText('Selected job operator')).toBeInTheDocument();
         expect(

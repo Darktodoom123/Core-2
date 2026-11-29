@@ -52,8 +52,10 @@ final class ProductionAccounts
                 throw new InvalidArgumentException("{$prefix}_EMAIL is already used by another account.");
             }
 
-            $password = self::filled($settings['password'] ?? null);
-            if ($username !== 'admin' && ($password === null || strlen($password) < self::MIN_PASSWORD_LENGTH)) {
+            $password = self::filled($settings['password'] ?? null)
+                ?? ($username === 'admin' ? self::filled(config('auth.bootstrap_admin_password')) : null);
+
+            if ($password === null || strlen($password) < self::MIN_PASSWORD_LENGTH) {
                 throw new RuntimeException("{$prefix}_PASSWORD must contain at least ".self::MIN_PASSWORD_LENGTH.' characters.');
             }
 
@@ -76,14 +78,17 @@ final class ProductionAccounts
             $user = User::query()->where('username', $username)->first();
 
             if ($user === null) {
-                $user = User::query()->create([
+                $user = new User([
                     'name' => $account['name'],
                     'username' => $username,
                     'email' => $account['email'],
-                    'password' => Hash::make((string) $account['password']),
+                    'password' => Hash::make($account['password']),
+                ]);
+                $user->forceFill([
                     'email_verified_at' => now(),
                     'is_active' => true,
                 ]);
+                $user->save();
             } else {
                 $user->update(['name' => $account['name'], 'email' => $account['email']]);
             }

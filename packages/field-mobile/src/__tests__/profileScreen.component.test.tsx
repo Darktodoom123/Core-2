@@ -3,9 +3,10 @@ import {
     cleanup,
     fireEvent,
     render,
+    within,
 } from '@testing-library/react-native/pure';
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { AssignedJobsListScreen } from '../screens/AssignedJobsListScreen';
 import { ProfileInfoTab } from '../screens/profile/components/ProfileInfoTab';
 import { ProfileScreen } from '../screens/profile/ProfileScreen';
@@ -194,6 +195,19 @@ describe('ProfileScreen component tests', () => {
 
         // Initially on profile tab
         expect(view.getByTestId('profile-info-tab')).toBeTruthy();
+
+        // Frame 14: plain tabs, the open one marked with an ink underline.
+        const details = StyleSheet.flatten(
+            view.getByTestId('tab-profile').props.style,
+        );
+        expect(details.borderBottomColor).toBe('#F8FAFC');
+        expect(details.borderBottomWidth).toBe(3);
+        expect(details.backgroundColor).not.toBe('#332800');
+        expect(
+            StyleSheet.flatten(
+                view.getByTestId('profile-status-chip').props.style,
+            ).minHeight,
+        ).toBe(28);
     });
 
     it('renders ProfileInfoTab directly with identity card and permissions', async () => {
@@ -291,19 +305,23 @@ describe('ProfileScreen component tests', () => {
 
         // Security tab content visible
         expect(view.getByTestId('security-tab')).toBeTruthy();
-        expect(view.getByText('Change Password')).toBeTruthy();
+        expect(view.getByText('Change password')).toBeTruthy();
         expect(view.getByTestId('input-current-password')).toBeTruthy();
         expect(view.getByTestId('input-new-password')).toBeTruthy();
         expect(view.getByTestId('input-confirm-password')).toBeTruthy();
         expect(view.getByTestId('btn-update-password')).toBeTruthy();
 
         // 2FA status card
-        expect(view.getByText('Two-Factor Authentication')).toBeTruthy();
+        expect(view.getByText('Two-factor sign-in')).toBeTruthy();
         expect(view.getByTestId('btn-toggle-2fa')).toBeTruthy();
-        expect(view.getByText('Enable 2FA')).toBeTruthy();
+        expect(view.getByText('Turn on two-factor sign-in')).toBeTruthy();
 
         // Trusted devices card
-        expect(view.getByText(/Trusted Devices/)).toBeTruthy();
+        expect(view.getByText(/Trusted devices/)).toBeTruthy();
+        // Frame 50: the 2FA state is a row with a chip; actions are text buttons.
+        expect(view.getByText('Two-factor authentication')).toBeTruthy();
+        expect(view.getByText('Revoke trust')).toBeTruthy();
+        expect(view.getByText('Report lost')).toBeTruthy();
         expect(view.getByTestId('device-item-dev-1')).toBeTruthy();
         expect(view.getByText('Field Android Tablet')).toBeTruthy();
     });
@@ -444,11 +462,18 @@ describe('ProfileScreen component tests', () => {
         });
 
         expect(view.getByTestId('activity-tab')).toBeTruthy();
-        expect(view.getByText('Security Activity Log')).toBeTruthy();
-        expect(view.getByText('This Device')).toBeTruthy();
+        expect(view.getByText('Recent activity')).toBeTruthy();
+        expect(view.getByText('This phone')).toBeTruthy();
         expect(view.getByTestId('session-item-sess-2')).toBeTruthy();
         expect(view.getByTestId('activity-item-101')).toBeTruthy();
         expect(view.getByText('Signed in')).toBeTruthy();
+        // Frame 51: grouped sections with plain chips.
+        expect(view.getByText('Other sessions (1)')).toBeTruthy();
+        expect(view.getByText('Active now')).toBeTruthy();
+        expect(
+            within(view.getByTestId('activity-item-101')).getByText('Success'),
+        ).toBeTruthy();
+        expect(view.getByText('Sign out everywhere else')).toBeTruthy();
     });
 
     it('navigates to Settings tab, tests theme selector, outbox sync, push alerts, and sign-out', async () => {
@@ -574,7 +599,7 @@ describe('ProfileScreen component tests', () => {
 
         // Email change modal appears
         expect(view.getByTestId('email-change-modal')).toBeTruthy();
-        expect(view.getByText('Change Email Address')).toBeTruthy();
+        expect(view.getByText('Change email')).toBeTruthy();
 
         // Close email modal
         const closeEmailBtn = view.getByTestId('email-change-cancel-btn');
@@ -595,7 +620,11 @@ describe('ProfileScreen component tests', () => {
 
         // 2FA modal appears
         expect(view.getByTestId('otp-security-modal')).toBeTruthy();
-        expect(view.getByText('Enable Two-Factor Authentication')).toBeTruthy();
+        expect(
+            within(view.getByTestId('otp-security-modal')).getByText(
+                'Turn on two-factor sign-in',
+            ),
+        ).toBeTruthy();
 
         // Close 2FA modal
         const closeOtpBtn = view.getByTestId('otp-modal-cancel-btn');
@@ -785,6 +814,13 @@ describe('ProfileScreen component tests', () => {
 
         // Confirm password modal is visible
         expect(view.getByTestId('confirm-password-modal')).toBeTruthy();
+        // Plain words, not "web sessions and device trust".
+        expect(view.getByText('Sign out everywhere else?')).toBeTruthy();
+        expect(
+            view.getByText(
+                'Every other phone and browser signed in as you will be signed out. This phone stays signed in.',
+            ),
+        ).toBeTruthy();
 
         // Enter wrong password
         const passwordInput = view.getByTestId('confirm-password-input');
@@ -806,7 +842,7 @@ describe('ProfileScreen component tests', () => {
     });
 
     describe('Profile navigation wiring in AssignedJobsListScreen', () => {
-        it('AssignedJobsListScreen invokes onOpenProfile when operator profile avatar is tapped', async () => {
+        it('AssignedJobsListScreen invokes onOpenProfile when the Profile tab is tapped', async () => {
             const onOpenProfile = jest.fn();
             const view = await render(
                 <ThemeProvider initialMode="dark_hud">
@@ -823,7 +859,7 @@ describe('ProfileScreen component tests', () => {
                 </ThemeProvider>,
             );
 
-            const profileBtn = view.getByTestId('profile-button');
+            const profileBtn = view.getByTestId('bottom-nav-profile');
             await act(async () => {
                 fireEvent.press(profileBtn);
             });
@@ -848,7 +884,7 @@ describe('ProfileScreen component tests', () => {
                 </ThemeProvider>,
             );
 
-            const profileBtn = view.getByTestId('profile-button');
+            const profileBtn = view.getByTestId('bottom-nav-profile');
             await act(async () => {
                 fireEvent.press(profileBtn);
             });
@@ -897,7 +933,7 @@ describe('ProfileScreen component tests', () => {
             );
 
             await act(async () => {
-                fireEvent.press(view.getByTestId('profile-button'));
+                fireEvent.press(view.getByTestId('bottom-nav-profile'));
                 fireEvent.press(view.getByTestId('bottom-nav-profile'));
             });
 

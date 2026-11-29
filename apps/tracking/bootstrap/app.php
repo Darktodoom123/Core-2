@@ -6,6 +6,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Tracking\Console\Commands\PruneLocationUpdatesCommand;
+use Tracking\Http\Middleware\EnforceSecurityHeaders;
 
 require_once __DIR__.'/autoload.php';
 
@@ -23,7 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
             ->name('tracking:prune-retention');
     })
     ->withMiddleware(function (Middleware $middleware): void {
-        // Dedicated lightweight microservice middleware
+        $middleware->append(EnforceSecurityHeaders::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => true);

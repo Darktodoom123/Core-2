@@ -133,6 +133,9 @@ class DatabaseTrackingClient implements TrackingClientInterface
 
         $orderDirection = strtolower((string) ($filters['order_direction'] ?? 'desc')) === 'asc' ? 'asc' : 'desc';
         $orderBy = (string) ($filters['order_by'] ?? 'captured_at');
+        if (! in_array($orderBy, ['captured_at', 'received_at', 'id', 'created_at'], true)) {
+            $orderBy = 'captured_at';
+        }
         $query->orderBy($orderBy, $orderDirection);
 
         if (isset($filters['limit']) && (int) $filters['limit'] > 0) {

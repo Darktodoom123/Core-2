@@ -121,6 +121,124 @@ function calculateDistanceMeters(
 }
 
 /**
+ * Builds the DOM element for a crane slot marker without HTML string interpolation.
+ */
+export function buildCraneSlotMarkerElement(
+    slot: Pick<PinnedSlotData, 'slotKey' | 'jibRadiusMeters'>,
+    isSelected: boolean,
+): HTMLDivElement {
+    const el = document.createElement('div');
+
+    el.className = 'tower-crane-marker-node';
+    el.style.cursor = 'grab';
+
+    const wrapper = document.createElement('div');
+
+    wrapper.style.display = 'flex';
+    wrapper.style.flexDirection = 'column';
+    wrapper.style.alignItems = 'center';
+    wrapper.style.transform = 'translateY(-50%)';
+
+    const badge = document.createElement('div');
+
+    badge.dataset.slotBadge = 'true';
+    badge.style.backgroundColor = isSelected ? '#1D4ED8' : '#2563EB';
+    badge.style.color = '#FFFFFF';
+    badge.style.padding = '4px 8px';
+    badge.style.borderRadius = '12px';
+    badge.style.fontSize = '11px';
+    badge.style.fontWeight = '700';
+    badge.style.boxShadow = '0 2px 8px rgba(0,0,0,0.3)';
+    badge.style.display = 'flex';
+    badge.style.alignItems = 'center';
+    badge.style.gap = '4px';
+    badge.style.marginBottom = '2px';
+    badge.style.whiteSpace = 'nowrap';
+    badge.style.border = isSelected ? '2px solid #FFFFFF' : 'none';
+
+    const keySpan = document.createElement('span');
+
+    keySpan.textContent = slot.slotKey;
+
+    const jibSpan = document.createElement('span');
+
+    jibSpan.style.opacity = '0.85';
+    jibSpan.style.fontSize = '9px';
+    jibSpan.textContent = `(${slot.jibRadiusMeters}m Jib)`;
+
+    badge.appendChild(keySpan);
+    badge.appendChild(jibSpan);
+
+    const dot = document.createElement('div');
+
+    dot.style.width = '14px';
+    dot.style.height = '14px';
+    dot.style.backgroundColor = isSelected ? '#1D4ED8' : '#2563EB';
+    dot.style.border = '3px solid #FFFFFF';
+    dot.style.borderRadius = '50%';
+    dot.style.boxShadow = '0 0 0 2px #2563EB';
+
+    wrapper.appendChild(badge);
+    wrapper.appendChild(dot);
+    el.appendChild(wrapper);
+
+    return el;
+}
+
+/**
+ * Builds the DOM element for the single tower crane anchor marker.
+ */
+export function buildSinglePinMarkerElement(): HTMLDivElement {
+    const el = document.createElement('div');
+
+    el.className = 'site-pin-dropper-marker';
+
+    const wrapper = document.createElement('div');
+
+    wrapper.style.display = 'flex';
+    wrapper.style.flexDirection = 'column';
+    wrapper.style.alignItems = 'center';
+    wrapper.style.cursor = 'grab';
+    wrapper.style.transform = 'translateY(-50%)';
+
+    const badge = document.createElement('div');
+
+    badge.style.background = '#2563EB';
+    badge.style.color = '#FFFFFF';
+    badge.style.padding = '4px 8px';
+    badge.style.borderRadius = '12px';
+    badge.style.fontSize = '11px';
+    badge.style.fontWeight = '700';
+    badge.style.boxShadow = '0 2px 8px rgba(0,0,0,0.3)';
+    badge.style.display = 'flex';
+    badge.style.alignItems = 'center';
+    badge.style.gap = '4px';
+    badge.style.marginBottom = '2px';
+    badge.style.whiteSpace = 'nowrap';
+
+    const labelSpan = document.createElement('span');
+
+    labelSpan.textContent = 'Tower Crane Anchor';
+
+    badge.appendChild(labelSpan);
+
+    const dot = document.createElement('div');
+
+    dot.style.width = '14px';
+    dot.style.height = '14px';
+    dot.style.background = '#2563EB';
+    dot.style.border = '3px solid #FFFFFF';
+    dot.style.borderRadius = '50%';
+    dot.style.boxShadow = '0 0 0 2px #2563EB';
+
+    wrapper.appendChild(badge);
+    wrapper.appendChild(dot);
+    el.appendChild(wrapper);
+
+    return el;
+}
+
+/**
  * MapLibre layer rendering interactive slot markers and dynamic Jib Radius GeoJSON
  */
 function MultiSlotMapLayer({
@@ -282,20 +400,7 @@ function MultiSlotMapLayer({
                 let marker = markersMap.get(key);
 
                 if (!marker) {
-                    const el = document.createElement('div');
-
-                    el.className = 'tower-crane-marker-node';
-                    el.style.cursor = 'grab';
-
-                    el.innerHTML = `
-                        <div style="display:flex;flex-direction:column;align-items:center;transform:translateY(-50%);">
-                            <div style="background:${isSelected ? '#1D4ED8' : '#2563EB'};color:#FFFFFF;padding:4px 8px;border-radius:12px;font-size:11px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,0.3);display:flex;align-items:center;gap:4px;margin-bottom:2px;white-space:nowrap;border:${isSelected ? '2px solid #FFFFFF' : 'none'};">
-                                <span>${slot.slotKey}</span>
-                                <span style="opacity:0.85;font-size:9px;">(${slot.jibRadiusMeters}m Jib)</span>
-                            </div>
-                            <div style="width:14px;height:14px;background:${isSelected ? '#1D4ED8' : '#2563EB'};border:3px solid #FFFFFF;border-radius:50%;box-shadow:0 0 0 2px #2563EB;"></div>
-                        </div>
-                    `;
+                    const el = buildCraneSlotMarkerElement(slot, isSelected);
 
                     marker = new maplibregl.Marker({
                         element: el,
@@ -326,10 +431,12 @@ function MultiSlotMapLayer({
                     marker.setLngLat(pos);
                     const labelDiv = marker
                         .getElement()
-                        .querySelector('div > div:first-child') as HTMLElement;
+                        .querySelector(
+                            '[data-slot-badge]',
+                        ) as HTMLElement | null;
 
                     if (labelDiv) {
-                        labelDiv.style.background = isSelected
+                        labelDiv.style.backgroundColor = isSelected
                             ? '#1D4ED8'
                             : '#2563EB';
                         labelDiv.style.border = isSelected
@@ -346,17 +453,7 @@ function MultiSlotMapLayer({
             let marker = markersMap.get(key);
 
             if (!marker) {
-                const el = document.createElement('div');
-
-                el.className = 'site-pin-dropper-marker';
-                el.innerHTML = `
-                    <div style="display:flex;flex-direction:column;align-items:center;cursor:grab;transform:translateY(-50%);">
-                        <div style="background:#2563EB;color:#FFFFFF;padding:4px 8px;border-radius:12px;font-size:11px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,0.3);display:flex;align-items:center;gap:4px;margin-bottom:2px;white-space:nowrap;">
-                            <span>Tower Crane Anchor</span>
-                        </div>
-                        <div style="width:14px;height:14px;background:#2563EB;border:3px solid #FFFFFF;border-radius:50%;box-shadow:0 0 0 2px #2563EB;"></div>
-                    </div>
-                `;
+                const el = buildSinglePinMarkerElement();
 
                 marker = new maplibregl.Marker({
                     element: el,
@@ -1046,7 +1143,7 @@ export function SiteLocationPicker({
                                     }
                                 }}
                                 placeholder="Search project site, client lot, or address…"
-                                className="text-content placeholder:text-content-muted w-full rounded-md border border-line bg-surface py-1.5 pr-3 pl-8 text-xs focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none"
+                                className="text-content placeholder:text-content-muted w-full rounded-md border border-line bg-surface py-1.5 pr-3 pl-8 text-xs focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             />
                             <Search className="text-content-muted pointer-events-none absolute top-2 left-2.5 size-3.5" />
                         </div>
@@ -1175,7 +1272,7 @@ export function SiteLocationPicker({
                                 updateSlotField('name', e.target.value)
                             }
                             placeholder="e.g. North Core Tower Crane"
-                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none"
+                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                     </div>
                     <div>
@@ -1194,7 +1291,7 @@ export function SiteLocationPicker({
                                 updateSlotField('lat', e.target.value)
                             }
                             placeholder="e.g. 14.5547"
-                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none"
+                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                     </div>
                     <div>
@@ -1213,7 +1310,7 @@ export function SiteLocationPicker({
                                 updateSlotField('lon', e.target.value)
                             }
                             placeholder="e.g. 121.0509"
-                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none"
+                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                     </div>
                     <div>
@@ -1236,7 +1333,7 @@ export function SiteLocationPicker({
                                     parseInt(e.target.value, 10) || 60,
                                 )
                             }
-                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus:border-brand-strong focus:ring-1 focus:ring-brand-strong focus:outline-none"
+                            className="text-content mt-1 w-full rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-xs focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                     </div>
                 </div>

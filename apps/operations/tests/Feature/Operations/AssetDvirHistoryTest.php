@@ -126,7 +126,8 @@ it('does not expose dvir history for an asset outside the users visibility scope
         'status' => AssetStatus::Available,
     ]);
 
+    // Operators have no web workspace at all; the field app reads its own unit's history.
     $this->actingAs($operator)
         ->getJson("/operations/assets/{$asset->id}/dvir-history")
-        ->assertNotFound();
+        ->assertForbidden();
 });

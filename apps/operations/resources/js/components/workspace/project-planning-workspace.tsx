@@ -9,9 +9,10 @@ import {
     Square,
     Wrench,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Badge, Button, Input, Panel } from '@/components/ui';
+import { SegmentedTabs } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import type {
     AssetViewModel,
@@ -33,7 +34,8 @@ import {
     shortDate,
     updateContext,
 } from './project-planning/shared';
-import { timelineWindow } from './project-planning/timeline';
+import { timelinePosition, timelineWindow } from './project-planning/timeline';
+import { TimelineTable } from './project-planning/timeline-table';
 
 type Scale = 'week' | 'month' | 'quarter';
 export type PlanningEditor =
@@ -115,7 +117,7 @@ export function DispatchWorkspace({
  *
  * The API still calls this payload a project plan for compatibility with the
  * existing planning endpoints. The UI deliberately describes what Core 2
- * owns: dates, reservations, shifts, crew coverage, and the approval trail.
+ * owns: dates, reservations, shifts, crew coverage, and the confirmation trail.
  */
 export function ResourceCoverageWorkspace({
     planning,
@@ -175,6 +177,22 @@ function ProjectPlans({
         Number(initial.get('phase')) || null,
     );
     const [editor, setEditor] = useState<PlanningEditor | null>(null);
+
+    useEffect(() => {
+        if (!planning.can_edit) {
+            return;
+        }
+
+        const openCreate = () => setEditor({ type: 'project' });
+
+        window.addEventListener('core2:coverage-open-create', openCreate);
+
+        return () =>
+            window.removeEventListener(
+                'core2:coverage-open-create',
+                openCreate,
+            );
+    }, [planning.can_edit]);
     const dragged = useRef<{
         x: number;
         plan: number;
@@ -193,6 +211,12 @@ function ProjectPlans({
             fallback,
     );
     const { start, end, ticks } = timelineWindow(date, scale);
+    const [view, setView] = useState<'timeline' | 'table'>('timeline');
+    const today = timelinePosition(
+        new Date(planning.as_of).getTime(),
+        start,
+        end,
+    );
     const days = (end - start) / 86400000;
     const selectedPlan = planning.projects.find((p) =>
         p.phases.some((phase) => phase.id === phaseId),
@@ -325,355 +349,391 @@ function ProjectPlans({
                         >
                             <ChevronRight className="size-4" />
                         </Button>
-                        <div
-                            className="flex rounded-lg border border-line bg-surface p-1"
-                            aria-label="Timeline scale"
-                        >
-                            {(['week', 'month', 'quarter'] as const).map(
-                                (value) => (
-                                    <button
-                                        key={value}
-                                        aria-pressed={scale === value}
-                                        className={cn(
-                                            'min-h-9 rounded-md px-3 text-xs font-medium capitalize',
-                                            scale === value
-                                                ? 'bg-ink text-surface'
-                                                : 'text-ink-soft',
-                                        )}
-                                        onClick={() => {
-                                            setScale(value);
-                                            updateContext({ scale: value });
-                                        }}
-                                    >
-                                        {value}
-                                    </button>
-                                ),
-                            )}
-                        </div>
+                        <SegmentedTabs<Scale>
+                            label="Timeline scale"
+                            mode="group"
+                            value={scale}
+                            onChange={(value) => {
+                                setScale(value);
+                                updateContext({ scale: value });
+                            }}
+                            className="[&_button]:capitalize"
+                            options={[
+                                { value: 'week', label: 'week' },
+                                { value: 'month', label: 'month' },
+                                { value: 'quarter', label: 'quarter' },
+                            ]}
+                        />
+                        <SegmentedTabs<'timeline' | 'table'>
+                            label="Timeline view"
+                            mode="group"
+                            value={view}
+                            onChange={setView}
+                            className="[&_button]:capitalize"
+                            options={[
+                                { value: 'timeline', label: 'timeline' },
+                                { value: 'table', label: 'table' },
+                            ]}
+                        />
                     </div>
                 </div>
                 <Panel className="overflow-hidden">
-                    <div
-                        className="overflow-x-auto"
-                        onDragOver={(event) => {
-                            if (dragged.current) {
+                    {view === 'table' ? (
+                        <TimelineTable plans={planning.projects} />
+                    ) : (
+                        <div
+                            className="overflow-x-auto"
+                            onDragOver={(event) => {
+                                if (dragged.current) {
+                                    event.preventDefault();
+                                }
+                            }}
+                            onDrop={(event) => {
+                                const drag = dragged.current;
+
+                                if (!drag) {
+                                    return;
+                                }
+
                                 event.preventDefault();
-                            }
-                        }}
-                        onDrop={(event) => {
-                            const drag = dragged.current;
+                                const width =
+                                    (event.currentTarget.firstElementChild?.getBoundingClientRect()
+                                        .width ?? 760) - 320;
+                                const moveDays = Math.round(
+                                    ((event.clientX - drag.x) / width) * days,
+                                );
 
-                            if (!drag) {
-                                return;
-                            }
+                                if (moveDays !== 0) {
+                                    setEditor({
+                                        type: 'allocation',
+                                        plan: drag.plan,
+                                        phase: drag.phase,
+                                        allocation: drag.allocation,
+                                        moveDays,
+                                    });
+                                }
 
-                            event.preventDefault();
-                            const width =
-                                (event.currentTarget.firstElementChild?.getBoundingClientRect()
-                                    .width ?? 760) - 320;
-                            const moveDays = Math.round(
-                                ((event.clientX - drag.x) / width) * days,
-                            );
-
-                            if (moveDays !== 0) {
-                                setEditor({
-                                    type: 'allocation',
-                                    plan: drag.plan,
-                                    phase: drag.phase,
-                                    allocation: drag.allocation,
-                                    moveDays,
-                                });
-                            }
-
-                            dragged.current = null;
-                        }}
-                        tabIndex={0}
-                        aria-label="Project planning timeline"
-                    >
-                        <div className="min-w-[760px]">
-                            <div className="grid grid-cols-[20rem_1fr] border-b border-line bg-surface-subtle text-xs font-medium text-ink-soft">
-                                <div className="p-3">
-                                    Coverage / phase / asset
-                                </div>
-                                <div className="relative border-l border-line">
-                                    {ticks.slice(0, -1).map((tick) => (
-                                        <span
-                                            key={tick}
-                                            className="absolute top-3 pl-2 whitespace-nowrap"
-                                            style={{
-                                                left: `${((tick - start) / (end - start)) * 100}%`,
-                                            }}
-                                        >
-                                            {shortDate(new Date(tick))}
-                                        </span>
-                                    ))}
-                                </div>
-                            </div>
-                            {!planning.projects.length && (
-                                <div className="p-12 text-center">
-                                    <CalendarRange className="mx-auto size-8 text-ink-soft" />
-                                    <h2 className="mt-3 font-semibold text-ink">
-                                        {search
-                                            ? 'No matching coverage records'
-                                            : 'Start resource coverage'}
-                                    </h2>
-                                    <p className="mt-1 text-sm text-ink-soft">
-                                        {search
-                                            ? 'Try another coverage name or Core 1 reference.'
-                                            : 'Record the Core 1 reference when available, set an operating phase, and reserve its on-site equipment.'}
-                                    </p>
-                                </div>
-                            )}
-                            {planning.projects.map((plan) => (
-                                <section
-                                    key={plan.id}
-                                    className="border-b border-line last:border-0"
-                                    aria-label={plan.name}
-                                >
-                                    <div className="grid min-h-16 grid-cols-[20rem_1fr] bg-surface">
-                                        <div className="flex items-center gap-2 p-3">
-                                            <button
-                                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                                                aria-expanded={
-                                                    !closed.has(plan.id)
-                                                }
-                                                onClick={() =>
-                                                    setClosed((old) => {
-                                                        const next = new Set(
-                                                            old,
-                                                        );
-
-                                                        if (next.has(plan.id)) {
-                                                            next.delete(
-                                                                plan.id,
-                                                            );
-                                                        } else {
-                                                            next.add(plan.id);
-                                                        }
-
-                                                        return next;
-                                                    })
-                                                }
+                                dragged.current = null;
+                            }}
+                            tabIndex={0}
+                            aria-label="Project planning timeline"
+                        >
+                            <div className="min-w-[760px]">
+                                <div className="grid grid-cols-[20rem_1fr] border-b border-line bg-surface-subtle text-xs font-medium text-ink-soft">
+                                    <div className="p-3">
+                                        Coverage / phase / asset
+                                    </div>
+                                    <div className="relative border-l border-line">
+                                        {ticks.slice(0, -1).map((tick) => (
+                                            <span
+                                                key={tick}
+                                                className="absolute top-3 pl-2 whitespace-nowrap"
+                                                style={{
+                                                    left: `${((tick - start) / (end - start)) * 100}%`,
+                                                }}
                                             >
-                                                {closed.has(plan.id) ? (
-                                                    <ChevronRight className="size-4 shrink-0" />
-                                                ) : (
-                                                    <ChevronDown className="size-4 shrink-0" />
-                                                )}
-                                                <span className="min-w-0">
-                                                    <span className="block truncate text-sm font-semibold">
-                                                        {plan.name}
-                                                    </span>
-                                                    <span className="block truncate text-xs text-ink-soft">
-                                                        Work reference:{' '}
-                                                        {plan.source_reference}{' '}
-                                                        · {plan.site}
-                                                    </span>
-                                                </span>
-                                            </button>
-                                            <PlanStatus plan={plan} />
-                                        </div>
-                                        <div className="flex items-center justify-end gap-2 border-l border-line px-3">
-                                            <span className="mr-auto text-xs text-ink-soft">
-                                                {plan.phases.length} operating
-                                                phases
+                                                {shortDate(new Date(tick))}
                                             </span>
-                                            {planning.can_edit && (
-                                                <Button
-                                                    size="sm"
-                                                    variant="quiet"
+                                        ))}
+                                        {today !== null && (
+                                            <span
+                                                className="absolute bottom-0 -translate-x-1/2 rounded-sm bg-brand-strong px-1 text-[10px] leading-4 font-semibold text-brand-contrast"
+                                                style={{ left: `${today}%` }}
+                                            >
+                                                Today
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                                {!planning.projects.length && (
+                                    <div className="p-12 text-center">
+                                        <CalendarRange className="mx-auto size-8 text-ink-soft" />
+                                        <h2 className="mt-3 font-semibold text-ink">
+                                            {search
+                                                ? 'No matching coverage records'
+                                                : 'Start resource coverage'}
+                                        </h2>
+                                        <p className="mt-1 text-sm text-ink-soft">
+                                            {search
+                                                ? 'Try another coverage name or Core 1 reference.'
+                                                : 'Record the Core 1 reference when available, set an operating phase, and reserve its on-site equipment.'}
+                                        </p>
+                                    </div>
+                                )}
+                                {planning.projects.map((plan) => (
+                                    <section
+                                        key={plan.id}
+                                        className="border-b border-line last:border-0"
+                                        aria-label={plan.name}
+                                    >
+                                        <div className="grid min-h-16 grid-cols-[20rem_1fr] bg-surface">
+                                            <div className="flex items-center gap-2 p-3">
+                                                <button
+                                                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                                    aria-expanded={
+                                                        !closed.has(plan.id)
+                                                    }
                                                     onClick={() =>
-                                                        setEditor({
-                                                            type: 'phase',
-                                                            plan: plan.id,
+                                                        setClosed((old) => {
+                                                            const next =
+                                                                new Set(old);
+
+                                                            if (
+                                                                next.has(
+                                                                    plan.id,
+                                                                )
+                                                            ) {
+                                                                next.delete(
+                                                                    plan.id,
+                                                                );
+                                                            } else {
+                                                                next.add(
+                                                                    plan.id,
+                                                                );
+                                                            }
+
+                                                            return next;
                                                         })
                                                     }
                                                 >
-                                                    <Plus className="size-4" />
-                                                    Add operating phase
-                                                </Button>
-                                            )}
-                                        </div>
-                                    </div>
-                                    {!closed.has(plan.id) &&
-                                        !plan.phases.length && (
-                                            <p className="border-t border-line px-10 py-4 text-sm text-ink-soft">
-                                                Add an operating phase to set
-                                                dates, equipment reservations,
-                                                and crew requirements.
-                                            </p>
-                                        )}
-                                    {!closed.has(plan.id) &&
-                                        plan.phases.map((phase) => (
-                                            <div key={phase.id}>
-                                                <button
-                                                    className={cn(
-                                                        'grid min-h-14 w-full grid-cols-[20rem_1fr] border-t border-line text-left focus-visible:outline-2 focus-visible:outline-brand',
-                                                        phaseId === phase.id
-                                                            ? 'bg-brand-soft'
-                                                            : 'bg-surface hover:bg-surface-subtle',
+                                                    {closed.has(plan.id) ? (
+                                                        <ChevronRight className="size-4 shrink-0" />
+                                                    ) : (
+                                                        <ChevronDown className="size-4 shrink-0" />
                                                     )}
-                                                    onClick={() =>
-                                                        select(plan, phase)
-                                                    }
-                                                >
-                                                    <span className="flex items-center gap-2 px-3 pl-10">
-                                                        <span className="min-w-0 flex-1">
-                                                            <span className="block truncate text-sm font-medium">
-                                                                {phase.name}
-                                                            </span>
-                                                            <span className="block text-xs text-ink-soft">
-                                                                {
-                                                                    phase.shifts
-                                                                        .length
-                                                                }{' '}
-                                                                shifts ·{' '}
-                                                                {phase.kind}
-                                                            </span>
+                                                    <span className="min-w-0">
+                                                        <span className="block truncate text-sm font-semibold">
+                                                            {plan.name}
                                                         </span>
-                                                        <Badge
-                                                            variant={
-                                                                phase.shifts.some(
-                                                                    (s) =>
-                                                                        shiftIssues(
-                                                                            plan,
-                                                                            phase,
-                                                                            s,
-                                                                        )
-                                                                            .length,
-                                                                )
-                                                                    ? 'warning'
-                                                                    : 'outline'
-                                                            }
-                                                        >
+                                                        <span className="block truncate text-xs text-ink-soft">
+                                                            Work reference:{' '}
                                                             {
-                                                                phase.shifts.filter(
-                                                                    (s) =>
-                                                                        shiftIssues(
-                                                                            plan,
-                                                                            phase,
-                                                                            s,
-                                                                        )
-                                                                            .length,
-                                                                ).length
+                                                                plan.source_reference
                                                             }{' '}
-                                                            need action
-                                                        </Badge>
+                                                            · {plan.site}
+                                                        </span>
                                                     </span>
-                                                    <TimelineLane
-                                                        ticks={ticks}
-                                                        start={start}
-                                                        end={end}
-                                                        from={phase.starts_at}
-                                                        to={phase.ends_at}
-                                                        label={phase.name}
-                                                    />
                                                 </button>
-                                                {phase.allocations.map(
-                                                    (allocation) => (
-                                                        <button
-                                                            key={allocation.id}
-                                                            draggable={
-                                                                planning.can_edit
-                                                            }
-                                                            onDragStart={(
-                                                                event,
-                                                            ) => {
-                                                                dragged.current =
-                                                                    {
-                                                                        x: event.clientX,
-                                                                        plan: plan.id,
-                                                                        phase: phase.id,
-                                                                        allocation:
-                                                                            allocation.id,
-                                                                    };
-                                                                event.dataTransfer.effectAllowed =
-                                                                    'move';
-                                                                event.dataTransfer.setData(
-                                                                    'text/plain',
-                                                                    allocation.code,
-                                                                );
-                                                            }}
-                                                            onDragEnd={() => {
-                                                                dragged.current =
-                                                                    null;
-                                                            }}
-                                                            className="grid min-h-10 w-full grid-cols-[20rem_1fr] border-t border-line/60 bg-surface text-left hover:bg-surface-subtle"
-                                                            onClick={() => {
-                                                                select(
-                                                                    plan,
-                                                                    phase,
-                                                                );
-
-                                                                if (
-                                                                    planning.can_edit
-                                                                ) {
-                                                                    setEditor({
-                                                                        type: 'allocation',
-                                                                        plan: plan.id,
-                                                                        phase: phase.id,
-                                                                        allocation:
-                                                                            allocation.id,
-                                                                    });
-                                                                }
-                                                            }}
-                                                        >
-                                                            <span className="flex items-center gap-2 px-3 pl-12 text-xs text-ink-soft">
-                                                                {allocation.kind ===
-                                                                'maintenance' ? (
-                                                                    <Wrench className="size-3.5" />
-                                                                ) : (
-                                                                    <span className="size-2 rounded-full bg-success" />
-                                                                )}
-                                                                <span className="truncate">
-                                                                    {
-                                                                        allocation.code
-                                                                    }{' '}
-                                                                    ·{' '}
-                                                                    {allocation.kind ===
-                                                                    'maintenance'
-                                                                        ? 'Maintenance'
-                                                                        : 'Reserved'}
-                                                                </span>
-                                                                {![
-                                                                    'available',
-                                                                    'assigned',
-                                                                ].includes(
-                                                                    allocation.status,
-                                                                ) && (
-                                                                    <Badge variant="danger">
-                                                                        {
-                                                                            allocation.status
-                                                                        }
-                                                                    </Badge>
-                                                                )}
-                                                            </span>
-                                                            <TimelineLane
-                                                                ticks={ticks}
-                                                                start={start}
-                                                                end={end}
-                                                                from={
-                                                                    allocation.starts_at
-                                                                }
-                                                                to={
-                                                                    allocation.ends_at
-                                                                }
-                                                                label={`${allocation.code} ${allocation.kind}`}
-                                                                maintenance={
-                                                                    allocation.kind ===
-                                                                    'maintenance'
-                                                                }
-                                                                resource
-                                                            />
-                                                        </button>
-                                                    ),
+                                                <PlanStatus plan={plan} />
+                                            </div>
+                                            <div className="flex items-center justify-end gap-2 border-l border-line px-3">
+                                                <span className="mr-auto text-xs text-ink-soft">
+                                                    {plan.phases.length}{' '}
+                                                    operating phases
+                                                </span>
+                                                {planning.can_edit && (
+                                                    <Button
+                                                        size="sm"
+                                                        variant="quiet"
+                                                        onClick={() =>
+                                                            setEditor({
+                                                                type: 'phase',
+                                                                plan: plan.id,
+                                                            })
+                                                        }
+                                                    >
+                                                        <Plus className="size-4" />
+                                                        Add operating phase
+                                                    </Button>
                                                 )}
                                             </div>
-                                        ))}
-                                </section>
-                            ))}
+                                        </div>
+                                        {!closed.has(plan.id) &&
+                                            !plan.phases.length && (
+                                                <p className="border-t border-line px-10 py-4 text-sm text-ink-soft">
+                                                    Add an operating phase to
+                                                    set dates, equipment
+                                                    reservations, and crew
+                                                    requirements.
+                                                </p>
+                                            )}
+                                        {!closed.has(plan.id) &&
+                                            plan.phases.map((phase) => (
+                                                <div key={phase.id}>
+                                                    <button
+                                                        className={cn(
+                                                            'grid min-h-14 w-full grid-cols-[20rem_1fr] border-t border-line text-left focus-visible:outline-2 focus-visible:outline-focus-ring',
+                                                            phaseId === phase.id
+                                                                ? 'bg-row-selected'
+                                                                : 'bg-surface hover:bg-surface-subtle',
+                                                        )}
+                                                        onClick={() =>
+                                                            select(plan, phase)
+                                                        }
+                                                    >
+                                                        <span className="flex items-center gap-2 px-3 pl-10">
+                                                            <span className="min-w-0 flex-1">
+                                                                <span className="block truncate text-sm font-medium">
+                                                                    {phase.name}
+                                                                </span>
+                                                                <span className="block text-xs text-ink-soft">
+                                                                    {
+                                                                        phase
+                                                                            .shifts
+                                                                            .length
+                                                                    }{' '}
+                                                                    shifts ·{' '}
+                                                                    {phase.kind}
+                                                                </span>
+                                                            </span>
+                                                            <Badge
+                                                                variant={
+                                                                    phase.shifts.some(
+                                                                        (s) =>
+                                                                            shiftIssues(
+                                                                                plan,
+                                                                                phase,
+                                                                                s,
+                                                                            )
+                                                                                .length,
+                                                                    )
+                                                                        ? 'warning'
+                                                                        : 'outline'
+                                                                }
+                                                            >
+                                                                {
+                                                                    phase.shifts.filter(
+                                                                        (s) =>
+                                                                            shiftIssues(
+                                                                                plan,
+                                                                                phase,
+                                                                                s,
+                                                                            )
+                                                                                .length,
+                                                                    ).length
+                                                                }{' '}
+                                                                need action
+                                                            </Badge>
+                                                        </span>
+                                                        <TimelineLane
+                                                            today={today}
+                                                            ticks={ticks}
+                                                            start={start}
+                                                            end={end}
+                                                            from={
+                                                                phase.starts_at
+                                                            }
+                                                            to={phase.ends_at}
+                                                            label={phase.name}
+                                                        />
+                                                    </button>
+                                                    {phase.allocations.map(
+                                                        (allocation) => (
+                                                            <button
+                                                                key={
+                                                                    allocation.id
+                                                                }
+                                                                draggable={
+                                                                    planning.can_edit
+                                                                }
+                                                                onDragStart={(
+                                                                    event,
+                                                                ) => {
+                                                                    dragged.current =
+                                                                        {
+                                                                            x: event.clientX,
+                                                                            plan: plan.id,
+                                                                            phase: phase.id,
+                                                                            allocation:
+                                                                                allocation.id,
+                                                                        };
+                                                                    event.dataTransfer.effectAllowed =
+                                                                        'move';
+                                                                    event.dataTransfer.setData(
+                                                                        'text/plain',
+                                                                        allocation.code,
+                                                                    );
+                                                                }}
+                                                                onDragEnd={() => {
+                                                                    dragged.current =
+                                                                        null;
+                                                                }}
+                                                                className="grid min-h-10 w-full grid-cols-[20rem_1fr] border-t border-line/60 bg-surface text-left hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-focus-ring"
+                                                                onClick={() => {
+                                                                    select(
+                                                                        plan,
+                                                                        phase,
+                                                                    );
+
+                                                                    if (
+                                                                        planning.can_edit
+                                                                    ) {
+                                                                        setEditor(
+                                                                            {
+                                                                                type: 'allocation',
+                                                                                plan: plan.id,
+                                                                                phase: phase.id,
+                                                                                allocation:
+                                                                                    allocation.id,
+                                                                            },
+                                                                        );
+                                                                    }
+                                                                }}
+                                                            >
+                                                                <span className="flex items-center gap-2 px-3 pl-12 text-xs text-ink-soft">
+                                                                    {allocation.kind ===
+                                                                    'maintenance' ? (
+                                                                        <Wrench className="size-3.5" />
+                                                                    ) : (
+                                                                        <span className="size-2 rounded-full bg-success" />
+                                                                    )}
+                                                                    <span className="truncate">
+                                                                        {
+                                                                            allocation.code
+                                                                        }{' '}
+                                                                        ·{' '}
+                                                                        {allocation.kind ===
+                                                                        'maintenance'
+                                                                            ? 'Maintenance'
+                                                                            : 'Reserved'}
+                                                                    </span>
+                                                                    {![
+                                                                        'available',
+                                                                        'assigned',
+                                                                    ].includes(
+                                                                        allocation.status,
+                                                                    ) && (
+                                                                        <Badge variant="danger">
+                                                                            {
+                                                                                allocation.status
+                                                                            }
+                                                                        </Badge>
+                                                                    )}
+                                                                </span>
+                                                                <TimelineLane
+                                                                    today={
+                                                                        today
+                                                                    }
+                                                                    ticks={
+                                                                        ticks
+                                                                    }
+                                                                    start={
+                                                                        start
+                                                                    }
+                                                                    end={end}
+                                                                    from={
+                                                                        allocation.starts_at
+                                                                    }
+                                                                    to={
+                                                                        allocation.ends_at
+                                                                    }
+                                                                    label={`${allocation.code} ${allocation.kind}`}
+                                                                    maintenance={
+                                                                        allocation.kind ===
+                                                                        'maintenance'
+                                                                    }
+                                                                    resource
+                                                                />
+                                                            </button>
+                                                        ),
+                                                    )}
+                                                </div>
+                                            ))}
+                                    </section>
+                                ))}
+                            </div>
                         </div>
-                    </div>
+                    )}
                 </Panel>
                 <footer className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-soft">
                     <div className="flex gap-4">
@@ -681,8 +741,8 @@ function ProjectPlans({
                             <Square className="size-3 fill-brand text-brand-strong" />
                             Phase
                         </span>
-                        <span className="text-success-strong">
-                            <Square className="mr-1 inline size-3 fill-success text-success" />
+                        <span className="text-info">
+                            <Square className="mr-1 inline size-3 fill-info text-info" />
                             Reserved equipment
                         </span>
                         <span className="text-warning-strong">
@@ -724,6 +784,7 @@ function ProjectPlans({
                     plan={selectedPlan}
                     phase={selectedPhase}
                     canEdit={planning.can_edit}
+                    canConfirm={planning.can_confirm}
                     onClose={() => {
                         setPhaseId(null);
                         updateContext({ phase: null });
@@ -786,7 +847,9 @@ function TimelineLane({
     label,
     maintenance = false,
     resource = false,
+    today = null,
 }: {
+    today?: number | null;
     start: number;
     end: number;
     ticks: number[];
@@ -817,15 +880,26 @@ function TimelineLane({
                     }}
                 />
             ))}
+            <span className="sr-only">
+                {`, ${shortDate(from)} to ${shortDate(to)}`}
+            </span>
+            {today !== null && (
+                <span
+                    aria-hidden="true"
+                    className="absolute inset-y-0 z-10 w-0.5 -translate-x-1/2 bg-brand-strong"
+                    style={{ left: `${today}%` }}
+                />
+            )}
             {left + right < 100 && (
                 <span
+                    aria-hidden="true"
                     title={`${label}: ${shortDate(from)} – ${shortDate(to)}`}
                     className={cn(
                         'absolute inset-y-2 block min-w-1 overflow-hidden rounded-sm px-2 text-xs leading-6',
                         maintenance
-                            ? 'bg-warning-soft text-warning-strong ring-1 ring-warning/50'
+                            ? 'bg-warning-soft bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(0_0_0/0.08)_6px_12px)] text-warning-strong ring-1 ring-warning/50'
                             : resource
-                              ? 'bg-success-soft text-success-strong'
+                              ? 'bg-info-soft text-info ring-1 ring-info/25'
                               : 'bg-brand text-brand-contrast',
                     )}
                     style={{ left: `${left}%`, right: `${right}%` }}

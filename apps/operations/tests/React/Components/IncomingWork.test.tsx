@@ -2,8 +2,6 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IncomingWork } from '@/components/workspace/incoming-work/incoming-work';
 import type {
-    AssetViewModel,
-    DispatchJobViewModel,
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
     WorkspaceCapabilities,
@@ -92,7 +90,6 @@ function capabilities(
 ): WorkspaceCapabilities {
     return {
         create_dispatch: true,
-        create_service_request: false,
         convert_service_request: true,
         create_rental_dispatch: true,
         ...overrides,
@@ -107,7 +104,6 @@ function renderIncoming(
             clients={[]}
             serviceRequests={[]}
             rentalHandoffs={[]}
-            jobs={[]}
             capabilities={capabilities()}
             {...props}
         />,
@@ -135,7 +131,9 @@ describe('IncomingWork', () => {
         expect(await screen.findByText('JO-2026-0201')).toBeInTheDocument();
         expect(screen.getByText('RN-2026-0031')).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: /Rentals/ }));
+        fireEvent.click(
+            screen.getByRole('button', { name: /Delivery rental · 1/ }),
+        );
 
         expect(screen.queryByText('JO-2026-0201')).not.toBeInTheDocument();
         expect(screen.getByText('RN-2026-0031')).toBeInTheDocument();
@@ -157,10 +155,10 @@ describe('IncomingWork', () => {
         );
         renderIncoming();
 
-        const queue = await screen.findByRole('list', {
+        const queue = await screen.findByRole('table', {
             name: 'Incoming work queue',
         });
-        const rows = within(queue).getAllByRole('listitem');
+        const rows = within(queue).getAllByRole('button');
 
         expect(rows[0]).toHaveTextContent('JO-2026-0201');
         expect(rows[1]).toHaveTextContent('RN-2026-0031');
@@ -176,24 +174,34 @@ describe('IncomingWork', () => {
                 name: 'Tower 3 precast facade panel lift',
             }),
         ).toBeInTheDocument();
-        expect(
-            screen.getByText(/update the order in Core 1/i),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByText(/No existing dispatch looks like this order/i),
-        ).toBeInTheDocument();
+        expect(screen.getByText('From Core 1 · Read-only')).toBeInTheDocument();
         expect(
             screen.queryByLabelText(/Dispatch reference/i),
         ).not.toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Create dispatch' }),
-        ).toBeEnabled();
-
         const needs = screen.getByRole('region', {
-            name: 'Equipment and operator',
+            name: 'Core 1 order details',
         });
         expect(needs).toHaveTextContent('MOB-CRN-402 · XCMG XCR55L4');
         expect(needs).toHaveTextContent('Operator');
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Create dispatch' }),
+        );
+
+        expect(
+            screen.getByRole('heading', { name: 'Confirm draft dispatch' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('region', { name: 'New dispatch summary' }),
+        ).toHaveTextContent('Assigned on save');
+        expect(screen.getByLabelText(/Schedule start/)).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(
+            screen.getByRole('heading', {
+                name: 'Tower 3 precast facade panel lift',
+            }),
+        ).toBeInTheDocument();
     });
 
     it('shows a rental unit from our fleet with the operator it needs', async () => {
@@ -202,7 +210,7 @@ describe('IncomingWork', () => {
         fireEvent.click(await screen.findByText('RN-2026-0031'));
 
         const needs = screen.getByRole('region', {
-            name: 'Equipment and operator',
+            name: 'Core 1 order details',
         });
         expect(needs).toHaveTextContent(
             'HEQ-LG-950E · LiuGong 950E Crawler Excavator',
@@ -210,75 +218,39 @@ describe('IncomingWork', () => {
         expect(needs).toHaveTextContent('Operator');
     });
 
-    it('warns when a manual draft for the same client may already cover the order', async () => {
-        const manualDraft = {
-            id: 7,
-            reference: 'DSP-MAN-2026-004',
-            client: 'Megaworld Tower Builders Inc.',
-            source: null,
-        } as unknown as DispatchJobViewModel;
-
-        renderIncoming({ jobs: [manualDraft] });
-
-        fireEvent.click(await screen.findByText('JO-2026-0201'));
-
-        expect(
-            screen.getByText(/was created by hand for the same client/i),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Open DSP-MAN-2026-004' }),
-        ).toBeInTheDocument();
-    });
-
-    it('offers the Core 1 simulator only to users who can create service requests', async () => {
-        const { unmount } = renderIncoming();
+    it('has no local client or order entry because Core 1 owns them', async () => {
+        renderIncoming({
+            capabilities: capabilities({ create_dispatch: true }),
+        });
 
         await screen.findByText('JO-2026-0201');
         expect(
             screen.queryByRole('button', { name: /Simulate Core 1 order/i }),
         ).not.toBeInTheDocument();
-        unmount();
+        expect(
+            screen.queryByRole('button', { name: /New client/i }),
+        ).not.toBeInTheDocument();
+    });
 
-        renderIncoming({
-            capabilities: capabilities({ create_service_request: true }),
-            assets: [
-                {
-                    id: 1,
-                    code: 'TWR-301',
-                    name: 'JHD140N-8 Luffing Tower Crane',
-                    kind: 'tower_crane',
-                    subtype: 'Luffing Tower Crane',
-                },
-                {
-                    id: 27,
-                    code: 'MOB-CRN-401',
-                    name: 'XCMG XCT25L5_S1 Truck Crane',
-                    kind: 'crane',
-                    subtype: 'Truck Crane',
-                },
-            ] as AssetViewModel[],
-        });
-        fireEvent.click(
-            await screen.findByRole('button', {
-                name: /Simulate Core 1 order/i,
+    it('uses the v3 master-detail grid and keeps the duplicate-check note in the panel', async () => {
+        const { container } = renderIncoming();
+
+        expect(await screen.findByText('JO-2026-0201')).toBeInTheDocument();
+        expect(
+            screen.queryByRole('list', {
+                name: 'How incoming work becomes a dispatch',
             }),
-        );
+        ).not.toBeInTheDocument();
+        fireEvent.click(screen.getByText('JO-2026-0201'));
 
         expect(
-            screen.getByRole('heading', {
-                name: 'Simulate a Core 1 job order',
-            }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Send to Incoming work' }),
+            screen.getByText(/Core 2 does not check whether an order repeats/i),
         ).toBeInTheDocument();
 
-        const units = screen.getByLabelText(/Equipment/);
-        expect(units).toHaveTextContent(
-            'TWR-301 · JHD140N-8 Luffing Tower Crane',
+        const grid = container.querySelector(
+            '.xl\\:grid-cols-\\[minmax\\(0\\,1fr\\)_25rem\\]',
         );
-        expect(units).toHaveTextContent(
-            'MOB-CRN-401 · XCMG XCT25L5_S1 Truck Crane',
-        );
+        expect(grid).not.toBeNull();
+        expect(grid?.firstElementChild?.className).toContain('min-w-0');
     });
 });

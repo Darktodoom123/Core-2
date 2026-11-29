@@ -29,7 +29,9 @@ Route::middleware('guest')->group(function (): void {
 });
 
 Route::middleware(['auth', 'active', ValidateActiveSession::class])->group(function (): void {
-    Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+    Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
+        ->middleware('throttle:30,1,logout')
+        ->name('logout');
     Route::get('/verify-email', [EmailVerificationController::class, 'notice'])->name('verification.notice');
     Route::get('/verify-email/{id}/{hash}', [EmailVerificationController::class, 'verify'])
         ->middleware(['signed', 'throttle:6,1'])->name('verification.verify');
@@ -41,7 +43,9 @@ Route::middleware(['auth', 'active', ValidateActiveSession::class])->group(funct
     // Account settings
     Route::get('/account', [AccountSettingsController::class, 'index'])->name('account.settings');
     Route::get('/settings', [AccountSettingsController::class, 'index'])->name('settings');
-    Route::patch('/account/profile', [AccountSettingsController::class, 'updateProfile'])->name('account.profile.update');
+    Route::patch('/account/profile', [AccountSettingsController::class, 'updateProfile'])
+        ->middleware('throttle:10,1,account-profile')
+        ->name('account.profile.update');
     Route::post('/account/email/request', [AccountSettingsController::class, 'requestEmailChange'])
         ->middleware('throttle:5,1')
         ->name('account.email.request');
@@ -71,6 +75,7 @@ Route::middleware(['auth', 'active', ValidateActiveSession::class])->group(funct
 
     // Sign-in activity & sessions
     Route::delete('/account/sessions/{session}', [AccountSecurityController::class, 'revokeSession'])
+        ->middleware('throttle:20,1,account-sessions')
         ->name('account.sessions.revoke');
     Route::post('/account/sessions/revoke-others', [AccountSecurityController::class, 'revokeOtherSessions'])
         ->middleware('throttle:5,1')
@@ -78,6 +83,7 @@ Route::middleware(['auth', 'active', ValidateActiveSession::class])->group(funct
 
     // Trusted devices
     Route::delete('/account/trusted-devices/{deviceId}', [AccountSecurityController::class, 'revokeTrustedDevice'])
+        ->middleware('throttle:20,1,account-trusted-devices')
         ->name('account.trusted_devices.revoke');
     Route::post('/account/trusted-devices/revoke-all', [AccountSecurityController::class, 'revokeAllTrustedDevices'])
         ->middleware('throttle:5,1')
@@ -98,4 +104,5 @@ Route::middleware(['auth', 'active', ValidateActiveSession::class, 'verified', '
     Route::patch('/users/{user}/credentials/{credential}', [PersonnelController::class, 'updateCredential']);
     Route::post('/users/{user}/credentials/{credential}/replace', [PersonnelController::class, 'replaceCredential']);
     Route::delete('/users/{user}/credentials/{credential}', [PersonnelController::class, 'destroyCredential']);
+    Route::post('/users/{user}/credentials/{credential}/restore', [PersonnelController::class, 'restoreCredential'])->withTrashed();
 });

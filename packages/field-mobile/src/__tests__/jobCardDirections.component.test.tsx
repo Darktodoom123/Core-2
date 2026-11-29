@@ -64,7 +64,8 @@ describe.each(MODES)('Job card directions (%s)', (mode, theme: ThemeColors) => {
                 typeof style === 'function' ? style({ pressed: false }) : style,
             );
 
-            expect(flat.backgroundColor).toBe(theme.surface);
+            // A text button: no fill, never gold.
+            expect(flat.backgroundColor).toBeUndefined();
             expect(flat.backgroundColor).not.toBe(theme.brandAmber);
             expect(flat.minHeight).toBeGreaterThanOrEqual(48);
         },

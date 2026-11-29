@@ -27,7 +27,7 @@ class AttachmentController extends Controller
         $ownerId = (int) $request->input('owner_id');
 
         $owner = $owners->resolve((string) $ownerType, $ownerId);
-        Gate::forUser($request->user())->authorize('view', $owner);
+        Gate::forUser($request->user())->authorize('uploadTo', [Attachment::class, $owner]);
 
         $upload = function () use ($request, $action, $owner): Attachment {
             try {
@@ -149,7 +149,10 @@ class AttachmentController extends Controller
         return Storage::disk($attachment->disk)->download(
             $attachment->path,
             $attachment->original_filename,
-            ['Content-Type' => $attachment->mime_type]
+            [
+                'Content-Type' => $attachment->mime_type,
+                'X-Content-Type-Options' => 'nosniff',
+            ]
         );
     }
 }

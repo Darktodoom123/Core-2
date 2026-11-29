@@ -6,6 +6,7 @@ import { DvirScreen } from '../screens/DvirScreen';
 import { FieldApiClient } from '../services/apiClient';
 import { ThemeProvider } from '../theme';
 import type { AssetAssignment } from '../types/index';
+import { odometerInput, remarksInput } from './dvir-more-details';
 import { takeWalkaroundPhotos } from './dvir-test-photos';
 
 /** DVIR readings start empty and must be confirmed; tests that complete one do both. */
@@ -66,7 +67,7 @@ const historyClient = () =>
 describe('DvirScreen Component & Workflows', () => {
     jest.setTimeout(15000);
 
-    it('renders the Create DVIR screen with inspection type, photos, defects, and safety status', async () => {
+    it('renders the Vehicle inspection screen with inspection type, photos, defects, and safety status', async () => {
         const onBack = jest.fn();
         const onSave = jest.fn();
 
@@ -82,11 +83,13 @@ describe('DvirScreen Component & Workflows', () => {
         );
 
         // Header & Core Titles
-        expect(view.getByText('Create DVIR')).toBeTruthy();
-        expect(view.getByText('Choose inspection type')).toBeTruthy();
-        expect(view.getByText('Take walkaround photos')).toBeTruthy();
-        expect(view.getByText('Add new mobile crane defects')).toBeTruthy();
-        expect(view.getByText('Choose safety status')).toBeTruthy();
+        expect(view.getByText('Vehicle inspection')).toBeTruthy();
+        expect(view.getByText('Inspection type')).toBeTruthy();
+        expect(view.getByText('Walkaround photos')).toBeTruthy();
+        expect(view.getByText('Defects')).toBeTruthy();
+        expect(view.getByText('None added')).toBeTruthy();
+        expect(view.getByLabelText('Add mobile crane defects')).toBeTruthy();
+        expect(view.getByText('Safety status')).toBeTruthy();
 
         // 4 Walkaround Photo Slots
         expect(view.getByTestId('slot-driver-side')).toBeTruthy();
@@ -95,7 +98,7 @@ describe('DvirScreen Component & Workflows', () => {
         expect(view.getByTestId('slot-back')).toBeTruthy();
 
         // Telemetry inputs
-        expect(view.getByTestId('input-odometer')).toBeTruthy();
+        expect(await odometerInput(view)).toBeTruthy();
         expect(view.getByTestId('input-engine-hours')).toBeTruthy();
     });
 
@@ -192,7 +195,7 @@ describe('DvirScreen Component & Workflows', () => {
         // Select Unsafe -> lockout banner displays
         await fireEvent.press(unsafeBtn);
         expect(view.getByTestId('dvir-lockout-banner')).toBeTruthy();
-        expect(view.getByText('UNIT WILL BE LOCKED')).toBeTruthy();
+        expect(view.getByText('Unit will be locked')).toBeTruthy();
 
         // Select Safe again
         await fireEvent.press(safeBtn);
@@ -213,7 +216,7 @@ describe('DvirScreen Component & Workflows', () => {
         await takeWalkaroundPhotos(view);
 
         // Update odometer & hours
-        await fireEvent.changeText(view.getByTestId('input-odometer'), '42200');
+        await fireEvent.changeText(await odometerInput(view), '42200');
         await fireEvent.changeText(
             view.getByTestId('input-engine-hours'),
             '1855.0',
@@ -221,7 +224,7 @@ describe('DvirScreen Component & Workflows', () => {
 
         // Enter inspector remarks
         await fireEvent.changeText(
-            view.getByTestId('dvir-remarks-input'),
+            await remarksInput(view),
             'Walkaround photos clear. No fluid leaks or structural defects.',
         );
 
@@ -246,10 +249,12 @@ describe('DvirScreen Component & Workflows', () => {
             <DvirScreen apiClient={historyClient()} assetCode="ALB-CRN-050" />,
         );
 
-        await waitFor(() => expect(view.getByText('History (4)')).toBeTruthy());
+        await waitFor(() =>
+            expect(view.getByLabelText('Inspection history (4)')).toBeTruthy(),
+        );
         await fireEvent.press(view.getByTestId('tab-history'));
 
-        expect(view.getByText("TODAY'S SHIFT INSPECTIONS")).toBeTruthy();
+        expect(view.getByText(/^Today's shift · \d+$/)).toBeTruthy();
         expect(view.getByTestId('history-card-DVIR-900001')).toBeTruthy();
         expect(view.getByTestId('history-card-DVIR-900002')).toBeTruthy();
     });
@@ -296,7 +301,7 @@ describe('DvirScreen Component & Workflows', () => {
             view.getByText('Hydraulic Jack Cylinders & Pilot Check Valves'),
         ).toBeTruthy();
         expect(view.getByTestId('dvir-lockout-banner')).toBeTruthy();
-        expect(view.getByText('UNIT WILL BE LOCKED')).toBeTruthy();
+        expect(view.getByText('Unit will be locked')).toBeTruthy();
     });
 
     it('filters and selects Tower Crane specific defects including Weather-Vaning mechanism', async () => {
@@ -354,11 +359,14 @@ describe('DvirScreen Component & Workflows', () => {
             />,
         );
 
-        await waitFor(() => expect(view.getByText('History (4)')).toBeTruthy());
+        await waitFor(() =>
+            expect(view.getByLabelText('Inspection history (4)')).toBeTruthy(),
+        );
         await fireEvent.press(view.getByTestId('tab-history'));
 
-        expect(view.getByText("TODAY'S SHIFT INSPECTIONS")).toBeTruthy();
-        expect(view.getByText('PAST 7 DAYS (SAFETY COMPLIANCE)')).toBeTruthy();
+        // Frame 34: grey headings with a count.
+        expect(view.getByText(/^Today's shift · \d+$/)).toBeTruthy();
+        expect(view.getByText(/^Past 7 days · \d+$/)).toBeTruthy();
         expect(view.getByTestId('history-card-DVIR-900001')).toBeTruthy();
         expect(view.getByTestId('history-card-DVIR-900002')).toBeTruthy();
         expect(view.getByTestId('history-card-DVIR-900003')).toBeTruthy();
@@ -411,16 +419,18 @@ describe('DvirScreen Component & Workflows', () => {
 
         // Wait for server records to load (history starts empty)
         await waitFor(() => {
-            expect(view.getByText('History (1)')).toBeTruthy();
+            expect(view.getByLabelText('Inspection history (1)')).toBeTruthy();
         });
 
         // Switch to history tab
         await fireEvent.press(view.getByTestId('tab-history'));
 
         // Verify the server record details are displayed in the history tab
-        expect(view.getByText('DVIR-000042')).toBeTruthy();
+        expect(view.getByText(/^DVIR-000042 · logged /)).toBeTruthy();
         expect(view.getByTestId('history-card-DVIR-000042')).toBeTruthy();
-        expect(view.getByText(/70T Grove Mobile Crane/)).toBeTruthy();
+        expect(view.getByText('Inspector: Alex Rivera')).toBeTruthy();
+        // Same unit as the header strip, so the row doesn't repeat it.
+        expect(view.queryByText(/70T Grove Mobile Crane/)).toBeNull();
 
         expect(mockFetch).toHaveBeenCalledWith(
             'https://api.example.com/api/v1/dvir/inspections?days=30',
@@ -499,7 +509,7 @@ describe('DvirScreen Component & Workflows', () => {
         await takeWalkaroundPhotos(view);
 
         // Update odometer & hours
-        await fireEvent.changeText(view.getByTestId('input-odometer'), '42200');
+        await fireEvent.changeText(await odometerInput(view), '42200');
         await fireEvent.changeText(
             view.getByTestId('input-engine-hours'),
             '1855.0',
@@ -693,7 +703,7 @@ describe('DvirScreen Component & Workflows', () => {
         // Safe/Unsafe toggle switches to unsafe and displays critical lockout banner
         await fireEvent.press(view.getByTestId('safety-status-unsafe'));
         expect(view.getByTestId('dvir-lockout-banner')).toBeTruthy();
-        expect(view.getByText('UNIT WILL BE LOCKED')).toBeTruthy();
+        expect(view.getByText('Unit will be locked')).toBeTruthy();
 
         // Defects modal in dark HUD mode
         await fireEvent.press(view.getByTestId('add-defects-button'));
@@ -713,10 +723,10 @@ describe('DvirScreen Component & Workflows', () => {
         );
 
         // Section header and helper are tailored to vehicle
-        expect(view.getByText('Add new vehicle defects')).toBeTruthy();
+        expect(view.getByLabelText('Add vehicle defects')).toBeTruthy();
         expect(
             view.getByText(
-                'Any vehicle attributes not displayed are certified safe by the driver',
+                "Report anything wrong. Items you don't report are recorded as OK.",
             ),
         ).toBeTruthy();
         expect(view.getByText('Safe to drive')).toBeTruthy();
@@ -726,7 +736,7 @@ describe('DvirScreen Component & Workflows', () => {
 
         // Modal title reflects vehicle
         expect(view.getByTestId('defects-modal-title')).toBeTruthy();
-        expect(view.getByText('Add Vehicle Defects')).toBeTruthy();
+        expect(view.getByText('Add vehicle defects')).toBeTruthy();
 
         // Designated asset banner displays vehicle context
         expect(view.getByTestId('defect-sheet-unit')).toHaveTextContent(
@@ -753,10 +763,10 @@ describe('DvirScreen Component & Workflows', () => {
         );
 
         // Section header and helper are tailored to crane tower
-        expect(view.getByText('Add new crane tower defects')).toBeTruthy();
+        expect(view.getByLabelText('Add crane tower defects')).toBeTruthy();
         expect(
             view.getByText(
-                'Any crane tower attributes not displayed are certified safe by the crane operator',
+                "Report anything wrong. Items you don't report are recorded as OK.",
             ),
         ).toBeTruthy();
         expect(view.getByText('Safe to operate')).toBeTruthy();
@@ -766,7 +776,7 @@ describe('DvirScreen Component & Workflows', () => {
 
         // Modal title reflects tower crane
         expect(view.getByTestId('defects-modal-title')).toBeTruthy();
-        expect(view.getByText('Add Tower Crane Defects')).toBeTruthy();
+        expect(view.getByText('Add tower crane defects')).toBeTruthy();
 
         // Designated asset banner displays tower crane context
         expect(view.getByTestId('defect-sheet-unit')).toHaveTextContent(
@@ -801,7 +811,7 @@ describe('DvirScreen Component & Workflows', () => {
         await fireEvent.press(view.getByTestId('safety-status-unsafe'));
         await enterEngineHours(view);
         await fireEvent.changeText(
-            view.getByTestId('dvir-remarks-input'),
+            await remarksInput(view),
             'Boom hoist brake slipping under load.',
         );
         await fireEvent.press(view.getByTestId('complete-dvir-button'));
@@ -810,7 +820,7 @@ describe('DvirScreen Component & Workflows', () => {
             'CRN-101',
             expect.objectContaining({ hasDefects: true, type: 'pre_trip' }),
         );
-        expect(view.getByText('SAFETY LOCKOUT')).toBeTruthy();
+        expect(view.getByText('Pre-trip safety lockout')).toBeTruthy();
 
         await fireEvent.press(
             view.getByTestId('fallback-request-replacement-btn'),
@@ -850,7 +860,7 @@ describe('DvirScreen Component & Workflows', () => {
         await fireEvent.press(view.getByTestId('safety-status-unsafe'));
         await enterEngineHours(view);
         await fireEvent.changeText(
-            view.getByTestId('dvir-remarks-input'),
+            await remarksInput(view),
             'Boom hoist brake slipping under load.',
         );
         await fireEvent.press(view.getByTestId('complete-dvir-button'));
@@ -1030,7 +1040,8 @@ describe('DvirScreen Component & Workflows', () => {
         await takeWalkaroundPhotos(view);
 
         expect(view.queryByTestId('dvir-unassigned-banner')).toBeNull();
-        expect(view.getByText('Inspection Checklist')).toBeTruthy();
+        // No dispatch: the strip names the unit only.
+        expect(view.getByText('CRN-101')).toBeTruthy();
 
         await enterEngineHours(view);
         await fireEvent.press(view.getByTestId('complete-dvir-button'));
@@ -1090,5 +1101,28 @@ describe('DvirScreen Component & Workflows', () => {
         expect(
             view.queryByText('Telescopic Boom Sections & Wear Pads'),
         ).toBeNull();
+    });
+    it('says plainly what a pre-trip and a post-trip confirm, with the job on one line', async () => {
+        const pre = await render(
+            <DvirScreen
+                activeJobReference="DSP-2026-0104"
+                assetCode="CRN-101"
+                initialMode="pre_trip"
+            />,
+        );
+        expect(pre.getByText('CRN-101 · DSP-2026-0104')).toBeTruthy();
+        expect(pre.getByTestId('dvir-safety-disclaimer')).toHaveTextContent(
+            "Check the unit is safe to drive and operate. This doesn't clear open work orders or lift certifications.",
+        );
+        await pre.unmount();
+
+        const post = await render(
+            <DvirScreen assetCode="CRN-101" initialMode="post_trip" />,
+        );
+        expect(post.getByText('Safe for next shift')).toBeTruthy();
+        expect(post.queryByText('Safe to drive')).toBeNull();
+        expect(post.getByTestId('dvir-safety-disclaimer')).toHaveTextContent(
+            'The unit is parked and secured, with any defects reported.',
+        );
     });
 });

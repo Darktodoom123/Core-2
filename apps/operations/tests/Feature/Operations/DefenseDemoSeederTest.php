@@ -1,6 +1,5 @@
 <?php
 
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Enums\ServiceRequestStatus;
 use App\Modules\Dispatch\Models\ApprovalRequest;
@@ -9,14 +8,13 @@ use App\Modules\Dispatch\Models\ServiceRequest;
 use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use Database\Seeders\Development\DefenseDemoSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-it('seeds every lifecycle stage from Core 1 intake to approved close-out', function (): void {
+it('seeds every lifecycle stage from Core 1 intake to a completed job', function (): void {
     $this->seed(DefenseDemoSeeder::class);
 
     expect(User::query()->where('username', 'dispatcher.linking')->sole()->hasRole('operations_manager'))->toBeTrue();
@@ -33,14 +31,18 @@ it('seeds every lifecycle stage from Core 1 intake to approved close-out', funct
         ->and($status('DSP-2026-0106'))->toBe(DispatchStatus::Working)
         ->and($status('DSP-2026-0107'))->toBe(DispatchStatus::Completed);
 
+    // Stage 3 has its crew and crane linked and waits only for the manager to activate it.
     $priorityJob = DispatchJob::query()->where('reference', 'DSP-2026-0103')->sole();
-    expect(ApprovalRequest::query()->where('subject_id', $priorityJob->id)->sole()->status)->toBe(ApprovalStatus::Pending);
+    expect($priorityJob->assetAssignments()->count())->toBe(1)
+        ->and($priorityJob->personnelAssignments()->count())->toBe(1)
+        ->and(ApprovalRequest::query()->exists())->toBeFalse();
 
     $working = DispatchJob::query()->where('reference', 'DSP-2026-0105')->sole();
     expect(FuelRequest::query()->where('dispatch_job_id', $working->id)->sole()->status)->toBe(FuelRequestStatus::Forwarded);
 
-    expect(DispatchJob::query()->where('reference', 'DSP-2026-0106')->sole()->reports()->sole()->status)->toBe(JobReportStatus::Submitted)
-        ->and(DispatchJob::query()->where('reference', 'DSP-2026-0107')->sole()->reports()->sole()->status)->toBe(JobReportStatus::Approved);
+    // Both finished jobs carry the crew's completion record; only 0107 is closed.
+    expect(DispatchJob::query()->where('reference', 'DSP-2026-0106')->sole()->report)->not->toBeNull()
+        ->and(DispatchJob::query()->where('reference', 'DSP-2026-0107')->sole()->report?->signer_name)->toBe('Engr. Liza Manalo');
 
     // Re-running is a no-op instead of a duplicate-key failure.
     $this->seed(DefenseDemoSeeder::class);

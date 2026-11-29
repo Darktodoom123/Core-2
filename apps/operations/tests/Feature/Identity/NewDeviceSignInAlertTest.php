@@ -79,7 +79,7 @@ it('queues a new device alert after a web sign-in passes the email code challeng
 });
 
 it('queues a new device alert after a mobile sign-in passes the email code challenge', function (): void {
-    $user = signInAlertUser();
+    $user = signInAlertUser(RoleName::CraneOperator);
     signInAlertChallenge($user, 'ch-alert-api', '654321');
 
     $this->postJson('/api/v1/auth/challenge/verify', [

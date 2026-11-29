@@ -6,7 +6,10 @@ use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Audit\Actions\RecordAuditEvent;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Notifications\Actions\NotifyOffice;
+use App\Platform\Notifications\OfficeAlertNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -92,6 +95,23 @@ final class RespondToDispatchAssignment
                 $assignment->only(['response_status', 'responded_at', 'response_reason', 'active_until']),
                 $trimmedReason,
             );
+
+            if ($response === AssignmentResponse::Rejected) {
+                app(NotifyOffice::class)->afterCommit(
+                    [PermissionName::DispatchViewAll],
+                    new OfficeAlertNotification(
+                        event: 'dispatch.assignment_declined',
+                        message: "{$actor->name} declined {$job->reference}: {$trimmedReason}",
+                        context: [
+                            'dispatch_job_id' => (int) $job->id,
+                            'reference' => $job->reference,
+                            'reason' => $trimmedReason,
+                        ],
+                    ),
+                    "dispatch.assignment_declined:{$assignment->id}",
+                    exceptUserId: (int) $actor->id,
+                );
+            }
 
             return $assignment->refresh();
         });

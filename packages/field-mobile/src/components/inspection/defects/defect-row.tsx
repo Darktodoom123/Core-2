@@ -10,17 +10,23 @@ export interface DefectRowProps {
     item: DefectItem;
     checked: boolean;
     onToggle: (id: string) => void;
+    testID?: string;
 }
 
-/** One defect: a checkbox with its severity, shown before it is picked. */
+/**
+ * One defect: a checkbox, then its name with the severity under it, shown
+ * before it is picked. Checked is an ink fill, like every other selection.
+ */
 export const DefectRow: React.FC<DefectRowProps> = ({
     item,
     checked,
     onToggle,
+    testID,
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
     const isCritical = defectSeverity(item) === 'critical';
+    const toneText = isCritical ? theme.hazardRedText : theme.warningOrangeText;
 
     return (
         <Pressable
@@ -33,42 +39,34 @@ export const DefectRow: React.FC<DefectRowProps> = ({
             android_ripple={{ color: theme.border }}
             onPress={() => onToggle(item.id)}
             style={styles.row}
-            testID={`defect-item-${item.id}`}
+            testID={testID ?? `defect-item-${item.id}`}
         >
-            <View style={[styles.box, checked && styles.boxChecked]}>
+            <View
+                style={[styles.box, checked && styles.boxChecked]}
+                testID="defect-checkbox"
+            >
                 {checked ? (
-                    <Icon color={theme.surfaceDark} name="check" size={14} />
+                    <Icon color={theme.selectionText} name="check" size={16} />
                 ) : null}
             </View>
-            <Text style={styles.label}>{item.label}</Text>
-            <View
-                style={[
-                    styles.tag,
-                    isCritical ? styles.tagCritical : styles.tagAttention,
-                ]}
-                testID="severity-tag"
-            >
-                <Icon
-                    color={
-                        isCritical
-                            ? theme.hazardRedText
-                            : theme.warningOrangeText
-                    }
-                    name={isCritical ? 'alert-circle' : 'alert'}
-                    size={11}
-                />
-                <Text
+            <View style={styles.copy}>
+                <Text style={styles.label}>{item.label}</Text>
+                <View
                     style={[
-                        styles.tagText,
-                        {
-                            color: isCritical
-                                ? theme.hazardRedText
-                                : theme.warningOrangeText,
-                        },
+                        styles.tag,
+                        isCritical ? styles.tagCritical : styles.tagAttention,
                     ]}
+                    testID="severity-tag"
                 >
-                    {isCritical ? 'CRITICAL' : 'ATTENTION'}
-                </Text>
+                    <Icon
+                        color={toneText}
+                        name={isCritical ? 'alert-circle' : 'alert'}
+                        size={16}
+                    />
+                    <Text style={[styles.tagText, { color: toneText }]}>
+                        {isCritical ? 'Critical' : 'Attention'}
+                    </Text>
+                </View>
             </View>
         </Pressable>
     );
@@ -77,41 +75,46 @@ export const DefectRow: React.FC<DefectRowProps> = ({
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         row: {
-            alignItems: 'center',
+            alignItems: 'flex-start',
             borderTopColor: theme.border,
             borderTopWidth: 1,
             flexDirection: 'row',
-            gap: 12,
+            gap: 16,
             minHeight: 56,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
         },
         box: {
             alignItems: 'center',
-            borderColor: theme.borderStrong,
+            borderColor: theme.textSecondary,
             borderRadius: 6,
             borderWidth: 2,
-            height: 22,
+            height: 24,
             justifyContent: 'center',
-            width: 22,
+            width: 24,
         },
         boxChecked: {
-            backgroundColor: theme.brandAmber,
-            borderColor: theme.brandAmber,
+            backgroundColor: theme.selectionFill,
+            borderColor: theme.selectionFill,
+        },
+        copy: {
+            alignItems: 'flex-start',
+            flex: 1,
+            gap: 8,
         },
         label: {
             color: theme.textPrimary,
-            flex: 1,
-            fontSize: 15,
-            lineHeight: 20,
+            fontSize: 16,
+            fontWeight: '500',
+            lineHeight: 21,
         },
         tag: {
             alignItems: 'center',
             borderRadius: 999,
             flexDirection: 'row',
-            gap: 3,
-            paddingHorizontal: 7,
-            paddingVertical: 3,
+            gap: 6,
+            height: 28,
+            paddingHorizontal: 10,
         },
         tagCritical: {
             backgroundColor: theme.hazardRedLight,
@@ -122,6 +125,5 @@ const createStyles = (theme: ThemeColors) =>
         tagText: {
             fontSize: 12,
             fontWeight: '700',
-            letterSpacing: 0.3,
         },
     });

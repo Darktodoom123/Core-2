@@ -40,7 +40,7 @@ export const AccountUnavailable: React.FC<AccountUnavailableProps> = ({
             </View>
             <Text style={styles.body}>
                 {offline
-                    ? 'You are offline. Your account details, security settings and sign-in history load when you are back online. Settings still work.'
+                    ? "You're offline. Your details, security and sign-in history load when you're back online. Settings still work."
                     : 'Your account details did not load. Try again; Settings still work meanwhile.'}
             </Text>
             <Pressable

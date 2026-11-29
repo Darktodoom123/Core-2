@@ -779,3 +779,53 @@ it('strictly forces read fallback off in production so stale operations rows are
 
     expect($client->getLatestLocations($dispatcher))->toBeEmpty();
 });
+
+it('signs canonical sorted query parameters on HttpTrackingClient read requests and removes hardcoded secret defaults', function (): void {
+    $secret = 'prod-secure-random-secret-at-least-16-chars';
+    $client = new HttpTrackingClient(
+        baseUrl: 'http://localhost:8001',
+        secret: $secret,
+    );
+
+    Http::fake([
+        'http://localhost:8001/internal/v1/locations*' => Http::response(['data' => []], 200),
+    ]);
+
+    $client->queryLocationHistory([
+        'user_id' => 77,
+        'limit' => 25,
+        'date_from' => '2026-11-01',
+    ]);
+
+    Http::assertSent(function (Request $request) use ($secret): bool {
+        if (! str_contains($request->url(), '/internal/v1/locations?')) {
+            return false;
+        }
+
+        $timestamp = $request->header('X-Timestamp')[0] ?? '';
+        $digest = $request->header('X-Payload-Digest')[0] ?? '';
+        $signature = $request->header('X-Signature')[0] ?? '';
+
+        $expectedTarget = '/internal/v1/locations?date_from=2026-11-01&limit=25&user_id=77';
+        $expectedSig = hash_hmac('sha256', "GET\n{$expectedTarget}\n{$timestamp}\n{$digest}", $secret);
+
+        return hash_equals($expectedSig, $signature);
+    });
+
+    $client->getLatestLocationForAsset(99);
+
+    Http::assertSent(function (Request $request) use ($secret): bool {
+        if (! str_contains($request->url(), '/internal/v1/locations/latest')) {
+            return false;
+        }
+
+        $timestamp = $request->header('X-Timestamp')[0] ?? '';
+        $digest = $request->header('X-Payload-Digest')[0] ?? '';
+        $signature = $request->header('X-Signature')[0] ?? '';
+
+        $expectedTarget = '/internal/v1/locations/latest?operational_asset_id=99';
+        $expectedSig = hash_hmac('sha256', "GET\n{$expectedTarget}\n{$timestamp}\n{$digest}", $secret);
+
+        return hash_equals($expectedSig, $signature);
+    });
+});

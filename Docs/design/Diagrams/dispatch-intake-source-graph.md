@@ -37,7 +37,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | 0. Authorization | Every branch | Only users with the dispatch creation capability can see or submit New dispatch. | Capability view model, route middleware, policies |
 | 1. Source eligibility | Every branch | The source must be in the allowed lifecycle state and visible to the current user. | Server-side request validation and source-specific action |
-| 2. Duplicate/idempotency | Service, rental, reconciliation | Do not create a second operational execution for an already-linked source. | Source link checks and idempotent command/action |
+| 2. Duplicate/idempotency | Service, rental | Do not create a second operational execution for an already-linked source. | Source link checks and idempotent command/action |
 | 3. Schedule/collision | Every dispatch that has a window | A draft can be created, but scheduling or activation must surface temporal and resource conflicts. | Dispatch command layer and conflict review |
 | 4. Readiness/safety | Every dispatch before activation | Required technical, site, and safety prerequisites must be explicit before work becomes executable. | Readiness rules, checklist, and activation transition |
 | 5. Provenance/audit | Every successful branch | Preserve whether the dispatch is manual, service, or rental-originated, plus the source identifier. | Transactional write and audit event |

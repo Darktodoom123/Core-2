@@ -1,19 +1,105 @@
 import { Head, router, usePage, usePoll } from '@inertiajs/react';
 import type { ConnectionStatus } from 'laravel-echo';
-import { AlertTriangle, Check, Info, LockKeyhole, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+    AlertTriangle,
+    Check,
+    Download,
+    Info,
+    LockKeyhole,
+    Plus,
+    X,
+} from 'lucide-react';
+import {
+    Suspense,
+    lazy,
+    useCallback,
+    useEffect,
+    useReducer,
+    useRef,
+    useState,
+} from 'react';
 import type { ReactNode } from 'react';
-import { OperationsOverviewDashboard } from '@/components/dashboards/operations-overview-dashboard';
-import { ActiveSosBanner } from '@/components/sos/active-sos-banner';
-import { SosResponseQueue } from '@/components/sos/sos-response-queue';
 import { Button, EmptyState, Panel } from '@/components/ui';
-import { DispatchWorkspaceEntry } from '@/components/workspace/dispatch-workspace-entry';
-import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
+import type { DispatchDeskView } from '@/components/workspace/dispatch-desk/types';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
+import {
+    SuccessToast,
+    successToastKey,
+} from '@/components/workspace/success-toast';
+import { TrackingStrip } from '@/components/workspace/tracking-strip';
 import { getEcho, reconnectEcho } from '@/echo';
-import { getOutboxQueue, queueCommand, syncOutbox } from '@/lib/outbox';
-import type { OutboxItem } from '@/lib/outbox';
+
+const OperationsOverviewDashboard = lazy(() =>
+    import('@/components/dashboards/operations-overview-dashboard').then(
+        (m) => ({ default: m.OperationsOverviewDashboard }),
+    ),
+);
+const SosResponseQueue = lazy(() =>
+    import('@/components/sos/sos-response-queue').then((m) => ({
+        default: m.SosResponseQueue,
+    })),
+);
+const AssignWorkspace = lazy(() =>
+    import('@/components/workspace/assign/assign-workspace').then((m) => ({
+        default: m.AssignWorkspace,
+    })),
+);
+const DispatchWorkspaceEntry = lazy(() =>
+    import('@/components/workspace/dispatch-workspace-entry').then((m) => ({
+        default: m.DispatchWorkspaceEntry,
+    })),
+);
+const FleetSurface = lazy(() =>
+    import('@/components/workspace/fleet').then((m) => ({
+        default: m.FleetSurface,
+    })),
+);
+const FuelSurface = lazy(() =>
+    import('@/components/workspace/fuel').then((m) => ({
+        default: m.FuelSurface,
+    })),
+);
+const ApprovalsSurface = lazy(() =>
+    import('@/components/approvals').then((m) => ({
+        default: m.ApprovalsSurface,
+    })),
+);
+const ReportsSurface = lazy(() =>
+    import('@/components/workspace/reports-workspace-section').then((m) => ({
+        default: m.ReportsSurface,
+    })),
+);
+const NotificationsSurface = lazy(() =>
+    import('@/components/workspace/notifications-workspace-section').then(
+        (m) => ({ default: m.NotificationsSurface }),
+    ),
+);
+const ArchiveSurface = lazy(() =>
+    import('@/components/workspace/archive-workspace-section').then((m) => ({
+        default: m.ArchiveSurface,
+    })),
+);
+const GptRecommendationsSurface = lazy(() =>
+    import('@/components/workspace/gpt-workspace-section').then((m) => ({
+        default: m.GptRecommendationsSurface,
+    })),
+);
+const UserManagementWorkspaceSection = lazy(() =>
+    import('@/components/workspace/personnel/user-management-workspace-section').then(
+        (m) => ({ default: m.UserManagementWorkspaceSection }),
+    ),
+);
+const AuditSurface = lazy(() =>
+    import('@/components/workspace/audit/audit-surface').then((m) => ({
+        default: m.AuditSurface,
+    })),
+);
 import { cn } from '@/lib/utils';
+import {
+    clearOtherSectionParams,
+    navigationUrl,
+} from '@/lib/workspace-navigation';
+import { resolveRequestedSection } from '@/lib/workspace-section';
 import type {
     RefreshMode,
     RefreshScope,
@@ -22,6 +108,7 @@ import type {
     WorkspacePageProps,
     WorkspaceFreshness,
     WorkspaceScopeFreshness,
+    WorkspaceNavigationItem,
     WorkspaceRefreshState,
     WorkspaceSection,
 } from '@/types/workspace';
@@ -42,6 +129,7 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'approvals',
         'users',
         'gptRecommendations',
+        'handledToday',
     ],
     dispatch: [
         'projectPlanning',
@@ -55,6 +143,13 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'approvals',
         'dispatchResourceUsers',
         'gptRecommendations',
+    ],
+    assign: [
+        'projectPlanning',
+        'jobs',
+        'assets',
+        'assets_total',
+        'dispatchResourceUsers',
     ],
     assets: ['assets', 'assets_total', 'assets_pagination', 'locations'],
     tracking: ['assets', 'assets_total', 'locations'],
@@ -70,7 +165,6 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
     reports: [
         'jobReports',
         'jobReports_total',
-        'jobReports_stats',
         'jobReports_pagination',
         'reportExports',
         'jobs',
@@ -89,8 +183,14 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
     ],
     users: ['users'],
     audit: ['reportExports'],
-    sos: [],
+    sos: ['sosHistory'],
 };
+
+function urlSearchOf(url: string): string {
+    const index = url.indexOf('?');
+
+    return index === -1 ? '' : url.slice(index);
+}
 
 function hasSectionProps(
     props: WorkspacePageProps,
@@ -99,15 +199,146 @@ function hasSectionProps(
     return SECTION_PROPS[section].every((prop) => prop in props);
 }
 
+interface WorkspaceCoordinatorState {
+    wsState: ConnectionStatus;
+    refreshState: WorkspaceRefreshState;
+    notificationsLoading: boolean;
+}
+
+type WorkspaceCoordinatorAction =
+    | { type: 'WS_STATE_CHANGED'; status: ConnectionStatus }
+    | { type: 'CHANNEL_ERROR' }
+    | {
+          type: 'REFRESH_BEGIN';
+          scope: RefreshScope;
+          mode: RefreshMode;
+          attemptedAt: string;
+      }
+    | {
+          type: 'REFRESH_SUCCESS';
+          scope: RefreshScope;
+          mode: RefreshMode;
+          freshness: WorkspaceFreshness;
+          now: string;
+      }
+    | { type: 'REFRESH_FAILURE'; scope: RefreshScope; message: string }
+    | { type: 'SERVER_REFRESH_SYNC'; workspace: WorkspaceFreshness }
+    | { type: 'NOTIFICATIONS_START' }
+    | { type: 'NOTIFICATIONS_END' };
+
+function workspaceCoordinatorReducer(
+    state: WorkspaceCoordinatorState,
+    action: WorkspaceCoordinatorAction,
+): WorkspaceCoordinatorState {
+    switch (action.type) {
+        case 'WS_STATE_CHANGED':
+            return state.wsState === action.status
+                ? state
+                : { ...state, wsState: action.status };
+        case 'CHANNEL_ERROR':
+            return state.wsState === 'failed'
+                ? state
+                : { ...state, wsState: 'failed' };
+        case 'REFRESH_BEGIN':
+            return {
+                ...state,
+                refreshState: {
+                    ...state.refreshState,
+                    [action.scope]: {
+                        ...state.refreshState[action.scope],
+                        status: 'refreshing',
+                        mode: action.mode,
+                        last_attempt_at: action.attemptedAt,
+                        error: null,
+                    },
+                },
+            };
+        case 'REFRESH_SUCCESS': {
+            const refreshedScope = scopeFreshness(
+                action.freshness,
+                action.scope,
+            );
+            const updatedScope = successfulRefreshState(
+                state.refreshState[action.scope],
+                refreshedScope,
+                action.mode,
+                action.now,
+            );
+
+            if (action.scope === 'workspace') {
+                return {
+                    ...state,
+                    refreshState: {
+                        workspace: updatedScope,
+                        tracking: successfulRefreshState(
+                            state.refreshState.tracking,
+                            scopeFreshness(action.freshness, 'tracking'),
+                            action.mode,
+                            action.now,
+                        ),
+                    },
+                };
+            }
+
+            return {
+                ...state,
+                refreshState: {
+                    ...state.refreshState,
+                    tracking: updatedScope,
+                },
+            };
+        }
+        case 'REFRESH_FAILURE':
+            return {
+                ...state,
+                refreshState: {
+                    ...state.refreshState,
+                    [action.scope]: {
+                        ...state.refreshState[action.scope],
+                        status: 'failed',
+                        error: action.message,
+                    },
+                },
+            };
+        case 'SERVER_REFRESH_SYNC':
+            return {
+                ...state,
+                refreshState: applyFullRefreshFreshness(
+                    state.refreshState,
+                    action.workspace,
+                ),
+            };
+        case 'NOTIFICATIONS_START':
+            return state.notificationsLoading
+                ? state
+                : { ...state, notificationsLoading: true };
+        case 'NOTIFICATIONS_END':
+            return !state.notificationsLoading
+                ? state
+                : { ...state, notificationsLoading: false };
+    }
+}
+
 export default function Workspace(props: WorkspacePageProps) {
-    const { flash } = usePage().props;
+    const page = usePage();
+    const { flash } = page.props;
     const [section, setSection] = useState<WorkspaceSection | null>(
         props.initial_section,
     );
-    const [wsState, setWsState] = useState<ConnectionStatus>(getInitialWsState);
-    const [refreshState, setRefreshState] = useState<WorkspaceRefreshState>(
-        () => createInitialRefreshState(props.workspace),
+    const [coordinator, dispatchCoordinator] = useReducer(
+        workspaceCoordinatorReducer,
+        props.workspace,
+        (workspace): WorkspaceCoordinatorState => ({
+            wsState: getInitialWsState(),
+            refreshState: createInitialRefreshState(workspace),
+            notificationsLoading: false,
+        }),
     );
+    const { wsState, refreshState, notificationsLoading } = coordinator;
+    const wsStateRef = useRef<ConnectionStatus>(wsState);
+    useEffect(() => {
+        wsStateRef.current = wsState;
+    }, [wsState]);
     const activeRefreshes = useRef(
         new Map<RefreshScope, { mode: RefreshMode; completed: boolean }>(),
     );
@@ -115,13 +346,15 @@ export default function Workspace(props: WorkspacePageProps) {
     const navigationSequence = useRef(0);
     const handledServerRefresh = useRef<string | null>(null);
     const observedServerRefresh = useRef(props.workspace.refreshed_at);
-    const [, setOutboxQueue] = useState<OutboxItem[]>(() => getOutboxQueue());
-    const [locationPending, setLocationPending] = useState(false);
-    const [locationError, setLocationError] = useState<string | null>(null);
+    const notificationsAbortRef = useRef<AbortController | null>(null);
+    const notificationsSequenceRef = useRef(0);
     const [dismissedRefreshedAt, setDismissedRefreshedAt] = useState<
         string | null
     >(null);
     const [currentTime, setCurrentTime] = useState(() => Date.now());
+    const [todayNeedCount, setTodayNeedCount] = useState(0);
+    const [fleetDetailOwnsPrimaryCta, setFleetDetailOwnsPrimaryCta] =
+        useState(false);
     const availableSection =
         section === 'sos' &&
         (props.capabilities.view_sos ||
@@ -145,16 +378,12 @@ export default function Workspace(props: WorkspacePageProps) {
                 mode,
                 completed: false,
             });
-            setRefreshState((current) => ({
-                ...current,
-                [scope]: {
-                    ...current[scope],
-                    status: 'refreshing',
-                    mode,
-                    last_attempt_at: attemptedAt,
-                    error: null,
-                },
-            }));
+            dispatchCoordinator({
+                type: 'REFRESH_BEGIN',
+                scope,
+                mode,
+                attemptedAt,
+            });
 
             return true;
         },
@@ -174,28 +403,12 @@ export default function Workspace(props: WorkspacePageProps) {
             const now = new Date().toISOString();
             handledServerRefresh.current = freshness.refreshed_at;
 
-            setRefreshState((current) => {
-                const refreshedScope = scopeFreshness(freshness, scope);
-                const updatedScope = successfulRefreshState(
-                    current[scope],
-                    refreshedScope,
-                    active.mode,
-                    now,
-                );
-
-                if (scope === 'workspace') {
-                    return {
-                        workspace: updatedScope,
-                        tracking: successfulRefreshState(
-                            current.tracking,
-                            scopeFreshness(freshness, 'tracking'),
-                            active.mode,
-                            now,
-                        ),
-                    };
-                }
-
-                return { ...current, tracking: updatedScope };
+            dispatchCoordinator({
+                type: 'REFRESH_SUCCESS',
+                scope,
+                mode: active.mode,
+                freshness,
+                now,
             });
         },
         [props.workspace],
@@ -210,14 +423,11 @@ export default function Workspace(props: WorkspacePageProps) {
             }
 
             active.completed = true;
-            setRefreshState((current) => ({
-                ...current,
-                [scope]: {
-                    ...current[scope],
-                    status: 'failed',
-                    error: message,
-                },
-            }));
+            dispatchCoordinator({
+                type: 'REFRESH_FAILURE',
+                scope,
+                message,
+            });
         },
         [],
     );
@@ -297,12 +507,19 @@ export default function Workspace(props: WorkspacePageProps) {
     );
     const refreshWorkspace = useCallback(() => refresh('workspace'), [refresh]);
     const refreshNotifications = useCallback(() => {
-        void fetch('/operations/notifications?per_page=100', {
+        notificationsAbortRef.current?.abort();
+        const controller = new AbortController();
+        notificationsAbortRef.current = controller;
+        const sequence = ++notificationsSequenceRef.current;
+        dispatchCoordinator({ type: 'NOTIFICATIONS_START' });
+
+        return fetch('/operations/notifications?per_page=100', {
             credentials: 'same-origin',
             headers: {
                 Accept: 'application/json',
                 'X-Requested-With': 'XMLHttpRequest',
             },
+            signal: controller.signal,
         })
             .then((response) => {
                 if (!response.ok) {
@@ -317,7 +534,11 @@ export default function Workspace(props: WorkspacePageProps) {
                 }>;
             })
             .then((payload) => {
-                if (!payload) {
+                if (
+                    !payload ||
+                    controller.signal.aborted ||
+                    sequence !== notificationsSequenceRef.current
+                ) {
                     return;
                 }
 
@@ -329,8 +550,20 @@ export default function Workspace(props: WorkspacePageProps) {
                     payload.unread_count,
                 );
             })
-            .catch(() => undefined);
+            .catch(() => undefined)
+            .finally(() => {
+                if (sequence === notificationsSequenceRef.current) {
+                    dispatchCoordinator({ type: 'NOTIFICATIONS_END' });
+                }
+            });
     }, []);
+
+    useEffect(
+        () => () => {
+            notificationsAbortRef.current?.abort();
+        },
+        [],
+    );
     const refreshRef = useRef(refresh);
 
     useEffect(() => {
@@ -363,11 +596,15 @@ export default function Workspace(props: WorkspacePageProps) {
         }),
         {
             autoStart: false,
-            keepAlive: false,
+            background: 'throttle',
             mode: 'rest',
         },
     );
     const fallbackPollControls = useRef(fallbackPoll);
+
+    useEffect(() => {
+        fallbackPollControls.current = fallbackPoll;
+    }, [fallbackPoll]);
     const refreshing = refreshState.workspace.status === 'refreshing';
     const usingPollingFallback = wsState !== 'connected';
     const timeStale = isStale(
@@ -409,11 +646,18 @@ export default function Workspace(props: WorkspacePageProps) {
 
         let previousState = echo.connectionStatus();
         const initialStateSync = window.setTimeout(
-            () => setWsState(echo.connectionStatus()),
+            () =>
+                dispatchCoordinator({
+                    type: 'WS_STATE_CHANGED',
+                    status: echo.connectionStatus(),
+                }),
             0,
         );
         const handleStateChange = (current: ConnectionStatus) => {
-            setWsState(current);
+            dispatchCoordinator({
+                type: 'WS_STATE_CHANGED',
+                status: current,
+            });
 
             if (previousState !== 'connected' && current === 'connected') {
                 refreshRef.current('workspace', 'realtime');
@@ -425,8 +669,13 @@ export default function Workspace(props: WorkspacePageProps) {
             echo.connector.onConnectionChange(handleStateChange);
 
         echo.private('operations.workspace')
-            .subscribed(() => setWsState(echo.connectionStatus()))
-            .error(() => setWsState('failed'))
+            .subscribed(() =>
+                dispatchCoordinator({
+                    type: 'WS_STATE_CHANGED',
+                    status: echo.connectionStatus(),
+                }),
+            )
+            .error(() => dispatchCoordinator({ type: 'CHANNEL_ERROR' }))
             .listen(
                 '.WorkspaceUpdated',
                 (event: { resource_type?: string }) => {
@@ -438,9 +687,17 @@ export default function Workspace(props: WorkspacePageProps) {
                 },
             );
 
-        echo.private('operations.sos').listen('.SosIncidentChanged', () => {
-            refreshRef.current('workspace', 'realtime');
-        });
+        echo.private('operations.sos')
+            .subscribed(() =>
+                dispatchCoordinator({
+                    type: 'WS_STATE_CHANGED',
+                    status: echo.connectionStatus(),
+                }),
+            )
+            .error(() => dispatchCoordinator({ type: 'CHANNEL_ERROR' }))
+            .listen('.SosIncidentChanged', () => {
+                refreshRef.current('workspace', 'realtime');
+            });
 
         return () => {
             window.clearTimeout(initialStateSync);
@@ -480,22 +737,36 @@ export default function Workspace(props: WorkspacePageProps) {
             return;
         }
 
-        setRefreshState((current) =>
-            applyFullRefreshFreshness(current, props.workspace),
-        );
+        dispatchCoordinator({
+            type: 'SERVER_REFRESH_SYNC',
+            workspace: props.workspace,
+        });
     }, [props.workspace]);
 
     const [selectedServiceRequestId, setSelectedServiceRequestId] = useState<
         number | null
     >(null);
+    const [pendingDispatchView, setPendingDispatchView] =
+        useState<DispatchDeskView | null>(null);
+    const [dispatchDetailOpen, setDispatchDetailOpen] = useState(() =>
+        new URLSearchParams(urlSearchOf(page.url)).has('dispatch_job'),
+    );
+    const consumePendingDispatchView = useCallback(
+        () => setPendingDispatchView(null),
+        [],
+    );
 
     const changeSection = (
         nextSection: WorkspaceSection,
-        options?: { serviceRequestId?: number; tab?: string },
+        options?: {
+            serviceRequestId?: number;
+            tab?: string;
+            /** View params for the section, e.g. `asset_scope` or `asset_view`. */
+            params?: Record<string, string>;
+        },
     ) => {
-        setSection(nextSection);
-        setSelectedServiceRequestId(options?.serviceRequestId ?? null);
         const url = new URL(window.location.href);
+        clearOtherSectionParams(props.navigation, nextSection, url);
         url.searchParams.set('view', nextSection);
 
         // A tab only applies to the section it was opened with.
@@ -504,6 +775,31 @@ export default function Workspace(props: WorkspacePageProps) {
         } else {
             url.searchParams.delete('tab');
         }
+
+        Object.entries(options?.params ?? {}).forEach(([name, value]) =>
+            url.searchParams.set(name, value),
+        );
+
+        visitSection(nextSection, url, options?.serviceRequestId ?? null);
+    };
+
+    /** Opens a sidebar item: its section plus the params that pick its view. */
+    const openNavigationItem = (item: WorkspaceNavigationItem) => {
+        visitSection(
+            item.id,
+            navigationUrl(props.navigation, item, window.location.href),
+        );
+    };
+
+    const visitSection = (
+        nextSection: WorkspaceSection,
+        url: URL,
+        serviceRequestId: number | null = null,
+    ) => {
+        setSection(nextSection);
+        setSelectedServiceRequestId(serviceRequestId);
+        setPendingDispatchView(null);
+        setDispatchDetailOpen(url.searchParams.has('dispatch_job'));
 
         const navigationId = ++navigationSequence.current;
         navigationPending.current = true;
@@ -526,7 +822,7 @@ export default function Workspace(props: WorkspacePageProps) {
 
                 navigationPending.current = false;
 
-                if (wsState !== 'connected') {
+                if (wsStateRef.current !== 'connected') {
                     fallbackPollControls.current.start();
                 }
             },
@@ -536,15 +832,10 @@ export default function Workspace(props: WorkspacePageProps) {
     useEffect(() => {
         const handlePopState = () => {
             const url = new URL(window.location.href);
-            const requested = (url.searchParams.get('view') ||
-                url.searchParams.get('section')) as
-                WorkspaceSection | string | null;
-            const normalized = requested === 'exports' ? 'reports' : requested;
-            const nextSection = props.navigation.some(
-                (item) => item.id === normalized,
-            )
-                ? (normalized as WorkspaceSection)
-                : (props.navigation[0]?.id ?? null);
+            const nextSection = resolveRequestedSection(
+                url.searchParams.get('view') || url.searchParams.get('section'),
+                props.navigation,
+            ) as WorkspaceSection | null;
 
             setSection(nextSection);
 
@@ -568,140 +859,9 @@ export default function Workspace(props: WorkspacePageProps) {
     }, [props.navigation]);
 
     const reconnectAndRefresh = () => {
-        reconnectEcho();
+        reconnectEcho(wsStateRef.current === 'failed');
         refreshWorkspace();
     };
-
-    const syncPendingOutbox = useCallback(async () => {
-        try {
-            await syncOutbox();
-            const queue = getOutboxQueue();
-            setOutboxQueue(queue);
-            const failedLocation = queue.find(
-                (item) =>
-                    item.action === 'location.store' &&
-                    (item.status === 'failed' || item.status === 'conflict'),
-            );
-
-            if (failedLocation) {
-                setLocationError(
-                    failedLocation.errorMessage ??
-                        'A location change could not be synchronized. It remains queued for retry.',
-                );
-            }
-        } catch {
-            setOutboxQueue(getOutboxQueue());
-            setLocationError(
-                'Location synchronization failed. The command remains queued for retry.',
-            );
-        }
-    }, []);
-
-    useEffect(() => {
-        const handleOnline = () => void syncPendingOutbox();
-        window.addEventListener('online', handleOnline);
-        const initialSync = window.setTimeout(
-            () => void syncPendingOutbox(),
-            0,
-        );
-
-        return () => {
-            window.clearTimeout(initialSync);
-            window.removeEventListener('online', handleOnline);
-        };
-    }, [syncPendingOutbox]);
-
-    const updateOutboxState = useCallback(
-        () => setOutboxQueue(getOutboxQueue()),
-        [],
-    );
-
-    const toggleLocationSharing = useCallback(
-        (enable: boolean) => {
-            if (locationPending) {
-                return;
-            }
-
-            setLocationError(null);
-
-            const submit = async (payload: Record<string, unknown>) => {
-                setLocationPending(true);
-                const command = queueCommand(
-                    'location.store',
-                    '/operations/locations',
-                    payload,
-                );
-                updateOutboxState();
-
-                try {
-                    await syncOutbox();
-                    const queuedCommand = getOutboxQueue().find(
-                        (item) => item.id === command.id,
-                    );
-                    setOutboxQueue(getOutboxQueue());
-
-                    if (queuedCommand?.status === 'synchronized') {
-                        refreshRef.current('tracking', 'manual');
-                    } else {
-                        setLocationError(
-                            queuedCommand?.errorMessage ??
-                                'Location change queued. It will retry when connectivity returns.',
-                        );
-                    }
-                } catch {
-                    setOutboxQueue(getOutboxQueue());
-                    setLocationError(
-                        'Location synchronization failed. The command remains queued for retry.',
-                    );
-                } finally {
-                    setLocationPending(false);
-                }
-            };
-
-            if (!enable) {
-                void submit({
-                    sharing_enabled: false,
-                    captured_at: new Date().toISOString(),
-                });
-
-                return;
-            }
-
-            if (!('geolocation' in navigator)) {
-                setLocationError(
-                    'Location sharing is not supported by this browser.',
-                );
-
-                return;
-            }
-
-            setLocationPending(true);
-            navigator.geolocation.getCurrentPosition(
-                (position) =>
-                    void submit({
-                        latitude: position.coords.latitude,
-                        longitude: position.coords.longitude,
-                        accuracy_metres: position.coords.accuracy,
-                        captured_at: new Date(position.timestamp).toISOString(),
-                        sharing_enabled: true,
-                    }),
-                (error) => {
-                    setLocationPending(false);
-                    setLocationError(locationErrorMessage(error.code));
-                },
-                {
-                    enableHighAccuracy: true,
-                    maximumAge: 30_000,
-                    timeout: 15_000,
-                },
-            );
-        },
-        [locationPending, updateOutboxState],
-    );
-
-    const shareLocation = useCallback(() => {
-        toggleLocationSharing(true);
-    }, [toggleLocationSharing]);
 
     const unreadNotificationCount =
         props.badges?.unread_notifications ??
@@ -720,24 +880,252 @@ export default function Workspace(props: WorkspacePageProps) {
                 r.status.value === 'forwarded' ||
                 r.status.value === 'submitted',
         ).length;
-    const activeSosCount =
-        (props.activeSosIncidents ?? []).filter(
-            (i) =>
-                i.status.value === 'active' || i.status.value === 'escalated',
-        ).length ||
-        (props.badges?.active_sos ?? 0);
-    const blockingAssetCount =
-        props.badges?.blocking_assets ??
-        (props.assets ?? []).filter((a) => a.blocking_work_orders_count > 0)
-            .length;
+    const pageParams = new URLSearchParams(urlSearchOf(page.url));
+    const sectionViewKey = availableSection ?? 'none';
+    const dispatchClassic = pageParams.get('dispatch_workspace') === 'classic';
+    const dispatchIncoming =
+        pendingDispatchView === 'incoming' ||
+        (pendingDispatchView === null &&
+            pageParams.get('dispatch_view') === 'incoming');
+    // v3 F01: the direct dispatch form is its own page in the header.
+    const dispatchDirect =
+        availableSection === 'dispatch' &&
+        dispatchIncoming &&
+        pageParams.get('dispatch_intake_mode') === 'manual';
+    const requestDirectExit = () =>
+        window.dispatchEvent(new CustomEvent('core2:direct-dispatch-exit'));
     const sectionReady =
-        availableSection !== null && hasSectionProps(props, availableSection);
+        availableSection !== null &&
+        (availableSection === 'sos' && props.activeSosIncidents.length > 0
+            ? true
+            : hasSectionProps(props, availableSection));
+    const isLiveTrackingView =
+        availableSection === 'tracking' ||
+        (availableSection === 'assets' &&
+            pageParams.get('asset_view') === 'map');
+    const liveTrackingTitle = isLiveTrackingView ? 'Live tracking' : undefined;
+    // Header action per v3 boards: Today's "+ New dispatch" is white because the
+    // Next-decision hero owns the one gold action (M01).
+    const primaryAction =
+        availableSection === 'overview' &&
+        props.capabilities.create_dispatch &&
+        props.navigation.some((item) => item.id === 'dispatch')
+            ? {
+                  label: 'New dispatch',
+                  icon: Plus,
+                  variant: 'secondary' as const,
+                  onClick: () => {
+                      const url = new URL(window.location.href);
+                      clearOtherSectionParams(
+                          props.navigation,
+                          'dispatch',
+                          url,
+                      );
+                      url.searchParams.set('view', 'dispatch');
+                      url.searchParams.set('dispatch_view', 'incoming');
+                      url.searchParams.delete('tab');
+                      visitSection('dispatch', url);
+                  },
+              }
+            : dispatchDirect
+              ? {
+                    id: 'direct-dispatch-cancel',
+                    label: 'Cancel',
+                    variant: 'secondary' as const,
+                    onClick: requestDirectExit,
+                }
+              : availableSection === 'dispatch' &&
+                  sectionReady &&
+                  !dispatchClassic &&
+                  props.capabilities.create_dispatch
+                ? {
+                      // v3 M03: on Incoming the header offers a direct
+                      // dispatch for work that did not come through Core 1.
+                      id: 'new-dispatch-trigger',
+                      label: dispatchIncoming
+                          ? 'New direct dispatch'
+                          : 'New dispatch',
+                      icon: Plus,
+                      variant: dispatchIncoming
+                          ? ('secondary' as const)
+                          : undefined,
+                      onClick: () => {
+                          if (dispatchIncoming) {
+                              window.dispatchEvent(
+                                  new CustomEvent(
+                                      'core2:dispatch-create-direct',
+                                  ),
+                              );
+
+                              return;
+                          }
+
+                          const event = new CustomEvent(
+                              'core2:toggle-dispatch-intake',
+                              { cancelable: true },
+                          );
+
+                          if (window.dispatchEvent(event)) {
+                              setPendingDispatchView(
+                                  dispatchIncoming ? 'schedule' : 'incoming',
+                              );
+                          }
+                      },
+                  }
+                : availableSection === 'assets' &&
+                    !isLiveTrackingView &&
+                    sectionReady &&
+                    props.capabilities.inspect_asset
+                  ? {
+                        id: 'fleet-record-inspection-trigger',
+                        label: 'Record inspection',
+                        icon: Plus,
+                        onClick: () => {
+                            window.dispatchEvent(
+                                new CustomEvent(
+                                    'core2:fleet-record-inspection',
+                                ),
+                            );
+                        },
+                    }
+                  : availableSection === 'assign' &&
+                      sectionReady &&
+                      props.projectPlanning?.can_edit
+                    ? {
+                          id: 'assign-new-coverage-trigger',
+                          label: 'New coverage plan',
+                          icon: Plus,
+                          variant: 'secondary' as const,
+                          onClick: () => {
+                              window.dispatchEvent(
+                                  new CustomEvent('core2:assign-new-coverage'),
+                              );
+                          },
+                      }
+                    : availableSection === 'fuel' &&
+                        sectionReady &&
+                        props.capabilities.export_reports
+                      ? {
+                            id: 'fuel-export-trigger',
+                            label: 'Export fuel',
+                            icon: Download,
+                            variant: 'secondary' as const,
+                            onClick: () => {
+                                window.dispatchEvent(
+                                    new CustomEvent('core2:fuel-export'),
+                                );
+                            },
+                        }
+                      : availableSection === 'notifications' &&
+                          unreadNotificationCount > 0
+                        ? {
+                              id: 'notifications-mark-all-trigger',
+                              label: 'Mark all as read',
+                              variant: 'secondary' as const,
+                              onClick: () => {
+                                  window.dispatchEvent(
+                                      new CustomEvent(
+                                          'core2:notifications-mark-all',
+                                      ),
+                                  );
+                              },
+                          }
+                        : availableSection === 'reports' &&
+                            sectionReady &&
+                            pageParams.get('report') !== 'exports' &&
+                            props.capabilities.export_reports
+                          ? {
+                                id: 'reports-export-trigger',
+                                label: 'Export list',
+                                icon: Download,
+                                variant: 'secondary' as const,
+                                onClick: () => {
+                                    window.dispatchEvent(
+                                        new CustomEvent('core2:reports-export'),
+                                    );
+                                },
+                            }
+                          : null;
     const inlineFlash = flash?.tone === 'success' ? null : flash;
-    const trackingUnavailable =
-        props.workspace.tracking?.service_available === false;
-    const hasInlineNotices = Boolean(
-        inlineFlash || locationError || showStaleNotice || trackingUnavailable,
-    );
+    const hasInlineNotices = Boolean(inlineFlash || showStaleNotice);
+    // v3 Today has no connection pill; staleness shows under the title when it matters.
+    const headerBadge = undefined;
+    const workspaceSubtitle = (() => {
+        if (isLiveTrackingView) {
+            const totalUnits =
+                props.assets_total ?? (props.assets ?? []).length;
+            const trackingState =
+                props.workspace.tracking?.service_available === false
+                    ? 'tracking service offline'
+                    : 'tracking service online';
+
+            return `${totalUnits} units · ${trackingState}`;
+        }
+
+        switch (availableSection) {
+            case 'overview': {
+                const nowDate = new Date(currentTime);
+                const datePart = new Intl.DateTimeFormat('en-GB', {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                }).format(nowDate);
+                const timePart = new Intl.DateTimeFormat('en-US', {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                }).format(nowDate);
+
+                return todayNeedCount > 0
+                    ? `${datePart} · ${timePart} · ${todayNeedCount} need you`
+                    : `${datePart} · ${timePart}`;
+            }
+            case 'dispatch': {
+                if (dispatchIncoming) {
+                    return 'Core 1 handoff queue';
+                }
+
+                // v3 M02: "5 running · 2 need attention".
+                const jobs = props.jobs ?? [];
+                const running = jobs.filter((job) =>
+                    ['dispatched', 'en_route', 'arrived', 'working'].includes(
+                        job.status.value,
+                    ),
+                ).length;
+                const needAttention = jobs.filter(
+                    (job) =>
+                        ['draft', 'scheduled', 'pending_approval'].includes(
+                            job.status.value,
+                        ) &&
+                        (job.personnel_assignments.length === 0 ||
+                            job.asset_assignments.length === 0),
+                ).length;
+
+                return `${running} running · ${needAttention} need attention`;
+            }
+            case 'assign':
+                return 'Operators & coverage plans';
+            case 'assets': {
+                const total = props.assets_total ?? (props.assets ?? []).length;
+                const blocked = props.badges?.blocking_assets ?? 0;
+
+                return `${total} assets · ${blocked} blocked · register from Core 3`;
+            }
+            case 'fuel':
+                return 'Requests, logs & variance review';
+            case 'reports':
+                return 'All operational reports & exports';
+            case 'notifications':
+                return `${unreadNotificationCount} unread`;
+            case 'sos':
+                return 'Active triage & 30-day incident history';
+            case 'users':
+                return pageParams.get('tab') === 'credentials'
+                    ? 'Operator licenses & safety cards'
+                    : 'Workspace accounts & role assignments';
+            default:
+                return undefined;
+        }
+    })();
 
     return (
         <>
@@ -745,38 +1133,64 @@ export default function Workspace(props: WorkspacePageProps) {
             <LiveWorkspaceShell
                 navigation={props.navigation}
                 section={availableSection}
+                title={dispatchDirect ? 'New dispatch' : liveTrackingTitle}
+                subtitle={dispatchDirect ? undefined : workspaceSubtitle}
+                breadcrumb={
+                    dispatchDirect ? 'Dispatch / New dispatch' : undefined
+                }
+                back={
+                    dispatchDirect
+                        ? {
+                              href: '/?view=dispatch&dispatch_view=incoming',
+                              label: 'Back to Incoming',
+                              onClick: (event) => {
+                                  event.preventDefault();
+                                  requestDirectExit();
+                              },
+                          }
+                        : undefined
+                }
+                headerBadge={headerBadge}
+                allowTracking={props.capabilities.view_tracking}
                 stale={showStaleNotice}
                 refreshing={refreshing}
-                canShareLocation={props.capabilities.share_location}
-                locationPending={locationPending}
-                unreadNotificationCount={unreadNotificationCount}
+                updatedAt={refreshState.workspace.refreshed_at}
                 pendingApprovalCount={pendingApprovalCount}
                 pendingFuelCount={pendingFuelCount}
-                activeSosCount={activeSosCount}
-                blockingAssetCount={blockingAssetCount}
+                blockingAssetCount={props.badges?.blocking_assets ?? 0}
+                blockingAssetsByScope={props.badges?.blocking_assets_by_scope}
                 notifications={props.notifications ?? []}
+                unreadNotificationCount={unreadNotificationCount}
+                notificationsLoading={notificationsLoading}
+                sosIncidents={
+                    props.capabilities.view_sos ? props.activeSosIncidents : []
+                }
+                primaryAction={primaryAction}
+                detailOpen={
+                    (availableSection === 'dispatch' &&
+                        !dispatchClassic &&
+                        (dispatchDetailOpen ||
+                            pageParams.has('dispatch_job'))) ||
+                    (availableSection === 'assets' &&
+                        !isLiveTrackingView &&
+                        fleetDetailOwnsPrimaryCta)
+                }
+                onNavigate={openNavigationItem}
                 onSectionChange={changeSection}
                 onRefresh={refreshWorkspace}
                 onRefreshNotifications={refreshNotifications}
-                onShareLocation={shareLocation}
             >
-                {props.capabilities.view_sos && (
-                    <ActiveSosBanner
-                        incidents={props.activeSosIncidents}
-                        onOpenQueue={() => changeSection('sos')}
+                {isLiveTrackingView && (
+                    <TrackingStrip
+                        tracking={props.workspace.tracking}
+                        refreshing={refreshing}
+                        onRetry={refreshWorkspace}
                     />
                 )}
                 {flash?.tone === 'success' && <FlashNotice flash={flash} />}
                 {hasInlineNotices && (
                     <div className="space-y-2 border-b border-line bg-surface px-4 py-3 md:px-6">
                         {inlineFlash && <FlashNotice flash={inlineFlash} />}
-                        {locationError && (
-                            <StateNotice
-                                tone="error"
-                                message={locationError}
-                                onDismiss={() => setLocationError(null)}
-                            />
-                        )}
                         {showStaleNotice && (
                             <StateNotice
                                 tone="warning"
@@ -810,22 +1224,6 @@ export default function Workspace(props: WorkspacePageProps) {
                                 }
                             />
                         )}
-                        {trackingUnavailable && (
-                            <StateNotice
-                                tone="warning"
-                                message="Live tracking is unavailable. Crew and equipment positions may be missing or out of date until the tracking service reconnects."
-                                action={
-                                    <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        onClick={refreshWorkspace}
-                                        disabled={refreshing}
-                                    >
-                                        {refreshing ? 'Refreshing…' : 'Retry'}
-                                    </Button>
-                                }
-                            />
-                        )}
                     </div>
                 )}
 
@@ -841,86 +1239,179 @@ export default function Workspace(props: WorkspacePageProps) {
                     </div>
                 ) : !sectionReady ? (
                     <WorkspaceSectionLoading section={availableSection} />
-                ) : availableSection === 'sos' ? (
-                    <SosResponseQueue
-                        incidents={props.activeSosIncidents}
-                        refreshing={refreshing}
-                        onRefresh={refreshWorkspace}
-                    />
-                ) : availableSection === 'overview' ? (
-                    <OperationsOverviewDashboard
-                        jobs={props.jobs ?? []}
-                        clients={props.clients ?? []}
-                        serviceRequests={props.serviceRequests ?? []}
-                        assets={props.assets ?? []}
-                        assetsTotal={props.assets_total}
-                        fuelRequests={props.fuelRequests ?? []}
-                        locations={props.locations ?? []}
-                        activeSosIncidents={props.activeSosIncidents}
-                        approvals={props.approvals ?? []}
-                        users={props.users ?? []}
-                        gptRecommendations={props.gptRecommendations ?? []}
-                        capabilities={props.capabilities}
-                        availableSections={props.navigation.map(
-                            (item) => item.id,
-                        )}
-                        refresh={refreshState.tracking}
-                        workspaceRefresh={refreshState.workspace}
-                        realtimeConnected={wsState === 'connected'}
-                        onSectionChange={changeSection}
-                    />
-                ) : availableSection === 'dispatch' ? (
-                    <DispatchWorkspaceEntry
-                        planning={props.projectPlanning}
-                        jobs={props.jobs ?? []}
-                        clients={props.clients ?? []}
-                        serviceRequests={props.serviceRequests ?? []}
-                        rentalHandoffs={props.rentalHandoffs ?? []}
-                        incomingTotal={props.incoming_total ?? 0}
-                        assets={props.assets ?? []}
-                        approvals={props.approvals ?? []}
-                        users={props.dispatchResourceUsers ?? []}
-                        gptRecommendations={props.gptRecommendations ?? []}
-                        capabilities={props.capabilities}
-                        canCreate={props.capabilities.create_dispatch}
-                        refreshing={refreshing}
-                        initialServiceRequestId={selectedServiceRequestId}
-                    />
                 ) : (
-                    <LiveWorkspaceSection
-                        section={availableSection}
-                        assets={props.assets ?? []}
-                        assetsTotal={props.assets_total}
-                        assetsPagination={props.assets_pagination}
-                        fuelRequests={props.fuelRequests ?? []}
-                        fuelRequestsTotal={props.fuelRequests_total}
-                        fuelRequestsStats={props.fuelRequests_stats}
-                        fuelRequestsPagination={props.fuelRequests_pagination}
-                        locations={props.locations ?? []}
-                        approvals={props.approvals ?? []}
-                        capabilities={props.capabilities}
-                        jobReports={props.jobReports}
-                        jobReportsTotal={props.jobReports_total}
-                        jobReportsStats={props.jobReports_stats}
-                        jobReportsPagination={props.jobReports_pagination}
-                        reportExports={props.reportExports}
-                        notifications={props.notifications}
-                        notificationsTotal={props.notifications_total}
-                        notificationsHasMore={props.notifications_has_more}
-                        unreadNotificationCount={unreadNotificationCount}
-                        archivedJobs={props.archivedJobs}
-                        gptRecommendations={props.gptRecommendations}
-                        gptRecommendationHistoryPagination={
-                            props.gptRecommendationHistory_pagination
+                    <Suspense
+                        fallback={
+                            <WorkspaceSectionLoading
+                                section={availableSection}
+                            />
                         }
-                        gptSelectedRecommendation={
-                            props.gptSelectedRecommendation
-                        }
-                        jobs={props.jobs ?? []}
-                        users={props.users ?? []}
-                        activeSosIncidents={props.activeSosIncidents}
-                        onSectionChange={changeSection}
-                    />
+                    >
+                        {availableSection === 'sos' ? (
+                            <SosResponseQueue
+                                key={
+                                    pageParams.get('sos_tab') === 'history'
+                                        ? 'sos-history'
+                                        : 'sos-active'
+                                }
+                                incidents={props.activeSosIncidents}
+                                history={props.sosHistory ?? []}
+                                historyLoading={!('sosHistory' in props)}
+                                initialTab={
+                                    pageParams.get('sos_tab') === 'history'
+                                        ? 'history'
+                                        : undefined
+                                }
+                                refreshing={refreshing}
+                                onRefresh={refreshWorkspace}
+                            />
+                        ) : availableSection === 'overview' ? (
+                            <OperationsOverviewDashboard
+                                onNeedCountChange={setTodayNeedCount}
+                                jobs={props.jobs ?? []}
+                                clients={props.clients ?? []}
+                                serviceRequests={props.serviceRequests ?? []}
+                                assets={props.assets ?? []}
+                                assetsTotal={props.assets_total}
+                                fuelRequests={props.fuelRequests ?? []}
+                                locations={props.locations ?? []}
+                                activeSosIncidents={props.activeSosIncidents}
+                                approvals={props.approvals ?? []}
+                                users={props.users ?? []}
+                                gptRecommendations={
+                                    props.gptRecommendations ?? []
+                                }
+                                handledToday={props.handledToday}
+                                capabilities={props.capabilities}
+                                availableSections={props.navigation.map(
+                                    (item) => item.id,
+                                )}
+                                refresh={refreshState.tracking}
+                                workspaceRefresh={refreshState.workspace}
+                                realtimeConnected={wsState === 'connected'}
+                                onSectionChange={changeSection}
+                            />
+                        ) : availableSection === 'assign' ? (
+                            <AssignWorkspace
+                                users={props.dispatchResourceUsers ?? []}
+                                assets={props.assets ?? []}
+                                jobs={props.jobs ?? []}
+                                planning={props.projectPlanning}
+                                refreshing={refreshing}
+                            />
+                        ) : availableSection === 'dispatch' ? (
+                            <DispatchWorkspaceEntry
+                                planning={props.projectPlanning}
+                                jobs={props.jobs ?? []}
+                                clients={props.clients ?? []}
+                                serviceRequests={props.serviceRequests ?? []}
+                                rentalHandoffs={props.rentalHandoffs ?? []}
+                                incomingTotal={props.incoming_total ?? 0}
+                                assets={props.assets ?? []}
+                                approvals={props.approvals ?? []}
+                                users={props.dispatchResourceUsers ?? []}
+                                gptRecommendations={
+                                    props.gptRecommendations ?? []
+                                }
+                                capabilities={props.capabilities}
+                                canCreate={props.capabilities.create_dispatch}
+                                refreshing={refreshing}
+                                initialServiceRequestId={
+                                    selectedServiceRequestId
+                                }
+                                pendingViewSwitch={pendingDispatchView}
+                                onConsumePendingViewSwitch={
+                                    consumePendingDispatchView
+                                }
+                                onDetailOpenChange={setDispatchDetailOpen}
+                            />
+                        ) : availableSection === 'assets' ||
+                          availableSection === 'tracking' ? (
+                            <FleetSurface
+                                key={sectionViewKey}
+                                assets={props.assets ?? []}
+                                assetsTotal={props.assets_total}
+                                locations={props.locations ?? []}
+                                activeSosIncidents={props.activeSosIncidents}
+                                capabilities={props.capabilities}
+                                onSectionChange={changeSection}
+                                onPrimaryBlockerChange={
+                                    setFleetDetailOwnsPrimaryCta
+                                }
+                                initialViewMode={
+                                    availableSection === 'tracking'
+                                        ? 'map'
+                                        : undefined
+                                }
+                                pagination={props.assets_pagination}
+                            />
+                        ) : availableSection === 'fuel' ? (
+                            <FuelSurface
+                                key={sectionViewKey}
+                                requests={props.fuelRequests ?? []}
+                                capabilities={props.capabilities}
+                                total={props.fuelRequests_total}
+                                stats={props.fuelRequests_stats}
+                                pagination={props.fuelRequests_pagination}
+                            />
+                        ) : availableSection === 'approvals' ? (
+                            <ApprovalsSurface
+                                key={sectionViewKey}
+                                approvals={props.approvals ?? []}
+                                canDecide={props.capabilities.decide_approval}
+                            />
+                        ) : availableSection === 'reports' ? (
+                            <ReportsSurface
+                                key={sectionViewKey}
+                                reports={props.jobReports ?? []}
+                                exports={props.reportExports ?? []}
+                                activeSosIncidents={props.activeSosIncidents}
+                                sosHistory={props.sosHistory ?? []}
+                                capabilities={props.capabilities}
+                                total={props.jobReports_total}
+                                pagination={props.jobReports_pagination}
+                            />
+                        ) : availableSection === 'notifications' ? (
+                            <NotificationsSurface
+                                key={sectionViewKey}
+                                notifications={props.notifications ?? []}
+                                total={props.notifications_total}
+                                hasMore={props.notifications_has_more ?? false}
+                                unreadCount={unreadNotificationCount}
+                                onNavigate={changeSection}
+                            />
+                        ) : availableSection === 'archive' ? (
+                            <ArchiveSurface
+                                key={sectionViewKey}
+                                jobs={props.archivedJobs ?? []}
+                                capabilities={props.capabilities}
+                            />
+                        ) : availableSection === 'gpt-recommendations' ? (
+                            <GptRecommendationsSurface
+                                key={sectionViewKey}
+                                recommendations={props.gptRecommendations ?? []}
+                                historyPagination={
+                                    props.gptRecommendationHistory_pagination
+                                }
+                                selectedRecommendation={
+                                    props.gptSelectedRecommendation
+                                }
+                                capabilities={props.capabilities}
+                                onSectionChange={changeSection}
+                            />
+                        ) : availableSection === 'users' ? (
+                            <UserManagementWorkspaceSection
+                                key={sectionViewKey}
+                                users={props.users ?? []}
+                                capabilities={props.capabilities}
+                            />
+                        ) : (
+                            <AuditSurface
+                                key={sectionViewKey}
+                                exports={props.reportExports ?? []}
+                            />
+                        )}
+                    </Suspense>
                 )}
             </LiveWorkspaceShell>
         </>
@@ -951,51 +1442,10 @@ function WorkspaceSectionLoading({ section }: { section: WorkspaceSection }) {
 
 function FlashNotice({ flash }: { flash: WorkspaceFlash }) {
     if (flash.tone === 'success') {
-        return (
-            <SuccessToast
-                key={`${flash.tone}:${flash.message}`}
-                flash={flash}
-            />
-        );
+        return <SuccessToast key={successToastKey(flash)} flash={flash} />;
     }
 
     return <StateNotice tone={flash.tone} message={flash.message} />;
-}
-
-function SuccessToast({ flash }: { flash: WorkspaceFlash }) {
-    const [dismissed, setDismissed] = useState(false);
-
-    useEffect(() => {
-        const timeout = window.setTimeout(() => setDismissed(true), 4000);
-
-        return () => window.clearTimeout(timeout);
-    }, []);
-
-    if (dismissed) {
-        return null;
-    }
-
-    return (
-        <div className="pointer-events-none fixed top-20 right-4 left-4 z-[60] flex justify-center sm:right-6 sm:left-auto sm:w-[min(32rem,calc(100vw-3rem))] sm:justify-end">
-            <div
-                className="pointer-events-auto flex w-full items-start gap-3 rounded-lg bg-success-soft px-4 py-3 text-sm text-success-strong shadow-lg"
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-            >
-                <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <p className="min-w-0 flex-1 leading-5">{flash.message}</p>
-                <button
-                    type="button"
-                    onClick={() => setDismissed(true)}
-                    className="-m-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                    aria-label="Dismiss success message"
-                >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-            </div>
-        </div>
-    );
 }
 
 function StateNotice({
@@ -1054,18 +1504,6 @@ function isStale(
     return (
         currentTime - new Date(refreshedAt).getTime() > staleAfterSeconds * 1000
     );
-}
-
-function locationErrorMessage(code: number) {
-    if (code === GeolocationPositionError.PERMISSION_DENIED) {
-        return 'Location permission was denied. Enable it in your browser before sharing.';
-    }
-
-    if (code === GeolocationPositionError.TIMEOUT) {
-        return 'The browser could not determine a location in time. Try again in an open area.';
-    }
-
-    return 'Your current location is unavailable. Check device location services and try again.';
 }
 
 function getInitialWsState(): ConnectionStatus {

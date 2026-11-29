@@ -1,80 +1,60 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { ListSurface } from '../../components/common/list-row';
 import { useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { DvirInspectionRecord } from '../../types/index';
 import { DvirHistoryRecordCard } from './dvir-history-record-card';
-import { createDvirSharedStyles } from './dvir-shared-styles';
 
 export interface DvirHistoryGroupProps {
-    /** Null hides the empty message, e.g. before the server has answered. */
-    emptyMessage: string | null;
     records: DvirInspectionRecord[];
+    /** e.g. "Today's shift"; the count is added after a dot. */
     title: string;
+    /** Older groups show the date with each time. */
+    showDate?: boolean;
+    currentAssetCode?: string;
 }
 
+/** A grey heading ("Today's shift · 2") over one surface of inspection rows. */
 export const DvirHistoryGroup: React.FC<DvirHistoryGroupProps> = ({
-    emptyMessage,
     records,
     title,
+    showDate = false,
+    currentAssetCode,
 }) => {
     const styles = useThemedStyles(createStyles);
-    const dvirSharedStyles = useThemedStyles(createDvirSharedStyles);
+
+    if (records.length === 0) {
+        return null;
+    }
 
     return (
-        <View style={dvirSharedStyles.timelineSection}>
-            <View style={styles.timelineSectionHeader}>
-                <Text style={[styles.sectionHeading]}>{title}</Text>
-                <Text style={[styles.timelineSectionCount]}>
-                    {records.length}
-                </Text>
-            </View>
-            {records.length > 0 ? (
-                <View style={dvirSharedStyles.historyList}>
-                    {records.map((item) => (
-                        <DvirHistoryRecordCard item={item} key={item.id} />
-                    ))}
-                </View>
-            ) : emptyMessage ? (
-                <View style={styles.emptyTimelineContainer}>
-                    <Text style={[styles.emptyTimelineText]}>
-                        {emptyMessage}
-                    </Text>
-                </View>
-            ) : null}
+        <View style={styles.group}>
+            <Text accessibilityRole="header" style={styles.heading}>
+                {`${title} · ${records.length}`}
+            </Text>
+            <ListSurface>
+                {records.map((item) => (
+                    <DvirHistoryRecordCard
+                        currentAssetCode={currentAssetCode}
+                        item={item}
+                        key={item.id}
+                        showDate={showDate}
+                    />
+                ))}
+            </ListSurface>
         </View>
     );
 };
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
-        emptyTimelineContainer: {
-            alignItems: 'center',
-            paddingHorizontal: 12,
-            paddingVertical: 18,
+        group: {
+            gap: 8,
         },
-        emptyTimelineText: {
+        heading: {
             color: theme.textSecondary,
-            fontSize: 13,
-            lineHeight: 18,
-            textAlign: 'center',
-        },
-        sectionHeading: {
-            color: theme.textSecondary,
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: '700',
-            letterSpacing: 0.5,
-            marginBottom: 0,
-        },
-        timelineSectionCount: {
-            color: theme.textSecondary,
-            fontSize: 12,
-            fontWeight: '700',
-        },
-        timelineSectionHeader: {
-            alignItems: 'center',
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            paddingHorizontal: 2,
         },
     });

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
+    KeyboardAvoidingView,
     Modal,
+    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -8,8 +10,10 @@ import {
     TextInput,
     View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
+import { createSelectionStyles } from '../common/selection';
 import { DECLINE_REASONS, declineReasonText } from './decline-reason';
 import type { DeclineReason } from './decline-reason';
 
@@ -21,8 +25,8 @@ export interface DeclineReasonSheetProps {
 }
 
 /**
- * Asks why before declining a dispatch. Nothing is sent until a reason is
- * chosen, so dispatch never gets a made-up one.
+ * Asks why before declining a dispatch, as a bottom sheet. Nothing is sent
+ * until a reason is chosen, so dispatch never gets a made-up one.
  */
 export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
     visible,
@@ -31,9 +35,12 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
     onConfirm,
 }) => {
     const { theme } = useTheme();
+    const insets = useSafeAreaInsets();
     const styles = useThemedStyles(createStyles);
+    const selection = useThemedStyles(createSelectionStyles);
     const [reason, setReason] = useState<DeclineReason | null>(null);
     const [note, setNote] = useState('');
+    const noteRequired = reason === 'Other';
     const text = declineReasonText(reason, note);
 
     const close = () => {
@@ -49,8 +56,18 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
             transparent
             visible={visible}
         >
-            <View style={styles.overlay} testID="decline-reason-sheet">
-                <View style={styles.dialog}>
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                style={styles.overlay}
+                testID="decline-reason-sheet"
+            >
+                <View
+                    style={[
+                        styles.dialog,
+                        { paddingBottom: Math.max(insets.bottom, 16) },
+                    ]}
+                >
+                    <View style={styles.handle} />
                     <ScrollView keyboardShouldPersistTaps="handled">
                         <Text accessibilityRole="header" style={styles.title}>
                             Decline {jobReference ?? 'this dispatch'}?
@@ -63,7 +80,7 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
                             accessibilityRole="radiogroup"
                             style={styles.list}
                         >
-                            {DECLINE_REASONS.map((option) => {
+                            {DECLINE_REASONS.map((option, index) => {
                                 const selected = option === reason;
 
                                 return (
@@ -76,22 +93,34 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
                                         onPress={() => setReason(option)}
                                         style={({ pressed }) => [
                                             styles.option,
-                                            selected && styles.optionSelected,
+                                            index > 0 && styles.optionDivider,
+                                            selected &&
+                                                selection.radioRowSelected,
                                             pressed && styles.pressed,
                                         ]}
                                         testID={`decline-reason-${option}`}
                                     >
                                         <View
                                             style={[
-                                                styles.radio,
-                                                selected && styles.radioOn,
+                                                selection.radioRing,
+                                                selected &&
+                                                    selection.radioRingSelected,
                                             ]}
+                                            testID={`decline-reason-ring-${option}`}
                                         >
                                             {selected ? (
-                                                <View style={styles.radioDot} />
+                                                <View
+                                                    style={selection.radioDot}
+                                                />
                                             ) : null}
                                         </View>
-                                        <Text style={styles.optionText}>
+                                        <Text
+                                            style={[
+                                                styles.optionText,
+                                                selected &&
+                                                    styles.optionTextSelected,
+                                            ]}
+                                        >
                                             {option}
                                         </Text>
                                     </Pressable>
@@ -99,21 +128,42 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
                             })}
                         </View>
 
-                        <Text style={styles.label}>
-                            {reason === 'Other'
-                                ? 'What is the reason? · required'
-                                : 'Anything dispatch should know · optional'}
-                        </Text>
+                        <View style={styles.labelRow}>
+                            <Text style={styles.label}>
+                                Anything dispatch should know
+                            </Text>
+                            <Text
+                                style={[
+                                    styles.requirement,
+                                    noteRequired && styles.requirementRequired,
+                                ]}
+                                testID="decline-note-requirement"
+                            >
+                                {noteRequired ? 'Required' : 'Optional'}
+                            </Text>
+                        </View>
                         <TextInput
-                            accessibilityLabel="Decline details"
+                            accessibilityLabel={
+                                noteRequired
+                                    ? 'Decline details (Required)'
+                                    : 'Decline details'
+                            }
                             maxLength={500}
                             multiline
                             onChangeText={setNote}
-                            placeholderTextColor={theme.textMuted}
+                            placeholder={
+                                noteRequired
+                                    ? 'Explain why you are declining (required)'
+                                    : 'Add a short note'
+                            }
+                            placeholderTextColor={theme.textSecondary}
                             style={styles.input}
                             testID="decline-reason-note"
                             value={note}
                         />
+                        <Text style={styles.helper}>
+                            Required when the reason is Other.
+                        </Text>
 
                         <View style={styles.actions}>
                             <Pressable
@@ -126,7 +176,7 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
                                 testID="decline-reason-cancel"
                             >
                                 <Text style={styles.cancelText}>
-                                    Keep dispatch
+                                    Keep assignment
                                 </Text>
                             </Pressable>
                             <Pressable
@@ -152,7 +202,7 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
                         </View>
                     </ScrollView>
                 </View>
-            </View>
+            </KeyboardAvoidingView>
         </Modal>
     );
 };
@@ -160,98 +210,109 @@ export const DeclineReasonSheet: React.FC<DeclineReasonSheetProps> = ({
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         overlay: {
-            alignItems: 'center',
             backgroundColor: `${theme.surfaceDark}B8`,
             flex: 1,
-            justifyContent: 'center',
-            padding: 20,
+            justifyContent: 'flex-end',
         },
         dialog: {
             backgroundColor: theme.surfaceElevated,
-            borderColor: theme.border,
-            borderRadius: 16,
-            borderWidth: 1,
+            borderTopLeftRadius: 16,
+            borderTopRightRadius: 16,
             maxHeight: '90%',
-            maxWidth: 480,
-            padding: 20,
+            paddingBottom: 16,
+            paddingHorizontal: 16,
+            paddingTop: 8,
             width: '100%',
+        },
+        handle: {
+            alignSelf: 'center',
+            backgroundColor: theme.borderStrong,
+            borderRadius: 2,
+            height: 4,
+            marginBottom: 16,
+            width: 32,
         },
         title: {
             color: theme.textPrimary,
-            fontSize: 19,
+            fontSize: 18,
             fontWeight: '700',
         },
         subtitle: {
             color: theme.textSecondary,
             fontSize: 14,
-            lineHeight: 20,
+            lineHeight: 19,
             marginTop: 4,
         },
+        // One grouped surface; rows are split by hairlines.
         list: {
-            gap: 8,
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+            borderRadius: 12,
+            borderWidth: 1,
             marginTop: 16,
+            overflow: 'hidden',
         },
         option: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 12,
-            borderWidth: 1,
             flexDirection: 'row',
-            gap: 10,
-            minHeight: 48,
-            paddingHorizontal: 14,
+            gap: 16,
+            minHeight: 64,
+            paddingHorizontal: 16,
         },
-        optionSelected: {
-            backgroundColor: theme.surfaceHighlight,
-            borderColor: theme.borderStrong,
-            borderWidth: 2,
-        },
-        radio: {
-            alignItems: 'center',
-            borderColor: theme.textMuted,
-            borderRadius: 10,
-            borderWidth: 2,
-            height: 20,
-            justifyContent: 'center',
-            width: 20,
-        },
-        radioOn: {
-            borderColor: theme.textPrimary,
-        },
-        radioDot: {
-            backgroundColor: theme.textPrimary,
-            borderRadius: 5,
-            height: 10,
-            width: 10,
+        optionDivider: {
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
         },
         optionText: {
             color: theme.textPrimary,
-            fontSize: 15,
-            fontWeight: '600',
+            fontSize: 16,
+            fontWeight: '500',
+        },
+        optionTextSelected: {
+            fontWeight: '700',
+        },
+        labelRow: {
+            alignItems: 'center',
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            marginTop: 16,
         },
         label: {
+            color: theme.textPrimary,
+            flex: 1,
+            fontSize: 14,
+            fontWeight: '500',
+        },
+        requirement: {
             color: theme.textSecondary,
-            fontSize: 13,
-            fontWeight: '600',
-            marginTop: 16,
+            fontSize: 12,
+            fontWeight: '500',
+        },
+        requirementRequired: {
+            color: theme.hazardRedText,
+            fontWeight: '700',
         },
         input: {
             backgroundColor: theme.surface,
-            borderColor: theme.border,
+            borderColor: theme.borderStrong,
             borderRadius: 12,
             borderWidth: 1,
             color: theme.textPrimary,
-            fontSize: 15,
-            marginTop: 6,
-            minHeight: 72,
+            fontSize: 16,
+            marginTop: 8,
+            minHeight: 88,
             padding: 12,
             textAlignVertical: 'top',
         },
+        helper: {
+            color: theme.textSecondary,
+            fontSize: 12,
+            marginTop: 8,
+        },
         actions: {
             flexDirection: 'row',
-            gap: 10,
-            marginTop: 20,
+            gap: 8,
+            marginTop: 24,
         },
         cancel: {
             alignItems: 'center',
@@ -261,12 +322,12 @@ const createStyles = (theme: ThemeColors) =>
             borderWidth: 1,
             flex: 1,
             justifyContent: 'center',
-            minHeight: 52,
+            minHeight: 56,
         },
         cancelText: {
             color: theme.textPrimary,
-            fontSize: 15,
-            fontWeight: '700',
+            fontSize: 16,
+            fontWeight: '500',
         },
         // Declining is destructive for the assignment: the red role.
         confirm: {
@@ -275,11 +336,11 @@ const createStyles = (theme: ThemeColors) =>
             borderRadius: 12,
             flex: 1,
             justifyContent: 'center',
-            minHeight: 52,
+            minHeight: 56,
         },
         confirmText: {
-            color: theme.textOnDark,
-            fontSize: 15,
+            color: theme.textInverse,
+            fontSize: 16,
             fontWeight: '700',
         },
         disabled: {

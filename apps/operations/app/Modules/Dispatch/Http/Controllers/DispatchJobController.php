@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Modules\Assignment\Data\CandidatePage;
 use App\Modules\Assignment\Http\Requests\ListDispatchCandidatesRequest;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
-use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Assignment\Queries\AssetCandidateQuery;
 use App\Modules\Assignment\Queries\DispatchActivationReadinessQuery;
 use App\Modules\Assignment\Queries\PersonnelCandidateQuery;
@@ -20,10 +19,11 @@ use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Modules\Dispatch\Planning\Services\PlanningAccess;
 use App\Modules\Dispatch\Support\DispatchScheduleUrl;
+use App\Modules\Dispatch\Support\DispatchTimeline;
 use App\Modules\Dispatch\ViewModels\DispatchExecutionViewModel;
-use App\Modules\Dispatch\ViewModels\DispatchFieldProgressionViewModel;
 use App\Platform\Gpt\Services\BlockerAdviceReview;
 use App\Platform\Identity\Enums\PermissionName;
+use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -133,7 +133,6 @@ final class DispatchJobController extends Controller
                     ->with('asset:id,code,name,kind,subtype,specifications,rated_capacity,capacity_unit,status,deleted_at'),
                 'source',
                 'serviceRequest:id,reference',
-                'approvals',
             ])
             ->findOrFail($dispatchJob);
         Gate::authorize('view', $job);
@@ -149,12 +148,7 @@ final class DispatchJobController extends Controller
                 DispatchStatus::PendingApproval,
                 DispatchStatus::Scheduled,
             ], true);
-        $canUpdateOwnStatus = Gate::forUser($user)->allows('updateOwnStatus', $job);
-        $isOfficeExecution = ! $canUpdateOwnStatus && DispatchExecutionViewModel::appliesTo($job);
-
-        $canRespondAssignment = $job->personnelAssignments->contains(
-            fn (DispatchPersonnelAssignment $assignment): bool => Gate::forUser($user)->allows('respond', $assignment),
-        );
+        $isOfficeExecution = DispatchExecutionViewModel::appliesTo($job);
 
         $adviceId = request()->integer('advice_id');
         $optionId = request()->integer('option_id');
@@ -171,6 +165,8 @@ final class DispatchJobController extends Controller
                 'return_url' => '/?view=dispatch&dispatch_tab=project-plans&project='.$projectShift->phase->project_plan_id.'&phase='.$projectShift->project_phase_id.'&crew_week='.$job->scheduled_start?->toDateString(),
             ] : null,
             'job' => OperationsWorkspaceViewModel::job($job),
+            // v3 M14 "Timeline & audit": the job's latest recorded events, oldest first.
+            'timeline' => fn (): array => DispatchTimeline::for($job),
             'personnel_candidates' => $canViewCandidates
                 ? ($isOfficeExecution
                     ? $this->rescueCandidatePage(
@@ -198,9 +194,6 @@ final class DispatchJobController extends Controller
                     ), 'dispatch-candidates'))
                 : [],
             'activation' => $readiness->make($job),
-            'progression' => $canUpdateOwnStatus
-                ? DispatchFieldProgressionViewModel::make($job)
-                : null,
             'execution' => $isOfficeExecution
                 ? DispatchExecutionViewModel::make($job, $user)
                 : null,
@@ -210,16 +203,17 @@ final class DispatchJobController extends Controller
                 'view_assignment_candidates' => $canViewCandidates,
                 'activate' => Gate::forUser($user)->allows('activate', $job),
                 'update_requirements' => $projectShift === null && $job->source_type === null && Gate::forUser($user)->allows('update', $job),
-                'update_own_status' => $canUpdateOwnStatus,
-                'respond_assignment' => $canRespondAssignment,
                 'cancel' => Gate::forUser($user)->allows('cancel', $job),
                 'reopen' => Gate::forUser($user)->allows('reopen', $job),
                 'archive' => Gate::forUser($user)->allows('archive', $job),
                 'restore' => Gate::forUser($user)->allows('restore', $job),
+                'emergency_abort' => $user->hasRole(RoleName::SystemAdministrator->value)
+                    || $user->can(PermissionName::SystemConfigure->value),
                 'request_gpt_assistance' => ! config('services.openai.blocker_resolution_enabled', false)
                     && ($user->can(PermissionName::GptUseDispatch->value) || $user->can(PermissionName::GptUseOperations->value)),
                 'blocker_resolution_enabled' => (bool) config('services.openai.blocker_resolution_enabled', false),
             ],
+            'navigation' => OperationsWorkspaceViewModel::navigation($user),
         ]);
     }
 
@@ -261,7 +255,10 @@ final class DispatchJobController extends Controller
             'site_longitude' => $validated['site_longitude'],
         ]);
 
-        return back()->with('success', 'Project site coordinates updated successfully.');
+        return back()->with('flash', [
+            'tone' => 'success',
+            'message' => 'Project site coordinates updated successfully.',
+        ]);
     }
 
     public function updateResourceRequirements(
@@ -289,7 +286,7 @@ final class DispatchJobController extends Controller
 
         $validated = $request->validate([
             'planned_crane_slots' => ['required', 'array'],
-            'planned_crane_slots.*.slot_key' => ['required', 'string', 'max:50'],
+            'planned_crane_slots.*.slot_key' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9_-]+$/'],
             'planned_crane_slots.*.name' => ['required', 'string', 'max:100'],
             'planned_crane_slots.*.required_type' => ['nullable', 'string', 'max:50'],
             'planned_crane_slots.*.jib_radius_meters' => ['required', 'numeric', 'min:10', 'max:150'],

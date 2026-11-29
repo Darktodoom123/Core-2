@@ -3,9 +3,12 @@
 namespace App\Modules\Dispatch\Http\Controllers\Api\V2;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Commands\DispatchV2Commands;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
+use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
+use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
 use App\Modules\Dispatch\Exceptions\DispatchV2CommandException;
 use App\Modules\Dispatch\Http\Requests\Api\V2\ArchiveDispatchJobV2Request;
@@ -18,11 +21,14 @@ use App\Modules\Dispatch\Http\Resources\V2\DispatchReadinessResource;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Idempotency\Services\IdempotentCommandService;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Http\Exceptions\VersionConflictException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -33,6 +39,8 @@ class DispatchJobV2Controller extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
+        Gate::forUser($actor)->authorize('viewAny', DispatchJob::class);
+
         $query = DispatchJob::query()
             ->with([
                 'currentAttempt.designatedLeadOffer.user',
@@ -42,13 +50,19 @@ class DispatchJobV2Controller extends Controller
             ])
             ->latest('id');
 
-        if ($actor->hasRole('driver') || $actor->hasRole('operator') || $actor->hasRole('crane_operator')) {
-            $query->where(function ($q) use ($actor) {
-                $q->whereHas('personnelAssignments', function ($aq) use ($actor) {
-                    $aq->where('user_id', $actor->id);
-                })->orWhereHas('attempts.offers', function ($oq) use ($actor) {
-                    $oq->where('user_id', $actor->id);
-                });
+        if (! $actor->can(PermissionName::DispatchViewAll->value)) {
+            $query->where(function ($q) use ($actor): void {
+                $q->whereIn('id', DispatchPersonnelAssignment::query()
+                    ->open()
+                    ->where('user_id', $actor->id)
+                    ->select('dispatch_job_id'))
+                    ->orWhereHas('attempts.offers', function ($oq) use ($actor): void {
+                        $oq->where('user_id', $actor->id)
+                            ->whereIn('status', [
+                                DispatchAssignmentOfferStatus::Offered->value,
+                                DispatchAssignmentOfferStatus::Accepted->value,
+                            ]);
+                    });
             });
         }
 
@@ -128,7 +142,13 @@ class DispatchJobV2Controller extends Controller
             );
 
             try {
-                $commands->dispatch($actor, $attempt, $mutation);
+                DB::transaction(function () use ($commands, $actor, $attempt, $mutation, $dispatchJob): void {
+                    $updatedAttempt = $commands->dispatch($actor, $attempt, $mutation);
+                    $dispatchJob->transitionTo(DispatchStatus::Dispatched, [
+                        'activated_by' => $actor->id,
+                        'version' => $updatedAttempt->version,
+                    ]);
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }
@@ -174,7 +194,12 @@ class DispatchJobV2Controller extends Controller
             );
 
             try {
-                $commands->progress($actor, $attempt, $nextStatus, $mutation);
+                DB::transaction(function () use ($commands, $actor, $attempt, $nextStatus, $mutation, $dispatchJob): void {
+                    $updatedAttempt = $commands->progress($actor, $attempt, $nextStatus, $mutation);
+                    $dispatchJob->transitionTo(DispatchStatus::from($nextStatus->value), [
+                        'version' => $updatedAttempt->version,
+                    ]);
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }
@@ -219,7 +244,14 @@ class DispatchJobV2Controller extends Controller
             );
 
             try {
-                $commands->cancel($actor, $attempt, $mutation);
+                DB::transaction(function () use ($commands, $actor, $attempt, $mutation, $dispatchJob, $request): void {
+                    $updatedAttempt = $commands->cancel($actor, $attempt, $mutation);
+                    $dispatchJob->transitionTo(DispatchStatus::Cancelled, [
+                        'cancelled_by' => $actor->id,
+                        'cancellation_reason' => (string) $request->validated('reason'),
+                        'version' => $updatedAttempt->version,
+                    ]);
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }
@@ -264,7 +296,14 @@ class DispatchJobV2Controller extends Controller
             );
 
             try {
-                $commands->reopen($actor, $attempt, $mutation);
+                DB::transaction(function () use ($commands, $actor, $attempt, $mutation, $dispatchJob): void {
+                    $replacement = $commands->reopen($actor, $attempt, $mutation);
+                    $dispatchJob->transitionTo(DispatchStatus::Draft, [
+                        'cancelled_by' => null,
+                        'cancellation_reason' => null,
+                        'version' => $replacement->version,
+                    ]);
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }
@@ -309,16 +348,26 @@ class DispatchJobV2Controller extends Controller
             );
 
             try {
-                $commands->archive($actor, $attempt, $mutation);
+                DB::transaction(function () use ($commands, $actor, $attempt, $mutation, $dispatchJob): void {
+                    $commands->archive($actor, $attempt, $mutation);
+                    $now = now();
+                    $dispatchJob->personnelAssignments()->whereNull('active_until')->update(['active_until' => $now]);
+                    $dispatchJob->assetAssignments()->whereNull('active_until')->update(['active_until' => $now]);
+                    if (! $dispatchJob->trashed()) {
+                        $dispatchJob->delete();
+                    }
+                });
             } catch (DispatchV2CommandException $e) {
                 $this->handleCommandException($e, $attempt, $dispatchJob);
             }
 
-            return (new DispatchJobV2Resource($dispatchJob->fresh([
+            $freshJob = DispatchJob::withTrashed()->with([
                 'currentAttempt.designatedLeadOffer.user',
                 'currentAttempt.activePlanVersion',
                 'currentAttempt.offers.user',
-            ])))->response();
+            ])->findOrFail($dispatchJob->id);
+
+            return (new DispatchJobV2Resource($freshJob))->response();
         };
 
         if ($commandId !== null) {
@@ -337,14 +386,7 @@ class DispatchJobV2Controller extends Controller
 
     private function authorizeView(User $actor, DispatchJob $job): void
     {
-        if ($actor->hasRole('driver') || $actor->hasRole('operator') || $actor->hasRole('crane_operator')) {
-            $isAssigned = $job->personnelAssignments()->where('user_id', $actor->id)->exists()
-                || $job->attempts()->whereHas('offers', fn ($q) => $q->where('user_id', $actor->id))->exists();
-
-            if (! $isAssigned) {
-                abort(404, 'Dispatch job not found.');
-            }
-        }
+        Gate::forUser($actor)->authorize('viewV2', $job);
     }
 
     private function handleCommandException(

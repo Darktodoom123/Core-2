@@ -60,7 +60,10 @@ final class PruneExpiredAttachmentsJob implements ShouldQueue
 
             $owner = $attachment->owner;
             if ($owner instanceof FuelLog && $owner->receipt_path === $attachment->path) {
-                $owner->update(['receipt_path' => null]);
+                $owner->update([
+                    'receipt_path' => null,
+                    'receipt_review_note' => $owner->receipt_review_note ?? FuelLog::PRUNED_RECEIPT_NOTE,
+                ]);
             }
 
             $audit->handle(

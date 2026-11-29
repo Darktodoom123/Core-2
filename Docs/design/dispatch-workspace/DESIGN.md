@@ -83,13 +83,20 @@ statuses. Lucide icons retain the shared stroke style.
 - Work-view buttons retain visible selection and `aria-current` state.
 - Schedule display controls expose List, Calendar, and Resource coverage.
 - Search, source, attention, assignment and date controls keep the user's selection in the URL.
-- Job rows combine identity, site, recorded resources, schedule and next action.
+- One toolbar holds search, the date in words, source, the attention and
+  assignment chips, and the List/Calendar/Coverage switch (desktop only).
+- The list is a table: time, dispatch (reference, title, client and site),
+  crew, next step and status. Below 760px each row stacks with its labels.
 - People & assets uses one date, a resource-type switch, search, recorded
   availability/readiness, and loaded commitments. Warning copy names the missing
   readiness condition instead of combining contradictory status labels.
-- The selected job shows requirements, separate assigned-personnel and
-  assigned-equipment groups, review issues and one primary next-action link. It
-  does not certify activation readiness.
+- Selecting a row opens a detail panel: work window, site, readiness lines
+  for crew, equipment and before activation, recorded issues and one
+  **Open dispatch** link. The lines come from saved assignments and recorded
+  conflicts; they do not certify activation readiness, which the job page
+  checks with the server.
+- An empty list names its cause and offers its action: **Clear filters**, or
+  **Review incoming work** and **Go to today**.
 - Active office jobs use a focused execution view with a roughly 65/35 main and
   context split on desktop and one column on phones. The view anchors to
   `#field-execution`, keeps assigned resources in a secondary context rail, and
@@ -106,8 +113,8 @@ statuses. Lucide icons retain the shared stroke style.
   site evidence, and activity in that order. Planned coordinates, authorized last
   shared location, device capture time, and operations receipt time remain distinct;
   absent evidence receives an explicit empty state.
-- Preparation uses the existing review → resources → activation sequence.
-- Saved readiness and blockers precede preparation steps. Unsaved choices are
+- Preparation shows three readiness checks above the candidate lists and an
+  assignment summary holding the page's one primary action. Unsaved choices are
   labeled; remaining blockers use a counted disclosure. Empty candidate groups
   stay compact and only matching categories appear after type filtering.
 - Server result totals, incoming handoff totals, pagination, attention filters,

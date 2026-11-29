@@ -144,31 +144,6 @@ export interface DispatchSourceViewModel {
     operator_context?: string | null;
 }
 
-export interface UnlinkedHandoffItem {
-    id: number;
-    source_type: 'service' | 'rental';
-    source_label: string;
-    reference: string;
-    client: {
-        id: number;
-        code: string;
-        company_name: string;
-    };
-    title: string;
-    location: string | null;
-    scheduled_date?: string | null;
-    start_date?: string | null;
-    end_date?: string | null;
-    fulfillment_mode?: 'delivery' | 'pickup' | null;
-    requirements?: string[];
-    rental_items?: RentalItemContext[];
-    dispatch_job_id: number | null;
-    matched_draft_job_id?: number | null;
-    matched_draft_reference?: string | null;
-    match_reason?: string | null;
-    reconciliation_status: 'unlinked' | 'matching_draft_found' | 'linked';
-}
-
 export interface DispatchJobViewModel {
     id: number;
     reference: string;
@@ -282,6 +257,8 @@ export interface InspectionViewModel {
     checklist: Record<string, boolean>;
     findings: string | null;
     completed_at: string | null;
+    /** Who recorded the inspection, when known. */
+    technician_name?: string | null;
 }
 
 export interface MaintenanceWorkOrderViewModel {
@@ -297,6 +274,11 @@ export interface MaintenanceWorkOrderViewModel {
     parts: string[];
     released_at: string | null;
     remarks: string | null;
+    technician_name?: string | null;
+    /** Who released the unit back to service. */
+    release_verified_by_name?: string | null;
+    /** Set only when released by managerial override (BR-AST-005). */
+    release_override_reason?: string | null;
 }
 
 export type TelemetryFreshnessStatus =
@@ -324,6 +306,7 @@ export type FatigueStatusValue =
     'normal' | 'warning' | 'critical' | 'violation';
 
 export interface EquipmentHosViewModel {
+    operator_id?: number | null;
     duty_status: HosDutyStatusValue;
     duty_status_label: string;
     hours_elapsed: number;
@@ -341,8 +324,11 @@ export interface EquipmentHosViewModel {
     daily_operating_hours?: number | null;
     limit_counter_minutes?: number | null;
     limit_counter_label?: string | null;
+    limit_warning_minutes?: number;
+    limit_cap_minutes?: number;
     fatigue_status: FatigueStatusValue;
     dole_warning: boolean;
+    dole_limit_reached?: boolean;
     drive_remaining_minutes?: number;
     shift_window_remaining_minutes?: number;
     break_countdown_minutes?: number;
@@ -510,6 +496,8 @@ export interface AssetViewModel {
         | null;
     category_label?: string | null;
     registration_number: string | null;
+    serial_number?: string | null;
+    purchase_date?: string | null;
     manufacturer: string | null;
     model: string | null;
     rated_capacity: string | number | null;
@@ -779,6 +767,32 @@ export interface WorkspaceUserViewModel {
     credentials?: PersonnelCredentialViewModel[];
 }
 
+export interface DispatchResourceCredentialSummaryViewModel {
+    kind: string;
+    label: string;
+    validity_status:
+        | 'valid'
+        | 'expiring_soon'
+        | 'expired'
+        | 'revoked'
+        | 'superseded'
+        | 'no_expiration'
+        | string;
+    expires_at: string | null;
+    verified: boolean;
+}
+
+export interface DispatchResourceHosSummaryViewModel {
+    shift_active: boolean;
+    hours_elapsed: number;
+    limit_cap_hours: number;
+    limit_warning_hours: number;
+    dole_warning: boolean;
+    dole_limit_reached: boolean;
+    fatigue_status: 'normal' | 'warning' | 'critical' | 'violation' | string;
+    current_duty_status: string;
+}
+
 export interface DispatchResourceUserViewModel {
     id: number;
     name: string;
@@ -788,6 +802,8 @@ export interface DispatchResourceUserViewModel {
     role_label: string | null;
     availability_status: string | null;
     has_credentials: boolean;
+    credential_summaries?: DispatchResourceCredentialSummaryViewModel[];
+    hos_summary?: DispatchResourceHosSummaryViewModel | null;
 }
 
 export interface AuditEventViewModel {
@@ -886,6 +902,7 @@ export interface AttachmentViewModel {
     download_url: string;
 }
 
+/** A job's one completion record, saved by the crew when they complete it. */
 export interface JobReportViewModel {
     id: number;
     dispatch_job_id: number;
@@ -898,17 +915,13 @@ export interface JobReportViewModel {
         id: number;
         name: string;
     } | null;
-    status: StatusViewModel<'draft' | 'submitted' | 'approved' | 'rejected'>;
     work_summary: string;
     remarks: string | null;
-    rejection_reason?: string | null;
     ending_meter_value?: number | null;
     meter_type?: string | null;
     latitude?: number | null;
     longitude?: number | null;
     place?: PlaceViewModel | null;
-    resubmitted_count?: number;
-    can_be_resubmitted?: boolean;
     started_at: string | null;
     ended_at: string | null;
     submitted_at: string | null;
@@ -991,6 +1004,7 @@ export interface ReportExportViewModel {
 export type WorkspaceSection =
     | 'overview'
     | 'dispatch'
+    | 'assign'
     | 'assets'
     | 'fuel'
     | 'tracking'
@@ -1003,26 +1017,30 @@ export type WorkspaceSection =
     | 'audit'
     | 'sos';
 
+export type WorkspaceNavigationGroup =
+    'operations' | 'records' | 'administration';
+
 export interface WorkspaceNavigationItem {
+    /** The workspace section this item opens. Several items can share one. */
     id: WorkspaceSection;
+    /** Unique per item, e.g. `fleet` and `equipment` both open `assets`. */
+    key?: string;
     label: string;
+    /** Sidebar group; null or absent is the ungrouped top block. */
+    group?: WorkspaceNavigationGroup | null;
+    /** Query parameters that pick the item's view within its section. */
+    params?: Record<string, string>;
 }
 
 export interface WorkspaceCapabilities {
     create_dispatch: boolean;
-    create_client: boolean;
-    create_service_request: boolean;
     convert_service_request: boolean;
     create_rental_dispatch: boolean;
-    share_location: boolean;
     view_tracking: boolean;
-    request_fuel: boolean;
     forward_fuel: boolean;
     approve_fuel: boolean;
     verify_fuel: boolean;
-    record_fuel: boolean;
     decide_approval: boolean;
-    update_assigned_dispatch_status: boolean;
     update_asset_status: boolean;
     safety_lockdown_asset: boolean;
     inspect_asset: boolean;
@@ -1034,21 +1052,20 @@ export interface WorkspaceCapabilities {
     edit_project_plan?: boolean;
     decide_gpt_recommendation: boolean;
     retry_gpt_recommendation: boolean;
-    create_job_report: boolean;
-    attachment_upload: boolean;
     attachment_policy: {
         owner_type: 'job_report';
         max_bytes: number;
         max_count: number;
         accepted_mime_types: string[];
     };
-    review_job_report: boolean;
+    view_asset_reports: boolean;
     export_reports: boolean;
     manage_notifications: boolean;
     view_archive: boolean;
     restore_dispatch: boolean;
     view_sos: boolean;
     respond_sos: boolean;
+    configure_sos?: boolean;
     manage_users?: boolean;
     view_audit?: boolean;
 }
@@ -1093,9 +1110,12 @@ export interface SosIncidentViewModel {
     resolved_at: string | null;
     resolved_by: SosPersonViewModel | null;
     resolution_code: string | null;
+    resolution_code_label?: string | null;
     resolution_notes: string | null;
     cancelled_at: string | null;
+    cancelled_by?: SosPersonViewModel | null;
     cancellation_reason: string | null;
+    location_pruned_at?: string | null;
     dispatch: {
         id: number;
         reference: string;
@@ -1253,12 +1273,26 @@ export interface FuelRequestStatsViewModel {
     receipt_review?: number;
 }
 
-export interface JobReportStatsViewModel {
-    total: number;
-    draft: number;
-    submitted: number;
-    approved: number;
-    rejected: number;
+export interface HandledTodayItemViewModel {
+    id: number;
+    action: string;
+    label: string;
+    subject_type: string | null;
+    subject_id: number | string | null;
+    summary: string;
+    occurred_at: string | null;
+}
+
+export interface OperatorCurrentShiftResponseViewModel {
+    operator: {
+        id: number;
+        name: string;
+    };
+    shift: EquipmentHosViewModel | null;
+    dole_thresholds?: {
+        warning_minutes: number;
+        cap_minutes: number;
+    };
 }
 
 export interface WorkspacePageProps {
@@ -1282,9 +1316,9 @@ export interface WorkspacePageProps {
     gptRecommendations?: GptRecommendationViewModel[];
     gptRecommendationHistory_pagination?: PaginationMeta;
     gptSelectedRecommendation?: GptRecommendationViewModel | null;
+    handledToday?: HandledTodayItemViewModel[];
     jobReports?: JobReportViewModel[];
     jobReports_total?: number;
-    jobReports_stats?: JobReportStatsViewModel;
     jobReports_pagination?: PaginationMeta;
     reportExports?: ReportExportViewModel[];
     notifications?: NotificationViewModel[];
@@ -1301,10 +1335,12 @@ export interface WorkspacePageProps {
         pending_approvals: number;
         unread_notifications: number;
         blocking_assets: number;
+        blocking_assets_by_scope?: Record<string, number>;
         pending_fuel?: number;
         active_sos?: number;
     };
     activeSosIncidents: SosIncidentViewModel[];
+    sosHistory?: SosIncidentViewModel[];
 }
 
 export interface ProjectPlanningViewModel {
@@ -1313,6 +1349,7 @@ export interface ProjectPlanningViewModel {
     last_page: number;
     total: number;
     can_edit: boolean;
+    can_confirm: boolean;
     as_of: string;
 }
 
@@ -1325,8 +1362,7 @@ export interface ProjectPlanViewModel {
     status: 'draft' | 'pending' | 'approved' | 'rejected';
     version: number;
     approved_version: number | null;
-    decision_reason: string | null;
-    can_decide: boolean;
+    approved_at: string | null;
     phases: ProjectPhaseViewModel[];
 }
 
@@ -1368,13 +1404,6 @@ export interface ProjectShiftViewModel {
         assignment_type: 'driver' | 'crane_operator';
         response: string;
     }>;
-    pending_roster: Array<{
-        name?: string;
-        user_id: number;
-        assignment_type: 'driver' | 'crane_operator';
-    }> | null;
-    reason: string | null;
-    can_decide: boolean;
 }
 
 export interface AssignmentScheduleConflictViewModel {
@@ -1469,19 +1498,19 @@ export interface DispatchExecutionLocationViewModel {
     received_at: string | null;
 }
 
-export interface DispatchExecutionReportViewModel {
+/** The crew's completion record for a job, as shown on the dispatch page. */
+export interface DispatchCompletionRecordViewModel {
     id: number;
-    status: StatusViewModel<'submitted' | 'approved' | 'rejected'>;
-    started_at: string | null;
-    ended_at: string | null;
+    author: { id: number; name: string } | null;
     submitted_at: string | null;
     work_summary: string;
     remarks: string | null;
-    coordinates: {
-        latitude: number;
-        longitude: number;
-        place?: PlaceViewModel | null;
-    } | null;
+    ending_meter_value: number | null;
+    meter_type: string | null;
+    signer_name: string | null;
+    signer_role: string | null;
+    signed_at: string | null;
+    attachments_count: number;
 }
 
 export interface DispatchHandoffEvidenceViewModel {
@@ -1559,7 +1588,7 @@ export interface DispatchExecutionViewModel {
         } | null;
         latest_location: DispatchExecutionLocationViewModel | null;
     };
-    reports: DispatchExecutionReportViewModel[];
+    completion_record: DispatchCompletionRecordViewModel | null;
     delays?: DispatchExecutionDelayViewModel[];
     activity: Array<{
         id: string;
@@ -1571,7 +1600,16 @@ export interface DispatchExecutionViewModel {
     handoff_evidence?: DispatchHandoffEvidenceViewModel | null;
 }
 
+/** One recorded event on the v3 M14 "Timeline & audit" card. */
+export interface DispatchTimelineEntry {
+    id: number;
+    label: string;
+    occurred_at: string | null;
+    actor: string;
+}
+
 export interface DispatchDetailPageProps {
+    timeline?: DispatchTimelineEntry[];
     advice_prefill?: {
         advice_id: number;
         option_id: number;
@@ -1596,29 +1634,7 @@ export interface DispatchDetailPageProps {
     activation: {
         ready: boolean;
         blockers: string[];
-        approval_required: boolean;
-        approval_status: ApprovalStatusValue | null;
-        approval_request_id?: number | null;
-        approval_kind?: string | null;
-        approval_reason?: string | null;
-        approval_notes?: string | null;
-        can_decide_approval?: boolean;
-        can_approve_and_activate?: boolean;
     };
-    progression: {
-        current: StatusViewModel<DispatchStatusValue>;
-        steps: Array<{
-            status: StatusViewModel<DispatchStatusValue>;
-            state: 'complete' | 'current' | 'upcoming';
-        }>;
-        next: {
-            status: StatusViewModel<DispatchStatusValue>;
-            action_label: string;
-            confirmation_title: string;
-            confirmation_message: string;
-        } | null;
-        message: string;
-    } | null;
     execution?: DispatchExecutionViewModel | null;
     capabilities: {
         assign_resources: boolean;
@@ -1626,13 +1642,13 @@ export interface DispatchDetailPageProps {
         view_assignment_candidates: boolean;
         activate: boolean;
         update_requirements?: boolean;
-        update_own_status: boolean;
-        respond_assignment: boolean;
         cancel: boolean;
         reopen: boolean;
         archive: boolean;
         restore: boolean;
+        emergency_abort?: boolean;
         request_gpt_assistance?: boolean;
         blocker_resolution_enabled?: boolean;
     };
+    navigation?: WorkspaceNavigationItem[];
 }

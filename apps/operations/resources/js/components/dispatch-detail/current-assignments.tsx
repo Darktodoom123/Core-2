@@ -1,8 +1,7 @@
-import { router, usePage } from '@inertiajs/react';
-import { Check, X } from 'lucide-react';
+import { router } from '@inertiajs/react';
+import { X } from 'lucide-react';
 import React, { useState } from 'react';
-import type { FormEvent } from 'react';
-import { Button, Panel } from '@/components/ui';
+import { Button, DestructiveDialog, Panel } from '@/components/ui';
 import { humanize } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type {
@@ -25,6 +24,7 @@ export function CurrentAssignments({
     assetPage,
     onAssignResources,
     advicePrefill,
+    embedded,
 }: {
     job: DispatchDetailPageProps['job'];
     capabilities: DispatchDetailPageProps['capabilities'];
@@ -36,17 +36,21 @@ export function CurrentAssignments({
     assetPage?: CandidatePageViewModel<AssetCandidateViewModel>;
     onAssignResources?: () => void;
     advicePrefill?: DispatchDetailPageProps['advice_prefill'];
+    /**
+     * Render only the saved rows of one kind, tagged "Saved", for the job
+     * page's assignment summary card. Reassign and End work the same way.
+     */
+    embedded?: 'personnel' | 'asset';
 }) {
-    const { auth, errors } = usePage().props;
-    const authUser = auth?.user;
-    const responseError = errors.response ?? errors.version;
     const assignmentCount =
         job.personnel_assignments.length + job.asset_assignments.length;
 
-    const [rejectingId, setRejectingId] = useState<number | null>(null);
-    const [reason, setReason] = useState('');
-    const [reasonError, setReasonError] = useState<string | null>(null);
     const [submittingId, setSubmittingId] = useState<number | null>(null);
+    const [endTarget, setEndTarget] = useState<{
+        kind: 'personnel' | 'asset';
+        id: number;
+        label: string;
+    } | null>(null);
     const [reassignmentTarget, setReassignmentTarget] = useState<{
         kind: 'personnel' | 'asset';
         id: number;
@@ -59,7 +63,8 @@ export function CurrentAssignments({
         : null;
     const advisedAssignment =
         advicePrefill?.action === 'reassign' &&
-        advicePrefill.replace_assignment_id !== null
+        advicePrefill.replace_assignment_id !== null &&
+        (embedded === undefined || advicePrefill.resource_kind === embedded)
             ? (advicePrefill.resource_kind === 'personnel'
                   ? job.personnel_assignments
                   : job.asset_assignments
@@ -79,99 +84,215 @@ export function CurrentAssignments({
               }
             : null);
 
-    const handleAccept = (assignmentId: number) => {
-        setSubmittingId(assignmentId);
-        router.post(
-            `/operations/dispatch-jobs/${job.id}/assignments/${assignmentId}/response`,
-            { response: 'accepted', version: job.version },
-            {
-                preserveScroll: true,
-                onFinish: () => setSubmittingId(null),
-            },
-        );
-    };
-
-    const handleRejectSubmit = (e: FormEvent, assignmentId: number) => {
-        e.preventDefault();
-
-        if (!reason.trim()) {
-            setReasonError(
-                'A reason is required when rejecting an assignment.',
-            );
-
-            return;
-        }
-
-        setReasonError(null);
-        setSubmittingId(assignmentId);
-        router.post(
-            `/operations/dispatch-jobs/${job.id}/assignments/${assignmentId}/response`,
-            {
-                response: 'rejected',
-                reason: reason.trim(),
-                version: job.version,
-            },
-            {
-                preserveScroll: true,
-                onSuccess: () => {
-                    setRejectingId(null);
-                    setReason('');
-                },
-                onError: (errs) => {
-                    if (errs.reason) {
-                        setReasonError(errs.reason);
-                    }
-                },
-                onFinish: () => setSubmittingId(null),
-            },
-        );
-    };
-
     const handleEndPersonnel = (assignmentId: number) => {
-        if (
-            !window.confirm(
-                'End this active personnel assignment? The assignment history will be preserved.',
-            )
-        ) {
-            return;
-        }
-
-        setSubmittingId(assignmentId);
-        router.post(
-            `/operations/dispatch-jobs/${job.id}/reassign`,
-            {
-                end_personnel_assignment_ids: [assignmentId],
-                version: job.version,
-            },
-            {
-                preserveScroll: true,
-                onFinish: () => setSubmittingId(null),
-            },
+        const assignment = job.personnel_assignments.find(
+            (item) => item.id === assignmentId,
         );
+
+        setEndTarget({
+            kind: 'personnel',
+            id: assignmentId,
+            label: assignment?.name ?? 'this personnel assignment',
+        });
     };
 
     const handleEndAsset = (assignmentId: number) => {
-        if (
-            !window.confirm(
-                'End this active asset assignment? The assignment history will be preserved.',
-            )
-        ) {
+        const assignment = job.asset_assignments.find(
+            (item) => item.id === assignmentId,
+        );
+
+        setEndTarget({
+            kind: 'asset',
+            id: assignmentId,
+            label: assignment?.code ?? 'this asset assignment',
+        });
+    };
+
+    const confirmEndAssignment = () => {
+        if (!endTarget || submittingId !== null) {
             return;
         }
 
-        setSubmittingId(assignmentId);
+        const target = endTarget;
+        setSubmittingId(target.id);
         router.post(
             `/operations/dispatch-jobs/${job.id}/reassign`,
-            {
-                end_asset_assignment_ids: [assignmentId],
-                version: job.version,
-            },
+            target.kind === 'personnel'
+                ? {
+                      end_personnel_assignment_ids: [target.id],
+                      version: job.version,
+                  }
+                : {
+                      end_asset_assignment_ids: [target.id],
+                      version: job.version,
+                  },
             {
                 preserveScroll: true,
-                onFinish: () => setSubmittingId(null),
+                onSuccess: () => setEndTarget(null),
+                onFinish: () => {
+                    setSubmittingId(null);
+                    setEndTarget(null);
+                },
             },
         );
     };
+
+    const reassignmentModal = (
+        <>
+            {activeReassignmentTarget && (
+                <ReassignmentModal
+                    job={job}
+                    target={activeReassignmentTarget}
+                    advicePrefill={advicePrefill}
+                    personnelCandidates={
+                        advicePrefill?.action === 'reassign' &&
+                        advicePrefill.resource_kind === 'personnel' &&
+                        !('code' in advicePrefill.candidate)
+                            ? [
+                                  advicePrefill.candidate,
+                                  ...personnelCandidates.filter(
+                                      (candidate) =>
+                                          candidate.id !==
+                                          advicePrefill.candidate.id,
+                                  ),
+                              ]
+                            : personnelCandidates
+                    }
+                    assetCandidates={
+                        advicePrefill?.action === 'reassign' &&
+                        advicePrefill.resource_kind === 'asset' &&
+                        'code' in advicePrefill.candidate
+                            ? [
+                                  advicePrefill.candidate,
+                                  ...assetCandidates.filter(
+                                      (candidate) =>
+                                          candidate.id !==
+                                          advicePrefill.candidate.id,
+                                  ),
+                              ]
+                            : assetCandidates
+                    }
+                    personnelPage={personnelPage}
+                    assetPage={assetPage}
+                    onClose={() => {
+                        setReassignmentTarget(null);
+                        setDismissedAdvice(adviceKey);
+                    }}
+                />
+            )}
+            <DestructiveDialog
+                open={endTarget !== null}
+                onClose={() => {
+                    if (submittingId === null) {
+                        setEndTarget(null);
+                    }
+                }}
+                title="End assignment?"
+                consequence={
+                    endTarget
+                        ? `End ${endTarget.label} on this dispatch? Assignment history is preserved.`
+                        : 'End this active assignment? Assignment history is preserved.'
+                }
+                safeLabel="Keep assignment"
+                confirmLabel="End assignment"
+                busy={submittingId !== null}
+                onConfirm={confirmEndAssignment}
+            />
+        </>
+    );
+
+    if (embedded !== undefined) {
+        const rows =
+            embedded === 'personnel'
+                ? job.personnel_assignments.map((assignment) => ({
+                      id: assignment.id,
+                      title: assignment.name,
+                      meta: `${humanize(assignment.type)} · ${assignment.response_status.label}`,
+                      target: {
+                          kind: 'personnel' as const,
+                          id: assignment.id,
+                          name: assignment.name,
+                          type: assignment.type,
+                      },
+                  }))
+                : job.asset_assignments.map((assignment) => ({
+                      id: assignment.id,
+                      title: assignment.code,
+                      meta: assignment.name || humanize(assignment.type),
+                      target: {
+                          kind: 'asset' as const,
+                          id: assignment.id,
+                          name: assignment.code,
+                          type: assignment.type,
+                      },
+                  }));
+
+        if (rows.length === 0) {
+            return reassignmentModal || null;
+        }
+
+        return (
+            <>
+                <ul className="divide-y divide-line">
+                    {rows.map((row) => {
+                        const isSubmittingThis = submittingId === row.id;
+
+                        return (
+                            <li
+                                key={`${embedded}-${row.id}`}
+                                data-assignment-state="saved"
+                                className="flex min-h-row flex-wrap items-center gap-x-2 gap-y-1 py-1.5"
+                            >
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-sm font-medium text-ink">
+                                        {row.title}
+                                    </span>
+                                    <span className="block truncate text-xs text-ink-soft">
+                                        {row.meta}
+                                    </span>
+                                </span>
+                                <span className="rounded-md border border-line bg-surface-subtle px-1.5 py-0.5 text-xs font-semibold text-ink">
+                                    Saved
+                                </span>
+                                {capabilities.reassign_resources && (
+                                    <span className="flex items-center">
+                                        <Button
+                                            size="sm"
+                                            variant="quiet"
+                                            disabled={isSubmittingThis}
+                                            onClick={() =>
+                                                setReassignmentTarget(
+                                                    row.target,
+                                                )
+                                            }
+                                            aria-label={`Reassign ${row.title}`}
+                                        >
+                                            Reassign
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="quiet"
+                                            disabled={isSubmittingThis}
+                                            aria-busy={isSubmittingThis}
+                                            aria-label={`End ${row.title}`}
+                                            onClick={() =>
+                                                embedded === 'personnel'
+                                                    ? handleEndPersonnel(row.id)
+                                                    : handleEndAsset(row.id)
+                                            }
+                                        >
+                                            End
+                                        </Button>
+                                    </span>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+                {reassignmentModal}
+            </>
+        );
+    }
 
     return (
         <Panel className="overflow-hidden">
@@ -221,16 +342,6 @@ export function CurrentAssignments({
                     )}
                     <ul>
                         {job.personnel_assignments.map((assignment) => {
-                            const isUserAssignment =
-                                authUser?.id === assignment.user_id;
-                            const isPending =
-                                assignment.response_status.value === 'pending';
-                            const canRespond =
-                                isPending &&
-                                isUserAssignment &&
-                                capabilities?.respond_assignment === true;
-                            const isRejectingThis =
-                                rejectingId === assignment.id;
                             const isSubmittingThis =
                                 submittingId === assignment.id;
 
@@ -315,11 +426,30 @@ export function CurrentAssignments({
                                             </div>
                                         </div>
                                         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
-                                            {canRespond && !isRejectingThis && (
-                                                <>
+                                            {capabilities?.reassign_resources && (
+                                                <div className="flex items-center gap-1">
                                                     <Button
-                                                        size="md"
+                                                        size="sm"
                                                         variant="secondary"
+                                                        disabled={
+                                                            isSubmittingThis
+                                                        }
+                                                        onClick={() =>
+                                                            setReassignmentTarget(
+                                                                {
+                                                                    kind: 'personnel',
+                                                                    id: assignment.id,
+                                                                    name: assignment.name,
+                                                                    type: assignment.type,
+                                                                },
+                                                            )
+                                                        }
+                                                    >
+                                                        Reassign
+                                                    </Button>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="quiet"
                                                         disabled={
                                                             isSubmittingThis
                                                         }
@@ -327,185 +457,18 @@ export function CurrentAssignments({
                                                             isSubmittingThis
                                                         }
                                                         onClick={() =>
-                                                            handleAccept(
+                                                            handleEndPersonnel(
                                                                 assignment.id,
                                                             )
                                                         }
                                                     >
-                                                        <Check className="h-3.5 w-3.5 text-success-strong" />
-                                                        {isSubmittingThis
-                                                            ? 'Accepting…'
-                                                            : 'Accept'}
-                                                    </Button>
-                                                    <Button
-                                                        size="md"
-                                                        variant="quiet"
-                                                        disabled={
-                                                            isSubmittingThis
-                                                        }
-                                                        onClick={() => {
-                                                            setRejectingId(
-                                                                assignment.id,
-                                                            );
-                                                            setReason('');
-                                                            setReasonError(
-                                                                null,
-                                                            );
-                                                        }}
-                                                    >
                                                         <X className="h-3.5 w-3.5 text-danger" />
-                                                        Reject
+                                                        End
                                                     </Button>
-                                                </>
+                                                </div>
                                             )}
-                                            {capabilities?.reassign_resources &&
-                                                !isRejectingThis && (
-                                                    <div className="flex items-center gap-1">
-                                                        <Button
-                                                            size="sm"
-                                                            variant="secondary"
-                                                            disabled={
-                                                                isSubmittingThis
-                                                            }
-                                                            onClick={() =>
-                                                                setReassignmentTarget(
-                                                                    {
-                                                                        kind: 'personnel',
-                                                                        id: assignment.id,
-                                                                        name: assignment.name,
-                                                                        type: assignment.type,
-                                                                    },
-                                                                )
-                                                            }
-                                                        >
-                                                            Reassign
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="quiet"
-                                                            disabled={
-                                                                isSubmittingThis
-                                                            }
-                                                            aria-busy={
-                                                                isSubmittingThis
-                                                            }
-                                                            onClick={() =>
-                                                                handleEndPersonnel(
-                                                                    assignment.id,
-                                                                )
-                                                            }
-                                                        >
-                                                            <X className="h-3.5 w-3.5 text-danger" />
-                                                            End
-                                                        </Button>
-                                                    </div>
-                                                )}
                                         </div>
                                     </div>
-
-                                    {responseError &&
-                                        isUserAssignment &&
-                                        !isRejectingThis && (
-                                            <p
-                                                className="mt-2 text-xs text-danger"
-                                                role="alert"
-                                                aria-live="assertive"
-                                                aria-atomic="true"
-                                            >
-                                                {responseError}
-                                            </p>
-                                        )}
-
-                                    {isRejectingThis && (
-                                        <form
-                                            onSubmit={(e) =>
-                                                handleRejectSubmit(
-                                                    e,
-                                                    assignment.id,
-                                                )
-                                            }
-                                            className="space-y-3 rounded-lg border border-line bg-surface-subtle p-3"
-                                        >
-                                            <div>
-                                                <label
-                                                    htmlFor={`rejection-reason-${assignment.id}`}
-                                                    className="block text-xs font-semibold text-ink"
-                                                >
-                                                    Rejection reason (required)
-                                                </label>
-                                                <p
-                                                    id={`rejection-reason-${assignment.id}-description`}
-                                                    className="mt-0.5 text-xs text-ink-soft"
-                                                >
-                                                    Explain why you are
-                                                    rejecting this assignment.
-                                                    Rejection will close your
-                                                    active interval.
-                                                </p>
-                                                <textarea
-                                                    id={`rejection-reason-${assignment.id}`}
-                                                    rows={2}
-                                                    value={reason}
-                                                    onChange={(e) => {
-                                                        setReason(
-                                                            e.target.value,
-                                                        );
-                                                        setReasonError(null);
-                                                    }}
-                                                    className="placeholder:text-ink-subtle mt-2 block w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink focus-visible:border-brand-strong focus-visible:ring-1 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                                                    placeholder="Provide reason for rejection..."
-                                                    aria-describedby={`rejection-reason-${assignment.id}-description${reasonError || errors.reason ? ` rejection-reason-${assignment.id}-error` : ''}${responseError ? ` assignment-response-${assignment.id}-error` : ''}`}
-                                                    aria-invalid={
-                                                        reasonError ||
-                                                        errors.reason ||
-                                                        responseError
-                                                            ? 'true'
-                                                            : 'false'
-                                                    }
-                                                    required
-                                                />
-                                                {(reasonError ||
-                                                    errors.reason) && (
-                                                    <p
-                                                        id={`rejection-reason-${assignment.id}-error`}
-                                                        className="mt-1 text-xs text-danger"
-                                                        role="alert"
-                                                        aria-live="assertive"
-                                                        aria-atomic="true"
-                                                    >
-                                                        {reasonError ||
-                                                            errors.reason}
-                                                    </p>
-                                                )}
-                                            </div>
-                                            <div className="flex gap-2">
-                                                <Button
-                                                    size="sm"
-                                                    variant="primary"
-                                                    className="bg-danger text-white hover:bg-danger/90"
-                                                    disabled={isSubmittingThis}
-                                                    type="submit"
-                                                >
-                                                    {isSubmittingThis
-                                                        ? 'Rejecting…'
-                                                        : 'Confirm rejection'}
-                                                </Button>
-                                                <Button
-                                                    size="sm"
-                                                    variant="quiet"
-                                                    disabled={isSubmittingThis}
-                                                    onClick={() => {
-                                                        setRejectingId(null);
-                                                        setReason('');
-                                                        setReasonError(null);
-                                                    }}
-                                                    type="button"
-                                                >
-                                                    Cancel
-                                                </Button>
-                                            </div>
-                                        </form>
-                                    )}
                                 </li>
                             );
                         })}
@@ -589,47 +552,7 @@ export function CurrentAssignments({
                 </div>
             )}
 
-            {activeReassignmentTarget && (
-                <ReassignmentModal
-                    job={job}
-                    target={activeReassignmentTarget}
-                    advicePrefill={advicePrefill}
-                    personnelCandidates={
-                        advicePrefill?.action === 'reassign' &&
-                        advicePrefill.resource_kind === 'personnel' &&
-                        !('code' in advicePrefill.candidate)
-                            ? [
-                                  advicePrefill.candidate,
-                                  ...personnelCandidates.filter(
-                                      (candidate) =>
-                                          candidate.id !==
-                                          advicePrefill.candidate.id,
-                                  ),
-                              ]
-                            : personnelCandidates
-                    }
-                    assetCandidates={
-                        advicePrefill?.action === 'reassign' &&
-                        advicePrefill.resource_kind === 'asset' &&
-                        'code' in advicePrefill.candidate
-                            ? [
-                                  advicePrefill.candidate,
-                                  ...assetCandidates.filter(
-                                      (candidate) =>
-                                          candidate.id !==
-                                          advicePrefill.candidate.id,
-                                  ),
-                              ]
-                            : assetCandidates
-                    }
-                    personnelPage={personnelPage}
-                    assetPage={assetPage}
-                    onClose={() => {
-                        setReassignmentTarget(null);
-                        setDismissedAdvice(adviceKey);
-                    }}
-                />
-            )}
+            {reassignmentModal}
         </Panel>
     );
 }

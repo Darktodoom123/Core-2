@@ -116,9 +116,10 @@ it('redacts coordinates upon ingestion for delayed offline samples older than 30
         ->and($sample->dispatch_job_id)->toBe(111)
         ->and($sample->captured_at->toIso8601String())->toBe($delayedCapturedAt->toIso8601String());
 
-    // Assert latest location projection also has null coordinates
+    // Assert latest location projection also has null coordinates and offline freshness
     $latest = LatestLocation::query()->where('user_id', 88)->firstOrFail();
     expect($latest->latitude)->toBeNull()
         ->and($latest->longitude)->toBeNull()
-        ->and($latest->user_id)->toBe(88);
+        ->and($latest->user_id)->toBe(88)
+        ->and($latest->toDtoArray()['freshness_status'])->toBe('offline');
 });

@@ -1,15 +1,13 @@
 import React from 'react';
-import {
-    Animated,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Icon } from '../../components/common/Icon';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { DutyStatus } from '../../types/index';
+import {
+    DUTY_STATUS_OPTIONS,
+    HOS_CERTIFICATION_STATEMENT,
+} from './hos-constants';
 import type { EndShiftStep } from './hos-end-shift';
 import { createHosSharedStyles } from './hos-shared-styles';
 import type { DutyStatusOptionConfig } from './hos-types';
@@ -29,9 +27,6 @@ export interface HosCertifyCardProps {
     isCertified: boolean;
     isSaved: boolean;
     pendingDutyState: 'queued' | 'syncing' | 'failed' | null;
-    remarks: string;
-    setIsSaved: React.Dispatch<React.SetStateAction<boolean>>;
-    setRemarks: React.Dispatch<React.SetStateAction<string>>;
     stampOpacity: Animated.Value;
     stampScale: Animated.Value;
 }
@@ -48,9 +43,6 @@ export const HosCertifyCard: React.FC<HosCertifyCardProps> = ({
     isCertified,
     isSaved,
     pendingDutyState,
-    remarks,
-    setIsSaved,
-    setRemarks,
     stampOpacity,
     stampScale,
 }) => {
@@ -95,27 +87,14 @@ export const HosCertifyCard: React.FC<HosCertifyCardProps> = ({
               ? `Release ${linkedAssetCode} & end shift`
               : isOffDuty
                 ? 'End shift & go off duty'
-                : `Change to ${activeConfig.title}`;
+                : `Change to ${activeConfig.title.toLowerCase()}`;
     const hosSharedStyles = useThemedStyles(createHosSharedStyles);
+    const currentTitle =
+        DUTY_STATUS_OPTIONS.find((opt) => opt.status === currentStatus)
+            ?.title ?? 'Your last status';
 
     return (
-        <View style={[hosSharedStyles.sectionCard]}>
-            <Text style={[styles.inputLabel]}>Remarks · optional</Text>
-            <TextInput
-                accessibilityLabel="Duty transition remarks"
-                multiline
-                numberOfLines={3}
-                onChangeText={(txt) => {
-                    setRemarks(txt);
-                    setIsSaved(false);
-                }}
-                placeholder="e.g. Lift completed at Taguig site; transitioning to road transit back to yard."
-                placeholderTextColor={theme.textMuted}
-                style={[styles.input]}
-                value={remarks}
-                testID="hos-remarks-input"
-            />
-
+        <View style={styles.bar} testID="hos-action-bar">
             {/* Legal Operator Certification */}
             <Pressable
                 accessibilityLabel="Legal certification of hours of service"
@@ -133,12 +112,15 @@ export const HosCertifyCard: React.FC<HosCertifyCardProps> = ({
                     ]}
                 >
                     {isCertified ? (
-                        <Text style={[styles.certCheckMark]}>✓</Text>
+                        <Icon
+                            color={theme.selectionText}
+                            name="check"
+                            size={16}
+                        />
                     ) : null}
                 </Animated.View>
                 <Text style={[styles.certCheckLabel]}>
-                    I certify that these duty status entries and hours of
-                    service are true, complete, and accurate for this shift.
+                    {HOS_CERTIFICATION_STATEMENT}
                 </Text>
             </Pressable>
 
@@ -194,7 +176,9 @@ export const HosCertifyCard: React.FC<HosCertifyCardProps> = ({
                     >
                         {pendingDutyState === 'failed'
                             ? 'See the message at the top of this screen.'
-                            : activeConfig.title}
+                            : isAccepted
+                              ? activeConfig.title
+                              : `${activeConfig.title} is saved on this phone — sends when online. ${currentTitle} stays your status until the server accepts it.`}
                     </Text>
                 </Animated.View>
             )}
@@ -204,17 +188,33 @@ export const HosCertifyCard: React.FC<HosCertifyCardProps> = ({
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
+        // Fixed under the scroll: the statement, then the change.
+        bar: {
+            backgroundColor: theme.surfaceDock,
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
+            elevation: 6,
+            gap: 12,
+            paddingHorizontal: 16,
+            paddingVertical: 16,
+            shadowColor: theme.surfaceShadow,
+            shadowOffset: { width: 0, height: -2 },
+            shadowOpacity: 0.08,
+            shadowRadius: 6,
+        },
         actionBtnText: {
             color: theme.surfaceDark,
-            fontSize: 15,
+            fontSize: 16,
             fontWeight: '700',
         },
         actionButton: {
             alignItems: 'center',
             backgroundColor: theme.brandAmber,
+            borderBottomColor: theme.brandAmberLip,
+            borderBottomWidth: 3,
             borderRadius: 12,
             justifyContent: 'center',
-            minHeight: 52,
+            minHeight: 56,
             width: '100%',
         },
         actionButtonDisabled: {
@@ -230,46 +230,21 @@ const createStyles = (theme: ThemeColors) =>
             width: 24,
         },
         certBoxChecked: {
-            backgroundColor: theme.brandAmber,
-            borderColor: theme.brandAmber,
+            backgroundColor: theme.selectionFill,
+            borderColor: theme.selectionFill,
         },
         certCheckLabel: {
-            color: theme.textSecondary,
+            color: theme.textPrimary,
             flex: 1,
-            fontSize: 13,
-            lineHeight: 16,
-        },
-        certCheckMark: {
-            color: theme.surfaceDark,
             fontSize: 14,
-            fontWeight: '700',
+            fontWeight: '500',
+            lineHeight: 19,
         },
         certCheckRow: {
             alignItems: 'center',
             flexDirection: 'row',
-            gap: 10,
-            marginBottom: 14,
+            gap: 12,
             minHeight: 48,
-            paddingHorizontal: 2,
-        },
-        input: {
-            backgroundColor: theme.surfaceHighlight,
-            borderColor: theme.borderStrong,
-            borderRadius: 12,
-            borderWidth: 1,
-            color: theme.textPrimary,
-            fontSize: 16,
-            marginBottom: 14,
-            minHeight: 68,
-            paddingHorizontal: 14,
-            paddingVertical: 11,
-            textAlignVertical: 'top',
-        },
-        inputLabel: {
-            color: theme.textPrimary,
-            fontSize: 13,
-            fontWeight: '700',
-            marginBottom: 8,
         },
         signedStamp: {
             borderRadius: 12,
@@ -277,13 +252,12 @@ const createStyles = (theme: ThemeColors) =>
             padding: 14,
         },
         signedStampSub: {
-            fontSize: 12,
-            fontWeight: '500',
+            fontSize: 14,
+            lineHeight: 20,
             marginTop: 2,
         },
         signedStampTitle: {
-            fontSize: 13,
+            fontSize: 16,
             fontWeight: '700',
-            letterSpacing: 0.5,
         },
     });

@@ -5,7 +5,12 @@ use App\Platform\Workspace\Http\Controllers\AdminOverrideController;
 use App\Platform\Workspace\Http\Controllers\DispatchDeskIncomingController;
 use App\Platform\Workspace\Http\Controllers\DispatchDeskJobsController;
 use App\Platform\Workspace\Http\Controllers\SystemHealthController;
+use App\Platform\Workspace\Http\Controllers\WorkspaceSearchController;
 use Illuminate\Support\Facades\Route;
+
+Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])
+    ->get('/operations/search', WorkspaceSearchController::class)
+    ->name('operations.search');
 
 Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])
     ->get('/operations/dispatch-desk/jobs', DispatchDeskJobsController::class)

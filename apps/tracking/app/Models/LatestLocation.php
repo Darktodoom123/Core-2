@@ -29,7 +29,22 @@ final class LatestLocation extends Model
 {
     protected $table = 'latest_locations';
 
-    protected $guarded = [];
+    protected $fillable = [
+        'user_id',
+        'operational_asset_id',
+        'dispatch_job_id',
+        'location_sample_id',
+        'latitude',
+        'longitude',
+        'accuracy_metres',
+        'speed',
+        'remarks',
+        'source',
+        'sharing_enabled',
+        'command_id',
+        'captured_at',
+        'received_at',
+    ];
 
     /** @return array<string, string> */
     protected function casts(): array
@@ -50,13 +65,18 @@ final class LatestLocation extends Model
         ];
     }
 
-    public static function computeFreshness(?CarbonInterface $timestamp, bool $sharingEnabled): string
-    {
-        if (! $sharingEnabled || ! $timestamp) {
+    public static function computeFreshness(
+        ?CarbonInterface $timestamp,
+        bool $sharingEnabled,
+        ?int $nowUnix = null,
+        bool $hasCoordinates = true,
+    ): string {
+        if (! $sharingEnabled || ! $hasCoordinates || $timestamp === null) {
             return 'offline';
         }
 
-        $secondsAgo = (int) abs(now()->diffInSeconds($timestamp));
+        $referenceNow = $nowUnix ?? CarbonImmutable::now()->getTimestamp();
+        $secondsAgo = $referenceNow - $timestamp->getTimestamp();
 
         if ($secondsAgo <= 180) {
             return 'fresh';
@@ -76,7 +96,8 @@ final class LatestLocation extends Model
     /** @return array<string, mixed> */
     public function toDtoArray(): array
     {
-        $timestamp = $this->received_at ?? $this->captured_at;
+        $timestamp = $this->captured_at ?? $this->received_at;
+        $hasCoordinates = $this->latitude !== null && $this->longitude !== null;
 
         return [
             'id' => $this->id,
@@ -94,7 +115,7 @@ final class LatestLocation extends Model
             'command_id' => $this->command_id,
             'captured_at' => $this->captured_at?->toIso8601String(),
             'received_at' => $this->received_at?->toIso8601String(),
-            'freshness_status' => self::computeFreshness($timestamp, (bool) $this->sharing_enabled),
+            'freshness_status' => self::computeFreshness($timestamp, (bool) $this->sharing_enabled, hasCoordinates: $hasCoordinates),
         ];
     }
 }

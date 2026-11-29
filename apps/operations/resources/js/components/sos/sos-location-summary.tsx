@@ -7,7 +7,7 @@ import {
     ShieldAlert,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Badge, EmptyState, Panel, StatusBadge } from '@/components/ui';
+import { Badge, EmptyState, StatusBadge } from '@/components/ui';
 import type { SosIncidentViewModel } from '@/types/workspace';
 import {
     describeSosAccuracy,
@@ -24,24 +24,41 @@ const SosPreciseMap = lazy(() => import('./sos-precise-map'));
 
 interface SosLocationSummaryProps {
     incident: SosIncidentViewModel;
+    hideMap?: boolean;
 }
 
-export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
+export function SosLocationSummary({
+    incident,
+    hideMap = false,
+}: SosLocationSummaryProps) {
     const location = incident.location;
     const latitude = location?.latitude ?? null;
     const longitude = location?.longitude ?? null;
     const place = useSosPlaceName(latitude, longitude, location?.place);
 
     if (!location || latitude === null || longitude === null) {
+        if (incident.location_pruned_at) {
+            return (
+                <div className="rounded-xl border border-line bg-surface-subtle p-3">
+                    <EmptyState
+                        compact
+                        icon={ShieldAlert}
+                        title="Location coordinates pruned"
+                        message="GPS coordinates were cleared after the 30-day privacy retention window (BR-SOS-008)."
+                    />
+                </div>
+            );
+        }
+
         return (
-            <Panel>
+            <div className="rounded-xl border border-line bg-surface-subtle p-3">
                 <EmptyState
                     compact
                     icon={ShieldAlert}
                     title="No location captured"
                     message="GPS is optional for SOS. The alert was not blocked because a location was unavailable. Call the worker to confirm where they are."
                 />
-            </Panel>
+            </div>
         );
     }
 
@@ -74,7 +91,7 @@ export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
                         href={directionsUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-danger px-3 text-sm font-semibold text-danger-contrast shadow-xs hover:bg-danger-strong lg:min-h-9"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
                     >
                         <Navigation className="h-4 w-4" aria-hidden="true" />
                         Directions
@@ -83,7 +100,7 @@ export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
                         href={pinUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-subtle lg:min-h-9"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
                     >
                         <ExternalLink className="h-4 w-4" aria-hidden="true" />
                         Open map
@@ -91,26 +108,28 @@ export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
                 </div>
             </div>
 
-            <div className="relative overflow-hidden rounded-xl border border-line bg-surface">
-                <Suspense
-                    fallback={
-                        <div
-                            className="flex h-72 items-center justify-center bg-surface-subtle text-sm text-ink-soft md:h-80"
-                            role="status"
-                        >
-                            Loading location map…
-                        </div>
-                    }
-                >
-                    <SosPreciseMap
-                        latitude={latitude}
-                        longitude={longitude}
-                        accuracyMetres={location.accuracy_metres}
-                        status={incident.status.value}
-                        workerName={incident.worker.name}
-                    />
-                </Suspense>
-            </div>
+            {!hideMap && (
+                <div className="relative overflow-hidden rounded-xl border border-line bg-surface">
+                    <Suspense
+                        fallback={
+                            <div
+                                className="flex h-72 items-center justify-center bg-surface-subtle text-sm text-ink-soft md:h-80"
+                                role="status"
+                            >
+                                Loading location map…
+                            </div>
+                        }
+                    >
+                        <SosPreciseMap
+                            latitude={latitude}
+                            longitude={longitude}
+                            accuracyMetres={location.accuracy_metres}
+                            status={incident.status.value}
+                            workerName={incident.worker.name}
+                        />
+                    </Suspense>
+                </div>
+            )}
 
             <div
                 className="rounded-xl border border-line bg-surface-subtle p-4"
@@ -146,7 +165,13 @@ export function SosLocationSummary({ incident }: SosLocationSummaryProps) {
                     </LocationFact>
                     <LocationFact label="Freshness">
                         <StatusBadge
-                            status={humanizeSosValue(location.freshness_status)}
+                            status={
+                                location.freshness_status === 'delayed'
+                                    ? 'Late ping'
+                                    : humanizeSosValue(
+                                          location.freshness_status,
+                                      )
+                            }
                         />
                     </LocationFact>
                     <LocationFact label="Captured at">
@@ -270,7 +295,7 @@ function CopyLocationButton({ value }: { value: string }) {
         <button
             type="button"
             onClick={() => void copy()}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand lg:min-h-9"
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:min-h-9"
             aria-live="polite"
         >
             {state === 'copied' ? (

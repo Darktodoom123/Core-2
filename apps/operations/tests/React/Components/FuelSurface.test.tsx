@@ -1,9 +1,15 @@
 import { router } from '@inertiajs/react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FuelLogModal } from '@/components/workspace/fuel/fuel-log-modal';
-import { FuelRequestCard } from '@/components/workspace/fuel/fuel-request-card';
+import { FuelRequestDetail } from '@/components/workspace/fuel/fuel-request-detail';
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
 import type {
     FuelRequestViewModel,
@@ -84,7 +90,9 @@ vi.mock('@inertiajs/react', () => {
             patch: vi.fn(),
             delete: vi.fn(),
             reload: vi.fn(),
-            replace: vi.fn(),
+            replace: vi.fn(({ url }: { url: string }) => {
+                window.history.replaceState(window.history.state, '', url);
+            }),
         },
     };
 });
@@ -94,19 +102,13 @@ function createCapabilities(
 ): WorkspaceCapabilities {
     return {
         create_dispatch: true,
-        create_client: true,
-        create_service_request: true,
         convert_service_request: true,
         create_rental_dispatch: true,
-        share_location: true,
         view_tracking: true,
-        request_fuel: true,
         forward_fuel: true,
         approve_fuel: true,
         verify_fuel: true,
-        record_fuel: true,
         decide_approval: true,
-        update_assigned_dispatch_status: true,
         update_asset_status: true,
         safety_lockdown_asset: true,
         inspect_asset: true,
@@ -114,15 +116,13 @@ function createCapabilities(
         request_gpt_assistance: false,
         decide_gpt_recommendation: false,
         retry_gpt_recommendation: false,
-        create_job_report: true,
-        attachment_upload: true,
         attachment_policy: {
             owner_type: 'job_report',
             max_bytes: 10485760,
             max_count: 5,
             accepted_mime_types: ['image/jpeg', 'application/pdf'],
         },
-        review_job_report: true,
+        view_asset_reports: true,
         export_reports: true,
         manage_notifications: true,
         view_archive: true,
@@ -264,705 +264,393 @@ function createSampleRequests(): FuelRequestViewModel[] {
     ];
 }
 
-describe('FuelSurface & 5-Stage Workflow Verifications', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        mockAuthUser = { id: 1, name: 'Manager Alice' };
-    });
-
-    describe('Task 1: Modernize Fuel Surface & Compact Counted Filters', () => {
-        it('renders without the 5-card marketing KPI strip and provides compact counted stage filters', () => {
-            const requests = createSampleRequests();
-            render(
-                <FuelSurface
-                    requests={requests}
-                    capabilities={createCapabilities()}
-                    assets={[]}
-                />,
-            );
-
-            // Verify the 5-card marketing subtitles are GONE
-            expect(
-                screen.queryByText('Awaiting manager decision'),
-            ).not.toBeInTheDocument();
-            expect(
-                screen.queryByText('Ready for station refueling'),
-            ).not.toBeInTheDocument();
-            expect(
-                screen.queryByText('Awaiting fuel log & receipt'),
-            ).not.toBeInTheDocument();
-            expect(
-                screen.queryByText('Meters & receipts audited'),
-            ).not.toBeInTheDocument();
-
-            // Compact counted filter buttons are present
-            expect(
-                screen.getByRole('button', { name: /all \(5\)/i }),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByRole('button', { name: /pending review \(2\)/i }),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByRole('button', { name: /approved \(1\)/i }),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByRole('button', { name: /verified \(1\)/i }),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByRole('button', { name: /logged \(1\)/i }),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByRole('button', { name: /anomalies \(0\)/i }),
-            ).toBeInTheDocument();
-
-            // Compact summary strip displays truthful requested litres aggregate
-            // Total requested: 150 + 220 + 300 + 250 + 400 = 1,320
-            expect(screen.getByText('Requested Litres')).toBeInTheDocument();
-            expect(screen.getByText('1,320')).toBeInTheDocument();
-            expect(screen.getByText('Dispensed Litres')).toBeInTheDocument();
-            expect(screen.getByText('395')).toBeInTheDocument();
-            const queue = screen.getByRole('list', {
-                name: 'Fuel request queue',
-            });
-            expect(
-                within(queue).getByText('Awaiting review'),
-            ).toBeInTheDocument();
-            expect(
-                within(queue).getByText('Awaiting verification'),
-            ).toBeInTheDocument();
-        });
-
-        it('sorts the visible page by urgency and keeps queue context in view', () => {
-            const requests = createSampleRequests();
-            requests[0].needed_by = '2026-09-26T14:30:00+08:00';
-            requests[0].current_fuel_level_percent = 18;
-            requests[1].urgency = { value: 'urgent', label: 'Urgent' };
-            requests[3].urgency = { value: 'critical', label: 'Critical' };
-
-            render(
-                <FuelSurface
-                    requests={requests}
-                    capabilities={createCapabilities()}
-                />,
-            );
-
-            const queue = screen.getByRole('list', {
-                name: 'Fuel request queue',
-            });
-            expect(within(queue).getByText(/Needed by/)).toBeInTheDocument();
-            expect(within(queue).getByText('Tank 18%')).toBeInTheDocument();
-            fireEvent.change(
-                screen.getByRole('combobox', {
-                    name: 'Sort requests on this page',
-                }),
-                { target: { value: 'priority' } },
-            );
-
-            const rows = within(queue).getAllByRole('button');
-            expect(rows[0]).toHaveTextContent('FUEL-REQ-104');
-            expect(rows[1]).toHaveTextContent('FUEL-REQ-102');
-            expect(screen.getByText(/Ref: FUEL-REQ-104/)).toBeInTheDocument();
-        });
-
-        it('opens on-demand request modal via "New request" button with validation and duplicate-submit protection', () => {
-            render(
-                <FuelSurface
-                    requests={createSampleRequests()}
-                    capabilities={createCapabilities({ request_fuel: true })}
-                    assets={[]}
-                />,
-            );
-
-            // The create form is NOT always open in the page
-            expect(
-                screen.queryByText('New Refueling Request'),
-            ).not.toBeInTheDocument();
-
-            // Click "New request" button in header
-            const newRequestBtn = screen.getByRole('button', {
-                name: /new request/i,
-            });
-            fireEvent.click(newRequestBtn);
-
-            // Modal dialog opens
-            expect(
-                screen.getByText('New Refueling Request'),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByRole('button', { name: /submit refuel request/i }),
-            ).toBeDisabled();
-
-            // Close dialog
-            fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
-            expect(
-                screen.queryByText('New Refueling Request'),
-            ).not.toBeInTheDocument();
-        });
-    });
-
-    describe('Task 2: Strict 5-Stage State Machine Enforcement & Self-Review Guard', () => {
-        it('lets a reviewer without approval authority only forward a submitted request', () => {
-            const submittedReq = createSampleRequests()[0]; // status: submitted
-            const onTransition = vi.fn();
-
-            render(
-                <FuelRequestCard
-                    request={submittedReq}
-                    capabilities={createCapabilities({ approve_fuel: false })}
-                    onTransition={onTransition}
-                    onRecordLog={vi.fn()}
-                />,
-            );
-
-            fireEvent.click(
-                screen.getByRole('button', { name: /forward for review/i }),
-            );
-            expect(onTransition).toHaveBeenCalledWith(101, 'forwarded');
-            expect(
-                screen.queryByRole('button', { name: /review decision/i }),
-            ).not.toBeInTheDocument();
-            expect(
-                screen.queryByRole('button', { name: /verify allocation/i }),
-            ).not.toBeInTheDocument();
-            expect(
-                screen.queryByRole('button', { name: /record fuel log/i }),
-            ).not.toBeInTheDocument();
-        });
-
-        it('decides a submitted request in one review step when the reviewer can forward and approve', () => {
-            const submittedReq = createSampleRequests()[0];
-            const onTransition = vi.fn();
-            const onReview = vi.fn();
-
-            render(
-                <FuelRequestCard
-                    request={submittedReq}
-                    capabilities={createCapabilities()}
-                    onTransition={onTransition}
-                    onReview={onReview}
-                    onRecordLog={vi.fn()}
-                    currentUserId={1}
-                />,
-            );
-
-            expect(
-                screen.queryByRole('button', { name: /forward for review/i }),
-            ).not.toBeInTheDocument();
-            fireEvent.click(
-                screen.getByRole('button', { name: /review decision/i }),
-            );
-            expect(
-                screen.getByText(/records both the forward and approval/i),
-            ).toBeInTheDocument();
-            fireEvent.click(
-                screen.getByRole('button', { name: /approve request/i }),
-            );
-
-            expect(onReview).toHaveBeenCalledWith(101, 'approved', undefined);
-            expect(onTransition).not.toHaveBeenCalled();
-        });
-
-        it('explains that a rejection needs a reason instead of silently rejecting', () => {
-            const onReview = vi.fn();
-
-            render(
-                <FuelRequestCard
-                    request={createSampleRequests()[1]}
-                    capabilities={createCapabilities()}
-                    onTransition={vi.fn()}
-                    onReview={onReview}
-                    onRecordLog={vi.fn()}
-                    currentUserId={99}
-                />,
-            );
-
-            fireEvent.click(
-                screen.getByRole('button', { name: /review decision/i }),
-            );
-            fireEvent.click(
-                screen.getByRole('button', { name: /reject request/i }),
-            );
-
-            expect(screen.getByRole('alert')).toHaveTextContent(
-                /add a reason/i,
-            );
-            expect(onReview).not.toHaveBeenCalled();
-
-            fireEvent.change(
-                screen.getByPlaceholderText(/add reason or guidance/i),
-                { target: { value: 'Duplicate of FUEL-REQ-099' } },
-            );
-            fireEvent.click(
-                screen.getByRole('button', { name: /reject request/i }),
-            );
-            expect(onReview).toHaveBeenCalledWith(
-                102,
-                'rejected',
-                'Duplicate of FUEL-REQ-099',
-            );
-        });
-
-        it('lets only the requester withdraw a request awaiting a decision', () => {
-            const onWithdraw = vi.fn();
-            const submittedReq = createSampleRequests()[0]; // requester 10
-
-            const { rerender } = render(
-                <FuelRequestCard
-                    request={submittedReq}
-                    capabilities={createCapabilities()}
-                    onTransition={vi.fn()}
-                    onWithdraw={onWithdraw}
-                    onRecordLog={vi.fn()}
-                    currentUserId={1}
-                />,
-            );
-            expect(
-                screen.queryByRole('button', { name: /withdraw request/i }),
-            ).not.toBeInTheDocument();
-
-            rerender(
-                <FuelRequestCard
-                    request={submittedReq}
-                    capabilities={createCapabilities()}
-                    onTransition={vi.fn()}
-                    onWithdraw={onWithdraw}
-                    onRecordLog={vi.fn()}
-                    currentUserId={10}
-                />,
-            );
-            fireEvent.click(
-                screen.getByRole('button', { name: /withdraw request/i }),
-            );
-            fireEvent.change(
-                screen.getByLabelText(/why are you withdrawing/i),
-                { target: { value: 'Refuelled from bowser' } },
-            );
-            fireEvent.click(
-                screen.getByRole('button', { name: /confirm withdraw/i }),
-            );
-            expect(onWithdraw).toHaveBeenCalledWith(
-                101,
-                'Refuelled from bowser',
-            );
-        });
-
-        it('flags a no-receipt log and lets a verifier mark the exception reviewed', () => {
-            const onReviewReceipt = vi.fn();
-            const logged = createSampleRequests()[4];
-            const request: FuelRequestViewModel = {
-                ...logged,
-                logs: [
-                    {
-                        ...logged.logs![0],
-                        receipt_path: null,
-                        receipt_url: null,
-                        receipt_number: null,
-                        no_receipt_reason: {
-                            value: 'on_site_bowser',
-                            label: 'On-site bowser / fuel truck',
-                        },
-                        no_receipt_note: 'Bowser sheet #22',
-                        requires_receipt_review: true,
-                    },
-                ],
-            };
-
-            render(
-                <FuelRequestCard
-                    request={request}
-                    capabilities={createCapabilities()}
-                    onTransition={vi.fn()}
-                    onReviewReceipt={onReviewReceipt}
-                    onRecordLog={vi.fn()}
-                />,
-            );
-
-            expect(screen.getByTestId('receipt-exception')).toHaveTextContent(
-                /no receipt: on-site bowser/i,
-            );
-            fireEvent.click(
-                screen.getByRole('button', {
-                    name: /mark exception reviewed/i,
-                }),
-            );
-            expect(onReviewReceipt).toHaveBeenCalledWith(1001);
-        });
-
-        it('shows urgency and tank level on the request', () => {
-            render(
-                <FuelRequestCard
-                    request={{
-                        ...createSampleRequests()[0],
-                        urgency: {
-                            value: 'critical',
-                            label: 'Critical — work stopped',
-                        },
-                        current_fuel_level_percent: 10,
-                    }}
-                    capabilities={createCapabilities()}
-                    onTransition={vi.fn()}
-                    onRecordLog={vi.fn()}
-                />,
-            );
-
-            expect(screen.getByTestId('fuel-urgency-badge')).toHaveTextContent(
-                /critical/i,
-            );
-            expect(screen.getByText(/tank 10%/i)).toBeInTheDocument();
-        });
-
-        it('guards self-review: requester cannot approve or reject their own forwarded request', () => {
-            const forwardedReq = createSampleRequests()[1]; // requester: { id: 20 }
-            mockAuthUser = { id: 20, name: 'Driver Charlie' }; // SAME as requester!
-
-            render(
-                <FuelRequestCard
-                    request={forwardedReq}
-                    capabilities={createCapabilities({ approve_fuel: true })}
-                    onTransition={vi.fn()}
-                    onRecordLog={vi.fn()}
-                    currentUserId={20}
-                />,
-            );
-
-            // Open inline review
-            fireEvent.click(
-                screen.getByRole('button', { name: /review decision/i }),
-            );
-
-            // Self-review warning is prominently displayed
-            expect(
-                screen.getByText('Self-Review Forbidden'),
-            ).toBeInTheDocument();
-            expect(
-                screen.getByText(
-                    /requester cannot approve or reject their own request/i,
-                ),
-            ).toBeInTheDocument();
-
-            // Both Approve and Reject buttons are DISABLED
-            const approveBtn = screen.getByRole('button', {
-                name: /approve request/i,
-            });
-            const rejectBtn = screen.getByRole('button', {
-                name: /reject request/i,
-            });
-            expect(approveBtn).toBeDisabled();
-            expect(rejectBtn).toBeDisabled();
-        });
-
-        it('allows independent reviewer to approve or reject a forwarded request with feedback note', () => {
-            const forwardedReq = createSampleRequests()[1]; // requester: { id: 20 }
-            mockAuthUser = { id: 99, name: 'Independent Supervisor' }; // Different user!
-            const onTransition = vi.fn();
-
-            render(
-                <FuelRequestCard
-                    request={forwardedReq}
-                    capabilities={createCapabilities({ approve_fuel: true })}
-                    onTransition={onTransition}
-                    onRecordLog={vi.fn()}
-                    currentUserId={99}
-                />,
-            );
-
-            fireEvent.click(
-                screen.getByRole('button', { name: /review decision/i }),
-            );
-
-            // Buttons are ENABLED
-            const approveBtn = screen.getByRole('button', {
-                name: /approve request/i,
-            });
-            const rejectBtn = screen.getByRole('button', {
-                name: /reject request/i,
-            });
-            expect(approveBtn).not.toBeDisabled();
-            expect(rejectBtn).not.toBeDisabled();
-
-            // Enter justification note and approve
-            const noteInput = screen.getByPlaceholderText(
-                /add reason or guidance/i,
-            );
-            fireEvent.change(noteInput, {
-                target: { value: 'Approved for long haul dispatch' },
-            });
-            fireEvent.click(approveBtn);
-
-            expect(onTransition).toHaveBeenCalledWith(
-                102,
-                'approved',
-                'Approved for long haul dispatch',
-            );
-        });
-
-        it('ELIMINATES illegal shortcut: approved requests CANNOT record fuel logs directly, must be verified first', () => {
-            const approvedReq = createSampleRequests()[2]; // status: approved
-            const onTransition = vi.fn();
-            const onRecordLog = vi.fn();
-
-            render(
-                <FuelRequestCard
-                    request={approvedReq}
-                    capabilities={createCapabilities({
-                        verify_fuel: true,
-                        record_fuel: true,
-                    })}
-                    onTransition={onTransition}
-                    onRecordLog={onRecordLog}
-                />,
-            );
-
-            // Shows "Verify Allocation"
-            const verifyBtn = screen.getByRole('button', {
-                name: /verify allocation/i,
-            });
-            expect(verifyBtn).toBeInTheDocument();
-
-            // CRITICAL TEST: "Record Fuel Log" MUST NOT BE PRESENT on an approved request!
-            expect(
-                screen.queryByRole('button', { name: /record fuel log/i }),
-            ).not.toBeInTheDocument();
-
-            // Transition to verified
-            fireEvent.click(verifyBtn);
-            expect(onTransition).toHaveBeenCalledWith(103, 'verified');
-        });
-
-        it('strictly requires request to be verified before "Record Fuel Log" is enabled', () => {
-            const verifiedReq = createSampleRequests()[3]; // status: verified
-            const onRecordLog = vi.fn();
-
-            render(
-                <FuelRequestCard
-                    request={verifiedReq}
-                    capabilities={createCapabilities({ record_fuel: true })}
-                    onTransition={vi.fn()}
-                    onRecordLog={onRecordLog}
-                />,
-            );
-
-            // Now "Record Fuel Log" IS available
-            const recordLogBtn = screen.getByRole('button', {
-                name: /record fuel log/i,
-            });
-            expect(recordLogBtn).toBeInTheDocument();
-
-            fireEvent.click(recordLogBtn);
-            expect(onRecordLog).toHaveBeenCalledWith(verifiedReq);
-        });
-    });
-
-    describe('Task 3: Truthful Quantities & Anomaly Accounting', () => {
-        it('displays "Not enough data to assess consumption" when baseline or prior meter logs are absent', () => {
-            const requests = createSampleRequests().slice(0, 4); // None have evaluated logs
-            render(
-                <FuelSurface
-                    requests={requests}
-                    capabilities={createCapabilities()}
-                    assets={[]}
-                />,
-            );
-
-            expect(
-                screen.getByText('Not enough data to assess consumption'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText(
-                    'All evaluated logs within baseline burn rate',
-                ),
-            ).not.toBeInTheDocument();
-        });
-
-        it('displays "All evaluated logs within baseline burn rate" when evaluated logs have zero anomalies', () => {
-            const requests = createSampleRequests(); // request 105 has normal evaluated log
-            render(
-                <FuelSurface
-                    requests={requests}
-                    capabilities={createCapabilities()}
-                    assets={[]}
-                />,
-            );
-
-            expect(
-                screen.getByText(
-                    'All evaluated logs within baseline burn rate',
-                ),
-            ).toBeInTheDocument();
-        });
-
-        it('displays anomaly count and warning badge when an anomaly is present in logs', () => {
-            const requests = createSampleRequests();
-            // Inject an anomaly into request 105 log
-            requests[4].logs![0].is_anomaly = true;
-            requests[4].logs![0].anomaly_reason =
-                'Consumption exceeded baseline by 28.5%';
-            requests[4].logs![0].variance_percentage = '28.5';
-
-            render(
-                <FuelSurface
-                    requests={requests}
-                    capabilities={createCapabilities()}
-                    assets={[]}
-                />,
-            );
-
-            expect(
-                screen.getByText(/1 burn-rate anomaly/i),
-            ).toBeInTheDocument();
-        });
-    });
-
-    describe('Task 4: Fuel Log Modal Enforcement', () => {
-        it('enforces monotonic meter validation: entered meter cannot be lower than current meter', () => {
-            const verifiedReq = createSampleRequests()[3]; // asset current meter: 2800.0 hrs
-
-            render(
-                <FuelLogModal
-                    isOpen={true}
-                    onClose={vi.fn()}
-                    request={verifiedReq}
-                />,
-            );
-
-            // Dispensed volume
-            const volumeInput = screen.getByPlaceholderText(/150\.00/i);
-            fireEvent.change(volumeInput, { target: { value: '250' } });
-
-            // Enter a lower meter reading: 2750 (violation! current is 2800)
-            const meterInput = screen.getByPlaceholderText(/min: 2800/i);
-            fireEvent.change(meterInput, { target: { value: '2750' } });
-
-            // Monotonic violation warning appears
-            expect(
-                screen.getByText(/cannot be lower than current meter/i),
-            ).toBeInTheDocument();
-
-            // Submit button is disabled due to monotonic violation
-            const submitBtn = screen.getByRole('button', {
-                name: /submit refueling log/i,
-            });
-            expect(submitBtn).toBeDisabled();
-
-            // Enter valid higher meter: 2850
-            fireEvent.change(meterInput, { target: { value: '2850' } });
-            expect(
-                screen.queryByText(/cannot be lower than current meter/i),
-            ).not.toBeInTheDocument();
-            expect(submitBtn).not.toBeDisabled();
-        });
-    });
-
-    describe('Task 5: Strict Selection Invariant (Zero Zombie Panes)', () => {
-        it('immediately falls back to filtered[0] when active request is excluded by status filter', () => {
-            const requests = createSampleRequests();
-
-            render(
-                <FuelSurface
-                    requests={requests}
-                    capabilities={createCapabilities()}
-                    assets={[]}
-                />,
-            );
-
-            // Initially request 101 (submitted) is selected
-            expect(screen.getByText(/Ref: FUEL-REQ-101/i)).toBeInTheDocument();
-
-            // Filter to "Logged (1)" -> only request 105 is visible
-            const loggedFilterBtn = screen.getByRole('button', {
-                name: /logged \(1\)/i,
-            });
-            fireEvent.click(loggedFilterBtn);
-
-            // Selection immediately updates to FUEL-REQ-105! Zero zombie FUEL-REQ-101!
-            expect(screen.getByText(/Ref: FUEL-REQ-105/i)).toBeInTheDocument();
-            expect(
-                screen.queryByText(/Ref: FUEL-REQ-101/i),
-            ).not.toBeInTheDocument();
-            expect(screen.queryByText('FUEL-REQ-101')).not.toBeInTheDocument();
-        });
-
-        it('clears selection to empty state when search filters out all records (zero zombie pane)', () => {
-            const requests = createSampleRequests();
-
-            render(
-                <FuelSurface
-                    requests={requests}
-                    capabilities={createCapabilities()}
-                    assets={[]}
-                />,
-            );
-
-            // Select request 102
-            const req102QueueBtn = screen.getByText('FUEL-REQ-102');
-            fireEvent.click(req102QueueBtn);
-            expect(screen.getByText(/Ref: FUEL-REQ-102/i)).toBeInTheDocument();
-
-            // Search for non-existent reference
-            const searchInput = screen.getByPlaceholderText(
-                /search reference, asset/i,
-            );
-            fireEvent.change(searchInput, {
-                target: { value: 'NON-EXISTENT-XYZ' },
-            });
-
-            // Zero matches: empty state shown, detail pane completely cleared
-            expect(
-                screen.getByText('No matching fuel requests'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText(/Ref: FUEL-REQ-102/i),
-            ).not.toBeInTheDocument();
-        });
-    });
+const FUEL_PROPS = [
+    'fuelRequests',
+    'fuelRequests_total',
+    'fuelRequests_stats',
+    'fuelRequests_pagination',
+];
+
+function lastVisitUrl(): URL {
+    const calls = vi.mocked(router.get).mock.calls;
+    const url = calls[calls.length - 1][0] as string;
+
+    return new URL(url, 'http://localhost');
+}
+
+function withAnomaly(request: FuelRequestViewModel): FuelRequestViewModel {
+    return {
+        ...request,
+        logs: request.logs!.map((log) => ({
+            ...log,
+            is_anomaly: true,
+            anomaly_reason: 'Consumption exceeded baseline by 28.5%',
+            variance_percentage: '28.5',
+        })),
+    };
+}
+
+function selectRequest(reference: string) {
+    fireEvent.click(
+        screen.getByRole('button', { name: new RegExp(reference) }),
+    );
+}
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    mockAuthUser = { id: 1, name: 'Manager Alice' };
+    window.history.replaceState({}, '', '/?view=fuel');
 });
 
-describe('Fuel Management sections', () => {
-    it('opens recorded logs and returns to their request with cleared filters', () => {
+describe('Fuel workbench (UI Phase 4)', () => {
+    it('counts each stage across every request and states the range plainly', () => {
+        render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities()}
+                stats={{
+                    total: 102,
+                    pending: 7,
+                    approved: 3,
+                    verified: 2,
+                    logged: 90,
+                    anomalies: 4,
+                    receipt_review: 1,
+                }}
+                pagination={{
+                    current_page: 1,
+                    last_page: 5,
+                    per_page: 25,
+                    total: 102,
+                }}
+            />,
+        );
+
+        const filters = screen.getByRole('group', { name: 'Fuel filters' });
+
+        for (const name of [
+            'All (102)',
+            'Pending review (7)',
+            'Approved (3)',
+            'Verified (2)',
+            'Logged (90)',
+        ]) {
+            expect(
+                within(filters).getByRole('button', { name }),
+            ).toBeInTheDocument();
+        }
+
+        expect(
+            within(filters).getByRole('button', { name: 'All (102)' }),
+        ).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('1–25 of 102 requests')).toBeInTheDocument();
+        expect(screen.queryByText(/this page only/i)).toBeNull();
+        expect(screen.queryByText('Requested Litres')).toBeNull();
+    });
+
+    it('counts the loaded requests when the server sends no totals', () => {
         render(
             <FuelSurface
                 requests={createSampleRequests()}
                 capabilities={createCapabilities()}
             />,
         );
+
         expect(
-            screen.getByRole('heading', { name: 'Fuel Management' }),
+            screen.getByRole('button', { name: 'All (5)' }),
         ).toBeInTheDocument();
-        fireEvent.change(screen.getByRole('searchbox'), {
-            target: { value: 'no-match' },
-        });
-        fireEvent.click(screen.getByRole('button', { name: 'Fuel Logs' }));
         expect(
-            screen.getByRole('list', { name: 'Fuel log records' }),
+            screen.getByRole('button', { name: 'Pending review (2)' }),
         ).toBeInTheDocument();
-        expect(screen.getByText('Petron SLEX Calamba')).toBeInTheDocument();
-        expect(
-            screen.getByRole('link', { name: 'View receipt' }),
-        ).toHaveAttribute('href', 'https://cdn.example.com/rec-1001.jpg');
-        expect(screen.getByText('Receipt attached')).toBeInTheDocument();
-        fireEvent.click(
-            screen.getByRole('button', { name: 'View request FUEL-REQ-105' }),
-        );
-        expect(screen.getByText(/Ref: FUEL-REQ-105/i)).toBeInTheDocument();
-        expect(screen.getByRole('searchbox')).toHaveValue('');
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Back to Fuel Logs' }),
-        );
-        expect(
-            screen.getByRole('list', { name: 'Fuel log records' }),
-        ).toBeInTheDocument();
+        expect(screen.getByText('5 requests')).toBeInTheDocument();
     });
 
-    it('shows receipt exceptions in the log list and opens the request for review', () => {
+    it('asks the server for a stage when its chip is picked', () => {
+        render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Pending review (2)' }),
+        );
+
+        expect(router.get).toHaveBeenCalledWith(
+            expect.stringContaining('fuel_status=pending'),
+            {},
+            expect.objectContaining({
+                only: FUEL_PROPS,
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            }),
+        );
+        expect(lastVisitUrl().searchParams.get('view')).toBe('fuel');
+        expect(lastVisitUrl().searchParams.has('fuel_page')).toBe(false);
+        expect(
+            screen.getByRole('button', { name: 'Pending review (2)' }),
+        ).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('restores its tab, stage, search and selection from the URL', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_status=approved&fuel_search=GEN&fuel_request=103',
+        );
+
+        render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        expect(
+            screen.getByRole('button', { name: 'Approved (1)' }),
+        ).toHaveAttribute('aria-pressed', 'true');
+        expect(
+            screen.getByRole('searchbox', { name: 'Search fuel requests' }),
+        ).toHaveValue('GEN');
+        expect(
+            screen.getByRole('region', { name: 'Fuel request details' }),
+        ).toHaveTextContent('FUEL-REQ-103');
+        expect(router.get).not.toHaveBeenCalled();
+    });
+
+    it('searches on the server once typing stops', () => {
+        vi.useFakeTimers();
+
+        try {
+            render(
+                <FuelSurface
+                    requests={createSampleRequests()}
+                    capabilities={createCapabilities()}
+                />,
+            );
+
+            fireEvent.change(
+                screen.getByRole('searchbox', {
+                    name: 'Search fuel requests',
+                }),
+                { target: { value: 'CRN-501' } },
+            );
+            expect(router.get).not.toHaveBeenCalled();
+
+            act(() => {
+                vi.advanceTimersByTime(400);
+            });
+
+            expect(lastVisitUrl().searchParams.get('fuel_search')).toBe(
+                'CRN-501',
+            );
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('opens a request only when it is picked, and closes it again', () => {
+        render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('region', { name: 'Fuel request details' }),
+        ).toBeNull();
+
+        selectRequest('FUEL-REQ-102');
+
+        const detail = screen.getByRole('region', {
+            name: 'Fuel request details',
+        });
+        expect(
+            within(detail).getByRole('heading', {
+                level: 2,
+                name: /TRK-202/,
+            }),
+        ).toBeInTheDocument();
+        expect(window.location.search).toContain('fuel_request=102');
+        expect(router.get).not.toHaveBeenCalled();
+
+        fireEvent.click(
+            within(detail).getByRole('button', {
+                name: 'Close request details',
+            }),
+        );
+        expect(
+            screen.queryByRole('region', { name: 'Fuel request details' }),
+        ).toBeNull();
+        expect(window.location.search).not.toContain('fuel_request');
+    });
+
+    it('approves inline and rejects through the confirmation modal', async () => {
+        render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        selectRequest('FUEL-REQ-101');
+        const detail = screen.getByRole('region', {
+            name: 'Fuel request details',
+        });
+
+        fireEvent.click(
+            within(detail).getByRole('button', {
+                name: 'More request actions',
+            }),
+        );
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Reject…' }));
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Reject 150 L diesel?',
+        });
+        expect(
+            within(dialog).getByRole('button', { name: 'Cancel' }),
+        ).toHaveFocus();
+
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Reject request' }),
+        );
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+            /add a reason/i,
+        );
+        expect(mockPost).not.toHaveBeenCalled();
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+        await waitFor(() => {
+            expect(screen.queryByRole('dialog')).toBeNull();
+        });
+
+        fireEvent.click(
+            within(detail).getByRole('button', { name: 'Approve request' }),
+        );
+        expect(mockPost).toHaveBeenCalledWith(
+            '/operations/fuel-requests/101/review',
+            { decision: 'approved', reason: undefined },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
+
+    it('gives each empty list one cause and one way on', () => {
+        const { unmount } = render(
+            <FuelSurface
+                requests={[]}
+                capabilities={createCapabilities()}
+                stats={{
+                    total: 0,
+                    pending: 0,
+                    approved: 0,
+                    verified: 0,
+                    logged: 0,
+                    anomalies: 0,
+                    receipt_review: 0,
+                }}
+            />,
+        );
+        expect(screen.getByText('No fuel requests yet')).toBeInTheDocument();
+        unmount();
+
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_status=pending&fuel_search=zzz',
+        );
+        const filtered = render(
+            <FuelSurface requests={[]} capabilities={createCapabilities()} />,
+        );
+        expect(
+            screen.getByText('No requests match these filters'),
+        ).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+        expect(lastVisitUrl().searchParams.has('fuel_status')).toBe(false);
+        expect(lastVisitUrl().searchParams.has('fuel_search')).toBe(false);
+        filtered.unmount();
+
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_tab=logs&fuel_status=logged',
+        );
+        render(
+            <FuelSurface
+                requests={[]}
+                capabilities={createCapabilities()}
+                stats={{
+                    total: 4,
+                    pending: 2,
+                    approved: 0,
+                    verified: 2,
+                    logged: 0,
+                    anomalies: 0,
+                    receipt_review: 0,
+                }}
+            />,
+        );
+        expect(screen.getByText('No fuel logs yet')).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'View requests ready to refuel (2)',
+            }),
+        );
+        expect(lastVisitUrl().searchParams.get('fuel_status')).toBe('verified');
+        expect(lastVisitUrl().searchParams.has('fuel_tab')).toBe(false);
+    });
+
+    it('loads logged requests for the logs tab and opens a log beside its request', () => {
+        const { rerender } = render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Fuel logs' }));
+        expect(lastVisitUrl().searchParams.get('fuel_tab')).toBe('logs');
+        expect(lastVisitUrl().searchParams.get('fuel_status')).toBe('logged');
+
+        rerender(
+            <FuelSurface
+                requests={[createSampleRequests()[4]]}
+                capabilities={createCapabilities()}
+            />,
+        );
+        const logs = screen.getByRole('region', { name: 'Fuel logs' });
+        expect(within(logs).getByText('395 L')).toBeInTheDocument();
+        expect(within(logs).getByText('Receipt attached')).toBeInTheDocument();
+
+        fireEvent.click(
+            within(logs).getByRole('button', { name: /FUEL-REQ-105/ }),
+        );
+        expect(
+            screen.getByRole('region', { name: 'Fuel request details' }),
+        ).toHaveTextContent('Petron SLEX Calamba');
+        expect(screen.getByRole('tab', { name: 'Fuel logs' })).toHaveAttribute(
+            'aria-selected',
+            'true',
+        );
+    });
+
+    it('shows receipt exceptions in the log list', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_tab=logs&fuel_status=logged',
+        );
         const logged = createSampleRequests()[4];
-        const baseLog = logged.logs![0];
         const pending: FuelRequestViewModel = {
             ...logged,
             id: 106,
             reference: 'FUEL-REQ-106',
             logs: [
                 {
-                    ...baseLog,
+                    ...logged.logs![0],
                     id: 1002,
                     receipt_path: null,
                     receipt_url: null,
@@ -975,66 +663,66 @@ describe('Fuel Management sections', () => {
                 },
             ],
         };
-        const reviewed: FuelRequestViewModel = {
-            ...pending,
-            id: 107,
-            reference: 'FUEL-REQ-107',
-            logs: [
-                {
-                    ...pending.logs![0],
-                    id: 1003,
-                    requires_receipt_review: false,
-                    receipt_reviewed_at: '2026-09-06T16:00:00Z',
-                },
-            ],
-        };
 
-        const { rerender } = render(
+        render(
             <FuelSurface
-                requests={[logged, pending, reviewed]}
+                requests={[logged, pending]}
                 capabilities={createCapabilities()}
             />,
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Fuel Logs' }));
-        const logs = screen.getByRole('list', { name: 'Fuel log records' });
-        expect(within(logs).getByText('Receipt attached')).toBeInTheDocument();
+
+        const logs = screen.getByRole('region', { name: 'Fuel logs' });
         expect(
-            within(logs).getByText('No receipt · needs review'),
-        ).toBeInTheDocument();
-        expect(
-            within(logs).getByText('No receipt · exception reviewed'),
+            within(logs).getByText('No receipt, needs review'),
         ).toBeInTheDocument();
         fireEvent.click(
-            within(logs).getByRole('button', {
-                name: 'Review receipt exception',
-            }),
+            within(logs).getByRole('button', { name: /FUEL-REQ-106/ }),
         );
-        expect(screen.getByText(/Ref: FUEL-REQ-106/i)).toBeInTheDocument();
         expect(screen.getByTestId('receipt-exception')).toBeInTheDocument();
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Back to Fuel Logs' }),
+    });
+
+    it('explains consumption when there is not enough data yet', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
         );
-        expect(
-            screen.getByRole('list', { name: 'Fuel log records' }),
-        ).toBeInTheDocument();
+        const unevaluated = createSampleRequests()[4];
+        unevaluated.logs![0].effective_burn_rate = null;
+        unevaluated.logs![0].variance_percentage = null;
+
+        const { rerender } = render(
+            <FuelSurface
+                requests={[unevaluated]}
+                capabilities={createCapabilities()}
+            />,
+        );
+        expect(screen.getByText(/Not enough data yet/)).toBeInTheDocument();
+        expect(screen.getAllByText('Not evaluated')).toHaveLength(2);
+
         rerender(
             <FuelSurface
-                requests={[logged, pending, reviewed]}
-                capabilities={createCapabilities({ verify_fuel: false })}
+                requests={[createSampleRequests()[4]]}
+                capabilities={createCapabilities()}
             />,
         );
         expect(
-            screen.getByRole('button', { name: 'View receipt exception' }),
+            screen.getByText('All evaluated logs are within the baseline'),
         ).toBeInTheDocument();
+
+        rerender(
+            <FuelSurface
+                requests={[withAnomaly(createSampleRequests()[4])]}
+                capabilities={createCapabilities()}
+            />,
+        );
+        expect(screen.getByText('1 burn-rate anomaly')).toBeInTheDocument();
     });
 
-    it('labels the page scope and shows missing consumption measurements honestly', () => {
-        const requests = createSampleRequests();
-        requests[4].logs![0].effective_burn_rate = null;
-        requests[4].logs![0].variance_percentage = null;
+    it('moves between pages on the server', () => {
         render(
             <FuelSurface
-                requests={requests}
+                requests={createSampleRequests()}
                 capabilities={createCapabilities()}
                 pagination={{
                     current_page: 1,
@@ -1044,20 +732,19 @@ describe('Fuel Management sections', () => {
                 }}
             />,
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Consumption' }));
-        expect(
-            screen.getByText(/consumption summaries cover this page only/),
-        ).toBeInTheDocument();
-        expect(screen.getAllByText('Not evaluated')).toHaveLength(2);
+
         expect(
             screen.getByRole('button', { name: 'Previous page' }),
         ).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Next page' })).toBeEnabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+        expect(lastVisitUrl().searchParams.get('fuel_page')).toBe('2');
     });
 
-    it('shows the five-step request progress and keeps requested and dispensed litres separate', () => {
+    it('marks urgent requests and receipt problems in the row', () => {
         const requests = createSampleRequests();
-        requests[4].verified_at = '2026-09-06T14:00:00Z';
+        requests[1].urgency = { value: 'urgent', label: 'Urgent' };
+        requests[0].needed_by = '2026-09-26T14:30:00+08:00';
+
         render(
             <FuelSurface
                 requests={requests}
@@ -1065,13 +752,234 @@ describe('Fuel Management sections', () => {
             />,
         );
 
-        fireEvent.click(screen.getByRole('button', { name: /logged \(1\)/i }));
+        const list = screen.getByRole('region', { name: 'Fuel requests' });
+        expect(within(list).getByText('Urgent')).toBeInTheDocument();
+        expect(
+            within(list).getByText(/Needed by Sat 26 Sep/),
+        ).toBeInTheDocument();
+        expect(within(list).queryByText(/\d{1,2}\/\d{1,2}/)).toBeNull();
+    });
+});
+
+describe('FuelRequestDetail', () => {
+    it('lets a reviewer without approval authority only forward a submitted request', () => {
+        const onTransition = vi.fn();
+
+        render(
+            <FuelRequestDetail
+                request={createSampleRequests()[0]}
+                capabilities={createCapabilities({ approve_fuel: false })}
+                onTransition={onTransition}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Forward for review' }),
+        );
+        expect(onTransition).toHaveBeenCalledWith(101, 'forwarded');
+        expect(
+            screen.queryByRole('button', { name: 'Approve request' }),
+        ).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: /verify allocation/i }),
+        ).toBeNull();
+    });
+
+    it('decides a submitted request in one step when the reviewer can forward and approve', () => {
+        const onTransition = vi.fn();
+        const onReview = vi.fn();
+
+        render(
+            <FuelRequestDetail
+                request={createSampleRequests()[0]}
+                capabilities={createCapabilities()}
+                onTransition={onTransition}
+                onReview={onReview}
+                currentUserId={1}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('button', { name: 'Forward for review' }),
+        ).toBeNull();
+        expect(
+            screen.getByText(/records both the forward and approval/i),
+        ).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Approve request' }),
+        );
+
+        expect(onReview).toHaveBeenCalledWith(101, 'approved', undefined);
+        expect(onTransition).not.toHaveBeenCalled();
+    });
+
+    it('opens the reject modal, requires a reason, and sends it with the decision', () => {
+        const onReview = vi.fn();
+
+        render(
+            <FuelRequestDetail
+                request={createSampleRequests()[1]}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+                onReview={onReview}
+                currentUserId={99}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'More request actions' }),
+        );
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Reject…' }));
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Reject 220 L diesel?',
+        });
+        expect(dialog).toHaveTextContent('TRK-202 · Driver Charlie');
+        expect(dialog).toHaveTextContent(
+            /Notify Driver Charlie with this reason/i,
+        );
+
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Reject request' }),
+        );
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+            /add a reason/i,
+        );
+        const reasonInput = within(dialog).getByRole('textbox', {
+            name: /reason/i,
+        });
+        expect(reasonInput).toHaveAttribute('aria-invalid', 'true');
+        expect(onReview).not.toHaveBeenCalled();
+
+        fireEvent.change(reasonInput, {
+            target: { value: 'Duplicate of FUEL-REQ-099' },
+        });
+        expect(reasonInput).toHaveAttribute('aria-invalid', 'false');
+
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Reject request' }),
+        );
+        expect(onReview).toHaveBeenCalledWith(
+            102,
+            'rejected',
+            'Duplicate of FUEL-REQ-099',
+        );
+    });
+
+    it('keeps the requester from deciding their own request', () => {
+        mockAuthUser = { id: 20, name: 'Driver Charlie' };
+
+        render(
+            <FuelRequestDetail
+                request={createSampleRequests()[1]}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+                currentUserId={20}
+            />,
+        );
+
+        expect(screen.getByTestId('self-review-guard')).toHaveTextContent(
+            /you requested this fuel/i,
+        );
+        expect(
+            screen.queryByRole('button', { name: 'Approve request' }),
+        ).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: 'Reject request' }),
+        ).toBeNull();
+    });
+
+    it('verifies an approved request', () => {
+        const onTransition = vi.fn();
+
+        render(
+            <FuelRequestDetail
+                request={createSampleRequests()[2]}
+                capabilities={createCapabilities()}
+                onTransition={onTransition}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Verify allocation' }),
+        );
+        expect(onTransition).toHaveBeenCalledWith(103, 'verified');
+    });
+
+    it('flags a no-receipt log and lets a verifier mark the exception reviewed', () => {
+        const onReviewReceipt = vi.fn();
+        const logged = createSampleRequests()[4];
+
+        render(
+            <FuelRequestDetail
+                request={{
+                    ...logged,
+                    logs: [
+                        {
+                            ...logged.logs![0],
+                            receipt_path: null,
+                            receipt_url: null,
+                            receipt_number: null,
+                            no_receipt_reason: {
+                                value: 'on_site_bowser',
+                                label: 'On-site bowser / fuel truck',
+                            },
+                            no_receipt_note: 'Bowser sheet #22',
+                            requires_receipt_review: true,
+                        },
+                    ],
+                }}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+                onReviewReceipt={onReviewReceipt}
+            />,
+        );
+
+        expect(screen.getByTestId('receipt-exception')).toHaveTextContent(
+            /no receipt: on-site bowser/i,
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Mark exception reviewed' }),
+        );
+        expect(onReviewReceipt).toHaveBeenCalledWith(1001);
+    });
+
+    it('shows urgency and tank level', () => {
+        render(
+            <FuelRequestDetail
+                request={{
+                    ...createSampleRequests()[0],
+                    urgency: {
+                        value: 'critical',
+                        label: 'Critical — work stopped',
+                    },
+                    current_fuel_level_percent: 10,
+                }}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByTestId('fuel-urgency-badge')).toHaveTextContent(
+            /critical/i,
+        );
+        expect(screen.getByText('10%')).toBeInTheDocument();
+    });
+
+    it('shows the five-step progress and keeps requested and dispensed litres apart', () => {
+        const logged = createSampleRequests()[4];
+
+        render(
+            <FuelRequestDetail
+                request={{ ...logged, verified_at: '2026-09-06T14:00:00Z' }}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+            />,
+        );
+
         const progress = screen.getByRole('group', {
             name: 'Fuel request progress',
         });
-        expect(
-            within(progress).getByText('Request progress'),
-        ).toBeInTheDocument();
         expect(within(progress).getAllByRole('listitem')).toHaveLength(5);
         expect(
             within(progress).getByRole('listitem', {
@@ -1083,20 +991,21 @@ describe('Fuel Management sections', () => {
                 name: /Logged: complete/,
             }),
         ).toHaveAttribute('aria-current', 'step');
-        expect(
-            screen.getByText('Actual dispensed').parentElement,
-        ).toHaveTextContent('395 L');
-        expect(screen.getByText('Requested').parentElement).toHaveTextContent(
+        expect(screen.getByText('Requested').nextSibling).toHaveTextContent(
             '400 L',
+        );
+        expect(screen.getByText('Dispensed').nextSibling).toHaveTextContent(
+            '395 L',
         );
     });
 
-    it('keeps future steps uncompleted when a request is submitted or withdrawn', () => {
+    it('keeps future steps open for submitted and withdrawn requests', () => {
         const submitted = createSampleRequests()[0];
         const { rerender } = render(
-            <FuelSurface
-                requests={[submitted]}
+            <FuelRequestDetail
+                request={submitted}
                 capabilities={createCapabilities()}
+                onTransition={vi.fn()}
             />,
         );
         let progress = screen.getByRole('group', {
@@ -1114,15 +1023,14 @@ describe('Fuel Management sections', () => {
         ).toBeInTheDocument();
 
         rerender(
-            <FuelSurface
-                requests={[
-                    {
-                        ...submitted,
-                        status: { value: 'withdrawn', label: 'Withdrawn' },
-                        withdrawn_at: '2026-09-06T14:00:00Z',
-                    },
-                ]}
+            <FuelRequestDetail
+                request={{
+                    ...submitted,
+                    status: { value: 'withdrawn', label: 'Withdrawn' },
+                    withdrawn_at: '2026-09-06T14:00:00Z',
+                }}
                 capabilities={createCapabilities()}
+                onTransition={vi.fn()}
             />,
         );
         progress = screen.getByRole('group', {
@@ -1135,228 +1043,285 @@ describe('Fuel Management sections', () => {
         ).toBeInTheDocument();
         expect(
             within(progress).queryByRole('listitem', { current: 'step' }),
-        ).not.toBeInTheDocument();
+        ).toBeNull();
+        expect(screen.getByTestId('withdrawn-callout')).toBeInTheDocument();
     });
 
-    it('navigates to a numbered fuel request page', () => {
+    it('explains a rejection and an unlinked unit', () => {
+        render(
+            <FuelRequestDetail
+                request={{
+                    id: 199,
+                    reference: 'FUEL-REQ-REJECTED-99',
+                    requester: { id: 10, name: 'Operator Bob' },
+                    job: {
+                        id: 88,
+                        reference: 'DISP-8801',
+                        title: 'Precast Girder Haul',
+                    },
+                    asset: null,
+                    quantity_litres: '50.00',
+                    fuel_type: 'diesel',
+                    purpose: 'Emergency generator backup',
+                    status: { value: 'rejected', label: 'Rejected' },
+                    decision_reason:
+                        'Exceeds authorized weekly allocation quota',
+                    approved_at: '2026-08-30T10:00:00Z',
+                    logs: [],
+                }}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByTestId('rejection-callout')).toHaveTextContent(
+            'Exceeds authorized weekly allocation quota',
+        );
+        expect(
+            screen.getByRole('listitem', { name: /Declined: declined/ }),
+        ).toHaveAttribute('aria-current', 'step');
+        expect(screen.getByText('No equipment linked')).toBeInTheDocument();
+    });
+
+    it('opens the receipt photo and closes it with Escape', () => {
+        render(
+            <FuelRequestDetail
+                request={createSampleRequests()[4]}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'View receipt' }));
+        expect(
+            screen.getByRole('dialog', { name: 'Receipt for FUEL-REQ-105' }),
+        ).toBeInTheDocument();
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).toBeNull();
+    });
+});
+
+describe('Weekly summary tab and Fuel export modal (T10, F31)', () => {
+    it('renders Weekly summary tab with live KPIs and burn-rate vs baseline table', async () => {
+        const fetchMock = vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                data: {
+                    week_starting: '2026-11-16',
+                    week_ending: '2026-11-22',
+                    summary: {
+                        total_litres_requested: 500,
+                        total_litres_consumed: 545,
+                        net_variance_litres: 45,
+                        net_variance_percentage: 9,
+                        total_spend: 35425,
+                        average_price_per_litre: 65,
+                        logs_count: 2,
+                        anomalies_count: 1,
+                    },
+                    by_asset: [
+                        {
+                            asset_id: 5,
+                            asset_code: 'TRK-505',
+                            asset_name: 'Hino Prime Mover',
+                            total_litres: 545,
+                            total_cost: 35425,
+                            average_burn_rate: 3.9,
+                            burn_rate_unit: 'km/L',
+                            baseline_burn_rate: 3.0,
+                            anomaly_count: 1,
+                        },
+                    ],
+                },
+            }),
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        try {
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
+            );
+
+            render(
+                <FuelSurface
+                    requests={[createSampleRequests()[4]]}
+                    capabilities={createCapabilities()}
+                />,
+            );
+
+            const weeklyTab = screen.getByRole('tab', {
+                name: 'Weekly summary',
+            });
+            expect(weeklyTab).toHaveAttribute('aria-selected', 'true');
+
+            const summary = await screen.findByTestId('weekly-fuel-summary');
+            expect(fetchMock).toHaveBeenCalledWith(
+                '/operations/reports/weekly-fuel-summary',
+                expect.objectContaining({
+                    credentials: 'same-origin',
+                }),
+            );
+            expect(
+                within(summary).getByText('Litres logged'),
+            ).toBeInTheDocument();
+            expect(within(summary).getAllByText('545 L')).toHaveLength(2);
+            expect(
+                within(summary).getByText('Units fuelled'),
+            ).toBeInTheDocument();
+            expect(within(summary).getByText('Anomalies')).toBeInTheDocument();
+            expect(within(summary).getByText('TRK-505')).toBeInTheDocument();
+            expect(within(summary).getByText('3.9 km/L')).toBeInTheDocument();
+            expect(within(summary).getByText('3 km/L')).toBeInTheDocument();
+            expect(
+                within(summary).getByText('+30% · 1 flagged'),
+            ).toBeInTheDocument();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('gates Export button by export_reports capability and submits export requests', async () => {
+        const { unmount } = render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities({ export_reports: false })}
+            />,
+        );
+        expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
+        unmount();
+
+        render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities({ export_reports: true })}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+        const dialog = screen.getByRole('dialog', {
+            name: 'Export fuel records',
+        });
+        expect(
+            within(dialog).getByRole('button', { name: 'Cancel' }),
+        ).toHaveFocus();
+        expect(dialog).toHaveTextContent(/This will/i);
+
+        fireEvent.click(
+            within(dialog).getByRole('radio', {
+                name: /Weekly consumption summary/i,
+            }),
+        );
+        fireEvent.click(
+            within(dialog).getByRole('radio', { name: /PDF summary/i }),
+        );
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Start export' }),
+        );
+
+        expect(mockPost).toHaveBeenCalledWith(
+            '/operations/reports/exports',
+            expect.objectContaining({
+                preserveScroll: true,
+                preserveState: true,
+            }),
+        );
+
+        const postOptions = mockPost.mock.calls[0][1] as {
+            onSuccess?: () => void;
+        };
+        act(() => {
+            postOptions.onSuccess?.();
+        });
+        await waitFor(() => {
+            expect(screen.queryByRole('dialog')).toBeNull();
+        });
+        expect(
+            screen.getByText(/export queued/i).closest('[role="status"]'),
+        ).not.toBeNull();
+    });
+
+    it('renders neutral filter chips without gold brand background classes', () => {
         render(
             <FuelSurface
                 requests={createSampleRequests()}
                 capabilities={createCapabilities()}
-                pagination={{
-                    current_page: 3,
-                    last_page: 5,
-                    per_page: 25,
-                    total: 125,
-                }}
             />,
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Page 4' }));
-        expect(router.get).toHaveBeenCalledWith(
-            '/operations',
-            { section: 'fuel', fuel_page: 4 },
-            { preserveState: true, preserveScroll: true },
-        );
+        const filterGroup = screen.getByRole('group', {
+            name: 'Fuel filters',
+        });
+        const buttons = within(filterGroup).getAllByRole('button');
+        expect(buttons.length).toBeGreaterThan(0);
+
+        for (const button of buttons) {
+            expect(button.className).not.toMatch(/\bbg-brand\b|\bbg-brand-/);
+        }
     });
 
-    it('shows an honest empty log state without inventing records', () => {
-        render(
+    it('renders a calm Penpot empty state without legacy SVG illustrations when there are no fuel requests', () => {
+        const { container } = render(
             <FuelSurface requests={[]} capabilities={createCapabilities()} />,
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Fuel Logs' }));
+
         expect(
-            screen.getByText('No fuel logs on this page'),
-        ).toBeInTheDocument();
-        expect(
-            screen.queryByRole('list', { name: 'Fuel log records' }),
-        ).not.toBeInTheDocument();
+            container.querySelector('img[src*="/images/illustrations/"]'),
+        ).toBeNull();
+        expect(screen.getByText('No fuel requests yet')).toBeInTheDocument();
     });
 
-    it('renders rejection callout and reviewer note on rejected requests and replaces awaiting pump log in queue', () => {
-        const rejectedRequest: FuelRequestViewModel = {
-            id: 199,
-            reference: 'FUEL-REQ-REJECTED-99',
-            requester: { id: 10, name: 'Operator Bob' },
-            job: {
-                id: 88,
-                reference: 'DISP-8801',
-                title: 'Precast Girder Haul',
-            },
-            asset: null,
-            quantity_litres: '50.00',
-            fuel_type: 'diesel',
-            purpose: 'Emergency generator backup',
-            status: { value: 'rejected', label: 'Rejected' },
-            decision_reason: 'Exceeds authorized weekly allocation quota',
-            approved_at: '2026-08-30T10:00:00Z',
-            logs: [],
-        };
+    it('sorts logged fuel records needing receipt review or anomaly checks before clean logs', () => {
+        const sample = createSampleRequests();
+        const loggedClean = sample[4];
+        const baseLog = loggedClean.logs?.[0];
 
-        render(
-            <FuelSurface
-                requests={[rejectedRequest]}
-                capabilities={createCapabilities()}
-            />,
-        );
+        if (!baseLog) {
+            throw new Error('Expected fixture fuel log on sample request.');
+        }
 
-        // Queue card should display "Request rejected" instead of "Awaiting pump log"
-        expect(screen.getByText('Request rejected')).toBeInTheDocument();
-        expect(screen.queryByText('Awaiting pump log')).not.toBeInTheDocument();
-
-        // Detail pane should show prominent rejection callout
-        const rejectionCallout = screen.getByTestId('rejection-callout');
-        expect(rejectionCallout).toBeInTheDocument();
-        expect(
-            screen.getByText('Declined by the office'),
-        ).toBeInTheDocument();
-        expect(rejectionCallout).toHaveTextContent(
-            'Exceeds authorized weekly allocation quota',
-        );
-
-        const progress = screen.getByRole('group', {
-            name: 'Fuel request progress',
-        });
-        expect(
-            within(progress).getByRole('listitem', {
-                name: /Declined: declined/,
-            }),
-        ).toHaveAttribute('aria-current', 'step');
-        expect(
-            within(progress).getByRole('listitem', {
-                name: /Verified: not reached/,
-            }),
-        ).toBeInTheDocument();
-
-        // Detail pane should show unlinked asset warning because asset is null
-        expect(
-            screen.getByText(
-                'No equipment linked',
-            ),
-        ).toBeInTheDocument();
-    });
-
-    it('opens receipt lightbox modal when clicking inspect receipt', () => {
-        const requestWithReceipt: FuelRequestViewModel = {
-            id: 105,
-            reference: 'FUEL-REQ-RECEIPT-01',
-            requester: { id: 20, name: 'Driver Charlie' },
-            job: null,
+        const loggedAnomaly: FuelRequestViewModel = {
+            ...loggedClean,
+            id: 106,
+            reference: 'FUEL-REQ-106',
             asset: {
-                id: 2,
-                code: 'TRK-202',
-                name: 'Isuzu 10-Wheeler Dump',
-                kind: 'truck',
-                meter_type: 'odometer',
-                meter_value: '45000',
+                ...loggedClean.asset!,
+                id: 6,
+                code: 'TRK-606',
+                name: 'Anomalous Tipper',
             },
-            quantity_litres: '100',
-            fuel_type: 'diesel',
-            purpose: 'Quarry haul refuel',
-            status: { value: 'logged', label: 'Logged' },
             logs: [
                 {
-                    id: 501,
-                    quantity_litres: '100',
-                    odometer_km: 45200,
-                    hour_meter: null,
-                    price_per_litre: '65.00',
-                    total_cost: '6500.00',
-                    fuel_station: 'Petron Highway',
-                    remarks: 'Full tank',
-                    receipt_path: 'receipts/test.jpg',
-                    receipt_url: 'https://example.com/receipt.jpg',
-                    recorded_by: { id: 20, name: 'Driver Charlie' },
-                    recorded_at: '2026-08-28T14:00:00Z',
+                    ...baseLog,
+                    id: 1002,
+                    is_anomaly: true,
+                    recorded_at: '2026-09-05T10:00:00Z',
                 },
             ],
         };
 
-        render(
-            <FuelSurface
-                requests={[requestWithReceipt]}
-                capabilities={createCapabilities()}
-            />,
+        window.history.replaceState(
+            {},
+            '',
+            '/operations?section=fuel&fuel_tab=logs&fuel_status=logged',
         );
 
-        const inspectBtn = screen.getByRole('button', {
-            name: /inspect station receipt photo in lightbox/i,
-        });
-        expect(inspectBtn).toBeInTheDocument();
+        try {
+            render(
+                <FuelSurface
+                    requests={[loggedClean, loggedAnomaly]}
+                    capabilities={createCapabilities()}
+                />,
+            );
 
-        fireEvent.click(inspectBtn);
-
-        // Lightbox dialog should appear
-        expect(
-            screen.getByRole('dialog', {
-                name: /station receipt inspection lightbox/i,
-            }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByText(/Station Receipt Audit · FUEL-REQ-RECEIPT-01/i),
-        ).toBeInTheDocument();
-
-        // Close lightbox
-        const closeBtn = screen.getByRole('button', {
-            name: /close receipt inspection/i,
-        });
-        fireEvent.click(closeBtn);
-
-        expect(
-            screen.queryByRole('dialog', {
-                name: /station receipt inspection lightbox/i,
-            }),
-        ).not.toBeInTheDocument();
-    });
-});
-
-describe('Fuel log receipt rule', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('blocks submission without a receipt until a no-receipt reason is chosen', () => {
-        render(
-            <FuelLogModal
-                isOpen={true}
-                onClose={vi.fn()}
-                request={createSampleRequests()[3]}
-            />,
-        );
-
-        fireEvent.change(screen.getByPlaceholderText(/min: 2800/i), {
-            target: { value: '2850' },
-        });
-        fireEvent.click(
-            screen.getByRole('button', { name: /submit refueling log/i }),
-        );
-
-        expect(screen.getByRole('alert')).toHaveTextContent(
-            /attach the fuel receipt/i,
-        );
-        expect(mockPost).not.toHaveBeenCalled();
-
-        fireEvent.click(screen.getByLabelText(/no receipt available/i));
-        fireEvent.click(
-            screen.getByRole('button', { name: /submit refueling log/i }),
-        );
-        expect(screen.getByRole('alert')).toHaveTextContent(
-            /choose why there is no receipt/i,
-        );
-        expect(mockPost).not.toHaveBeenCalled();
-
-        fireEvent.click(screen.getByLabelText(/on-site bowser/i));
-        fireEvent.change(screen.getByLabelText(/receipt \/ or number/i), {
-            target: { value: 'BWS-22' },
-        });
-        fireEvent.click(
-            screen.getByRole('button', { name: /submit refueling log/i }),
-        );
-
-        expect(mockPost).toHaveBeenCalledWith(
-            '/operations/fuel-requests/104/status',
-            expect.objectContaining({ forceFormData: true }),
-        );
-        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+            const region = screen.getByRole('region', { name: 'Fuel logs' });
+            const rows = within(region).getAllByRole('row').slice(1);
+            expect(rows).toHaveLength(2);
+            expect(rows[0]).toHaveTextContent('TRK-606');
+            expect(rows[1]).toHaveTextContent('TRK-505');
+        } finally {
+            window.history.replaceState({}, '', '/operations?section=fuel');
+        }
     });
 });

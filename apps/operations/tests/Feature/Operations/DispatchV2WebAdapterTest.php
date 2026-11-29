@@ -166,16 +166,20 @@ it('routes web reopen workflow through DispatchV2Commands::reopen', function ():
     $fixture = createWebAdapterFixture();
     $commands = app(DispatchV2Commands::class);
     $commands->cancel($fixture['dispatcher'], $fixture['attempt'], DispatchV2Mutation::forVersion(1, reason: 'Web cancel'));
+    // The cancel endpoint moves the job with the attempt; mirror it here.
+    $fixture['job']->transitionTo(DispatchStatus::Cancelled);
     $fixture['attempt']->refresh();
 
     $response = $this->actingAs($fixture['manager'])
         ->post("/operations/dispatch-jobs/{$fixture['job']->id}/reopen", [
-            'version' => $fixture['attempt']->version,
+            // The page sends the dispatch job's version, not the execution attempt's.
+            'version' => $fixture['job']->fresh()->version,
             'reason' => 'Web reopen reason',
         ]);
 
     $response->assertRedirect();
     expect(DispatchExecutionAttempt::query()->where('handoff_id', $fixture['handoff']->id)->count())->toBe(2);
+    expect($fixture['job']->fresh()->version)->toBe($fixture['job']->version + 1);
 });
 
 it('routes web archive workflow through DispatchV2Commands::archive', function (): void {
@@ -196,9 +200,35 @@ it('routes web archive workflow through DispatchV2Commands::archive', function (
 
     $response->assertRedirect();
     expect($fixture['attempt']->fresh()->archived_at)->not->toBeNull();
+    expect($fixture['job']->fresh()?->trashed())->toBeTrue();
 });
 
-it('routes web approval decision workflow through DispatchV2Commands::approvePlan', function (): void {
+it('rolls back the V2 web archive when the dispatch job cannot be soft-deleted', function (): void {
+    $fixture = createWebAdapterFixture();
+    $commands = app(DispatchV2Commands::class);
+    $commands->cancel($fixture['dispatcher'], $fixture['attempt'], DispatchV2Mutation::forVersion(1, reason: 'Web cancel'));
+    $fixture['attempt']->refresh();
+
+    /** @var User $admin */
+    $admin = User::factory()->create(['name' => 'Web Admin', 'is_active' => true]);
+    $admin->syncRoles([RoleName::SystemAdministrator->value]);
+
+    DispatchJob::deleting(function (): void {
+        throw new RuntimeException('soft delete failed');
+    });
+
+    $this->withoutExceptionHandling();
+    expect(fn () => $this->actingAs($admin)
+        ->post("/operations/dispatch-jobs/{$fixture['job']->id}/archive", [
+            'version' => $fixture['attempt']->version,
+            'reason' => 'Web archive reason',
+        ]))->toThrow(RuntimeException::class, 'soft delete failed');
+
+    expect($fixture['attempt']->fresh()->archived_at)->toBeNull();
+    expect($fixture['job']->fresh()?->trashed())->toBeFalse();
+});
+
+it('decides a web approval request without touching the V2 plan', function (): void {
     $fixture = createWebAdapterFixture();
     $fixture['plan']->update(['status' => DispatchPlanVersionStatus::Submitted]);
 
@@ -225,5 +255,7 @@ it('routes web approval decision workflow through DispatchV2Commands::approvePla
         ]);
 
     $response->assertRedirect();
-    expect($fixture['plan']->fresh()->status)->toBe(DispatchPlanVersionStatus::Approved);
+    expect($approvalRequest->fresh()->status)->toBe(ApprovalStatus::Approved)
+        ->and($fixture['plan']->fresh()->status)->toBe(DispatchPlanVersionStatus::Submitted)
+        ->and($planApproval->fresh()->status)->toBe(DispatchPlanApprovalStatus::Pending);
 });

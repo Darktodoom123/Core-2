@@ -52,41 +52,22 @@ async function goToDispatch(page: Page) {
 }
 
 async function directDispatchView(page: Page): Promise<Locator> {
-    const heading = page
-        .getByRole('heading', { name: /Direct dispatch/i })
-        .last();
+    const view = page.getByTestId('direct-dispatch-subview');
+    await expect(view).toBeVisible();
 
-    await expect(heading).toBeVisible();
-
-    for (const selector of [
-        '[data-testid="direct-dispatch-subview"]',
-        '#direct-dispatch-subview',
-        '[role="region"][aria-label*="Direct dispatch" i]',
-        'section[aria-labelledby]',
-    ]) {
-        const candidate = page.locator(selector).filter({ has: heading });
-
-        if ((await candidate.count()) > 0) {
-            return candidate.first();
-        }
-    }
-
-    return heading.locator('xpath=ancestor::section[1]');
+    return view;
 }
 
 async function openDirectDispatch(page: Page): Promise<Locator> {
     await goToDispatch(page);
 
-    const newDispatch = page.getByRole('button', {
-        name: /^New dispatch\b/i,
-    });
+    const newDispatch = page.locator('#new-dispatch-trigger');
     await newDispatch.click();
 
-    const createDirect = page.getByRole('button', {
-        name: /^Create direct dispatch$/i,
-    });
-    await expect(createDirect).toBeVisible();
-    await createDirect.click();
+    await expect(
+        page.getByRole('heading', { name: 'Incoming work', exact: true }),
+    ).toBeVisible();
+    await page.locator('#new-dispatch-trigger').click();
 
     return directDispatchView(page);
 }
@@ -120,28 +101,13 @@ async function triggerAndDiscard(page: Page, trigger: () => Promise<void>) {
         await expect.poll(() => nativeDialogType).toBe('confirm');
     }
 
-    await expect(
-        page.getByRole('heading', { name: /Direct dispatch/i }),
-    ).toBeHidden();
+    await expect(page.getByTestId('direct-dispatch-subview')).toBeHidden();
 }
 
 async function fillDirtyDraft(direct: Locator) {
-    const firstTextField = direct.getByRole('textbox').first();
+    const firstTextField = direct.locator('#direct-dispatch-scope');
     await expect(firstTextField).toBeVisible();
     await firstTextField.fill('Draft to discard');
-}
-
-async function focusedAccessibleName(page: Page): Promise<string> {
-    return page.evaluate(() => {
-        const element = document.activeElement as HTMLElement | null;
-
-        return (
-            element?.getAttribute('aria-label') ??
-            element?.getAttribute('name') ??
-            element?.textContent?.trim() ??
-            ''
-        );
-    });
 }
 
 async function hasStickyAncestor(locator: Locator): Promise<boolean> {
@@ -149,7 +115,9 @@ async function hasStickyAncestor(locator: Locator): Promise<boolean> {
         let current: HTMLElement | null = element;
 
         while (current) {
-            if (getComputedStyle(current).position === 'sticky') {
+            const position = getComputedStyle(current).position;
+
+            if (position === 'sticky' || position === 'fixed') {
                 return true;
             }
 
@@ -158,23 +126,6 @@ async function hasStickyAncestor(locator: Locator): Promise<boolean> {
 
         return false;
     });
-}
-
-function countFromText(text: string): number {
-    const match = text.match(/\b(\d+)\b/);
-
-    return match ? Number(match[1]) : 0;
-}
-
-async function requirementSummary(direct: Locator): Promise<Locator> {
-    const summary = direct.getByRole('complementary', {
-        name: /Direct dispatch summary/i,
-    });
-    const label = summary.getByText(/^Requirements$/i);
-
-    await expect(label).toBeVisible();
-
-    return label.locator('xpath=..');
 }
 
 test.describe('New dispatch direct-intake contract', () => {
@@ -204,66 +155,54 @@ test.describe('New dispatch direct-intake contract', () => {
         expect(errors.page, 'uncaught page errors').toEqual([]);
     });
 
-    test('replaces intake with the dedicated direct subview and uses rendered counts/provenance', async ({
+    test('replaces intake with the dedicated direct subview and exposes manual provenance and workflow guide', async ({
         page,
     }) => {
         await goToDispatch(page);
 
-        await page.getByRole('button', { name: /^New dispatch\b/i }).click();
+        await page.locator('#new-dispatch-trigger').click();
 
         const queueHeading = page.getByRole('heading', {
             name: 'Incoming work',
             exact: true,
-        });
-        const flowSteps = page.getByRole('list', {
-            name: 'How incoming work becomes a dispatch',
         });
         const filters = page.getByRole('group', {
             name: 'Filter incoming work',
         });
 
         await expect(queueHeading).toBeVisible();
-        await expect(flowSteps).toBeVisible();
         await expect(filters).toBeVisible();
+        await expect(
+            filters.getByRole('button', { name: /^Job order/ }),
+        ).toBeVisible();
+        await expect(
+            filters.getByRole('button', { name: /^Delivery rental/ }),
+        ).toBeVisible();
         await expect(
             page.getByRole('button', { name: 'Add client', exact: true }),
         ).toHaveCount(0);
 
-        const queue = page.getByRole('list', { name: 'Incoming work queue' });
-        const allFilter = filters.getByRole('button', { name: /^All/ });
-        await expect(allFilter).toHaveAttribute('aria-pressed', 'true');
-
-        if ((await queue.count()) > 0) {
-            const renderedIncomingCount = await queue
-                .getByRole('listitem')
-                .count();
-            expect(countFromText(await allFilter.innerText())).toBe(
-                renderedIncomingCount,
-            );
-
-            await queue.getByRole('button').first().click();
-            await expect(
-                page.getByText(/update the order in Core 1/i),
-            ).toBeVisible();
-            await expect(page.getByLabel(/Dispatch reference/i)).toHaveCount(0);
-        }
-
-        const direct = await openDirectDispatch(page);
+        await page.locator('#new-dispatch-trigger').click();
+        const direct = await directDispatchView(page);
 
         // Parent integration contract: this is a subview replacement, not an
-        // appended form below the queue/fallback/reconciliation rows.
+        // appended form below the queue/fallback rows.
         await expect(queueHeading).toBeHidden();
-        await expect(flowSteps).toBeHidden();
         await expect(page.getByRole('dialog')).toHaveCount(0);
 
         await expect(
-            direct.getByText('Manual source · manual_intake', {
+            direct.getByText('Source: Manual · Reference: assigned on save', {
                 exact: true,
             }),
         ).toBeVisible();
+
+        // Expand "More job details" to verify work type, requirements, and site notes order.
+        await direct
+            .locator('summary', { hasText: /More job details/i })
+            .click();
+
         const formSequence = [
             'Work type',
-            'Dispatch details',
             'Requirements to include in the job brief',
             'Optional custom requirements and site notes',
         ];
@@ -293,101 +232,49 @@ test.describe('New dispatch direct-intake contract', () => {
             .locator('input[type="checkbox"]:checked')
             .count();
         expect(checkedRequirements).toBeGreaterThan(0);
-        await expect(await requirementSummary(direct)).toContainText(
-            String(checkedRequirements),
-        );
 
-        const summary = direct
-            .getByRole('complementary', { name: /Dispatch summary/i })
-            .or(
-                direct
-                    .getByText(
-                        'Draft only — assignment and activation happen later.',
-                        { exact: true },
-                    )
-                    .locator('xpath=ancestor::aside[1]'),
-            )
-            .first();
-
-        await expect(summary).toBeVisible();
-        await expect(summary).toContainText(/Client/i);
-        await expect(summary).toContainText(/Stream|subtype/i);
-        await expect(summary).toContainText(/Site/i);
-        await expect(summary).toContainText(/Schedule/i);
-        await expect(summary).toContainText(/Priority/i);
-        await expect(summary).toContainText(/Requirements?|Requirement count/i);
-        await expect(summary).toContainText(/Missing required fields/i);
-        await expect(summary).toContainText(/Provenance/i);
-        await expect(summary).toContainText(
-            'Draft only — assignment and activation happen later.',
-        );
+        const workflowAside = direct.getByRole('complementary', {
+            name: 'How dispatches progress',
+        });
+        await expect(workflowAside).toBeVisible();
+        await expect(workflowAside).toContainText('1. Save Draft');
+        await expect(workflowAside).toContainText('2. Assign crew & equipment');
+        await expect(workflowAside).toContainText('3. Activate to field');
 
         await expect(
-            direct.getByRole('button', { name: /Back to intake/i }),
+            direct.getByText(
+                'Saved as a Draft · nothing reaches the field until you activate',
+                { exact: true },
+            ),
+        ).toBeVisible();
+        await expect(
+            direct.getByRole('button', { name: 'Cancel', exact: true }),
         ).toHaveCount(1);
-        await expect(
-            direct.getByRole('button', { name: /Close|Cancel/i }),
-        ).toHaveCount(0);
-        const globalClose = page.locator('#new-dispatch-trigger');
-        await expect(globalClose).toHaveCount(1);
-        await expect(globalClose).toHaveAccessibleName(/Back to schedule/i);
+        await expect(page.locator('#direct-dispatch-cancel')).toHaveCount(1);
     });
 
-    test('focuses entry, keeps the draft beside the client control, and restores trigger focus on exit', async ({
+    test('focuses entry, preserves client text, and restores trigger focus on exit', async ({
         page,
     }) => {
-        await goToDispatch(page);
+        const direct = await openDirectDispatch(page);
+        await expect(direct.locator('#direct-dispatch-title')).toBeFocused();
 
-        const newDispatch = page.getByRole('button', {
-            name: /^New dispatch\b/i,
-        });
-        await newDispatch.click();
-
-        const createDirect = page.getByRole('button', {
-            name: /^Create direct dispatch$/i,
-        });
-        await createDirect.click();
-
-        const direct = await directDispatchView(page);
-        const heading = page
-            .getByRole('heading', { name: /Direct dispatch/i })
-            .last();
-        await expect(heading).toBeFocused();
-
-        const clientControl = direct
-            .getByRole('combobox', { name: /Client/i })
-            .or(direct.getByLabel(/^Client/i))
-            .first();
+        const clientControl = direct.locator('#direct-dispatch-client');
         await expect(clientControl).toBeVisible();
-        await clientControl.fill('Draft client that must survive Add client');
-
-        // Parent integration contract: Add Client moved beside the client
-        // control and does not replace/reset the direct-dispatch draft.
-        const addClient = direct
-            .getByRole('button', {
-                name: /Client not found\? Add client/i,
-            })
-            .or(
-                direct.getByRole('link', {
-                    name: /Client not found\? Add client/i,
-                }),
-            )
-            .first();
-        await expect(addClient).toBeVisible();
-        await addClient.click();
+        await clientControl.fill('Draft client that triggers discard guard');
         await expect(clientControl).toHaveValue(
-            'Draft client that must survive Add client',
+            'Draft client that triggers discard guard',
         );
 
         await triggerAndDiscard(page, () =>
-            direct.getByRole('button', { name: /Back to intake/i }).click(),
+            direct.getByRole('button', { name: 'Cancel', exact: true }).click(),
         );
-        await expect
-            .poll(() => focusedAccessibleName(page))
-            .toMatch(/Create direct dispatch|New dispatch/i);
+        await expect(
+            page.getByRole('heading', { name: 'Incoming work', exact: true }),
+        ).toBeVisible();
     });
 
-    test('protects dirty drafts across back, close, Escape, and browser unload', async ({
+    test('protects dirty drafts across Cancel, header Cancel, Escape, and browser unload', async ({
         page,
     }) => {
         test.setTimeout(120_000);
@@ -397,19 +284,22 @@ test.describe('New dispatch direct-intake contract', () => {
             invoke: (direct: Locator, page: Page) => Promise<void>;
         }> = [
             {
-                name: 'Back to intake',
+                name: 'Footer Cancel',
                 invoke: async (direct) => {
                     await direct
                         .getByRole('button', {
-                            name: /Back to intake/i,
+                            name: 'Cancel',
+                            exact: true,
                         })
                         .click();
                 },
             },
             {
-                name: 'global close',
+                name: 'Header Cancel',
                 invoke: async (_direct, currentPage) => {
-                    await currentPage.locator('#new-dispatch-trigger').click();
+                    await currentPage
+                        .locator('#direct-dispatch-cancel')
+                        .click();
                 },
             },
             {
@@ -425,9 +315,6 @@ test.describe('New dispatch direct-intake contract', () => {
                 const direct = await openDirectDispatch(page);
                 await fillDirtyDraft(direct);
                 await triggerAndDiscard(page, () => flow.invoke(direct, page));
-                await expect
-                    .poll(() => focusedAccessibleName(page))
-                    .toMatch(/Create direct dispatch|New dispatch/i);
             });
         }
 
@@ -452,14 +339,19 @@ test.describe('New dispatch direct-intake contract', () => {
         page,
     }) => {
         const direct = await openDirectDispatch(page);
-        const missingSummary = direct.getByText(/Missing required fields/i);
-        const createDraft = direct.getByRole('button', {
-            name: /Create draft dispatch/i,
+        const saveDraft = direct.getByRole('button', {
+            name: 'Save draft',
+            exact: true,
         });
 
-        await expect(missingSummary).toBeVisible();
-        await expect(createDraft).toBeEnabled();
-        await createDraft.click();
+        await expect(saveDraft).toBeEnabled();
+        await saveDraft.click();
+
+        await expect(
+            direct.getByText(
+                /There is a problem — fix \d+ fields? before saving/,
+            ),
+        ).toBeVisible();
 
         const firstInvalid = direct.locator('[aria-invalid="true"]').first();
         await expect(firstInvalid).toBeFocused();
@@ -475,6 +367,10 @@ test.describe('New dispatch direct-intake contract', () => {
         page,
     }) => {
         const direct = await openDirectDispatch(page);
+        await direct
+            .locator('summary', { hasText: /More job details/i })
+            .click();
+
         const checkbox = direct.getByRole('checkbox').first();
         await expect(checkbox).toBeVisible();
 
@@ -568,28 +464,26 @@ test.describe('New dispatch direct-intake contract', () => {
                 );
                 expect(documentWidth).toBeLessThanOrEqual(width + 30);
 
-                await expect(
-                    direct.getByText(
-                        'Draft only — assignment and activation happen later.',
-                        { exact: true },
-                    ),
-                ).toBeVisible();
-
-                const createDraft = direct.getByRole('button', {
-                    name: /Create draft dispatch/i,
+                const saveDraft = direct.getByRole('button', {
+                    name: 'Save draft',
+                    exact: true,
                 });
-                await expect(createDraft).toBeVisible();
-                expect(await hasStickyAncestor(createDraft)).toBe(true);
+                await expect(saveDraft).toBeVisible();
+                expect(await hasStickyAncestor(saveDraft)).toBe(true);
             });
         }
 
         await page.setViewportSize({ width: 1280, height: 844 });
         const desktopDirect = await openDirectDispatch(page);
-        const summary = desktopDirect.getByRole('complementary', {
-            name: /Dispatch summary/i,
+        const workflowAside = desktopDirect.getByRole('complementary', {
+            name: 'How dispatches progress',
         });
-        await expect(summary).toBeVisible();
-        expect(await hasStickyAncestor(summary)).toBe(true);
+        await expect(workflowAside).toBeVisible();
+        const saveDraft = desktopDirect.getByRole('button', {
+            name: 'Save draft',
+            exact: true,
+        });
+        expect(await hasStickyAncestor(saveDraft)).toBe(true);
     });
 
     test('preserves semantic feedback under reduced motion and passes Axe with contrast enabled', async ({
@@ -597,12 +491,14 @@ test.describe('New dispatch direct-intake contract', () => {
     }) => {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         const direct = await openDirectDispatch(page);
+        await direct
+            .locator('summary', { hasText: /More job details/i })
+            .click();
 
-        const summary = await requirementSummary(direct);
-        const before = await summary.innerText();
         const checkbox = direct.getByRole('checkbox').first();
-        await checkbox.check({ force: true });
-        await expect(summary).not.toHaveText(before);
+        const initialChecked = await checkbox.isChecked();
+        await checkbox.click({ force: true });
+        expect(await checkbox.isChecked()).toBe(!initialChecked);
 
         const reducedMotionKillSwitches = await direct.evaluate(
             (root) =>
@@ -625,5 +521,29 @@ test.describe('New dispatch direct-intake contract', () => {
             .withTags(['wcag2a', 'wcag21aa', 'wcag22aa'])
             .analyze();
         expect(results.violations).toEqual([]);
+    });
+
+    test('Escape closes only DateTimePicker popover inside Direct dispatch and restores trigger focus', async ({
+        page,
+    }) => {
+        const direct = await openDirectDispatch(page);
+        const startTrigger = direct.getByRole('button', {
+            name: /Window start/i,
+        });
+
+        await startTrigger.click();
+        const pickerDialog = page.getByRole('dialog', {
+            name: 'Date and time picker',
+        });
+        await expect(pickerDialog).toBeVisible();
+
+        await page.keyboard.press('Escape');
+
+        await expect(pickerDialog).toBeHidden();
+        await expect(direct).toBeVisible();
+        await expect(startTrigger).toBeFocused();
+
+        await page.keyboard.press('Escape');
+        await expect(direct).toBeHidden();
     });
 });

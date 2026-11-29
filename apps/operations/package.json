@@ -18,8 +18,8 @@
         "test:a11y": "playwright test --config ../../playwright.config.ts tests/Browser/accessibility.spec.ts"
     },
     "dependencies": {
-        "@inertiajs/react": "^3.0.0",
-        "@inertiajs/vite": "^3.0.0",
+        "@inertiajs/react": "^3.11.0",
+        "@inertiajs/vite": "^3.11.0",
         "@tailwindcss/vite": "^4.1.11",
         "@types/react": "^19.2.0",
         "@types/react-dom": "^19.2.0",
@@ -40,7 +40,7 @@
         "tailwind-merge": "^3.0.1",
         "tailwindcss": "^4.0.0",
         "typescript": "^5.7.2",
-        "vite": "^8.0.0"
+        "vite": "^8.3.8"
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.12.1",

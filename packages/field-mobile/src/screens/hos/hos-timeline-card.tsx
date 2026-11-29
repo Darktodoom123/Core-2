@@ -38,9 +38,8 @@ export const HosTimelineCard: React.FC<HosTimelineCardProps> = ({
                         accessibilityRole="header"
                         style={[hosSharedStyles.sectionTitle]}
                     >
-                        {selectedDay.isToday
-                            ? '24-HOUR DUTY TIMELINE (TODAY)'
-                            : `24-HOUR DUTY TIMELINE — ${selectedDay.dayLabel.toUpperCase()}`}
+                        {/* The day navigator below names the day. */}
+                        TIMELINE
                     </Text>
                     <Text style={[hosSharedStyles.sectionHelper]}>
                         Your duty status across the day, 00:00 to 24:00.

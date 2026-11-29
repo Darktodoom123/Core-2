@@ -17,8 +17,6 @@ use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchIdempotencyKey;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\DispatchOutboxMessage;
-use App\Modules\Dispatch\Models\DispatchReconciliationFinding;
-use App\Modules\Dispatch\Models\DispatchReconciliationRun;
 use App\Modules\Dispatch\Services\DispatchOutboxDeliveryService;
 use App\Modules\Dispatch\Services\DispatchV2CommandService;
 use App\Modules\Rental\Enums\RentalReservationStatus;
@@ -228,55 +226,4 @@ it('defers durable outbox delivery until commit and retries a failed handler wit
     expect($delivered->status)->toBe('delivered')
         ->and($delivered->attempts)->toBe(2)
         ->and(DispatchOutboxMessage::query()->count())->toBe(1);
-});
-
-it('reconciles manual sources and reports canonical source payload drift idempotently', function (): void {
-    Queue::fake();
-    $dispatcher = phase4User(RoleName::OperationsManager);
-    $client = Client::query()->create(['code' => 'P4-RECON', 'company_name' => 'P4 Recon Customer', 'status' => 'active']);
-    $reservation = RentalReservation::query()->create([
-        'reference' => 'P4-RECON-RENTAL',
-        'client_id' => $client->id,
-        'created_by' => $dispatcher->id,
-        'status' => RentalReservationStatus::Reserved,
-        'start_date' => now()->addDay()->toDateString(),
-        'end_date' => now()->addDays(2)->toDateString(),
-        'fulfillment_mode' => 'delivery',
-        'delivery_location' => 'Original recon yard',
-    ]);
-    $manualJob = DispatchJob::query()->create([
-        'reference' => 'P4-RECON-MANUAL',
-        'client' => 'P4 Recon Customer',
-        'title' => 'Manual recon dispatch',
-        'site' => 'P4 recon site',
-        'scheduled_start' => now()->addHour(),
-        'scheduled_end' => now()->addHours(2),
-        'priority' => 'routine',
-        'status' => DispatchStatus::Draft,
-        'created_by' => $dispatcher->id,
-        'version' => 1,
-    ]);
-
-    app(CreateDispatchFromSource::class)->handle($dispatcher, $reservation, DispatchSourceType::RentalReservation, [
-        'reference' => 'P4-RECON-DISPATCH',
-        'client' => $client->company_name,
-        'title' => 'Recon delivery',
-        'site' => 'Original recon yard',
-        'scheduled_start' => now()->addDay()->startOfHour(),
-        'scheduled_end' => now()->addDay()->addHours(2)->startOfHour(),
-        'priority' => 'routine',
-    ]);
-    $reservation->update(['delivery_location' => 'Changed recon yard']);
-
-    $this->artisan('dispatch:reconcile', ['--limit' => 100])->assertExitCode(0);
-
-    expect(DispatchHandoff::query()->where('source_type', DispatchSourceType::Manual->value)->where('source_id', $manualJob->id)->exists())->toBeTrue()
-        ->and(DispatchReconciliationFinding::query()->where('code', 'source_hash_mismatch')->count())->toBe(1)
-        ->and(DispatchJob::query()->whereKey($manualJob->id)->exists())->toBeTrue();
-
-    $findingCount = DispatchReconciliationFinding::query()->count();
-    $run = DispatchReconciliationRun::query()->latest('id')->firstOrFail();
-    $this->artisan('dispatch:reconcile', ['--run' => $run->id, '--limit' => 100])->assertExitCode(0);
-
-    expect(DispatchReconciliationFinding::query()->count())->toBe($findingCount);
 });

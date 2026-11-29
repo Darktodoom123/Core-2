@@ -2,6 +2,8 @@
 
 namespace App\Modules\Dvir\Actions;
 
+use App\Modules\Assignment\Enums\AssignmentResponse;
+use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dvir\Enums\DvirCheckStatus;
@@ -10,8 +12,14 @@ use App\Modules\Dvir\Http\Requests\Api\V1\CreateDvirInspectionRequest;
 use App\Modules\Dvir\Models\DvirInspection;
 use App\Modules\Dvir\Models\DvirInspectionCheck;
 use App\Modules\Dvir\Models\DvirInspectionPhoto;
+use App\Modules\Dvir\Policies\DvirInspectionPolicy;
+use App\Modules\Dvir\Support\DvirPhotoValidator;
+use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Audit\Actions\RecordAuditEvent;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Notifications\Actions\NotifyOffice;
+use App\Platform\Notifications\OfficeAlertNotification;
 use App\Platform\Storage\Contracts\StorageFallbackServiceInterface;
 use App\Shared\Assets\Data\AssetUsageRequest;
 use App\Shared\Assets\Enums\AssetStatus;
@@ -19,11 +27,15 @@ use App\Shared\Assets\Enums\AssetUsageType;
 use App\Shared\Assets\Enums\UnitLinkReleaseReason;
 use App\Shared\Assets\Models\MaintenanceWorkOrder;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use App\Shared\Assets\Services\OperationalAssetStatusGuard;
 use App\Shared\Assets\Services\UnitLinkReleaser;
 use Carbon\CarbonImmutable;
-use finfo;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -50,23 +62,40 @@ class CreateDvirInspectionAction
         User $user,
     ): array {
         $validated = $request->validated();
+        $asset = $this->resolveTargetAsset($validated);
 
-        $this->validateDispatchPreTrip($validated, $user);
+        $this->authorizeInspectionTarget($validated, $asset, $user);
+
+        if ($asset === null) {
+            throw ValidationException::withMessages([
+                'asset_code' => 'The specified asset code does not match an active operational asset.',
+            ]);
+        }
 
         $checksPayload = $request->checksPayload();
         $photosPayload = $request->photosPayload();
 
-        $inspectionData = $this->buildInspectionAttributes($validated, $user, $checksPayload);
+        $this->validateDispatchPreTrip($validated, $asset, $user, $checksPayload);
+
+        $decodedPhotos = [];
+        foreach ($photosPayload as $index => $photoItem) {
+            $decodedPhotos[] = [
+                'angle' => (string) $photoItem['angle'],
+                'decoded' => DvirPhotoValidator::decodeAndValidate($photoItem, $index),
+            ];
+        }
+
+        $inspectionData = $this->buildInspectionAttributes($validated, $asset, $user, $checksPayload);
 
         $batchFolder = (string) Str::uuid();
         $uploadedPhotos = [];
         $preparedPhotos = [];
 
         try {
-            foreach ($photosPayload as $photoItem) {
-                $angle = $photoItem['angle'];
-                $fileName = $photoItem['file_name'] ?? "{$angle}_".time().'.jpg';
-                $stored = $this->storePhotoFile($batchFolder, $angle, $photoItem);
+            foreach ($decodedPhotos as $photoEntry) {
+                $angle = $photoEntry['angle'];
+                $decoded = $photoEntry['decoded'];
+                $stored = $this->storePhotoFile($batchFolder, $angle, $decoded);
 
                 if ($stored['uploaded_to_disk']) {
                     $uploadedPhotos[] = [
@@ -79,7 +108,7 @@ class CreateDvirInspectionAction
                     'angle' => $angle,
                     'storage_disk' => $stored['storage_disk'],
                     'file_path' => $stored['file_path'],
-                    'file_name' => $fileName,
+                    'file_name' => $decoded['file_name'],
                     'file_size_bytes' => $stored['file_size_bytes'],
                     'mime_type' => $stored['mime_type'],
                     'sha256_checksum' => $stored['sha256_checksum'],
@@ -146,15 +175,8 @@ class CreateDvirInspectionAction
      * @param  list<array<string, mixed>>  $checksPayload
      * @return array<string, mixed>
      */
-    private function buildInspectionAttributes(array $validated, User $user, array $checksPayload): array
+    private function buildInspectionAttributes(array $validated, ?OperationalAsset $asset, User $user, array $checksPayload): array
     {
-        $asset = null;
-        if (isset($validated['operational_asset_id'])) {
-            $asset = OperationalAsset::query()->whereKey((int) $validated['operational_asset_id'])->first();
-        } elseif (! empty($validated['asset_code'])) {
-            $asset = OperationalAsset::query()->where('code', $validated['asset_code'])->first();
-        }
-
         $statuses = collect($checksPayload)->pluck('status');
         $criticalDefectsCount = $statuses->filter(
             fn (string $status): bool => $status === DvirCheckStatus::CRITICAL->value,
@@ -187,8 +209,130 @@ class CreateDvirInspectionAction
         ];
     }
 
-    /** @param array<string, mixed> $validated */
-    private function validateDispatchPreTrip(array $validated, User $user): void
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function resolveTargetAsset(array $validated): ?OperationalAsset
+    {
+        if (isset($validated['operational_asset_id'])) {
+            return OperationalAsset::query()->whereKey((int) $validated['operational_asset_id'])->first();
+        }
+
+        if (! empty($validated['asset_code']) && is_string($validated['asset_code'])) {
+            return OperationalAsset::query()->where('code', $validated['asset_code'])->first();
+        }
+
+        return null;
+    }
+
+    /**
+     * Enforce permission and active asset assignment before any storage or safety lockout runs.
+     *
+     * @param  array<string, mixed>  $validated
+     *
+     * @throws AuthorizationException
+     */
+    private function authorizeInspectionTarget(array $validated, ?OperationalAsset $asset, User $user): void
+    {
+        Gate::forUser($user)->authorize('create', DvirInspection::class);
+
+        if ((new DvirInspectionPolicy)->hasInspectorAuthority($user)) {
+            return;
+        }
+
+        if ($asset === null) {
+            throw new AuthorizationException('You are not actively assigned to inspect this asset.');
+        }
+
+        if ($this->isActivelyAssignedToAsset($asset, $user)) {
+            return;
+        }
+
+        // Allow an operator assigned to a non-activated dispatch's pre-trip DVIR to reach
+        // validateDispatchPreTrip(), which returns a 422 prompt to activate the dispatch first.
+        if (
+            ($validated['inspection_type'] ?? null) === DvirInspectionType::PRE_TRIP->value
+            && isset($validated['dispatch_job_id'])
+            && $this->isAttachedToPendingDispatchJob((int) $validated['dispatch_job_id'], $asset, $user)
+        ) {
+            return;
+        }
+
+        throw new AuthorizationException('You are not actively assigned to inspect this operational asset.');
+    }
+
+    private function isActivelyAssignedToAsset(OperationalAsset $asset, User $user): bool
+    {
+        if (UnitLink::query()->open()->where('user_id', $user->id)->where('operational_asset_id', $asset->id)->exists()) {
+            return true;
+        }
+
+        if (OperatorShift::query()->active()->where('user_id', $user->id)->where('operational_asset_id', $asset->id)->exists()) {
+            return true;
+        }
+
+        return DispatchAssetAssignment::query()
+            ->open()
+            ->where('operational_asset_id', $asset->id)
+            ->whereHas('job', function (Builder $jobQuery) use ($user): void {
+                $jobQuery
+                    ->whereNotIn('status', [
+                        DispatchStatus::Draft->value,
+                        DispatchStatus::PendingApproval->value,
+                        DispatchStatus::Completed->value,
+                        DispatchStatus::Cancelled->value,
+                    ])
+                    ->whereHas('personnelAssignments', function (Builder $personnelQuery) use ($user): void {
+                        $this->constrainOpenPersonnelAssignment($personnelQuery, $user);
+                    });
+            })
+            ->exists();
+    }
+
+    private function isAttachedToPendingDispatchJob(int $dispatchJobId, OperationalAsset $asset, User $user): bool
+    {
+        return DispatchJob::query()
+            ->whereKey($dispatchJobId)
+            ->whereIn('status', [DispatchStatus::Draft->value, DispatchStatus::PendingApproval->value])
+            ->whereHas('assetAssignments', function (Builder $query) use ($asset): void {
+                $this->constrainOpenRange($query);
+                $query->where('operational_asset_id', $asset->id);
+            })
+            ->whereHas('personnelAssignments', function (Builder $query) use ($user): void {
+                $this->constrainOpenPersonnelAssignment($query, $user);
+            })
+            ->exists();
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     */
+    private function constrainOpenPersonnelAssignment(Builder $query, User $user): void
+    {
+        $this->constrainOpenRange($query);
+        $query->where('user_id', $user->id)
+            ->where(function (Builder $responseQuery): void {
+                $responseQuery
+                    ->whereNull('response_status')
+                    ->orWhere('response_status', '!=', AssignmentResponse::Rejected->value);
+            });
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     */
+    private function constrainOpenRange(Builder $query): void
+    {
+        $query->where(function (Builder $openQuery): void {
+            $openQuery->whereNull('active_until')->orWhere('active_until', '>', now());
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @param  list<array<string, mixed>>  $checksPayload
+     */
+    private function validateDispatchPreTrip(array $validated, ?OperationalAsset $asset, User $user, array $checksPayload = []): void
     {
         if (($validated['inspection_type'] ?? null) !== DvirInspectionType::PRE_TRIP->value || ! isset($validated['dispatch_job_id'])) {
             return;
@@ -203,7 +347,7 @@ class CreateDvirInspectionAction
             throw ValidationException::withMessages(['completed_at' => 'The pre-trip DVIR must be completed after dispatch activation.']);
         }
 
-        $assetId = (int) ($validated['operational_asset_id'] ?? 0);
+        $assetId = $asset !== null ? (int) $asset->id : (int) ($validated['operational_asset_id'] ?? 0);
         if ($assetId < 1 || ! $job->assetAssignments()->whereNull('active_until')->where('operational_asset_id', $assetId)->exists()) {
             throw ValidationException::withMessages(['operational_asset_id' => 'The inspected asset must be actively assigned to this dispatch.']);
         }
@@ -213,76 +357,41 @@ class CreateDvirInspectionAction
     }
 
     /**
-     * @param  array<string, mixed>  $photoItem
-     * @return array{file_path: string, storage_disk: string, file_size_bytes: int, mime_type: string, sha256_checksum: string|null, uploaded_to_disk: bool}
+     * @param  array{binary: string, mime_type: string, extension: string, file_size_bytes: int, file_name: string}  $decoded
+     * @return array{file_path: string, storage_disk: string, file_size_bytes: int, mime_type: string, sha256_checksum: string, uploaded_to_disk: bool}
      */
-    private function storePhotoFile(string $folder, string $angle, array $photoItem): array
+    private function storePhotoFile(string $folder, string $angle, array $decoded): array
     {
         $storageService = $this->storageFallback ?? app(StorageFallbackServiceInterface::class);
-        $desiredDisk = (string) config('filesystems.dvir_disk', 'r2');
-        $fallbackDisk = 'public';
+        $desiredDisk = (string) config('filesystems.protected_disk', 'r2-private');
+        $fallbackDisk = 'private';
+        $actualDisk = $storageService->resolveProtectedDisk($desiredDisk, $fallbackDisk);
 
-        if (! empty($photoItem['base64']) && is_string($photoItem['base64'])) {
-            $base64 = $photoItem['base64'];
-            if (str_contains($base64, ';base64,')) {
-                $parts = explode(';base64,', $base64);
-                $base64 = $parts[1] ?? $base64;
-            }
+        $binary = $decoded['binary'];
+        $mimeType = $decoded['mime_type'];
+        $extension = $decoded['extension'];
+        $checksum = hash('sha256', $binary);
+        $randomSuffix = bin2hex(random_bytes(4));
+        $path = "dvir_photos/{$folder}/{$angle}_{$randomSuffix}.{$extension}";
 
-            $binary = base64_decode($base64, true);
-            if ($binary !== false && strlen($binary) > 0) {
-                $finfo = new finfo(FILEINFO_MIME_TYPE);
-                $detectedMime = (string) $finfo->buffer($binary);
-                $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
-                $mimeType = in_array($detectedMime, $allowedMimes, true) ? $detectedMime : 'image/jpeg';
-
-                $extension = match ($mimeType) {
-                    'image/png' => 'png',
-                    'image/webp' => 'webp',
-                    default => 'jpg',
-                };
-
-                $checksum = hash('sha256', $binary);
-                $randomSuffix = bin2hex(random_bytes(4));
-                $path = "dvir_photos/{$folder}/{$angle}_{$randomSuffix}.{$extension}";
-
-                $actualDisk = $storageService->resolveDisk($desiredDisk, $fallbackDisk);
-
-                try {
-                    Storage::disk($actualDisk)->put($path, $binary, ['visibility' => 'public']);
-                } catch (Throwable $e) {
-                    if ($actualDisk !== $fallbackDisk) {
-                        $actualDisk = $fallbackDisk;
-                        Storage::disk($actualDisk)->put($path, $binary, ['visibility' => 'public']);
-                    } else {
-                        throw $e;
-                    }
-                }
-
-                return [
-                    'file_path' => $path,
-                    'storage_disk' => $actualDisk,
-                    'file_size_bytes' => strlen($binary),
-                    'mime_type' => $mimeType,
-                    'sha256_checksum' => $checksum,
-                    'uploaded_to_disk' => true,
-                ];
+        try {
+            Storage::disk($actualDisk)->put($path, $binary, ['visibility' => 'private']);
+        } catch (Throwable $e) {
+            if ($actualDisk !== $fallbackDisk) {
+                $actualDisk = $fallbackDisk;
+                Storage::disk($actualDisk)->put($path, $binary, ['visibility' => 'private']);
+            } else {
+                throw $e;
             }
         }
 
-        $fallbackPath = ! empty($photoItem['uri']) && is_string($photoItem['uri'])
-            ? $photoItem['uri']
-            : "dvir_photos/{$folder}/{$angle}.jpg";
-
-        $actualDisk = $storageService->resolveDisk($desiredDisk, $fallbackDisk);
-
         return [
-            'file_path' => $fallbackPath,
+            'file_path' => $path,
             'storage_disk' => $actualDisk,
-            'file_size_bytes' => isset($photoItem['file_size']) ? (int) $photoItem['file_size'] : 0,
-            'mime_type' => 'image/jpeg',
-            'sha256_checksum' => null,
-            'uploaded_to_disk' => false,
+            'file_size_bytes' => $decoded['file_size_bytes'],
+            'mime_type' => $mimeType,
+            'sha256_checksum' => $checksum,
+            'uploaded_to_disk' => true,
         ];
     }
 
@@ -357,6 +466,23 @@ class CreateDvirInspectionAction
             before: null,
             after: $workOrder->toArray(),
             reason: "Automatic dispatch-blocking work order generated from DVIR #{$inspection->reference}",
+        );
+
+        $isFleet = in_array($asset->kind, OperationalAsset::FLEET_KINDS, true);
+        app(NotifyOffice::class)->afterCommit(
+            [$isFleet ? PermissionName::FleetMaintain : PermissionName::EquipmentMaintain],
+            new OfficeAlertNotification(
+                event: 'inspection.dvir_lockout',
+                message: "{$asset->code} was locked out: {$user->name} flagged a critical defect on DVIR {$inspection->reference}. A blocking work order is open.",
+                context: [
+                    'asset_code' => $asset->code,
+                    'operational_asset_id' => (int) $asset->id,
+                    'maintenance_work_order_id' => (int) $workOrder->id,
+                    'dvir_reference' => $inspection->reference,
+                ],
+            ),
+            "inspection.dvir_lockout:{$inspection->id}",
+            exceptUserId: (int) $user->id,
         );
 
         return $workOrder;

@@ -8,11 +8,11 @@ export const cardVariants = cva(
     {
         variants: {
             variant: {
-                default: 'border-line bg-surface text-ink shadow-2xs',
-                elevated: 'border-line bg-surface text-ink shadow-sm',
+                default: 'border-border-raised bg-surface text-ink elevation-1',
+                elevated: 'border-border-raised bg-surface text-ink elevation-2',
                 subtle: 'border-line bg-surface-subtle text-ink',
                 interactive:
-                    'border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-subtle cursor-pointer shadow-2xs',
+                    'border-border-raised bg-surface text-ink hover:border-line-strong hover:bg-surface-subtle cursor-pointer elevation-1',
             },
             padding: {
                 none: 'p-0',
@@ -36,6 +36,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
     ({ className, variant, padding, ...props }, ref) => (
         <div
             ref={ref}
+            data-surface-card={variant === 'subtle' ? undefined : 'true'}
             className={cn(cardVariants({ variant, padding, className }))}
             {...props}
         />
@@ -43,6 +44,11 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
 );
 Card.displayName = 'Card';
 
+/**
+ * @deprecated For new or redesigned screens use `SectionCard` from
+ * `./surface`: compact header, flat rows, never nested. Existing `Panel`
+ * screens move over one at a time in the redesign phases.
+ */
 export const Panel = Card;
 
 export const CardHeader = forwardRef<

@@ -11,10 +11,13 @@ use App\Platform\Attachments\Jobs\PruneExpiredAttachmentsJob;
 use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Audit\Models\AuditEvent;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
+use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
+use App\Shared\Assets\Enums\AssetStatus;
+use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\Events\QueryExecuted;
@@ -265,7 +268,7 @@ it('enforces maximum limit of 10 attachments per owner record', function (): voi
 
 it('enforces file isolation preventing unauthorized user from downloading private attachment', function (): void {
     $uploader = createAttachUser(RoleName::CraneOperator);
-    $otherDriver = createAttachUser(RoleName::CraneOperator);
+    $otherUser = User::factory()->create();
     $manager = createAttachUser(RoleName::OperationsManager);
 
     $job = DispatchJob::query()->create([
@@ -285,7 +288,6 @@ it('enforces file isolation preventing unauthorized user from downloading privat
         'dispatch_job_id' => $job->id,
         'author_id' => $uploader->id,
         'work_summary' => 'Work summary',
-        'status' => JobReportStatus::Submitted,
     ]);
 
     $fileContent = 'Confidential Report Content';
@@ -305,22 +307,22 @@ it('enforces file isolation preventing unauthorized user from downloading privat
         'checksum_sha256' => hash('sha256', $fileContent),
     ]);
 
-    // Unauthorized driver cannot download
-    $this->actingAs($otherDriver)
+    // A user without access cannot download
+    $this->actingAs($otherUser)
         ->get("/operations/attachments/{$attachment->id}/download")
         ->assertStatus(403);
 
-    // Uploader can download and audit event is recorded
+    // The operator who uploaded it has no web session to download with
     $this->actingAs($uploader)
+        ->get("/operations/attachments/{$attachment->id}/download")
+        ->assertRedirect(route('login'));
+
+    // Manager can download and the audit event is recorded
+    $this->actingAs($manager)
         ->get("/operations/attachments/{$attachment->id}/download")
         ->assertStatus(200);
 
     expect(AuditEvent::query()->where('action', 'attachment.downloaded')->exists())->toBeTrue();
-
-    // Manager can download
-    $this->actingAs($manager)
-        ->get("/operations/attachments/{$attachment->id}/download")
-        ->assertStatus(200);
 });
 
 it('returns not found when an authorized attachment file is missing from private storage', function (): void {
@@ -492,4 +494,186 @@ it('removes the stored file when audit persistence fails after upload', function
 
     expect(Attachment::query()->count())->toBe(0)
         ->and(Storage::disk('private')->allFiles())->toBe([]);
+});
+
+it('does not bypass owner policies via global reports or dispatch view_all permissions on downloads', function (): void {
+    $uploader = createAttachUser(RoleName::SystemAdministrator);
+
+    $reportsViewer = User::factory()->create(['is_active' => true]);
+    $reportsViewer->givePermissionTo(PermissionName::ReportsViewAll->value);
+
+    $dispatchViewer = User::factory()->create(['is_active' => true]);
+    $dispatchViewer->givePermissionTo(PermissionName::DispatchViewAll->value);
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRN-ATT-01',
+        'name' => 'Grove Crane',
+        'kind' => 'equipment',
+        'status' => AssetStatus::Available,
+    ]);
+
+    $fuelRequest = FuelRequest::query()->create([
+        'reference' => 'FR-BYPASS-01',
+        'requester_id' => $uploader->id,
+        'fuel_type' => 'diesel',
+        'quantity_litres' => 100,
+        'purpose' => 'Site refueling',
+        'status' => FuelRequestStatus::Submitted,
+    ]);
+
+    $fuelLog = FuelLog::query()->create([
+        'fuel_request_id' => $fuelRequest->id,
+        'recorded_by' => $uploader->id,
+        'quantity_litres' => 95,
+        'receipt_path' => 'attachments/private/fuel_log_init.pdf',
+        'recorded_at' => now(),
+    ]);
+
+    $credential = PersonnelCredential::query()->create([
+        'user_id' => $uploader->id,
+        'kind' => 'operator_certification',
+        'credential_type' => 'license',
+        'credential_number' => 'LIC-001',
+        'issuing_authority' => 'LTO',
+        'issued_at' => now()->subYear(),
+        'expires_at' => now()->addYear(),
+    ]);
+
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-BYPASS-01',
+        'client' => 'Client',
+        'title' => 'Bypass Check Dispatch',
+        'site' => 'Site',
+        'scheduled_start' => now()->addDay(),
+        'scheduled_end' => now()->addDays(2),
+        'status' => DispatchStatus::Draft,
+        'priority' => DispatchPriority::Routine,
+        'created_by' => $uploader->id,
+        'version' => 1,
+    ]);
+
+    $report = JobReport::query()->create([
+        'dispatch_job_id' => $job->id,
+        'author_id' => $uploader->id,
+        'work_summary' => 'Done',
+    ]);
+
+    $makeAttachment = function ($owner, string $name) use ($uploader): Attachment {
+        $path = "attachments/private/{$name}.pdf";
+        Storage::disk('private')->put($path, 'secret-pdf');
+
+        return Attachment::query()->create([
+            'owner_type' => $owner->getMorphClass(),
+            'owner_id' => $owner->id,
+            'disk' => 'private',
+            'path' => $path,
+            'original_filename' => "{$name}.pdf",
+            'mime_type' => 'application/pdf',
+            'size_bytes' => 10,
+            'checksum_sha256' => hash('sha256', 'secret-pdf'),
+            'kind' => 'document',
+            'uploaded_by' => $uploader->id,
+            'retention_until' => now()->addYear(),
+        ]);
+    };
+
+    $assetAtt = $makeAttachment($asset, 'asset');
+    $fuelReqAtt = $makeAttachment($fuelRequest, 'fuel_req');
+    $fuelLogAtt = $makeAttachment($fuelLog, 'fuel_log');
+    $credAtt = $makeAttachment($credential, 'cred');
+    $jobAtt = $makeAttachment($job, 'job');
+    $reportAtt = $makeAttachment($report, 'report');
+
+    // ReportsViewAll / DispatchViewAll must NOT grant access to unrelated owner domains
+    foreach ([$assetAtt, $fuelReqAtt, $fuelLogAtt] as $att) {
+        $this->actingAs($reportsViewer)->get("/operations/attachments/{$att->id}/download")->assertForbidden();
+        $this->actingAs($dispatchViewer)->get("/operations/attachments/{$att->id}/download")->assertForbidden();
+    }
+
+    // ReportsViewAll cannot bypass PersonnelCredentialPolicy (which only grants UsersManage / DispatchViewAll / self)
+    $this->actingAs($reportsViewer)->get("/operations/attachments/{$credAtt->id}/download")->assertForbidden();
+
+    // ReportsViewAll cannot bypass DispatchJobPolicy when it has no dispatch view permission
+    $this->actingAs($reportsViewer)->get("/operations/attachments/{$jobAtt->id}/download")->assertForbidden();
+
+    // Legitimate domain access preserved via owner policies, with nosniff header
+    $this->actingAs($reportsViewer)
+        ->get("/operations/attachments/{$reportAtt->id}/download")
+        ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    $this->actingAs($dispatchViewer)
+        ->get("/operations/attachments/{$jobAtt->id}/download")
+        ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+});
+
+it('requires update or upload permission rather than view permission when storing attachments', function (): void {
+    $author = User::factory()->create(['is_active' => true]);
+    $author->givePermissionTo(PermissionName::ReportsViewOwn->value);
+
+    $manager = createAttachUser(RoleName::OperationsManager);
+
+    $dispatchViewerOnly = User::factory()->create(['is_active' => true]);
+    $dispatchViewerOnly->givePermissionTo(PermissionName::DispatchViewAll->value);
+
+    $reportsViewerOnly = User::factory()->create(['is_active' => true]);
+    $reportsViewerOnly->givePermissionTo(PermissionName::ReportsViewAll->value);
+
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-UPAUTH-01',
+        'client' => 'Client',
+        'title' => 'Upload Auth Check Dispatch',
+        'site' => 'Site',
+        'scheduled_start' => now()->addDay(),
+        'scheduled_end' => now()->addDays(2),
+        'status' => DispatchStatus::Draft,
+        'priority' => DispatchPriority::Routine,
+        'created_by' => $manager->id,
+        'version' => 1,
+    ]);
+
+    $report = JobReport::query()->create([
+        'dispatch_job_id' => $job->id,
+        'author_id' => $author->id,
+        'work_summary' => 'Field summary',
+    ]);
+
+    expect($dispatchViewerOnly->can('view', $job))->toBeTrue()
+        ->and($reportsViewerOnly->can('view', $report))->toBeTrue();
+
+    // View-only user cannot upload to DispatchJob
+    $this->actingAs($dispatchViewerOnly)
+        ->postJson('/operations/attachments', [
+            'file' => UploadedFile::fake()->create('note.pdf', 10, 'application/pdf'),
+            'owner_type' => 'dispatch_job',
+            'owner_id' => $job->id,
+        ])
+        ->assertForbidden();
+
+    // View-only ReportsViewAll user cannot upload to another user's JobReport
+    $this->actingAs($reportsViewerOnly)
+        ->postJson('/operations/attachments', [
+            'file' => UploadedFile::fake()->create('report.pdf', 10, 'application/pdf'),
+            'owner_type' => 'job_report',
+            'owner_id' => $report->id,
+        ])
+        ->assertForbidden();
+
+    // Author CAN upload to their own JobReport, and OperationsManager CAN upload to Draft DispatchJob
+    $this->actingAs($author)
+        ->postJson('/operations/attachments', [
+            'file' => UploadedFile::fake()->create('author-proof.pdf', 10, 'application/pdf'),
+            'owner_type' => 'job_report',
+            'owner_id' => $report->id,
+        ])
+        ->assertCreated();
+
+    $this->actingAs($manager)
+        ->postJson('/operations/attachments', [
+            'file' => UploadedFile::fake()->create('dispatch-doc.pdf', 10, 'application/pdf'),
+            'owner_type' => 'dispatch_job',
+            'owner_id' => $job->id,
+        ])
+        ->assertCreated();
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OperationsOverviewDashboard } from '@/components/dashboards/operations-overview-dashboard';
@@ -45,25 +45,12 @@ vi.mock('@inertiajs/react', () => ({
     }),
 }));
 
-vi.mock('@/components/dashboards/live-tracking-preview', () => ({
-    LiveTrackingPreview: ({
-        onOpenTracking,
-    }: {
-        onOpenTracking?: () => void;
-    }) => (
-        <div data-testid="live-tracking-preview">
-            <button onClick={onOpenTracking}>Mock Live Tracking</button>
-        </div>
-    ),
-}));
-
 describe('OperationsOverviewDashboard', () => {
     const mockOnSectionChange = vi.fn();
 
     const capabilities: WorkspaceCapabilities = {
         manage_dispatch: true,
         view_analytics: true,
-        share_location: true,
         approve_requests: true,
         execute_actions: true,
     } as unknown as WorkspaceCapabilities;
@@ -232,7 +219,7 @@ describe('OperationsOverviewDashboard', () => {
         vi.unstubAllGlobals();
     });
 
-    it('routes operations managers to the manager dashboard', async () => {
+    it('gives operations managers the v3 Today: Next decision, the agenda and readiness', async () => {
         mockAuthRole = 'operations_manager';
         mockAuthRoleLabel = 'Operations Manager';
 
@@ -240,75 +227,90 @@ describe('OperationsOverviewDashboard', () => {
             <OperationsOverviewDashboard
                 jobs={mockJobs}
                 assets={mockAssets}
-                fuelRequests={mockFuelRequests}
+                fuelRequests={[
+                    {
+                        ...mockFuelRequests[0],
+                        reference: 'FR-20',
+                        fuel_type: 'diesel',
+                        requester: { id: 3, name: 'Field Operator' },
+                        logs: [],
+                    } as unknown as FuelRequestViewModel,
+                ]}
                 locations={mockLocations}
                 approvals={[]}
                 users={mockUsers}
-                capabilities={capabilities}
+                capabilities={
+                    {
+                        ...capabilities,
+                        forward_fuel: true,
+                    } as WorkspaceCapabilities
+                }
                 availableSections={availableSections}
                 onSectionChange={mockOnSectionChange}
             />,
         );
 
+        // The waiting fuel request is a decision for this manager.
+        const hero = screen.getByRole('region', {
+            name: /^Fuel request · 150 L diesel$/,
+        });
+        expect(hero).toHaveTextContent(/Next decision · 1 of \d/);
         expect(
-            screen.getByRole('heading', {
-                level: 1,
-                name: /operation dashboard/i,
-            }),
-        ).toBeInTheDocument();
+            screen.getByRole('region', { name: 'Readiness' }),
+        ).toHaveTextContent(/\d+ of \d+ ready now · \d+ free · \d+ on a job/);
         expect(
-            screen.getByRole('region', { name: 'Today at a glance' }),
+            await screen.findByText('No dispatches are scheduled for today.'),
         ).toBeInTheDocument();
-        expect(
-            screen.getByRole('region', {
-                name: 'Manager action & exception queue',
-            }),
-        ).toBeInTheDocument();
-        expect(screen.getByTestId('live-tracking-preview')).toBeInTheDocument();
 
-        // Administrator tooling stays out of the manager view.
+        // The old dashboard pieces are gone from Today.
+        expect(
+            screen.queryByRole('heading', { name: /operation dashboard/i }),
+        ).not.toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: /Users & Credentials/i }),
         ).not.toBeInTheDocument();
-
-        // Upcoming work from the overview props fills the empty schedule.
-        expect(
-            await screen.findByText("No dispatches on today's schedule"),
-        ).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: 'JOB-101' })).toHaveAttribute(
-            'href',
-            '/operations/dispatch-jobs/1?return_to=%2F%3Fview%3Doverview',
-        );
     });
 
-    it('renders operator field worker view with calm MetricStrip and shift KPIs', () => {
-        mockAuthRole = 'field_worker';
-        mockAuthRoleLabel = 'Field Operator';
+    it('opens Fleet from the readiness card', () => {
+        mockAuthRole = 'operations_manager';
 
         render(
             <OperationsOverviewDashboard
-                jobs={mockJobs}
+                jobs={[]}
                 assets={mockAssets}
-                fuelRequests={mockFuelRequests}
+                fuelRequests={[]}
                 locations={mockLocations}
                 approvals={[]}
-                users={mockUsers}
                 capabilities={capabilities}
                 availableSections={availableSections}
                 onSectionChange={mockOnSectionChange}
             />,
         );
 
-        expect(screen.getByText("Today's Work")).toBeInTheDocument();
-        expect(
-            screen.getByText('Assigned Vehicles & Assets'),
-        ).toBeInTheDocument();
-        expect(screen.getByText('Fuel Requests')).toBeInTheDocument();
-        expect(screen.getByText('GPS Telemetry Sharing')).toBeInTheDocument();
+        screen.getByRole('button', { name: 'Fleet →' }).click();
 
-        const workKpi = screen.getByText("Today's Work").closest('button');
-        expect(workKpi).not.toBeNull();
-        fireEvent.click(workKpi!);
-        expect(mockOnSectionChange).toHaveBeenCalledWith('dispatch');
+        expect(mockOnSectionChange).toHaveBeenCalledWith('assets', undefined);
+    });
+
+    it('gives administrators Today with credential and account items', async () => {
+        render(
+            <OperationsOverviewDashboard
+                jobs={[]}
+                assets={[]}
+                fuelRequests={[]}
+                locations={[]}
+                approvals={[]}
+                users={mockUsers}
+                capabilities={capabilities}
+                availableSections={['overview', 'users']}
+                onSectionChange={mockOnSectionChange}
+            />,
+        );
+
+        const doNow = screen.getByRole('region', { name: 'Do now' });
+
+        expect(doNow).toHaveTextContent('1 credential expired');
+        expect(doNow).toHaveTextContent('1 account suspended');
+        expect(await screen.findByText('System health')).toBeInTheDocument();
     });
 });

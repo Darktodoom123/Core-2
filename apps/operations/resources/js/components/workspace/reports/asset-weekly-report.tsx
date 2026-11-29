@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { EmptyState, Panel } from '@/components/ui';
+import { EmptyState, Panel, UtilizationMeter } from '@/components/ui';
 import { buttonVariants } from '@/components/ui/button';
 import { formatCurrency } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -54,6 +54,10 @@ export interface AssetWeeklyReport {
         shifts: number;
         on_duty_minutes: number;
         operating_minutes: number;
+        scheduled_minutes?: number;
+        utilized_minutes?: number;
+        utilization_percent?: number | null;
+        utilization_capped?: boolean;
         job_reports: number;
         reported_work_minutes: number;
         fuel_logs: number;
@@ -131,7 +135,6 @@ export interface AssetWeeklyReport {
         id: number;
         job_reference: string | null;
         author: string | null;
-        status: string;
         duration_minutes: number | null;
         ending_meter_value: number | null;
         meter_unit: string | null;
@@ -326,7 +329,7 @@ export function AssetWeeklyReportView({
                                     week,
                                 )
                             }
-                            className="h-11 w-full appearance-none rounded-lg border border-line bg-surface-subtle pr-8 pl-9 text-sm font-medium text-ink focus:border-brand-strong focus:outline-none sm:w-80"
+                            className="h-11 w-full appearance-none rounded-lg border border-line bg-surface-subtle pr-8 pl-9 text-sm font-medium text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden sm:w-80"
                         >
                             <option value="">Choose an asset…</option>
                             {assets.map((asset) => (
@@ -362,7 +365,7 @@ export function AssetWeeklyReportView({
                                 onChange={(e) =>
                                     select(assetId, e.target.value)
                                 }
-                                className="h-11 rounded-lg border border-line bg-surface-subtle pr-2 pl-9 text-sm text-ink focus:border-brand-strong focus:outline-none"
+                                className="h-11 rounded-lg border border-line bg-surface-subtle pr-2 pl-9 text-sm text-ink focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden"
                             />
                         </label>
                         <button
@@ -379,7 +382,7 @@ export function AssetWeeklyReportView({
                         <button
                             type="button"
                             onClick={() => select(assetId, '')}
-                            className="h-11 rounded-lg px-3 text-xs font-semibold text-brand-strong hover:bg-surface-subtle"
+                            className="h-11 rounded-lg px-3 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         >
                             This week
                         </button>
@@ -442,7 +445,7 @@ export function AssetWeeklyReportView({
                     <EmptyState
                         icon={Truck}
                         title="Choose an asset"
-                        message="See one crane or truck's week: fuel dispensed and cost, who operated it and when, jobs, job reports, inspections and work orders — then download it as PDF or CSV."
+                        message="See one crane or truck's week: fuel dispensed and cost, who operated it and when, jobs, completion records, inspections and work orders — then download it as PDF or CSV."
                     />
                 </Panel>
             ) : (
@@ -505,7 +508,7 @@ function Section({
     return (
         <Panel className="overflow-hidden p-0">
             <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-                <span className="text-brand-strong">{icon}</span>
+                <span className="text-ink-soft">{icon}</span>
                 <h3 className="text-sm font-semibold text-ink">{title}</h3>
                 {count !== undefined && (
                     <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold text-ink-soft">
@@ -519,11 +522,13 @@ function Section({
 }
 
 function DataTable({
+    label,
     headers,
     rows,
     empty,
     numeric = [],
 }: {
+    label?: string;
     headers: string[];
     rows: ReactNode[][];
     empty: string;
@@ -534,7 +539,12 @@ function DataTable({
     }
 
     return (
-        <div className="-mx-4 overflow-x-auto px-4">
+        <div
+            role="region"
+            aria-label={label ?? 'Weekly report table'}
+            tabIndex={0}
+            className="-mx-4 overflow-x-auto px-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
+        >
             <table className="w-full min-w-[640px] text-left text-sm">
                 <thead>
                     <tr className="border-b border-line text-[11px] tracking-wide text-ink-soft uppercase">
@@ -641,6 +651,24 @@ export function AssetWeeklyReportBody({
                 />
             </div>
 
+            {(s.scheduled_minutes !== undefined ||
+                s.utilization_percent !== undefined) && (
+                <Panel className="p-4">
+                    <UtilizationMeter
+                        percent={s.utilization_percent ?? null}
+                        utilizedMinutes={s.utilized_minutes ?? 0}
+                        scheduledMinutes={s.scheduled_minutes ?? 0}
+                        capped={Boolean(s.utilization_capped)}
+                        periodLabel={week.label}
+                    />
+                </Panel>
+            )}
+
+            <p className="text-xs text-ink-soft">
+                A shift&apos;s full operating minutes count in every week it
+                overlaps.
+            </p>
+
             <Section
                 icon={<CalendarDays className="h-4 w-4" />}
                 title="Daily schedule"
@@ -663,7 +691,7 @@ export function AssetWeeklyReportBody({
                                 <div className="flex items-center justify-between gap-1 font-semibold text-ink">
                                     <span>{day.label}</span>
                                     {day.on_duty_minutes > 0 && (
-                                        <span className="text-[11px] text-brand-strong tabular-nums">
+                                        <span className="text-[11px] text-ink-soft tabular-nums">
                                             {hours(day.on_duty_minutes)}
                                         </span>
                                     )}
@@ -696,6 +724,7 @@ export function AssetWeeklyReportBody({
                 count={report.personnel.length}
             >
                 <DataTable
+                    label="Personnel schedule"
                     empty="No personnel assigned or on shift with this asset this week."
                     headers={[
                         'Name',
@@ -746,6 +775,7 @@ export function AssetWeeklyReportBody({
                 count={report.fuel.length}
             >
                 <DataTable
+                    label="Fuel"
                     empty="No fuel dispensed to this asset this week."
                     headers={[
                         'Recorded',
@@ -813,6 +843,7 @@ export function AssetWeeklyReportBody({
                     count={report.jobs.length}
                 >
                     <DataTable
+                        label="Jobs"
                         empty="This asset was not assigned to any job this week."
                         headers={[
                             'Reference',
@@ -825,7 +856,7 @@ export function AssetWeeklyReportBody({
                             <a
                                 key="ref"
                                 href={`/operations/dispatch-jobs/${job.id}`}
-                                className="font-semibold text-brand-strong hover:underline"
+                                className="rounded-sm font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             >
                                 {job.reference}
                             </a>,
@@ -843,6 +874,7 @@ export function AssetWeeklyReportBody({
                     count={report.shifts.length}
                 >
                     <DataTable
+                        label="Shifts on this asset"
                         empty="No shifts were logged on this asset this week."
                         headers={[
                             'Operator',
@@ -865,26 +897,25 @@ export function AssetWeeklyReportBody({
 
             <Section
                 icon={<FileText className="h-4 w-4" />}
-                title="Job reports"
+                title="Completion records"
                 count={report.job_reports.length}
             >
                 <DataTable
-                    empty="No job reports filed for this asset's jobs this week."
+                    label="Completion records"
+                    empty="No completion records for this asset's jobs this week."
                     headers={[
                         '#',
                         'Job',
                         'Author',
-                        'Status',
                         'Duration',
                         'Sign-off',
                         'Work summary',
                     ]}
-                    numeric={[4]}
+                    numeric={[3]}
                     rows={report.job_reports.map((r) => [
                         r.id,
                         r.job_reference ?? EMPTY,
                         r.author ?? EMPTY,
-                        r.status,
                         hours(r.duration_minutes),
                         r.signer_name ?? EMPTY,
                         <span key="w" className="line-clamp-2">
@@ -901,6 +932,7 @@ export function AssetWeeklyReportBody({
                     count={report.inspections.length}
                 >
                     <DataTable
+                        label="Inspections (DVIR)"
                         empty="No inspections completed this week."
                         headers={[
                             'Ref',
@@ -936,6 +968,7 @@ export function AssetWeeklyReportBody({
                     count={report.work_orders.length}
                 >
                     <DataTable
+                        label="Maintenance work orders"
                         empty="No work orders this week."
                         headers={[
                             '#',

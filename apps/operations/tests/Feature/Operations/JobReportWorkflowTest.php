@@ -7,12 +7,16 @@ use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
+use App\Platform\Notifications\DispatchCompletionNotification;
+use App\Platform\Notifications\Jobs\SendQueuedNotificationJob;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Gate;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -31,7 +35,7 @@ function createReportUser(RoleName $role): User
 function createReportJob(User $creator): DispatchJob
 {
     return DispatchJob::query()->create([
-        'reference' => 'DSP-REP-'.rand(100, 999),
+        'reference' => 'DSP-REP-'.uniqid(),
         'client' => 'Report Test Client',
         'title' => 'Job Report Test',
         'site' => 'Site R',
@@ -44,39 +48,107 @@ function createReportJob(User $creator): DispatchJob
     ]);
 }
 
-it('allows assigned worker to submit job report and records audit history', function (): void {
-    $driver = createReportUser(RoleName::CraneOperator);
-    $job = createReportJob($driver);
-
+function assignReportCrew(DispatchJob $job, User $worker, string $type = 'driver'): void
+{
     DispatchPersonnelAssignment::query()->create([
         'dispatch_job_id' => $job->id,
-        'user_id' => $driver->id,
-        'assignment_type' => 'driver',
-        'assigned_by' => $driver->id,
+        'user_id' => $worker->id,
+        'assignment_type' => $type,
+        'assigned_by' => $worker->id,
         'active_from' => now()->subHour(),
     ]);
+}
 
-    $this->actingAs($driver)
-        ->post('/operations/job-reports', [
+it('saves the completion record from the field app and records audit history', function (): void {
+    $driver = createReportUser(RoleName::CraneOperator);
+    $job = createReportJob($driver);
+    assignReportCrew($job, $driver);
+
+    actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', [
             'dispatch_job_id' => $job->id,
-            'started_at' => now()->subHour()->toIso8601String(),
-            'ended_at' => now()->toIso8601String(),
             'work_summary' => 'Completed hauling transport safely.',
             'remarks' => 'All quiet on site.',
+            'signer_name' => 'Engr. Cruz',
+            'signer_role' => 'Site engineer',
+            'signed_at' => now()->toIso8601String(),
         ])
-        ->assertRedirect('/');
+        ->assertCreated()
+        ->assertJsonMissingPath('data.status');
 
-    $report = JobReport::query()->first();
-    expect($report)->not()->toBeNull()
-        ->and($report->dispatch_job_id)->toBe($job->id)
+    $report = JobReport::query()->sole();
+    expect($report->dispatch_job_id)->toBe($job->id)
         ->and($report->author_id)->toBe($driver->id)
-        ->and($report->status)->toBe(JobReportStatus::Submitted)
-        ->and($report->work_summary)->toBe('Completed hauling transport safely.');
+        ->and($report->work_summary)->toBe('Completed hauling transport safely.')
+        ->and($report->signer_name)->toBe('Engr. Cruz')
+        ->and($report->submitted_at)->not->toBeNull();
 
-    expect(AuditEvent::query()->where('action', 'job_report.submitted')->exists())->toBeTrue();
+    $audit = AuditEvent::query()->where('action', 'job_report.submitted')->sole();
+    expect($audit->after['dispatch_job_id'])->toBe($job->id);
 });
 
-it('allows manager to review and approve job report but prevents author self-approval', function (): void {
+it('updates the one record when the same job sends it again', function (): void {
+    Queue::fake();
+    createReportUser(RoleName::OperationsManager);
+    $driver = createReportUser(RoleName::CraneOperator);
+    $job = createReportJob($driver);
+    assignReportCrew($job, $driver);
+
+    $send = fn (array $fields) => actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', ['dispatch_job_id' => $job->id, ...$fields])
+        ->assertCreated();
+
+    $first = $send(['work_summary' => 'First pass.', 'remarks' => 'Kept on update.'])->json('data.id');
+    $second = $send(['work_summary' => 'Corrected summary.'])->json('data.id');
+
+    $report = JobReport::query()->sole();
+    expect($second)->toBe($first)
+        ->and($report->work_summary)->toBe('Corrected summary.')
+        ->and($report->remarks)->toBe('Kept on update.')
+        ->and(AuditEvent::query()->where('action', 'job_report.updated')->count())->toBe(1);
+
+    // Managers hear about the record once, not on every correction.
+    Queue::assertPushed(
+        SendQueuedNotificationJob::class,
+        fn (SendQueuedNotificationJob $job): bool => $job->notification instanceof DispatchCompletionNotification,
+    );
+    Queue::assertPushedTimes(SendQueuedNotificationJob::class, 1);
+});
+
+it('refuses a draft instead of publishing it as the final record', function (): void {
+    $driver = createReportUser(RoleName::CraneOperator);
+    $job = createReportJob($driver);
+    assignReportCrew($job, $driver);
+
+    actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', [
+            'dispatch_job_id' => $job->id,
+            'work_summary' => 'Draft notes.',
+            'is_draft' => true,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('is_draft');
+
+    expect(JobReport::query()->exists())->toBeFalse();
+});
+
+it('refuses a completion record from someone not assigned to the job', function (): void {
+    $assigned = createReportUser(RoleName::CraneOperator);
+    $stranger = createReportUser(RoleName::CraneOperator);
+    $job = createReportJob($assigned);
+    assignReportCrew($job, $assigned);
+
+    actingAsFieldApp($stranger)
+        ->postJson('/api/v1/job-reports', [
+            'dispatch_job_id' => $job->id,
+            'work_summary' => 'Not my job.',
+        ])
+        ->assertForbidden();
+
+    expect(JobReport::query()->exists())->toBeFalse();
+});
+
+it('has no review step for completion records', function (): void {
     $manager = createReportUser(RoleName::OperationsManager);
     $driver = createReportUser(RoleName::CraneOperator);
     $job = createReportJob($driver);
@@ -84,216 +156,170 @@ it('allows manager to review and approve job report but prevents author self-app
     $report = JobReport::query()->create([
         'dispatch_job_id' => $job->id,
         'author_id' => $driver->id,
-        'started_at' => now()->subHour(),
-        'ended_at' => now(),
         'work_summary' => 'Finished work',
-        'status' => JobReportStatus::Submitted,
         'submitted_at' => now(),
     ]);
 
-    // Author cannot approve own report
-    $this->actingAs($driver)
-        ->post("/operations/job-reports/{$report->id}/review", [
-            'status' => 'approved',
-        ])
-        ->assertStatus(403);
+    $this->actingAs($manager, 'web')
+        ->post("/operations/job-reports/{$report->id}/review", ['status' => 'approved'])
+        ->assertNotFound();
 
-    // Manager can approve report
-    $this->actingAs($manager)
-        ->post("/operations/job-reports/{$report->id}/review", [
-            'status' => 'approved',
-        ])
-        ->assertRedirect('/');
-
-    $report->refresh();
-    expect($report->status)->toBe(JobReportStatus::Approved);
-    expect(AuditEvent::query()->where('action', 'job_report.reviewed')->exists())->toBeTrue();
+    // The record never decides the job's status.
+    expect($job->refresh()->status)->toBe(DispatchStatus::Working)
+        ->and(OperationsWorkspaceViewModel::capabilities($manager))->not->toHaveKey('review_job_report');
 });
 
-it('requires a reason when rejecting a job report', function (): void {
-    $manager = createReportUser(RoleName::OperationsManager);
-    $driver = createReportUser(RoleName::CraneOperator);
-    $job = createReportJob($driver);
-
-    $report = JobReport::query()->create([
-        'dispatch_job_id' => $job->id,
-        'author_id' => $driver->id,
-        'started_at' => now()->subHour(),
-        'ended_at' => now(),
-        'work_summary' => 'Partial work done',
-        'status' => JobReportStatus::Submitted,
-        'submitted_at' => now(),
-    ]);
-
-    // Missing reason should fail validation
-    $this->actingAs($manager)
-        ->post("/operations/job-reports/{$report->id}/review", [
-            'status' => 'rejected',
-        ])
-        ->assertSessionHasErrors(['reason']);
-
-    // Providing reason succeeds
-    $this->actingAs($manager)
-        ->post("/operations/job-reports/{$report->id}/review", [
-            'status' => 'rejected',
-            'reason' => 'Incomplete site photos.',
-        ])
-        ->assertRedirect('/');
-
-    $report->refresh();
-    expect($report->status)->toBe(JobReportStatus::Rejected)
-        ->and($report->remarks)->toContain('Review Note: Incomplete site photos.');
-});
-
-it('allows operations manager to review and approve job reports but forbids field workers', function (): void {
+it('lets operations managers list completion records and open asset reports', function (): void {
     $manager = createReportUser(RoleName::OperationsManager);
     $driver = createReportUser(RoleName::CraneOperator);
     $job = createReportJob($manager);
 
-    $report = JobReport::query()->create([
+    JobReport::query()->create([
         'dispatch_job_id' => $job->id,
         'author_id' => $driver->id,
-        'started_at' => now()->subHour(),
-        'ended_at' => now(),
         'work_summary' => 'Driver field report',
-        'status' => JobReportStatus::Submitted,
         'submitted_at' => now(),
     ]);
 
-    // Operations Manager can view and review the report
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->getJson('/operations/job-reports')
         ->assertOk()
         ->assertJsonFragment(['work_summary' => 'Driver field report']);
 
-    expect(Gate::forUser($manager)->allows('review', $report))->toBeTrue()
-        ->and(Gate::forUser($driver)->allows('review', $report))->toBeFalse();
-
-    // Driver is forbidden from reviewing/approving the report
-    $this->actingAs($driver)
-        ->post("/operations/job-reports/{$report->id}/review", [
-            'status' => 'approved',
-        ])
-        ->assertStatus(403);
-
-    expect(OperationsWorkspaceViewModel::capabilities($manager)['review_job_report'])->toBeTrue()
-        ->and(OperationsWorkspaceViewModel::capabilities($driver)['review_job_report'])->toBeFalse();
+    expect(OperationsWorkspaceViewModel::capabilities($manager)['view_asset_reports'])->toBeTrue()
+        ->and(OperationsWorkspaceViewModel::capabilities($driver)['view_asset_reports'])->toBeFalse();
 });
 
-it('allows crane operator to view navigation and submit job report for assigned work', function (): void {
+it('gives crane operators no web navigation and takes their completion records from the field app', function (): void {
     $operator = createReportUser(RoleName::CraneOperator);
     $job = createReportJob($operator);
+    assignReportCrew($job, $operator, 'crane_operator');
 
-    DispatchPersonnelAssignment::query()->create([
-        'dispatch_job_id' => $job->id,
-        'user_id' => $operator->id,
-        'assignment_type' => 'crane_operator',
-        'assigned_by' => $operator->id,
-        'active_from' => now()->subHour(),
-    ]);
+    expect(OperationsWorkspaceViewModel::navigation($operator))->toBe([]);
 
-    // Navigation includes reports
-    $nav = OperationsWorkspaceViewModel::navigation($operator);
-    $hasReportsNav = collect($nav)->contains('id', 'reports');
-    expect($hasReportsNav)->toBeTrue();
-
-    // Crane operator submits report
-    $this->actingAs($operator)
-        ->post('/operations/job-reports', [
+    actingAsFieldApp($operator)
+        ->postJson('/api/v1/job-reports', [
             'dispatch_job_id' => $job->id,
-            'started_at' => now()->subHour()->toIso8601String(),
-            'ended_at' => now()->toIso8601String(),
             'work_summary' => 'Operator field inspection and lift completed.',
             'remarks' => 'Hydraulic pressure test passed.',
         ])
-        ->assertRedirect('/');
+        ->assertCreated();
 
-    $report = JobReport::query()->where('author_id', $operator->id)->first();
-    expect($report)->not()->toBeNull()
-        ->and($report->dispatch_job_id)->toBe($job->id)
-        ->and($report->status)->toBe(JobReportStatus::Submitted);
+    expect(JobReport::query()->where('author_id', $operator->id)->sole()->dispatch_job_id)->toBe($job->id);
 });
 
-it('leaves job report review to operations managers, not system administrators', function (): void {
-    $admin = createReportUser(RoleName::SystemAdministrator);
-    $driver = createReportUser(RoleName::CraneOperator);
-    $job = createReportJob($driver);
-
-    $report = JobReport::query()->create([
-        'dispatch_job_id' => $job->id,
-        'author_id' => $driver->id,
-        'started_at' => now()->subHour(),
-        'ended_at' => now(),
-        'work_summary' => 'Finished work',
-        'status' => JobReportStatus::Submitted,
-        'submitted_at' => now(),
-    ]);
-
-    $this->actingAs($admin)
-        ->post("/operations/job-reports/{$report->id}/review", ['status' => 'approved'])
-        ->assertForbidden();
-
-    expect($report->refresh()->status)->toBe(JobReportStatus::Submitted)
-        ->and(AuditEvent::query()->where('action', 'job_report.reviewed')->exists())->toBeFalse()
-        // Administrators keep read access for oversight.
-        ->and($admin->can('view', $report))->toBeTrue();
-
-    $this->actingAs($admin)->get('/?view=reports')
-        ->assertInertia(fn ($page) => $page->where('capabilities.review_job_report', false));
-});
-
-it('keeps job reports out of the administrator workspace', function (): void {
+it('keeps completion records out of the administrator workspace', function (): void {
     $admin = createReportUser(RoleName::SystemAdministrator);
     $manager = createReportUser(RoleName::OperationsManager);
 
-    $this->actingAs($admin)->get('/?view=reports')
+    $this->actingAs($admin, 'web')->get('/?view=reports')
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->where('navigation', fn ($navigation): bool => ! collect($navigation)->contains('id', 'reports'))
-            ->where('initial_section', 'overview')
-            ->where('capabilities.create_job_report', false));
+            ->where('initial_section', 'overview'));
 
-    $this->actingAs($manager)->get('/?view=reports')
+    $this->actingAs($manager, 'web')->get('/?view=reports')
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->where('navigation', fn ($navigation): bool => collect($navigation)->contains('id', 'reports')));
 });
 
-it('does not let administrators file or rewrite job reports', function (): void {
+it('does not let administrators file completion records', function (): void {
     $admin = createReportUser(RoleName::SystemAdministrator);
     $driver = createReportUser(RoleName::CraneOperator);
     $job = createReportJob($driver);
 
-    $this->actingAs($admin)
-        ->post('/operations/job-reports', [
+    actingAsFieldApp($admin)
+        ->postJson('/api/v1/job-reports', [
             'dispatch_job_id' => $job->id,
-            'started_at' => now()->subHour()->toIso8601String(),
-            'ended_at' => now()->toIso8601String(),
             'work_summary' => 'Filed by an administrator.',
         ])
         ->assertForbidden();
 
-    $report = JobReport::query()->create([
-        'dispatch_job_id' => $job->id,
-        'author_id' => $driver->id,
-        'started_at' => now()->subHour(),
-        'ended_at' => now(),
-        'work_summary' => 'Needs rework',
-        'status' => JobReportStatus::Rejected,
-        'submitted_at' => now(),
-    ]);
-
-    expect($admin->can('resubmit', $report))->toBeFalse()
-        ->and($admin->can('update', $report))->toBeFalse()
-        ->and(JobReport::query()->count())->toBe(1);
+    expect(JobReport::query()->exists())->toBeFalse();
 });
 
 it('lists the administrator\'s own exports on the audit trail', function (): void {
     $admin = createReportUser(RoleName::SystemAdministrator);
 
-    $this->actingAs($admin)->get('/?view=audit')
+    $this->actingAs($admin, 'web')->get('/?view=audit')
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->where('initial_section', 'audit')
             ->loadDeferredProps('workspace-audit', fn ($section) => $section->has('reportExports')));
+});
+
+it('answers a command sent twice with the first result and changes nothing', function (): void {
+    Queue::fake();
+    $driver = createReportUser(RoleName::CraneOperator);
+    $job = createReportJob($driver);
+    assignReportCrew($job, $driver);
+    $commandId = (string) Str::uuid();
+    $payload = ['dispatch_job_id' => $job->id, 'work_summary' => 'Lift done.', 'recorded_at' => now()->subMinute()->toIso8601String()];
+
+    $first = actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', $commandId)
+        ->postJson('/api/v1/job-reports', [...$payload, 'command_id' => $commandId])
+        ->assertCreated();
+    $second = actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', $commandId)
+        ->postJson('/api/v1/job-reports', [...$payload, 'command_id' => $commandId])
+        ->assertCreated();
+
+    expect($second->json('data.id'))->toBe($first->json('data.id'))
+        ->and(AuditEvent::query()->where('action', 'job_report.submitted')->count())->toBe(1)
+        ->and(AuditEvent::query()->where('action', 'job_report.updated')->exists())->toBeFalse();
+});
+
+it('does not let an older version replayed late overwrite a newer one', function (): void {
+    Queue::fake();
+    $driver = createReportUser(RoleName::CraneOperator);
+    $job = createReportJob($driver);
+    assignReportCrew($job, $driver);
+
+    $send = fn (string $summary, string $recordedAt) => actingAsFieldApp($driver)->postJson('/api/v1/job-reports', [
+        'dispatch_job_id' => $job->id,
+        'work_summary' => $summary,
+        'recorded_at' => $recordedAt,
+        'command_id' => (string) Str::uuid(),
+    ]);
+
+    $send('Corrected summary.', now()->subMinutes(5)->toIso8601String())->assertCreated();
+    $send('Old offline summary.', now()->subHour()->toIso8601String())
+        ->assertOk()
+        ->assertJsonPath('applied', false)
+        ->assertJsonPath('data.work_summary', 'Corrected summary.');
+
+    $ignored = AuditEvent::query()->where('action', 'job_report.stale_version_ignored')->sole();
+    expect(JobReport::query()->sole()->work_summary)->toBe('Corrected summary.')
+        ->and($ignored->after['work_summary'])->toBe('Old offline summary.');
+
+    // A newer version still applies.
+    $send('Newest summary.', now()->toIso8601String())->assertCreated()->assertJsonPath('applied', true);
+    expect(JobReport::query()->sole()->work_summary)->toBe('Newest summary.');
+});
+
+it('does not attach the same file twice when a save is sent again', function (): void {
+    Queue::fake();
+    Storage::fake((string) config('attachments.disk'));
+    Storage::fake('local');
+    $driver = createReportUser(RoleName::CraneOperator);
+    $job = createReportJob($driver);
+    assignReportCrew($job, $driver);
+
+    $photo = UploadedFile::fake()->image('site.jpg', 40, 40);
+    $bytes = (string) file_get_contents($photo->getRealPath());
+
+    foreach ([1, 2] as $attempt) {
+        actingAsFieldApp($driver)
+            ->post('/api/v1/job-reports', [
+                'dispatch_job_id' => $job->id,
+                'work_summary' => "Attempt {$attempt}.",
+                'command_id' => (string) Str::uuid(),
+                'attachments' => [UploadedFile::fake()->createWithContent('site.jpg', $bytes)],
+            ], ['Accept' => 'application/json'])
+            ->assertCreated();
+    }
+
+    expect(JobReport::query()->sole()->attachments()->count())->toBe(1);
 });

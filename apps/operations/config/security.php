@@ -17,8 +17,11 @@ return [
         'x_frame_options' => env('SECURITY_HEADER_X_FRAME_OPTIONS', 'SAMEORIGIN'),
         'x_content_type_options' => env('SECURITY_HEADER_X_CONTENT_TYPE_OPTIONS', 'nosniff'),
         'referrer_policy' => env('SECURITY_HEADER_REFERRER_POLICY', 'strict-origin-when-cross-origin'),
-        'permissions_policy' => env('SECURITY_HEADER_PERMISSIONS_POLICY', null),
-        'cross_origin_opener_policy' => env('SECURITY_HEADER_COOP', null),
+        'permissions_policy' => env(
+            'SECURITY_HEADER_PERMISSIONS_POLICY',
+            'camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), accelerometer=(), gyroscope=(), magnetometer=(), display-capture=(), fullscreen=()',
+        ),
+        'cross_origin_opener_policy' => env('SECURITY_HEADER_COOP', 'same-origin'),
         'content_security_policy' => env('SECURITY_HEADER_CSP', null),
     ],
 
@@ -27,40 +30,34 @@ return [
     | Content-Security-Policy Directives
     |--------------------------------------------------------------------------
     |
-    | Structured CSP directives. Disabled by default in local dev environment
-    | to avoid interfering with Vite HMR, React Fast Refresh, and inline styles.
+    | Structured CSP directives. When 'enabled' is null, EnforceSecurityHeaders
+    | enables CSP automatically outside local and testing environments (i.e.
+    | enabled by default in production and staging). Localhost origins are
+    | appended only in the local environment.
+    |
+    | style-src retains 'unsafe-inline' because Inertia progress styling,
+    | MapLibre GL inline marker/control positioning, and Motion animations
+    | apply inline style attributes and dynamically injected stylesheets.
     |
     */
 
     'csp' => [
-        'enabled' => env('SECURITY_HEADER_CSP_ENABLED', false),
+        'enabled' => env('SECURITY_HEADER_CSP_ENABLED', null),
         'default-src' => ["'self'"],
         'script-src' => [
             "'self'",
-            "'unsafe-inline'",
-            "'unsafe-eval'",
-            'http://localhost:*',
-            'http://127.0.0.1:*',
-            'http://[::1]:*',
-            'https:',
         ],
         'style-src' => [
             "'self'",
             "'unsafe-inline'",
             'https://fonts.bunny.net',
             'https://fonts.googleapis.com',
-            'http://localhost:*',
-            'http://127.0.0.1:*',
-            'http://[::1]:*',
         ],
         'font-src' => [
             "'self'",
             'data:',
             'https://fonts.bunny.net',
             'https://fonts.gstatic.com',
-            'http://localhost:*',
-            'http://127.0.0.1:*',
-            'http://[::1]:*',
         ],
         'img-src' => [
             "'self'",
@@ -70,28 +67,15 @@ return [
             'https://tiles.stadiamaps.com',
             'https://*.tile.openstreetmap.org',
             'https://openmaptiles.org',
-            'http://localhost:*',
-            'http://127.0.0.1:*',
-            'http://[::1]:*',
-            'https:',
         ],
         'connect-src' => [
             "'self'",
-            'ws:',
-            'wss:',
-            'http:',
-            'https:',
             'data:',
             'blob:',
-            'http://localhost:*',
-            'http://127.0.0.1:*',
-            'http://[::1]:*',
-            'ws://localhost:*',
-            'ws://127.0.0.1:*',
-            'ws://[::1]:*',
             'https://*.stadiamaps.com',
             'https://tiles.stadiamaps.com',
             'https://openmaptiles.org',
+            'https://api.open-meteo.com',
         ],
         'worker-src' => ["'self'", 'blob:'],
         'media-src' => ["'self'", 'data:', 'blob:'],
@@ -99,6 +83,37 @@ return [
         'frame-ancestors' => ["'self'"],
         'base-uri' => ["'self'"],
         'form-action' => ["'self'"],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Dynamic CSP Origin Options
+    |--------------------------------------------------------------------------
+    |
+    | Runtime configuration used by EnforceSecurityHeaders to add explicit
+    | configured origins (APP_URL, Reverb client, R2/S3, custom map styles)
+    | and local-only Vite/dev origins without wildcard schemes.
+    |
+    */
+
+    'csp_options' => [
+        'use_nonce' => env('SECURITY_HEADER_CSP_USE_NONCE', true),
+        'local_origins' => [
+            'http://localhost:*',
+            'http://127.0.0.1:*',
+            'http://[::1]:*',
+        ],
+        'local_ws_origins' => [
+            'ws://localhost:*',
+            'ws://127.0.0.1:*',
+            'ws://[::1]:*',
+        ],
+        'map_style_url' => env('VITE_MAP_STYLE_URL'),
+        'reverb_host' => env('VITE_REVERB_HOST'),
+        'reverb_port' => env('VITE_REVERB_PORT'),
+        'reverb_scheme' => env('VITE_REVERB_SCHEME'),
+        'extra_connect_src' => array_values(array_filter(array_map('trim', explode(',', (string) env('SECURITY_CSP_CONNECT_SRC', ''))))),
+        'extra_img_src' => array_values(array_filter(array_map('trim', explode(',', (string) env('SECURITY_CSP_IMG_SRC', ''))))),
     ],
 
     /*

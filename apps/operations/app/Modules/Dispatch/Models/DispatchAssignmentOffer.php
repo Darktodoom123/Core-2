@@ -5,9 +5,11 @@ namespace App\Modules\Dispatch\Models;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Platform\Identity\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
  * @property int $id
@@ -60,6 +62,49 @@ class DispatchAssignmentOffer extends Model
             'expired_at' => 'datetime',
             'ended_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Change status only along DispatchAssignmentOfferStatus::allowedTransitions().
+     *
+     * @param  array<string, mixed>  $attributes  other columns written in the same update
+     *
+     * @throws ValidationException when the move is not allowed
+     */
+    public function transitionTo(DispatchAssignmentOfferStatus $next, array $attributes = []): void
+    {
+        if (! $this->status->canTransitionTo($next)) {
+            throw ValidationException::withMessages([
+                'status' => "This assignment offer is {$this->status->value} and cannot become {$next->value}. Refresh and review it again.",
+            ]);
+        }
+
+        $this->update(['status' => $next, ...$attributes]);
+    }
+
+    /**
+     * Take this person off the crew: an accepted offer ends, one not yet
+     * accepted is withdrawn. Closed offers are left as they are.
+     */
+    public function release(int $actorId, string $reason, CarbonInterface $at): void
+    {
+        if ($this->status->terminal()) {
+            return;
+        }
+
+        $closing = ['ended_at' => $at, 'ended_by' => $actorId, 'ended_reason' => $reason];
+
+        if ($this->status === DispatchAssignmentOfferStatus::Accepted) {
+            $this->transitionTo(DispatchAssignmentOfferStatus::Ended, $closing);
+
+            return;
+        }
+
+        $this->transitionTo(DispatchAssignmentOfferStatus::Withdrawn, [
+            ...$closing,
+            'withdrawn_at' => $at,
+            'response_reason' => $reason,
+        ]);
     }
 
     /** @return BelongsTo<DispatchExecutionAttempt, $this> */

@@ -63,6 +63,22 @@ function parseIntakeMode(
     return null;
 }
 
+function normalizeDispatchDeskState(
+    state: DispatchDeskUrlState,
+): DispatchDeskUrlState {
+    if (state.view !== 'incoming') {
+        return state.showIntake || state.intakeMode !== null
+            ? { ...state, showIntake: false, intakeMode: null }
+            : state;
+    }
+
+    if (state.intakeMode !== null && !state.showIntake) {
+        return { ...state, showIntake: true };
+    }
+
+    return state;
+}
+
 export function readDispatchDeskState(
     search: string,
     initialServiceRequestId?: number | null,
@@ -86,7 +102,7 @@ export function readDispatchDeskState(
         params.has('dispatch_view') || params.has('dispatch_tab');
     const hasExplicitIntake = params.has('dispatch_intake');
 
-    return {
+    return normalizeDispatchDeskState({
         page: Math.max(
             1,
             Math.min(
@@ -116,7 +132,7 @@ export function readDispatchDeskState(
             ? params.get('dispatch_intake') === '1'
             : hasServiceRequest && !hasExplicitView,
         intakeMode: parseIntakeMode(params.get('dispatch_intake_mode')),
-    };
+    });
 }
 
 function writeStateToUrl(state: DispatchDeskUrlState) {
@@ -222,6 +238,13 @@ export function useDispatchDeskState(
             return;
         }
 
+        if (latestLocalUrl.current === resolvedUrl) {
+            return;
+        }
+
+        supersededUrls.current.clear();
+        latestLocalUrl.current = undefined;
+
         const next = readDispatchDeskState(
             searchFromUrl(resolvedUrl || undefined),
             initialServiceRequestId,
@@ -258,25 +281,39 @@ export function useDispatchDeskState(
             'attentionOnly',
             'needsAssignmentOnly',
         ].some((key) => key in patch);
-        const next = {
+        const next = normalizeDispatchDeskState({
             ...stateRef.current,
             ...(filtersChanged ? { page: 1 } : {}),
             ...patch,
-        };
+        });
         stateRef.current = next;
         setState(next);
-        supersededUrls.current.add(urlRef.current);
 
-        if (latestLocalUrl.current) {
+        const nextUrl = writeStateToUrl(next);
+
+        if (nextUrl) {
+            supersededUrls.current.delete(nextUrl);
+        }
+
+        if (nextUrl && urlRef.current && urlRef.current !== nextUrl) {
+            supersededUrls.current.add(urlRef.current);
+        }
+
+        if (
+            nextUrl &&
+            latestLocalUrl.current &&
+            latestLocalUrl.current !== nextUrl
+        ) {
             supersededUrls.current.add(latestLocalUrl.current);
         }
 
-        latestLocalUrl.current = writeStateToUrl(next);
+        latestLocalUrl.current = nextUrl;
     }, []);
 
     return useMemo(
         () => ({
             state,
+            updateState: update,
             setPage: (page: number) => update({ page, selectedJobId: null }),
             setView: (view: DispatchDeskView) => update({ view }),
             setMode: (mode: DispatchDeskMode) => update({ mode }),

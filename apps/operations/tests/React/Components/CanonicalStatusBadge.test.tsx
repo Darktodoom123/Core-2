@@ -5,7 +5,7 @@ import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-ba
 import type { CanonicalStatusValue, StatusViewModel } from '@/types/workspace';
 
 describe('CanonicalStatusBadge', () => {
-    it('renders the status label correctly', () => {
+    it('renders the Penpot gold soft pill on scheduled state', () => {
         const status: StatusViewModel<CanonicalStatusValue> = {
             value: 'scheduled',
             label: 'Scheduled',
@@ -15,21 +15,38 @@ describe('CanonicalStatusBadge', () => {
         expect(screen.getByText('Scheduled')).toBeInTheDocument();
         expect(container.firstChild).toHaveClass('text-brand-strong');
         expect(container.firstChild).toHaveClass('bg-brand-soft');
-    });
-
-    it('renders different status tones', () => {
-        const dangerStatus: StatusViewModel<CanonicalStatusValue> = {
-            value: 'cancelled',
-            label: 'Cancelled',
-        };
-
-        const { container } = render(
-            <CanonicalStatusBadge status={dangerStatus} />,
+        expect(container.firstChild).toHaveAttribute(
+            'data-status-pill',
+            'true',
         );
-        expect(container.firstChild).toHaveClass('text-danger-strong');
     });
 
-    it('renders the new info tone for active transit and operational states', () => {
+    it('renders v3 tones: cancelled is neutral grey, under maintenance is danger red', () => {
+        const { container: cancelled } = render(
+            <CanonicalStatusBadge
+                status={{ value: 'cancelled', label: 'Cancelled' }}
+            />,
+        );
+        expect(cancelled.firstChild).toHaveClass(
+            'bg-pill-neutral',
+            'text-neutral-fg',
+        );
+
+        const { container: maintenance } = render(
+            <CanonicalStatusBadge
+                status={{
+                    value: 'under_maintenance',
+                    label: 'Under maintenance',
+                }}
+            />,
+        );
+        expect(maintenance.firstChild).toHaveClass(
+            'bg-danger-soft',
+            'text-danger',
+        );
+    });
+
+    it('renders the info tone with the main info colour for active transit states', () => {
         const enRouteStatus: StatusViewModel<CanonicalStatusValue> = {
             value: 'en_route',
             label: 'En Route',
@@ -38,8 +55,8 @@ describe('CanonicalStatusBadge', () => {
         const { container } = render(
             <CanonicalStatusBadge status={enRouteStatus} />,
         );
-        expect(container.firstChild).toHaveClass('text-info-strong');
-        expect(container.firstChild).toHaveClass('bg-info-soft');
+        expect(container.firstChild).toHaveClass('text-info', 'bg-info-soft');
+        expect(container.firstChild).not.toHaveClass('text-info-strong');
     });
 
     it('renders soft variant with background tint', () => {
@@ -97,10 +114,10 @@ describe('CanonicalStatusBadge', () => {
 
         expect(container.firstChild).not.toHaveClass('rounded-full');
         expect(container.firstChild).toHaveClass('bg-transparent');
-        expect(container.firstChild).toHaveClass('text-[11px]');
+        expect(container.firstChild).toHaveClass('text-xs');
     });
 
-    it('renders different size scales (sm, md, lg)', () => {
+    it('renders different size scales (sm, md, lg) with 12px minimum', () => {
         const status: StatusViewModel<CanonicalStatusValue> = {
             value: 'scheduled',
             label: 'Scheduled',
@@ -110,12 +127,13 @@ describe('CanonicalStatusBadge', () => {
             <CanonicalStatusBadge status={status} size="sm" />,
         );
         expect(smContainer.firstChild).toHaveClass('min-h-5');
-        expect(smContainer.firstChild).toHaveClass('text-[11px]');
+        expect(smContainer.firstChild).toHaveClass('text-xs');
 
         const { container: mdContainer } = render(
             <CanonicalStatusBadge status={status} size="md" />,
         );
-        expect(mdContainer.firstChild).toHaveClass('min-h-6');
+        // v3 pill: 22 px tall, 12/600 label.
+        expect(mdContainer.firstChild).toHaveClass('h-[22px]');
         expect(mdContainer.firstChild).toHaveClass('text-xs');
 
         const { container: lgContainer } = render(
@@ -125,16 +143,14 @@ describe('CanonicalStatusBadge', () => {
         expect(lgContainer.firstChild).toHaveClass('text-sm');
     });
 
-    it('renders live radar ping animation for active statuses', () => {
+    it('keeps v3 pills static for active statuses unless pulse is requested', () => {
         const liveStatus: StatusViewModel<CanonicalStatusValue> = {
             value: 'en_route',
             label: 'En Route',
         };
 
         render(<CanonicalStatusBadge status={liveStatus} />);
-        const pingElement = screen.getByTestId('status-badge-ping');
-        expect(pingElement).toBeInTheDocument();
-        expect(pingElement).toHaveClass('animate-ping');
+        expect(screen.queryByTestId('status-badge-ping')).toBeNull();
     });
 
     it('omits ping animation for static completed statuses', () => {
@@ -192,5 +208,21 @@ describe('CanonicalStatusBadge', () => {
             <CanonicalStatusBadge status={status} showDot={false} />,
         );
         expect(container.querySelector('.rounded-full.h-1\\.5')).toBeNull();
+    });
+
+    it('keeps commercial Emergency priority off solid SOS crimson', () => {
+        const status: StatusViewModel<CanonicalStatusValue> = {
+            value: 'emergency',
+            label: 'Emergency',
+        };
+
+        const { container } = render(
+            <CanonicalStatusBadge status={status} variant="soft" />,
+        );
+        expect(container.firstChild).toHaveClass(
+            'bg-warning-soft',
+            'text-warning-strong',
+        );
+        expect(container.firstChild).not.toHaveClass('bg-danger-solid');
     });
 });

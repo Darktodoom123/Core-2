@@ -70,8 +70,17 @@ class UserDeviceToken extends Model
         return $query->where('is_active', true)->whereNull('revoked_at');
     }
 
+    public function isTokenActive(): bool
+    {
+        return (bool) $this->is_active && $this->revoked_at === null;
+    }
+
     public function revoke(): void
     {
+        if (! $this->isTokenActive()) {
+            return;
+        }
+
         $this->update([
             'is_active' => false,
             'revoked_at' => now(),

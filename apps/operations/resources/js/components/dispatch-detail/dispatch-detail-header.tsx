@@ -1,101 +1,112 @@
-import { Link, router } from '@inertiajs/react';
-import { ArrowLeft } from 'lucide-react';
-import React from 'react';
-import type { MouseEvent } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
-import { formatDateTime } from '@/lib/formatters';
+import { formatDateTime, formatWorkWindow } from '@/lib/formatters';
+import { cn } from '@/lib/utils';
 import type { DispatchDetailPageProps } from '@/types/workspace';
 
+/**
+ * v3 M14 identity card: status (and what is missing or blocked), priority,
+ * title, one line of facts, and inline status banner for cancelled jobs (M14x).
+ * Back and the reference live in the page header above it.
+ */
 export function DispatchDetailHeader({
     job,
-    capabilities,
-    returnTo,
-    onConfirmLeave,
+    activationBlocked = false,
+    onReopen,
 }: {
     job: DispatchDetailPageProps['job'];
-    capabilities: DispatchDetailPageProps['capabilities'];
-    returnTo: string;
-    onConfirmLeave: (e: MouseEvent<Element>) => void;
+    activationBlocked?: boolean;
+    onReopen?: () => void;
 }) {
+    const facts = [
+        job.client,
+        job.site,
+        formatWorkWindow(job.scheduled_start, job.scheduled_end),
+    ].filter((fact): fact is string => Boolean(fact));
+    const preparing = ['draft', 'pending_approval', 'scheduled'].includes(
+        job.status.value,
+    );
+    const missing = !preparing
+        ? null
+        : job.personnel_assignments.length === 0
+          ? 'Needs crew'
+          : job.asset_assignments.length === 0
+            ? 'Needs equipment'
+            : null;
+    const isCancelled = job.status.value === 'cancelled';
+
     return (
-        <header className="border-b border-line bg-surface">
-            <div className="mx-auto max-w-[96rem] px-4 py-4 md:px-6">
-                <Link
-                    href={capabilities.update_own_status ? '/' : returnTo}
-                    onClick={onConfirmLeave}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                >
-                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                    {capabilities.update_own_status
-                        ? "Back to today's work"
-                        : 'Back to dispatch workspace'}
-                </Link>
-                <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0">
-                        <div className="mt-1 flex flex-wrap items-center gap-3">
-                            <h1 className="text-xl font-semibold tracking-[-0.02em] text-ink sm:text-2xl">
-                                {capabilities.update_own_status
-                                    ? job.title
-                                    : `${job.reference} · ${job.title}`}
-                            </h1>
-                            <CanonicalStatusBadge status={job.status} />
-                        </div>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
-                            <span>
-                                Client:{' '}
-                                <strong className="font-semibold text-ink">
-                                    {job.client}
-                                </strong>
-                            </span>
-                            <span>•</span>
-                            <span>
-                                Site:{' '}
-                                <strong className="font-semibold text-ink">
-                                    {job.site}
-                                </strong>
-                            </span>
-                            {job.scheduled_start && (
-                                <>
-                                    <span>•</span>
-                                    <span>
-                                        Schedule:{' '}
-                                        <strong className="font-medium text-ink">
-                                            {formatDateTime(
-                                                job.scheduled_start,
-                                            )}
-                                        </strong>
-                                    </span>
-                                </>
-                            )}
-                        </p>
-                    </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        <CanonicalStatusBadge status={job.priority} />
-                        <span className="inline-flex items-center rounded-md border border-line bg-surface-subtle px-2 py-0.5 text-xs font-medium text-ink-soft tabular-nums">
-                            Version {job.version}
-                        </span>
-                        {capabilities.request_gpt_assistance && (
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => {
-                                    router.post(
-                                        '/operations/gpt-recommendations',
-                                        {
-                                            subject_type: 'dispatch_job',
-                                            subject_id: job.id,
-                                            purpose: 'dispatch_assignment',
-                                        },
-                                    );
-                                }}
-                            >
-                                Request AI assistance
-                            </Button>
+        <section
+            aria-label="Dispatch context"
+            className="rounded-xl border border-line bg-surface px-6 pt-[18px] pb-6 shadow-(--shadow-card)"
+        >
+            <div className="flex flex-wrap items-center gap-1.5">
+                <CanonicalStatusBadge status={job.status} />
+                {activationBlocked && (
+                    <span className="inline-flex h-[22px] items-center rounded-full bg-danger-soft px-2.5 text-xs font-semibold text-danger">
+                        Activation blocked
+                    </span>
+                )}
+                {missing && !activationBlocked && (
+                    <span className="inline-flex h-[22px] items-center rounded-full bg-warning-soft px-2 text-xs font-semibold text-warning">
+                        {missing}
+                    </span>
+                )}
+                {job.priority.value !== 'routine' && (
+                    <span
+                        className={cn(
+                            'ml-1 text-xs font-semibold',
+                            job.priority.value === 'emergency'
+                                ? 'text-danger'
+                                : 'text-warning-strong',
                         )}
-                    </div>
-                </div>
+                    >
+                        {job.priority.label}
+                    </span>
+                )}
             </div>
-        </header>
+            <h2 className="mt-2 text-[22px] leading-[27px] font-bold text-ink">
+                <span className="sr-only">{job.reference} </span>
+                {job.title}
+            </h2>
+            <p className="mt-[5px] text-[13px] leading-4 text-ink-soft">
+                {facts.join(' · ')}
+            </p>
+            {isCancelled && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-fg/40 bg-pill-neutral px-3.5 py-2.5">
+                    <div className="flex min-w-0 items-start gap-2.5">
+                        <AlertTriangle
+                            className="mt-0.5 h-4 w-4 shrink-0 text-neutral-fg"
+                            aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                            <p className="text-sm font-bold text-ink">
+                                Cancelled
+                                {job.cancelled_at
+                                    ? ` · ${formatDateTime(job.cancelled_at)}`
+                                    : ''}
+                                {job.cancellation_reason
+                                    ? ` · ${job.cancellation_reason}`
+                                    : ''}
+                            </p>
+                            <p className="mt-0.5 text-xs text-ink">
+                                All crew and equipment assignments ended. A
+                                manager can reopen it as a Draft.
+                            </p>
+                        </div>
+                    </div>
+                    {onReopen && (
+                        <Button
+                            variant="secondary"
+                            size="md"
+                            onClick={onReopen}
+                        >
+                            Reopen as Draft
+                        </Button>
+                    )}
+                </div>
+            )}
+        </section>
     );
 }

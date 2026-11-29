@@ -627,4 +627,78 @@ describe('AccountSettings Page Component', () => {
             expect(screen.getByText('Unknown Location')).toBeInTheDocument();
         });
     });
+
+    describe('Account Wave 6A rules', () => {
+        it('uses neutral secondary buttons instead of bg-brand on Profile and Security', () => {
+            const { unmount } = render(
+                <AccountSettings {...mockProps} current_tab="profile" />,
+            );
+
+            const saveBtn = screen.getByRole('button', {
+                name: /Save changes/i,
+            });
+            expect(saveBtn.className).not.toContain('bg-brand');
+            unmount();
+
+            render(<AccountSettings {...mockProps} current_tab="security" />);
+
+            const enable2faBtn = screen.getByRole('button', {
+                name: /Enable 2FA/i,
+            });
+            const updatePasswordBtn = screen.getByRole('button', {
+                name: /Update password/i,
+            });
+            expect(enable2faBtn.className).not.toContain('bg-brand');
+            expect(updatePasswordBtn.className).not.toContain('bg-brand');
+        });
+
+        it('hides Trusted Devices and keeps Enforced 2FA focusable with reason for system administrators', () => {
+            render(
+                <AccountSettings
+                    {...mockProps}
+                    current_tab="security"
+                    profile={{
+                        ...mockProps.profile,
+                        role: 'system_administrator',
+                        role_label: 'System Administrator',
+                    }}
+                    security={{
+                        email_otp_enabled: true,
+                        has_verified_email: true,
+                    }}
+                />,
+            );
+
+            expect(
+                screen.queryByRole('heading', { name: /Trusted Devices/i }),
+            ).not.toBeInTheDocument();
+
+            const enforcedBtn = screen.getByRole('button', {
+                name: /Enforced/i,
+            });
+            expect(enforcedBtn).toHaveAttribute('aria-disabled', 'true');
+            expect(enforcedBtn).not.toBeDisabled();
+            expect(
+                screen.getByText('System Administrators cannot turn this off.'),
+            ).toBeInTheDocument();
+        });
+
+        it('autofocuses safe Cancel in Revoke Session Class B DestructiveDialog', async () => {
+            render(<AccountSettings {...mockProps} current_tab="activity" />);
+
+            const revokeButtons = screen.getAllByRole('button', {
+                name: /^Revoke$/i,
+            });
+            fireEvent.click(revokeButtons[0]);
+
+            expect(
+                screen.getByRole('heading', { name: /Revoke Session/i }),
+            ).toBeInTheDocument();
+
+            const cancelBtn = screen.getByRole('button', { name: /^Cancel$/i });
+            await waitFor(() => {
+                expect(cancelBtn).toHaveFocus();
+            });
+        });
+    });
 });

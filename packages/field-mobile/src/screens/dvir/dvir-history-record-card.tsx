@@ -1,144 +1,146 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../../components/common/Icon';
+import { ListRow } from '../../components/common/list-row';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { DvirInspectionRecord } from '../../types/index';
-import { createDvirSharedStyles } from './dvir-shared-styles';
 
 export interface DvirHistoryRecordCardProps {
     item: DvirInspectionRecord;
+    /** Today's rows show only the time; older rows add the date. */
+    showDate?: boolean;
+    /** The unit in the header; a row for another unit names its unit. */
+    currentAssetCode?: string;
 }
 
+type Tone = 'clean' | 'defect' | 'critical';
+
+function loggedAt(iso: string, showDate: boolean): string {
+    const date = new Date(iso);
+
+    if (isNaN(date.getTime())) {
+        return '';
+    }
+
+    return date.toLocaleString(
+        'en-US',
+        showDate
+            ? {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: 'numeric',
+                  minute: '2-digit',
+              }
+            : { hour: 'numeric', minute: '2-digit' },
+    );
+}
+
+/**
+ * One inspection in the history list (frame 34): what it was, its reference
+ * and time, who did it, and a chip for the result. Critical defects are red,
+ * other defects orange, a clean pass green.
+ */
 export const DvirHistoryRecordCard: React.FC<DvirHistoryRecordCardProps> = ({
     item,
+    showDate = false,
+    currentAssetCode,
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
-    // Critical defects block dispatch (hazard); other defects need attention.
-    const tone =
+    const tone: Tone =
         item.criticalDefectsCount > 0
             ? 'critical'
             : item.hasDefects
               ? 'defect'
               : 'clean';
-    const toneColor = {
-        clean: theme.successEmerald,
-        defect: theme.warningOrange,
-        critical: theme.hazardRed,
+    const chip = {
+        clean: {
+            label: 'Clean pass',
+            fill: theme.successEmeraldLight,
+            text: theme.successEmeraldText,
+        },
+        defect: {
+            label: 'Defects',
+            fill: theme.warningOrangeLight,
+            text: theme.warningOrangeText,
+        },
+        critical: {
+            label: `${item.criticalDefectsCount} critical`,
+            fill: theme.hazardRedLight,
+            text: theme.hazardRedText,
+        },
     }[tone];
-    const toneText = {
-        clean: theme.successEmeraldText,
-        defect: theme.warningOrangeText,
-        critical: theme.hazardRedText,
-    }[tone];
-    const dvirSharedStyles = useThemedStyles(createDvirSharedStyles);
+    const time = loggedAt(item.completedAt, showDate);
 
     return (
-        <View
-            style={[styles.historyCard, { borderColor: toneColor }]}
+        <ListRow
+            icon={item.type === 'pre_trip' ? 'clipboard' : 'check-circle'}
+            subtitle={time ? `${item.id} · logged ${time}` : item.id}
             testID={`history-card-${item.id}`}
+            title={
+                item.type === 'pre_trip'
+                    ? 'Pre-trip inspection'
+                    : 'Post-trip check'
+            }
+            trailing={
+                <View
+                    style={[styles.chip, { backgroundColor: chip.fill }]}
+                    testID={`history-chip-${item.id}`}
+                >
+                    <Text style={[styles.chipText, { color: chip.text }]}>
+                        {chip.label}
+                    </Text>
+                </View>
+            }
         >
-            <View style={styles.historyCardHeader}>
-                <View style={styles.historyRefGroup}>
-                    <Text style={[styles.historyTypeBadge]}>
-                        {item.type === 'pre_trip'
-                            ? 'PRE-TRIP INSPECTION'
-                            : 'POST-TRIP CHECK'}
-                    </Text>
-                    <Text style={[styles.historyId]}>{item.id}</Text>
-                </View>
-                <View style={styles.statusIndicator}>
-                    <Icon
-                        color={toneColor}
-                        name={tone === 'clean' ? 'check-circle' : 'alert'}
-                        size={14}
-                    />
-                    <Text style={[styles.statusText, { color: toneText }]}>
-                        {item.hasDefects
-                            ? `${item.criticalDefectsCount > 0 ? item.criticalDefectsCount : 'Defects'} Logged`
-                            : 'Clean Pass'}
-                    </Text>
-                </View>
-            </View>
-
-            <Text style={[styles.historyAsset]}>
-                {item.assetCode} · {item.assetName}
-            </Text>
-            <Text style={[dvirSharedStyles.historyMeta]}>
-                Inspector: {item.inspectorName}
-            </Text>
-            <Text style={[dvirSharedStyles.historyMeta]}>
-                Logged: {new Date(item.completedAt).toLocaleString()}
-            </Text>
+            {item.assetCode && item.assetCode !== currentAssetCode ? (
+                <Text style={styles.meta}>
+                    {[item.assetCode, item.assetName]
+                        .filter(Boolean)
+                        .join(' · ')}
+                </Text>
+            ) : null}
+            <Text style={styles.meta}>Inspector: {item.inspectorName}</Text>
             {item.syncState === 'on_phone' ? (
                 <View style={styles.onPhoneRow}>
-                    <Icon color={theme.textSecondary} name="sync" size={13} />
-                    <Text style={[dvirSharedStyles.historyMeta]}>
-                        Saved on this phone
+                    <Icon color={theme.textSecondary} name="sync" size={14} />
+                    <Text style={[styles.meta, styles.onPhoneText]}>
+                        Saved on this phone — sends when online
                     </Text>
                 </View>
             ) : null}
             {item.remarks ? (
-                <Text style={[styles.historyRemarks]}>"{item.remarks}"</Text>
+                <Text style={styles.meta}>“{item.remarks}”</Text>
             ) : null}
-        </View>
+        </ListRow>
     );
 };
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
-        onPhoneRow: {
+        chip: {
             alignItems: 'center',
-            flexDirection: 'row',
-            gap: 6,
+            alignSelf: 'flex-start',
+            borderRadius: 999,
+            justifyContent: 'center',
+            minHeight: 28,
+            paddingHorizontal: 12,
         },
-        historyAsset: {
-            color: theme.textPrimary,
-            fontSize: 13,
+        chipText: {
+            fontSize: 12,
             fontWeight: '700',
-            marginTop: 2,
         },
-        historyCard: {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 12,
-            borderWidth: 1,
-            padding: 14,
-        },
-        historyCardHeader: {
-            alignItems: 'center',
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            marginBottom: 6,
-        },
-        historyId: {
-            color: theme.textPrimary,
+        meta: {
+            color: theme.textSecondary,
             fontSize: 14,
-            fontWeight: '700',
         },
-        historyRefGroup: {
-            gap: 2,
-        },
-        historyRemarks: {
-            color: theme.textSecondary,
-            fontStyle: 'italic',
-            fontSize: 12,
-            marginTop: 6,
-        },
-        historyTypeBadge: {
-            color: theme.textSecondary,
-            fontSize: 12,
-            fontWeight: '700',
-            letterSpacing: 0.5,
-        },
-        statusIndicator: {
-            alignItems: 'center',
+        onPhoneRow: {
+            alignItems: 'flex-start',
             flexDirection: 'row',
-            gap: 6,
+            gap: 8,
         },
-        statusText: {
-            fontSize: 12,
-            fontWeight: '700',
+        onPhoneText: {
+            flex: 1,
         },
     });

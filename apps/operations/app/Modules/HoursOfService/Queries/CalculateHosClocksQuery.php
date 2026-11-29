@@ -63,7 +63,7 @@ class CalculateHosClocksQuery
         $activeShift = OperatorShift::query()
             ->with(['dutyLogs', 'activeDutyLog'])
             ->where('user_id', $user->id)
-            ->whereIn('status', [ShiftStatus::ACTIVE, ShiftStatus::ON_BREAK])
+            ->whereIn('status', ShiftStatus::openValues())
             ->latest('started_at')
             ->first();
 

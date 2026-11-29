@@ -147,7 +147,7 @@ describe('Profile shows only real account data', () => {
         );
 
         expect(view.getByText('No unit linked')).toBeTruthy();
-        expect(view.getByText('Not linked')).toBeTruthy();
+        expect(view.queryByText('Not linked')).toBeNull();
         expect(view.queryByText('In-Cab')).toBeNull();
     });
 
@@ -168,7 +168,7 @@ describe('Profile shows only real account data', () => {
         await act(async () => {
             fireEvent.press(view.getByTestId('tab-security'));
         });
-        expect(view.getByText('At least 12 characters')).toBeTruthy();
+        expect(view.getByText('12+ characters')).toBeTruthy();
 
         // Eleven characters with every other rule met is still not enough.
         await act(async () => {
@@ -213,13 +213,31 @@ describe('Settings counts only actions that have not synced', () => {
             command('d', 'queued'),
         ]);
 
-        expect(view.getByText(/Sync Outbox Now \(1\)/)).toBeTruthy();
+        expect(view.getByText(/Sync now \(1\)/)).toBeTruthy();
 
         await act(async () => {
             fireEvent.press(view.getByTestId('btn-sign-out'));
         });
 
         expect(view.getByText(/You have 1 unsynced action/)).toBeTruthy();
+    });
+
+    it('names the display modes the way the rest of the app does', async () => {
+        const view = await renderSettings([]);
+
+        expect(view.getByText('Dark HUD')).toBeTruthy();
+        expect(
+            view.getByText(
+                'Daylight for bright sun. Dark HUD for night and in the cab.',
+            ),
+        ).toBeTruthy();
+        expect(view.queryByText(/Cockpit|Night Ops/)).toBeNull();
+    });
+
+    it('names one failed action in the singular', async () => {
+        const view = await renderSettings([command('a', 'failed')]);
+
+        expect(view.getByText(/1 action needs attention/)).toBeTruthy();
     });
 
     it('does not warn about unsynced work when everything has synced', async () => {

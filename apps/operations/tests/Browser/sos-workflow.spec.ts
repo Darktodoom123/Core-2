@@ -7,23 +7,25 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
         await signIn(page, fixtures.users.manager, fixtures.password);
     });
 
-    test('Scenario 1: Active SOS Banner renders across workspace with pulse alert', async ({
+    test('Scenario 1: SOS badge shows the incident in the header and opens it', async ({
         page,
     }) => {
         await page.goto('/');
 
-        // Verify active SOS banner is visible on the workspace
-        const banner = page.getByRole('region', {
-            name: 'Active emergency response',
-        });
-        await expect(banner).toBeVisible();
-        await expect(banner).toContainText(/Active emergency response/i);
-        await expect(banner).toContainText(/unresolved/i);
+        // Compact header badge: what, who, how long ago and the state, with no dismiss.
+        const badge = page.getByRole('button', { name: /^SOS:/ });
+        await expect(badge).toBeVisible();
+        await expect(badge).toHaveAccessibleName(/SOS:/);
+        await expect(badge).toHaveAccessibleName(/not (acknowledged|resolved)/);
+        await expect(
+            page
+                .locator('header')
+                .getByRole('button', { name: /dismiss|close/i }),
+        ).toHaveCount(0);
+        const box = await badge.boundingBox();
+        expect(box?.height ?? 0).toBeLessThanOrEqual(64);
 
-        // Click Open emergency queue button in banner to navigate to SOS section
-        await banner
-            .getByRole('button', { name: /Open emergency queue/i })
-            .click();
+        await badge.click();
         await expect(
             page.getByRole('heading', { name: 'Emergency Response Queue' }),
         ).toBeVisible();
@@ -39,7 +41,9 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
 
         // Check active incident list item
         await expect(
-            page.getByRole('button', { name: /Browser Crane Operator/i }),
+            page
+                .locator('#workspace-content')
+                .getByRole('button', { name: /Browser Crane Operator/i }),
         ).toBeVisible();
 
         // Inspect incident detail panel terms
@@ -103,64 +107,58 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
             page.getByRole('heading', { name: 'Emergency Response Queue' }),
         ).toBeVisible();
 
-        // Open false alarm details section
-        const detailsSummary = page.getByText(/Record false alarm/i);
+        // Open More -> Cancel as false alarm dialog
+        const moreActionsBtn = page.getByRole('button', {
+            name: 'More emergency actions',
+        });
 
-        if (await detailsSummary.isVisible()) {
-            await detailsSummary.click();
+        if (await moreActionsBtn.isVisible()) {
+            await moreActionsBtn.click();
             await page
+                .getByRole('menuitem', { name: 'Cancel as false alarm…' })
+                .click();
+            const dialog = page.getByRole('dialog', {
+                name: 'Cancel as false alarm?',
+            });
+            await expect(dialog).toBeVisible();
+            await dialog
                 .getByLabel(/Reason/i)
                 .fill('Accidental trigger during device pocket check.');
-            await page
-                .getByRole('button', { name: 'Record false alarm' })
+            await dialog
+                .getByRole('button', { name: 'Cancel as false alarm' })
                 .click();
             await expect(page.getByText(/False alarm recorded/i)).toBeVisible();
         }
     });
 
-    test('Scenario 5: Empty Emergency Response Queue displays calm All Clear zero state', async ({
+    test('Scenario 5: Empty emergency response queue displays a calm zero state', async ({
         page,
     }) => {
         await page.goto('/?section=sos');
 
-        // Check for All Systems Normal empty state
-        const allClear = page.getByText(
-            /All Systems Normal · Zero Active Emergencies/i,
-        );
+        // Calm empty state: a plain statement, no extra navigation.
+        const allClear = page.getByText('No open SOS incidents');
         const activeQueue = page.getByRole('heading', {
-            name: 'Emergency Response Queue',
+            name: 'Emergency response queue',
         });
 
         await expect(activeQueue).toBeVisible();
 
         if (await allClear.isVisible()) {
             await expect(allClear).toBeVisible();
-            await expect(
-                page.getByRole('button', {
-                    name: 'Return to Operations Overview',
-                }),
-            ).toBeVisible();
         }
     });
 
-    test('Scenario 6: Header shows profile controls and only shows Active SOS when an incident is active', async ({
+    test('Scenario 6: Header shows profile controls and leaves SOS to the strip', async ({
         page,
     }) => {
         await page.goto('/');
 
-        // Active SOS is a state-driven shortcut and should not appear for an empty queue.
-        const streamPill = page.getByRole('button', {
-            name: /Active SOS/i,
-        });
-        const activeEmergency = page.getByRole('region', {
-            name: 'Active emergency response',
-        });
-
-        if (await activeEmergency.isVisible()) {
-            await expect(streamPill).toBeVisible();
-        } else {
-            await expect(streamPill).toHaveCount(0);
-        }
+        // The SOS strip is the single emergency entry point; the header has no duplicate pill.
+        await expect(
+            page.getByRole('button', { name: /Active SOS/i }),
+        ).toHaveCount(0);
+        await expect(page.getByRole('banner')).toBeVisible();
 
         // Check user account menu button in header
         const userMenuButton = page.getByRole('button', {
@@ -174,10 +172,10 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
             page.getByRole('menu', { name: 'User account options' }),
         ).toBeVisible();
         await expect(
-            page.getByRole('menuitem', { name: 'My Account', exact: true }),
+            page.getByRole('menuitem', { name: 'My account', exact: true }),
         ).toBeVisible();
         await expect(
-            page.getByRole('radiogroup', { name: 'Theme selection' }),
+            page.getByRole('group', { name: 'Theme selection' }),
         ).toBeVisible();
         await expect(
             page.getByRole('menuitem', { name: /Sign out/i }),
@@ -188,5 +186,40 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
         await expect(
             page.getByRole('menu', { name: 'User account options' }),
         ).not.toBeVisible();
+    });
+
+    test('Scenario 7: Operations Manager opens Records -> SOS incidents from the sidebar and inspects closed history', async ({
+        page,
+    }) => {
+        await page.goto('/');
+
+        const nav = page.locator('#workspace-navigation');
+        const sosNavButton = nav.getByRole('button', { name: 'SOS incidents' });
+        await expect(sosNavButton).toBeVisible();
+        await expect(
+            page.getByRole('button', { name: /Active SOS/i }),
+        ).toHaveCount(0);
+
+        await sosNavButton.click();
+        await expect(
+            page.getByRole('heading', { name: 'Emergency Response Queue' }),
+        ).toBeVisible();
+
+        const historyTab = page.getByRole('tab', { name: /^History/ });
+        await expect(historyTab).toBeVisible();
+        await historyTab.click();
+        await expect(historyTab).toHaveAttribute('aria-selected', 'true');
+
+        await expect(
+            page.getByRole('list', { name: 'Past SOS incidents' }),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('heading', { name: 'Closure record' }),
+        ).toBeVisible();
+        await expect(
+            page.getByText(
+                'Crane boom secured and operator safe in staging area.',
+            ),
+        ).toBeVisible();
     });
 });

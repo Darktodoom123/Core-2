@@ -3,6 +3,7 @@
 namespace App\Shared\Assets\Models;
 
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Enums\MaintenanceWorkOrderStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -21,17 +22,37 @@ use Illuminate\Support\Carbon;
  */
 class MaintenanceWorkOrder extends Model
 {
-    protected $fillable = ['operational_asset_id', 'technician_id', 'status', 'defect', 'work_performed', 'parts', 'dispatch_blocking', 'completed_at', 'released_at', 'scheduled_at', 'next_due_at', 'remarks', 'release_verified_by', 'release_checklist'];
+    protected $fillable = ['operational_asset_id', 'technician_id', 'status', 'defect', 'work_performed', 'parts', 'dispatch_blocking', 'completed_at', 'released_at', 'scheduled_at', 'next_due_at', 'remarks', 'release_verified_by', 'release_checklist', 'release_override_reason'];
 
     protected function casts(): array
     {
-        return ['work_performed' => 'array', 'parts' => 'array', 'dispatch_blocking' => 'boolean', 'completed_at' => 'datetime', 'released_at' => 'datetime', 'scheduled_at' => 'datetime', 'next_due_at' => 'datetime', 'release_checklist' => 'array'];
+        return [
+            'work_performed' => 'array',
+            'parts' => 'array',
+            'dispatch_blocking' => 'boolean',
+            'completed_at' => 'datetime',
+            'released_at' => 'datetime',
+            'scheduled_at' => 'datetime',
+            'next_due_at' => 'datetime',
+            'release_checklist' => 'array',
+        ];
+    }
+
+    public function statusEnum(): ?MaintenanceWorkOrderStatus
+    {
+        return MaintenanceWorkOrderStatus::tryFrom((string) $this->status);
     }
 
     /** @return BelongsTo<OperationalAsset, $this> */
     public function asset(): BelongsTo
     {
         return $this->belongsTo(OperationalAsset::class, 'operational_asset_id');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function technician(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'technician_id');
     }
 
     /** @return BelongsTo<User, $this> */

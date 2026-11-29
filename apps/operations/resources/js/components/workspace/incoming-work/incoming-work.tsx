@@ -1,40 +1,29 @@
-import { FlaskConical, Inbox, Plus, RefreshCw, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, EmptyState } from '@/components/ui';
-import { ServiceRequestIntakeForm } from '@/components/workspace/live-dispatch-intake';
-import { formatDate } from '@/lib/formatters';
+import { useEscapeClose } from '@/hooks/use-escape-close';
 import { cn } from '@/lib/utils';
 import type {
     AssetViewModel,
     ClientViewModel,
-    DispatchJobViewModel,
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
     WorkspaceCapabilities,
 } from '@/types/workspace';
 import { RentalOrderDetail, ServiceOrderDetail } from './incoming-work-detail';
+import { requestedDay } from './incoming-work-helpers';
 import type { IncomingFilter, IncomingWorkItem } from './incoming-work-helpers';
+import { IncomingWorkTable } from './incoming-work-table';
+import type { IncomingRow } from './incoming-work-table';
 import { useIncomingQueue } from './use-incoming-queue';
 
-const FLOW_STEPS = [
-    'Core 1 sends a job order or rental',
-    'Review the details',
-    'Create the dispatch',
-    'Assign crew and crane on the Schedule',
-];
-
-const FILTERS: { value: IncomingFilter; label: string }[] = [
-    { value: 'all', label: 'All' },
-    { value: 'service', label: 'Job orders' },
-    { value: 'rental', label: 'Rentals' },
-];
-
+/**
+ * v3 M03 Incoming: Core 1 job orders and delivery rentals in a priority-grouped
+ * table, with the selected order read-only in the docked panel. The Dispatch
+ * tabs and the shell header ("New direct dispatch") sit above it.
+ */
 export function IncomingWork({
-    clients,
-    assets = [],
     serviceRequests,
     rentalHandoffs,
-    jobs,
     capabilities,
     initialRequestId,
     onIncomingTotalChange,
@@ -44,7 +33,6 @@ export function IncomingWork({
     assets?: AssetViewModel[];
     serviceRequests: ServiceRequestViewModel[];
     rentalHandoffs: RentalDispatchHandoffViewModel[];
-    jobs: DispatchJobViewModel[];
     capabilities: WorkspaceCapabilities;
     initialRequestId?: number | null;
     onIncomingTotalChange?: (total: number) => void;
@@ -61,11 +49,12 @@ export function IncomingWork({
         onTotalChange: onIncomingTotalChange,
     });
     const [filter, setFilter] = useState<IncomingFilter>('all');
+    const [query, setQuery] = useState('');
     const [selectedKey, setSelectedKey] = useState<string | null>(
         initialRequestId ? `service-${initialRequestId}` : null,
     );
-    const [simulating, setSimulating] = useState(false);
     const detailRef = useRef<HTMLDivElement>(null);
+    const lastTriggerRef = useRef<HTMLElement | null>(null);
 
     const serviceById = new Map(
         (queue.result?.service_requests ?? []).map((request) => [
@@ -84,31 +73,53 @@ export function IncomingWork({
         serviceById,
         rentalById,
     );
-    const visibleItems = items.filter(
-        (item) => filter === 'all' || item.mode === filter,
-    );
+    const needle = query.trim().toLowerCase();
+    const rows = items
+        .filter((item) => filter === 'all' || item.mode === filter)
+        .map((item) => toRow(item, serviceById, rentalById))
+        .filter(
+            (row) =>
+                needle === '' ||
+                [row.item.reference, row.item.client, row.title].some((value) =>
+                    value.toLowerCase().includes(needle),
+                ),
+        );
     const selected = items.find((item) => item.key === selectedKey) ?? null;
-    const showDetail = simulating || selected !== null;
+    const showDetail = selected !== null;
+    const hasItems = items.length > 0;
 
     useEffect(() => {
         if (showDetail) {
             detailRef.current?.focus({ preventScroll: true });
 
-            if (window.innerWidth < 1024) {
-                detailRef.current?.scrollIntoView({ block: 'start' });
+            if (window.innerWidth < 1280) {
+                detailRef.current?.scrollIntoView?.({ block: 'start' });
             }
         }
     }, [showDetail, selectedKey]);
 
-    const openItem = (key: string) => {
-        setSimulating(false);
+    const openItem = (key: string, trigger?: HTMLElement | null) => {
+        lastTriggerRef.current =
+            trigger ??
+            (document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null);
         setSelectedKey(key);
     };
 
     const closeDetail = () => {
-        setSimulating(false);
         setSelectedKey(null);
+        const target = lastTriggerRef.current;
+        lastTriggerRef.current = null;
+
+        if (target?.isConnected) {
+            window.requestAnimationFrame(() =>
+                target.focus({ preventScroll: true }),
+            );
+        }
     };
+
+    useEscapeClose(showDetail, closeDetail);
 
     const counts = {
         all: items.length,
@@ -119,347 +130,148 @@ export function IncomingWork({
     return (
         <section
             id="incoming-work-panel"
-            className="bg-canvas p-4 lg:p-6"
+            className="min-w-0"
             aria-labelledby="incoming-work-heading"
         >
-            <div className="mx-auto max-w-7xl">
-                <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-                    <div>
-                        <h2
-                            id="incoming-work-heading"
-                            className="text-xl font-semibold tracking-tight text-ink"
+            <h2 id="incoming-work-heading" className="sr-only">
+                Incoming work
+            </h2>
+            <div
+                className={cn(
+                    'grid items-start gap-4',
+                    hasItems && 'xl:grid-cols-[minmax(0,1fr)_25rem]',
+                )}
+            >
+                <div className={cn('min-w-0', showDetail && 'hidden xl:block')}>
+                    <IncomingWorkTable
+                        rows={rows}
+                        counts={counts}
+                        filter={filter}
+                        onFilter={setFilter}
+                        query={query}
+                        onQuery={setQuery}
+                        selectedKey={selectedKey}
+                        onOpen={openItem}
+                        pending={queue.pending}
+                        error={queue.error}
+                        onRetry={queue.retry}
+                        total={queue.result?.total ?? 0}
+                        onCreateDirect={
+                            capabilities.create_dispatch
+                                ? onCreateDirect
+                                : undefined
+                        }
+                    />
+                    {queue.result && queue.result.last_page > 1 && (
+                        <nav
+                            aria-label="Incoming work pages"
+                            className="mt-3 flex items-center justify-between gap-2"
                         >
-                            Incoming work
-                        </h2>
-                        <p className="mt-1 max-w-2xl text-sm leading-6 text-ink-soft">
-                            Job orders and rentals sent from Core 1. Open one,
-                            check it, then create its dispatch.
-                        </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                        {capabilities.create_service_request && (
                             <Button
-                                variant="secondary"
-                                onClick={() => {
-                                    setSelectedKey(null);
-                                    setSimulating(true);
-                                }}
+                                size="sm"
+                                disabled={queue.pending || queue.page <= 1}
+                                onClick={() => queue.setPage(queue.page - 1)}
                             >
-                                <FlaskConical
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                />
-                                Simulate Core 1 order
+                                Previous
                             </Button>
-                        )}
-                        {capabilities.create_dispatch && onCreateDirect && (
-                            <Button
-                                id="create-direct-dispatch-trigger"
-                                variant="secondary"
-                                onClick={onCreateDirect}
-                            >
-                                <Plus className="h-4 w-4" aria-hidden="true" />
-                                Create direct dispatch
-                            </Button>
-                        )}
-                    </div>
-                </header>
-
-                <ol
-                    className="mt-4 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4"
-                    aria-label="How incoming work becomes a dispatch"
-                >
-                    {FLOW_STEPS.map((step, index) => (
-                        <li
-                            key={step}
-                            className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-ink-soft"
-                        >
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold text-ink">
-                                {index + 1}
+                            <span className="text-sm text-ink-soft">
+                                Page {queue.result.current_page} of{' '}
+                                {queue.result.last_page}
                             </span>
-                            {step}
-                        </li>
-                    ))}
-                </ol>
-
-                <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
-                    <div className={cn(showDetail && 'hidden lg:block')}>
-                        <QueueList
-                            items={visibleItems}
-                            counts={counts}
-                            filter={filter}
-                            onFilter={setFilter}
-                            selectedKey={selectedKey}
-                            onOpen={openItem}
-                            serviceById={serviceById}
-                            rentalById={rentalById}
-                            pending={queue.pending}
-                            error={queue.error}
-                            onRetry={queue.retry}
-                            total={queue.result?.total ?? 0}
-                        />
-                        {queue.result && queue.result.last_page > 1 && (
-                            <nav
-                                aria-label="Incoming work pages"
-                                className="mt-3 flex items-center justify-between gap-2"
+                            <Button
+                                size="sm"
+                                disabled={
+                                    queue.pending ||
+                                    queue.page >= queue.result.last_page
+                                }
+                                onClick={() => queue.setPage(queue.page + 1)}
                             >
-                                <Button
-                                    size="sm"
-                                    disabled={queue.pending || queue.page <= 1}
-                                    onClick={() =>
-                                        queue.setPage(queue.page - 1)
-                                    }
-                                >
-                                    Previous
-                                </Button>
-                                <span className="text-sm text-ink-soft">
-                                    Page {queue.result.current_page} of{' '}
-                                    {queue.result.last_page}
-                                </span>
-                                <Button
-                                    size="sm"
-                                    disabled={
-                                        queue.pending ||
-                                        queue.page >= queue.result.last_page
-                                    }
-                                    onClick={() =>
-                                        queue.setPage(queue.page + 1)
-                                    }
-                                >
-                                    Next
-                                </Button>
-                            </nav>
-                        )}
-                    </div>
+                                Next
+                            </Button>
+                        </nav>
+                    )}
+                </div>
 
+                {hasItems && (
                     <div
                         ref={detailRef}
                         tabIndex={-1}
                         className={cn(
-                            'min-w-0 rounded-xl border border-line bg-surface p-4 focus:outline-none md:p-6',
-                            !showDetail && 'hidden lg:block',
+                            'min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                            !showDetail && 'hidden xl:block',
                         )}
                     >
-                        {simulating ? (
-                            <SimulatorPanel
-                                clients={clients}
-                                equipment={assets.filter(isFleetEquipment)}
-                                onClose={closeDetail}
-                            />
-                        ) : selected ? (
+                        {selected ? (
                             <SelectedDetail
                                 key={selected.key}
                                 item={selected}
                                 serviceById={serviceById}
                                 rentalById={rentalById}
-                                jobs={jobs}
                                 capabilities={capabilities}
                                 onBack={closeDetail}
                             />
                         ) : (
-                            <EmptyState
-                                icon={Inbox}
-                                title="Select an order"
-                                message="Pick a job order or rental on the left to see its details and create the dispatch."
-                            />
+                            <aside
+                                aria-label="Incoming order details"
+                                className="detail-panel-docked flex min-h-[808px] flex-col items-center justify-center rounded-xl border border-line bg-surface px-10 text-center"
+                            >
+                                <p className="text-base font-bold text-ink">
+                                    Select an order
+                                </p>
+                                <p className="mt-2 text-[13px] text-ink-soft">
+                                    Pick a job order or rental to check its Core
+                                    1 details and create the dispatch.
+                                </p>
+                            </aside>
                         )}
                     </div>
-                </div>
+                )}
             </div>
         </section>
     );
 }
 
-function QueueList({
-    items,
-    counts,
-    filter,
-    onFilter,
-    selectedKey,
-    onOpen,
-    serviceById,
-    rentalById,
-    pending,
-    error,
-    onRetry,
-    total,
-}: {
-    items: IncomingWorkItem[];
-    counts: Record<IncomingFilter, number>;
-    filter: IncomingFilter;
-    onFilter: (filter: IncomingFilter) => void;
-    selectedKey: string | null;
-    onOpen: (key: string) => void;
-    serviceById: Map<number, ServiceRequestViewModel>;
-    rentalById: Map<number, RentalDispatchHandoffViewModel>;
-    pending: boolean;
-    error: string | null;
-    onRetry: () => void;
-    total: number;
-}) {
-    return (
-        <div className="overflow-hidden rounded-xl border border-line bg-surface">
-            <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-                <div
-                    className="flex flex-wrap gap-1"
-                    role="group"
-                    aria-label="Filter incoming work"
-                >
-                    {FILTERS.map(({ value, label }) => (
-                        <button
-                            key={value}
-                            type="button"
-                            aria-pressed={filter === value}
-                            onClick={() => onFilter(value)}
-                            className={cn(
-                                'inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none lg:min-h-9',
-                                filter === value
-                                    ? 'bg-brand-soft text-ink'
-                                    : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
-                            )}
-                        >
-                            {label}
-                            <span className="tabular-nums">
-                                {counts[value]}
-                            </span>
-                        </button>
-                    ))}
-                </div>
-                {pending && (
-                    <span
-                        className="inline-flex items-center gap-1 text-sm text-ink-soft"
-                        role="status"
-                    >
-                        <RefreshCw
-                            className="h-4 w-4 animate-spin"
-                            aria-hidden="true"
-                        />
-                        <span className="sr-only">Loading orders</span>
-                    </span>
-                )}
-            </div>
+function toRow(
+    item: IncomingWorkItem,
+    serviceById: Map<number, ServiceRequestViewModel>,
+    rentalById: Map<number, RentalDispatchHandoffViewModel>,
+): IncomingRow {
+    if (item.mode === 'service') {
+        const request = serviceById.get(item.sourceId);
+        const value = request?.priority.value ?? 'routine';
 
-            {error && (
-                <div
-                    className="flex flex-wrap items-center justify-between gap-2 bg-warning-soft px-3 py-2 text-sm text-ink"
-                    role="alert"
-                >
-                    {error}
-                    <Button size="sm" onClick={onRetry}>
-                        Try again
-                    </Button>
-                </div>
-            )}
+        return {
+            item,
+            title: request?.project_name ?? item.detail,
+            priority: value,
+            priorityLabel: request?.priority.label ?? 'Routine',
+            requested: requestedDay(request?.scheduled_date ?? null),
+        };
+    }
 
-            {items.length === 0 ? (
-                pending ? (
-                    <div className="space-y-3 p-4" aria-hidden="true">
-                        <div className="h-4 w-2/3 animate-pulse rounded bg-surface-subtle" />
-                        <div className="h-4 w-1/2 animate-pulse rounded bg-surface-subtle" />
-                    </div>
-                ) : (
-                    <EmptyState
-                        compact
-                        icon={Inbox}
-                        title={total === 0 ? 'Nothing waiting' : 'None here'}
-                        message={
-                            total === 0
-                                ? 'New job orders and rentals from Core 1 will appear here.'
-                                : 'No orders match this filter.'
-                        }
-                    />
-                )
-            ) : (
-                <ul
-                    aria-label="Incoming work queue"
-                    className="divide-y divide-line"
-                >
-                    {items.map((item) => {
-                        const service =
-                            item.mode === 'service'
-                                ? serviceById.get(item.sourceId)
-                                : undefined;
-                        const rental =
-                            item.mode === 'rental'
-                                ? rentalById.get(item.sourceId)
-                                : undefined;
-                        const date =
-                            service?.scheduled_date ??
-                            rental?.start_date ??
-                            null;
-                        const priority = service?.priority.value;
-                        const isSelected = selectedKey === item.key;
+    const handoff = rentalById.get(item.sourceId);
 
-                        return (
-                            <li key={item.key}>
-                                <button
-                                    type="button"
-                                    aria-current={
-                                        isSelected ? 'true' : undefined
-                                    }
-                                    onClick={() => onOpen(item.key)}
-                                    className={cn(
-                                        'w-full border-l-4 px-3 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none focus-visible:ring-inset',
-                                        isSelected
-                                            ? 'border-brand bg-brand-soft/60'
-                                            : 'border-transparent hover:bg-surface-subtle',
-                                    )}
-                                >
-                                    <span className="flex items-center justify-between gap-2">
-                                        <span className="font-mono text-sm font-semibold text-ink">
-                                            {item.reference}
-                                        </span>
-                                        <span className="text-sm text-ink-soft">
-                                            {formatDate(date, 'No date')}
-                                        </span>
-                                    </span>
-                                    <span className="mt-1 block truncate text-sm font-medium text-ink">
-                                        {item.client}
-                                    </span>
-                                    <span className="mt-0.5 block truncate text-sm text-ink-soft">
-                                        {item.detail}
-                                    </span>
-                                    <span className="mt-2 flex flex-wrap gap-1.5">
-                                        <span className="rounded-md bg-surface-subtle px-2 py-0.5 text-xs font-medium text-ink">
-                                            {item.mode === 'service'
-                                                ? 'Job order'
-                                                : 'Rental'}
-                                        </span>
-                                        {priority && priority !== 'routine' && (
-                                            <span
-                                                className={cn(
-                                                    'rounded-md px-2 py-0.5 text-xs font-semibold',
-                                                    priority === 'emergency'
-                                                        ? 'bg-danger-soft text-danger-strong'
-                                                        : 'bg-warning-soft text-warning-strong',
-                                                )}
-                                            >
-                                                {service?.priority.label}
-                                            </span>
-                                        )}
-                                    </span>
-                                </button>
-                            </li>
-                        );
-                    })}
-                </ul>
-            )}
-        </div>
-    );
+    return {
+        item,
+        title: handoff
+            ? `Deliver rental equipment to ${handoff.client.company_name}`
+            : item.detail,
+        priority: 'routine',
+        priorityLabel: 'Routine',
+        requested: requestedDay(handoff?.start_date ?? null),
+    };
 }
 
 function SelectedDetail({
     item,
     serviceById,
     rentalById,
-    jobs,
     capabilities,
     onBack,
 }: {
     item: IncomingWorkItem;
     serviceById: Map<number, ServiceRequestViewModel>;
     rentalById: Map<number, RentalDispatchHandoffViewModel>;
-    jobs: DispatchJobViewModel[];
     capabilities: WorkspaceCapabilities;
     onBack: () => void;
 }) {
@@ -469,7 +281,6 @@ function SelectedDetail({
         return request ? (
             <ServiceOrderDetail
                 request={request}
-                jobs={jobs}
                 canConvert={capabilities.convert_service_request}
                 onBack={onBack}
             />
@@ -483,7 +294,6 @@ function SelectedDetail({
     return handoff ? (
         <RentalOrderDetail
             handoff={handoff}
-            jobs={jobs}
             canConvert={capabilities.create_rental_dispatch}
             onBack={onBack}
         />
@@ -499,55 +309,6 @@ function MissingOrder({ onBack }: { onBack: () => void }) {
             message="It may already have a dispatch. Pick another order from the list."
             primaryAction={<Button onClick={onBack}>Back to list</Button>}
         />
-    );
-}
-
-function SimulatorPanel({
-    clients,
-    equipment,
-    onClose,
-}: {
-    clients: ClientViewModel[];
-    equipment: AssetViewModel[];
-    onClose: () => void;
-}) {
-    return (
-        <div aria-labelledby="simulate-core1-title">
-            <div className="flex items-start justify-between gap-3">
-                <div>
-                    <span className="rounded-full bg-info-soft px-2.5 py-0.5 text-xs font-semibold text-info-strong">
-                        Demo only
-                    </span>
-                    <h3
-                        id="simulate-core1-title"
-                        className="mt-2 text-xl font-semibold tracking-tight text-ink"
-                    >
-                        Simulate a Core 1 job order
-                    </h3>
-                    <p className="mt-1 max-w-2xl text-sm text-ink-soft">
-                        Core 1 isn&apos;t connected yet. This form stands in for
-                        Job Order Registration: the order you save appears in
-                        the list like one sent by Core 1.
-                    </p>
-                </div>
-                <Button
-                    size="icon"
-                    variant="quiet"
-                    onClick={onClose}
-                    aria-label="Close simulator"
-                >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                </Button>
-            </div>
-            <ServiceRequestIntakeForm
-                clients={clients}
-                onClose={onClose}
-                defaultReference={nextDemoReference()}
-                submitLabel="Send to Incoming work"
-                compact
-                equipment={equipment}
-            />
-        </div>
     );
 }
 
@@ -584,25 +345,4 @@ function sortByUrgency(
 
         return a.priority - b.priority || a.time - b.time;
     });
-}
-
-/** Tower and mobile cranes, heavy equipment and trucks: all go out with an operator. */
-const OPERATED_KINDS = [
-    'tower_crane',
-    'crane',
-    'mobile_crane',
-    'equipment',
-    'truck',
-    'vehicle',
-];
-
-function isFleetEquipment(asset: AssetViewModel): boolean {
-    return OPERATED_KINDS.includes(asset.kind);
-}
-
-function nextDemoReference(): string {
-    const year = new Date().getFullYear();
-    const serial = String(Date.now() % 10_000).padStart(4, '0');
-
-    return `JO-${year}-D${serial}`;
 }

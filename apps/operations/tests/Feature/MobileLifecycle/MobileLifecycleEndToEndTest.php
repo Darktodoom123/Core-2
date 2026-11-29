@@ -11,6 +11,7 @@ use App\Platform\Identity\Models\User;
 use App\Platform\Tracking\Models\LocationUpdate;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
+use App\Shared\Assets\Models\UnitLink;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -344,7 +345,22 @@ it('enforces edge case: dispatch rejection requires mandatory reason and clears 
 it('enforces edge case: post-trip DVIR with critical defect records defect details', function (): void {
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRN-101',
+        'name' => '100T Liebherr All-Terrain Crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+    ]);
+
+    UnitLink::query()->create([
+        'operational_asset_id' => $asset->id,
+        'user_id' => $operator->id,
+        'linked_by' => $operator->id,
+        'linked_at' => now(),
+    ]);
 
     $response = $this->withToken($token)
         ->postJson('/api/v1/dvir/inspections', [
@@ -437,6 +453,7 @@ it('enforces decoupling: personal coordinates during HoS clock-in do not attach 
 it('enforces DOLE shift limits and provides calculated ELD clocks to mobile client', function (): void {
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     // Start shift

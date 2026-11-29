@@ -71,7 +71,12 @@ export const DvirAssetSelector: React.FC<DvirAssetSelectorProps> = ({
                             ]}
                             testID={`dvir-select-asset-${assignment.operational_asset_id}`}
                         >
-                            <Text style={[styles.assetPillCode]}>
+                            <Text
+                                style={[
+                                    styles.assetPillCode,
+                                    isSelected && styles.assetPillNameActive,
+                                ]}
+                            >
                                 {assignment.asset_code}
                             </Text>
                             <Text
@@ -106,8 +111,8 @@ const createStyles = (theme: ThemeColors) =>
             paddingVertical: 6,
         },
         assetPillActive: {
-            backgroundColor: theme.brandAmberLight,
-            borderColor: theme.brandAmber,
+            backgroundColor: theme.selectionFill,
+            borderColor: theme.selectionFill,
         },
         assetPillCode: {
             color: theme.textPrimary,
@@ -121,7 +126,7 @@ const createStyles = (theme: ThemeColors) =>
             maxWidth: 160,
         },
         assetPillNameActive: {
-            color: theme.textPrimary,
+            color: theme.selectionText,
         },
         assetSelectorContainer: {
             backgroundColor: theme.surface,

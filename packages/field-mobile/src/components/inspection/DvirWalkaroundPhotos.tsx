@@ -29,15 +29,16 @@ export interface WalkaroundAngleConfig {
     testID: string;
 }
 
+// Frame 6 order: front and back first, then the two sides.
 export const WALKAROUND_ANGLES: WalkaroundAngleConfig[] = [
-    { key: 'driver_side', label: 'Driver Side', testID: 'slot-driver-side' },
     { key: 'front', label: 'Front', testID: 'slot-front' },
+    { key: 'back', label: 'Back', testID: 'slot-back' },
+    { key: 'driver_side', label: 'Driver side', testID: 'slot-driver-side' },
     {
         key: 'passenger_side',
-        label: 'Passenger Side',
+        label: 'Passenger side',
         testID: 'slot-passenger-side',
     },
-    { key: 'back', label: 'Back', testID: 'slot-back' },
 ];
 
 /** Close-ups of what is wrong; sent to the server as the `defect` angle. */
@@ -60,6 +61,8 @@ export interface DvirWalkaroundPhotosProps {
     angles?: WalkaroundAngleConfig[];
     /** Shown next to the title, with how many photos are taken. */
     requirement?: 'required' | 'optional';
+    /** One line under the heading, e.g. what the photos are for. */
+    hint?: string;
     testID?: string;
 }
 
@@ -67,9 +70,10 @@ export const DvirWalkaroundPhotos: React.FC<DvirWalkaroundPhotosProps> = ({
     photos,
     onCapturePhoto,
     onRemovePhoto,
-    title = 'Take walkaround photos',
+    title = 'Walkaround photos',
     angles = WALKAROUND_ANGLES,
     requirement,
+    hint,
     testID = 'dvir-walkaround-photos',
 }) => {
     const { theme } = useTheme();
@@ -104,12 +108,14 @@ export const DvirWalkaroundPhotos: React.FC<DvirWalkaroundPhotosProps> = ({
                             ]}
                         >
                             {requirement === 'required'
-                                ? `REQUIRED · ${taken} of ${angles.length}`
-                                : 'OPTIONAL'}
+                                ? `Required · ${taken} of ${angles.length}`
+                                : 'Optional'}
                         </Text>
                     </View>
                 ) : null}
             </View>
+
+            {hint ? <Text style={styles.hint}>{hint}</Text> : null}
 
             <View style={styles.gridRow}>
                 {angles.map((angleConfig) => {
@@ -156,6 +162,31 @@ export const DvirWalkaroundPhotos: React.FC<DvirWalkaroundPhotosProps> = ({
                                         size={24}
                                     />
                                 )}
+                                <View
+                                    style={[
+                                        styles.labelRow,
+                                        photo ? styles.labelOnPhoto : null,
+                                    ]}
+                                >
+                                    {photo ? (
+                                        <Icon
+                                            color={theme.successEmeraldText}
+                                            name="check-circle"
+                                            size={14}
+                                        />
+                                    ) : null}
+                                    <Text
+                                        numberOfLines={1}
+                                        style={[
+                                            styles.slotLabel,
+                                            photo
+                                                ? styles.slotLabelTaken
+                                                : null,
+                                        ]}
+                                    >
+                                        {angleConfig.label}
+                                    </Text>
+                                </View>
                             </Pressable>
                             {photo && !isLoading ? (
                                 <Pressable
@@ -176,25 +207,6 @@ export const DvirWalkaroundPhotos: React.FC<DvirWalkaroundPhotosProps> = ({
                                     </View>
                                 </Pressable>
                             ) : null}
-
-                            <View style={styles.labelRow}>
-                                {photo ? (
-                                    <Icon
-                                        color={theme.successEmeraldText}
-                                        name="check-circle"
-                                        size={12}
-                                    />
-                                ) : null}
-                                <Text
-                                    numberOfLines={1}
-                                    style={[
-                                        styles.slotLabel,
-                                        photo ? styles.slotLabelTaken : null,
-                                    ]}
-                                >
-                                    {angleConfig.label}
-                                </Text>
-                            </View>
                         </View>
                     );
                 })}
@@ -215,41 +227,48 @@ const createStyles = (theme: ThemeColors) =>
             justifyContent: 'space-between',
             marginBottom: 12,
         },
+        // Same heading as the other DVIR sections.
         sectionTitle: {
-            color: theme.textPrimary,
+            color: theme.textSecondary,
             flexShrink: 1,
-            fontSize: 16,
+            fontSize: 14,
             fontWeight: '700',
+        },
+        hint: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            marginBottom: 12,
+            marginTop: -4,
         },
         badge: {
             alignItems: 'center',
-            backgroundColor: theme.surfaceHighlight,
             borderRadius: 8,
             flexDirection: 'row',
             gap: 4,
-            paddingHorizontal: 8,
-            paddingVertical: 4,
         },
         badgeMissing: {
             backgroundColor: theme.warningOrangeLight,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
         },
         badgeText: {
             color: theme.textSecondary,
             fontSize: 12,
-            fontWeight: '700',
-            letterSpacing: 0.4,
+            fontWeight: '500',
         },
         badgeTextMissing: {
             color: theme.warningOrangeText,
         },
+        // Frame 6: a 2-column grid of dashed 104dp tiles, label inside.
         gridRow: {
             flexDirection: 'row',
-            gap: 10,
-            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
         },
         slotContainer: {
-            alignItems: 'center',
-            flex: 1,
+            flexBasis: '46%',
+            flexGrow: 1,
+            maxWidth: '50%',
             position: 'relative',
         },
         photoSlot: {
@@ -257,20 +276,34 @@ const createStyles = (theme: ThemeColors) =>
             backgroundColor: theme.surface,
             borderColor: theme.borderStrong,
             borderRadius: 12,
+            borderStyle: 'dashed',
             borderWidth: 1.5,
-            height: 72,
+            gap: 8,
+            height: 104,
             justifyContent: 'center',
             overflow: 'hidden',
             width: '100%',
         },
         photoSlotCaptured: {
             borderColor: theme.successEmerald,
+            borderStyle: 'solid',
             borderWidth: 2,
         },
         thumbnailImage: {
             borderRadius: 10,
-            height: '100%',
-            width: '100%',
+            bottom: 0,
+            left: 0,
+            position: 'absolute',
+            right: 0,
+            top: 0,
+        },
+        labelOnPhoto: {
+            backgroundColor: theme.surface,
+            borderRadius: 999,
+            bottom: 8,
+            paddingHorizontal: 8,
+            paddingVertical: 2,
+            position: 'absolute',
         },
         // A 48dp target in the slot corner; the visible dot stays small.
         removeSlotBtn: {
@@ -294,11 +327,10 @@ const createStyles = (theme: ThemeColors) =>
             alignItems: 'center',
             flexDirection: 'row',
             gap: 4,
-            marginTop: 6,
         },
         slotLabel: {
-            color: theme.textSecondary,
-            fontSize: 12,
+            color: theme.textPrimary,
+            fontSize: 14,
             fontWeight: '500',
             textAlign: 'center',
         },

@@ -1,6 +1,6 @@
 # Core-2 Documentation
 
-Last reviewed: 2026-09-25.
+Last reviewed: 2026-10-16.
 
 Core-2 is organized as an isolated two-service monorepo:
 - `apps/operations/`: Operations Monolith & BFF (Laravel 13, Inertia 3, React 19, Vite 8, Tailwind CSS v4, Pest 4) with dedicated queue workers (`operational`, `ai`, `reports`, `emergency`).
@@ -14,8 +14,8 @@ Core-2 is organized as an isolated two-service monorepo:
 ## 🗂️ Documentation Landscape & Git Tracking Policy
 
 Per the repository's `.gitignore` policy:
-- **Tracked in Git**: `Docs/README.md`, the active documentation under `Docs/product/`, `Docs/architecture/`, `Docs/prds/`, `Docs/design/`, `Docs/microservice/`, `Docs/runbooks/`, and `Docs/references/`, plus the active plans listed below.
-- **Workspace-Local Documentation**: `Docs/archive/`, superseded plans such as `Docs/plans/microservices-migration.md`, and `Docs/AGENTS.md` remain local to the development workspace.
+- **Tracked in Git**: `Docs/README.md`, the requirements under `Docs/srs/`, the active documentation under `Docs/product/`, `Docs/architecture/`, `Docs/prds/`, `Docs/design/`, `Docs/runbooks/`, and `Docs/references/`, plus the active plans listed below.
+- **Workspace-Local Documentation**: `Docs/AGENTS.md` and `Docs/plans/long-term-plan.md` remain local to the development workspace.
 
 Implementation, manifests, lockfiles, migrations, and passing tests show actual behavior; product documents show intended behavior. Surface material contradictions rather than inventing requirements.
 
@@ -40,34 +40,44 @@ Technical specifications describing backend patterns, database models, API contr
 | [Architecture.md](architecture/Architecture.md) | High-level system architecture, 5 operational modules, 3 canonical roles, inbound Service/Rental business flows, and platform services. |
 | [modular-monolith.md](architecture/modular-monolith.md) | Architectural rules and boundaries for the Operations Monolith (`apps/operations`). |
 | [modules.md](architecture/modules.md) | Comprehensive module catalog: controllers, actions, commands, services, and models across the 5 operational modules. |
-| [database.md](architecture/database.md) | Relational database schema, table relationships, Supavisor connection pooling, and multi-database isolation. |
+| [database.md](architecture/database.md) | Relational database schema, table relationships, database connections, and multi-database isolation. |
 | [API.md](architecture/API.md) | Complete REST API reference (v1 and v2) covering endpoints, parameters, error contracts, and responses. |
 | [realtime-workspace-architecture.md](architecture/realtime-workspace-architecture.md) | WebSocket integration with Laravel Reverb and Laravel Echo for real-time workspace updates. |
 | [authentication-and-recovery.md](architecture/authentication-and-recovery.md) | Authentication architecture, username-first normalization, Sanctum tokens, and password recovery. |
 | [docker.md](architecture/docker.md) | **(Tracked in Git)** Production Docker Compose stack, worker topologies, volume persistence, and troubleshooting. |
 | [deployment.md](architecture/deployment.md) | **(Tracked in Git)** HostForge Platform deployment architecture, domain mapping (`core-2.alibaton-ph.com`), and runtime environment. |
+| [services.md](architecture/services.md) | The two services (Operations and Tracking): data ownership, worker isolation, and shared invariants. |
 | [hr-workforce-integration.md](architecture/hr-workforce-integration.md) | Boundary between enterprise Core HR / Workforce Management and Core-2 Operations. |
 | [ADR-DISPATCH-BACKEND-V2-DOMAIN-CONTRACT.md](architecture/ADR-DISPATCH-BACKEND-V2-DOMAIN-CONTRACT.md) | Architectural Decision Record for Dispatch V2 domain commands, idempotency keys, and audit lineages. |
 
-### 2. Product Requirements & Business Rules (`Docs/product/`)
+### 2. Software Requirements Specification (`Docs/srs/`) — start here
 
-Authoritative product specifications defining commercial boundaries, business rules, and user experiences:
+**The single source of truth for what Core-2 must do.** Every requirement and business rule is written once, with a stable ID and an Implemented / Partial / Planned status checked against the code. Other documents link to it instead of restating rules.
 
 | Document | Purpose & Scope |
 | :--- | :--- |
-| [prd.md](product/prd.md) | Master Product Requirements Document for Core Transaction 2. |
-| [alibaton-business-scope.md](product/alibaton-business-scope.md) | Alibaton commercial business scope, heavy lifting context, and Core 1 vs. Core 2 boundaries. |
-| [business_rules.md](product/business_rules.md) | Statutory DOLE 10h fatigue rules, DVIR safety lockouts, monotonic fuel meters, and demurrage billing. |
-| [features.md](product/features.md) | Functional feature breakdown across all 5 operational modules. |
-| [requirements.md](product/requirements.md) | Detailed functional and non-functional requirements. |
-| [dispatch-workspace.md](product/dispatch-workspace.md) | Live web dispatch operations workspace specification and user flows. |
-| [dispatch-project-planning.md](product/dispatch-project-planning.md) | Multi-phase long-term project planning, phase allocations, and shift rostering. |
-| [core-hr-workforce-boundary.md](product/core-hr-workforce-boundary.md) | Upstream HR employee master vs. Core-2 operational personnel profiles and credentials. |
-| [userflow.md](product/userflow.md) | End-to-end user journey flows across System Administrator, Operations Manager, and Operator roles. |
-| [operations-manager-web-user-flow.md](product/operations-manager-web-user-flow.md) | Current Operations Manager journey across the complete web workspace, with section map, dispatch path, and permission boundaries. |
-| [defense-presentation.md](product/defense-presentation.md) | Opt-in seeder and live script for the defense: Core 1 request → dispatch → BJ completes on the field app, with Core 3 inspections and Core 4 documents. |
+| [srs/README.md](srs/README.md) | How to read and change the SRS, ID scheme, status legend, contents. |
+| [srs/overview.md](srs/overview.md) | Purpose, scope, the five modules, Core 1/3/4/HR/WFM boundaries, roles, constraints, glossary. |
+| [srs/m1-dispatch.md](srs/m1-dispatch.md) … [srs/m5-fuel.md](srs/m5-fuel.md) | One file per module: Dispatch, Assignment (with HoS), Fleet (with DVIR), Crane & Equipment, Fuel. |
+| [srs/shared-services.md](srs/shared-services.md) | Identity, tracking, SOS, AI, completion records, attachments, notifications, exports, audit, Rental flow. |
+| [srs/interfaces.md](srs/interfaces.md) | Web, mobile API, Tracking service, upstream systems, third-party providers. |
+| [srs/non-functional.md](srs/non-functional.md) | Security, rate limits, reliability, offline, performance, retention, accessibility. |
+| [srs/open-issues.md](srs/open-issues.md) | Contradictions and unbuilt claims found during consolidation, awaiting decisions. |
+
+The former `product/prd.md`, `requirements.md`, `features.md`, `business_rules.md`, `alibaton-business-scope.md`, `core-hr-workforce-boundary.md` and `userflow.md` were merged into the SRS on 2026-10-16 and removed from the repository.
+
+### 2a. Screen Behaviour & User Flows (`Docs/product/`)
+
+How the screens and journeys work. Rules come from the SRS; these documents describe the interface.
+
+| Document | Purpose & Scope |
+| :--- | :--- |
+| [dispatch-workspace.md](product/dispatch-workspace.md) | Office dispatch desk behaviour: incoming work, schedule, in progress, history, people & assets, AI panel. |
+| [dispatch-project-planning.md](product/dispatch-project-planning.md) | Resource coverage screens, demo seeder and local preview steps. |
+| [operations-manager-web-user-flow.md](product/operations-manager-web-user-flow.md) | Operations Manager journey across the web workspace, with audit findings A1–A5. |
 | [click-by-click-user-flows.md](product/click-by-click-user-flows.md) | Step-by-step clicks for the Operations Manager (web) and Operator (mobile), using the app's button labels. |
-| [web-sidebar-user-flows.md](product/web-sidebar-user-flows.md) | Whole routed web sidebar for Administrator, Manager, and Operator, with cross-role audit findings. |
+| [manager-task-map.md](product/manager-task-map.md) | Proposal: one home screen per Operations Manager task, the proposed sidebar, one word per state, and contradictions found in the 2026-11-26 walkthrough. |
+| [web-sidebar-user-flows.md](product/web-sidebar-user-flows.md) | Whole routed web sidebar for Administrator and Manager, with cross-role audit findings and the planned v2 navigation. |
 
 ### 3. Native Field Mobile Client (`Docs/prds/`)
 
@@ -76,8 +86,6 @@ Specifications and testing guides for the React Native / Expo field client (`pac
 | Document | Purpose & Scope |
 | :--- | :--- |
 | [mobile-lifecycle-v1.1.md](prds/mobile-prd/mobile-lifecycle-v1.1.md) | **Current.** Field asset tracking, HoS duty progression, offline SQLite outbox, and DVIR inspection workflows, with visual styling delegated to [mobile.md](design/mobile.md) and freshness thresholds aligned with the server. |
-| [mobile-lifecycle.md](prds/mobile-prd/mobile-lifecycle.md) | Locked v1.0 baseline, superseded by v1.1. Kept for traceability. |
-| [AGENT-ORCHESTRATION-AND-E2E-GUIDE.md](prds/mobile-prd/AGENT-ORCHESTRATION-AND-E2E-GUIDE.md) | 8-phase master lifecycle matrix, edge cases, and Detox/Maestro E2E testing guide. |
 
 ### 4. UI/UX Design & System Tokens (`Docs/design/`)
 
@@ -92,18 +100,7 @@ Design system tokens, color palettes, typography, and visual diagrams:
 
 Use the [simplified two-service ERD](design/Diagrams/core2-erd-simple.md) for the five modules, AI records, and separate Tracking database on one finalized landscape page. The [detailed ERD](design/Diagrams/capstone-erd.md) includes the broader table structure and schema notes. Both have printable PDFs and editable diagrams.net copies.
 
-### 5. Microservice Architecture & Implementation (`Docs/microservice/`)
-
-**(Tracked in Git)** Specifications, invariants, and implementation records for the 2-service monorepo restructuring:
-
-| Document | Purpose & Scope |
-| :--- | :--- |
-| [README.md](microservice/README.md) | Implementation handoff guide and status for Plan A (2-Service Model: Operations + Tracking). |
-| [architecture.md](microservice/architecture.md) | 2-Service target architecture, data ownership, worker isolation rationale, and invariants. |
-| [progress.md](microservice/progress.md) | Comprehensive implementation and verification log (Phases 0 through 7 verified). |
-| `phase-00-baseline.md` to `phase-08-deployment.md` | Detailed phase briefs for extraction, isolation, and deployment. |
-
-### 6. Operational Runbooks (`Docs/runbooks/`)
+### 5. Operational Runbooks (`Docs/runbooks/`)
 
 Procedures for emergency response and operational governance:
 
@@ -111,36 +108,22 @@ Procedures for emergency response and operational governance:
 | :--- | :--- |
 | [field-emergency-sos.md](runbooks/field-emergency-sos.md) | Field Emergency SOS responder workflows, 180s escalation timer, and enablement checklist. |
 | [ci.md](runbooks/ci.md) | GitHub Actions lanes, the `ci-gate` required check, and matching local commands. |
+| [local-state-backup.md](runbooks/local-state-backup.md) | Snapshots of gitignored local files (`.env`, uploads, agent docs), restore steps, and worktree link checks. |
 
-### 7. External References (`Docs/references/`)
+### 6. External References (`Docs/references/`)
 
 **(Tracked in Git)** Research into external systems and company resources:
 
 | Document | Purpose & Scope |
 | :--- | :--- |
 | [alibaton-website.md](references/alibaton-website.md) | Alibaton Construction Inc. corporate website reference, crane categories, model specs, and brand identity. |
+| [capstone-requirements-questionnaire.md](references/capstone-requirements-questionnaire.md) | BSIT capstone field survey of Alibaton operations staff, one section per module, with the original [PDF](references/capstone-requirements-questionnaire.pdf). Evidence for the SRS problem statement. |
 
-### 8. Plans & Roadmaps (`Docs/plans/`)
+### 7. Plans & Roadmaps (`Docs/plans/`)
 
 Strategic planning documents, feature roadmaps, and UX plans:
 
 | Document | Status | Scope |
 | :--- | :--- | :--- |
 | [Roadmap.md](plans/Roadmap.md) | Active | Feature delivery sequence and outcome gates. |
-| [fleet-fuel-reports-ux-plan.md](plans/fleet-fuel-reports-ux-plan.md) | Active | Web UX plan for Fleet, Fuel, and Job Reports parity. |
-| [fuel-management-ui-ux-plan.md](plans/fuel-management-ui-ux-plan.md) | Proposed | Connected mobile fuel request, receipt, and web Fuel Management screen plan with concept images. |
-| [employee-asset-picker-design.md](plans/employee-asset-picker-design.md) | Active | Dispatch resource assignment picker design. |
-| [resource-picker-refinement.md](plans/resource-picker-refinement.md) | Active | Candidate filtering and conflict detection UX. |
-| [dispatch-resource-coverage.md](plans/dispatch-resource-coverage.md) | Implemented | Fleet, equipment, and driver candidate coverage, accurate eligible pagination, and picker UI audit. |
-| [field-execution-view.md](plans/field-execution-view.md) | Active | Field execution view model and telemetry indicators. |
-| [ai-gpt-6-luna-migration.md](plans/ai-gpt-6-luna-migration.md) | Active | Direct OpenAI model migration, existing advisory lifecycle, rollout checks, and improvement priorities. |
-| [microservices-migration.md](plans/microservices-migration.md) | **Superseded** | Earlier 4-service proposal (2026-09-08); superseded by Plan A in `Docs/microservice/`. |
-
-### 9. Historical Archives (`Docs/archive/`)
-
-Historical context and early sprint audits. **These documents represent historical records and must not be used as current implementation specifications**:
-- `Docs/archive/CAPSTONE_COMPLETION_PLAN.md`: Early milestone completion plan.
-- `Docs/archive/consolidated/`: Initial project requirements, user story maps, and draft sprint plans.
-- `Docs/archive/reports/`: Historical sprint execution audits (Sprints 4, 5, 6, 7).
-- `Docs/archive/phase-0-baseline.md`: Initial phase 0 environment baseline.
-- `Docs/archive/PROJECT.md` and `Docs/archive/TEST_INFRA.md`: Web dispatch parity specification and test infrastructure plan from the 2026-09-06 milestone run, moved from the repository root.
+| [long-term-plan.md](plans/long-term-plan.md) | Vision | Strategic product vision (workspace-local). |

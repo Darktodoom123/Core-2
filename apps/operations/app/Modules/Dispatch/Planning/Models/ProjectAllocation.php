@@ -21,7 +21,15 @@ class ProjectAllocation extends Model
 {
     protected $table = 'dispatch_project_allocations';
 
-    protected $guarded = ['id'];
+    /** @var list<string> */
+    protected $fillable = [
+        'project_phase_id',
+        'operational_asset_id',
+        'kind',
+        'starts_at',
+        'ends_at',
+        'notes',
+    ];
 
     protected function casts(): array
     {

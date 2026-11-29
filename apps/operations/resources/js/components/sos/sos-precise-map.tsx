@@ -141,7 +141,7 @@ function SosPreciseLayer({
         <button
             type="button"
             onClick={() => recenter(true)}
-            className="absolute top-3 right-3 z-[2] inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface/95 px-3 text-xs font-medium text-ink shadow-sm backdrop-blur-xs hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            className="absolute top-3 right-3 z-[2] inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface/95 px-3 text-xs font-medium text-ink shadow-sm backdrop-blur-xs hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         >
             <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
             Recenter on SOS

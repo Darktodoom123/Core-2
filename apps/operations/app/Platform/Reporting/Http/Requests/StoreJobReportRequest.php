@@ -30,6 +30,9 @@ class StoreJobReportRequest extends FormRequest
     {
         return [
             'dispatch_job_id' => ['required', 'integer', 'exists:dispatch_jobs,id'],
+            // When the operator saved this version on the device; later times are clamped to now.
+            'recorded_at' => ['nullable', 'date'],
+            'command_id' => ['nullable', 'uuid'],
             'started_at' => ['nullable', 'date'],
             'ended_at' => ['nullable', 'date', 'after_or_equal:started_at'],
             'ending_meter_value' => ['nullable', 'numeric', 'min:0'],
@@ -41,7 +44,8 @@ class StoreJobReportRequest extends FormRequest
             'signer_name' => ['nullable', 'string', 'max:255'],
             'signer_role' => ['nullable', 'string', 'max:255'],
             'signed_at' => ['nullable', 'date'],
-            'is_draft' => ['nullable', 'boolean'],
+            // Drafts were retired; refuse one rather than publish it as final.
+            'is_draft' => ['sometimes', 'declined'],
             'attachments' => ['nullable', 'array', 'max:10'],
             'attachments.*' => ['file', 'max:15360'], // 15 MiB
         ];

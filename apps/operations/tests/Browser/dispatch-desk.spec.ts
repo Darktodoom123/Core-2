@@ -37,7 +37,7 @@ test('office dispatch desk preserves schedule context and separates operational 
     const views = page.getByRole('navigation', { name: 'Dispatch work views' });
     await expect(
         views.getByRole('button', { name: /^Schedule/ }),
-    ).toHaveAttribute('aria-current', 'page');
+    ).toHaveAttribute('aria-pressed', 'true');
     await expect(views.getByRole('button')).toHaveCount(4);
 
     const tomorrow = new Date();
@@ -46,18 +46,18 @@ test('office dispatch desk preserves schedule context and separates operational 
     await page.getByLabel('Selected schedule date').fill(date);
     await page.getByLabel('Search dispatches').fill('R6-BROWSER-001');
     await page
-        .getByRole('complementary', { name: 'Dispatch list' })
+        .getByRole('region', { name: 'Dispatch list' })
         .getByRole('button', { name: /R6-BROWSER-001/ })
         .click();
-    const open = page.getByRole('link', {
-        name: 'Review schedule and resources',
+    const details = page.getByRole('region', { name: 'Dispatch details' });
+    const assignAction = details.getByRole('button', {
+        name: 'Assign crew & equipment',
         exact: true,
     });
-    await expect(open).toBeVisible();
-    const target = new URL(
-        (await open.getAttribute('href'))!,
-        'http://localhost',
-    );
+    await expect(assignAction).toBeVisible();
+    await assignAction.click();
+    await expect(page).toHaveURL(/\/operations\/dispatch-jobs\/\d+/);
+    const target = new URL(page.url());
     const returnTo = new URL(
         target.searchParams.get('return_to')!,
         'http://localhost',
@@ -67,12 +67,11 @@ test('office dispatch desk preserves schedule context and separates operational 
     expect(returnTo.searchParams.get('dispatch_job')).toBe(
         String(browserFixtures().job_id),
     );
-    await open.click();
     await expect(
-        page.getByRole('heading', { name: /R6-BROWSER-001/ }),
+        page.getByRole('heading', { level: 1, name: 'R6-BROWSER-001' }),
     ).toBeVisible();
     await expect(
-        page.getByRole('heading', { name: 'Select eligible resources' }),
+        page.getByRole('heading', { name: 'People', exact: true }),
     ).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
@@ -84,13 +83,14 @@ test('office dispatch desk preserves schedule context and separates operational 
         .locator('input[type="checkbox"]:enabled[aria-describedby]')
         .first()
         .check();
-    await page.getByRole('button', { name: /Assign 1 resource/i }).click();
+    await page
+        .getByRole('region', { name: 'Assignment summary' })
+        .getByRole('button', { name: 'Save assignment' })
+        .click();
     await expect(
         page.getByText(/Resources were assigned to|Assignments were updated/i),
     ).toBeVisible();
-    await page
-        .getByRole('link', { name: 'Back to dispatch workspace' })
-        .click();
+    await page.getByRole('link', { name: 'Back to dispatch' }).click();
     await expect(page.getByLabel('Search dispatches')).toHaveValue(
         'R6-BROWSER-001',
     );
@@ -132,13 +132,10 @@ test('office dispatch desk preserves schedule context and separates operational 
     await page
         .getByRole('button', { name: 'Clear filters', exact: true })
         .click();
-    await page
-        .getByRole('group', { name: 'Schedule display' })
-        .getByRole('button', { name: 'Calendar', exact: true })
-        .click();
-    const periods = page.getByRole('group', { name: 'Schedule period' });
+    // List, Day, Week and Month share one control in v2/v3.
+    const periods = page.getByRole('group', { name: 'Schedule display' });
 
-    for (const period of ['week', 'month', 'day']) {
+    for (const period of ['Week', 'Month', 'Day', 'List']) {
         const button = periods.getByRole('button', {
             name: period,
             exact: true,
@@ -150,14 +147,14 @@ test('office dispatch desk preserves schedule context and separates operational 
     await views.getByRole('button', { name: /^In progress/ }).click();
     await expect(
         page
-            .getByRole('complementary', { name: 'Dispatch list' })
+            .getByRole('region', { name: 'Dispatch list' })
             .getByText('R6-BROWSER-002'),
     ).toBeVisible();
     await views.getByRole('button', { name: /^History/ }).click();
     await expect(
         views.getByRole('button', { name: /^History/ }),
-    ).toHaveAttribute('aria-current', 'page');
-    await views.getByRole('button', { name: /^Incoming work/ }).click();
+    ).toHaveAttribute('aria-pressed', 'true');
+    await views.getByRole('button', { name: /^Incoming/ }).click();
     await expect(
         page.getByRole('heading', { name: 'Incoming work', exact: true }),
     ).toBeVisible();
@@ -197,6 +194,9 @@ test('legacy coverage links open operational coverage and restore the selected s
     await expect(
         panel.getByText('Shift coverage', { exact: true }),
     ).toBeVisible();
+    // The manager confirmed the seeded baseline; no second approver exists.
+    await expect(panel.getByText('Confirmed', { exact: true })).toBeVisible();
+    await expect(panel.getByText(/approv/i)).toHaveCount(0);
     const open = panel
         .getByRole('link', { name: 'Open dispatch', exact: true })
         .first();
@@ -219,6 +219,7 @@ test('legacy coverage links open operational coverage and restore the selected s
             exact: true,
         }),
     ).toBeVisible();
+    await expect(page.locator('main').getByText(/approv/i)).toHaveCount(0);
     await page
         .getByRole('link', { name: 'Return to resource coverage', exact: true })
         .click();
@@ -231,7 +232,14 @@ test('legacy coverage links open operational coverage and restore the selected s
     await page.goto(
         `/?view=dispatch&dispatch_view=schedule&dispatch_mode=list&dispatch_date=${coverageDate}&dispatch_job=${jobId}`,
     );
-    await page.locator(`a[href^="${href.pathname}?"]`).first().click();
+    const deskDetails = page.getByRole('region', { name: 'Dispatch details' });
+    await expect(deskDetails).toBeVisible();
+    await deskDetails
+        .getByRole('button', { name: /^More actions for/ })
+        .click();
+    await page
+        .getByRole('menuitem', { name: 'Open dispatch', exact: true })
+        .click();
     const coverageLink = page
         .getByRole('link', {
             name: 'Return to resource coverage',
@@ -252,19 +260,19 @@ test('legacy coverage links open operational coverage and restore the selected s
     ).toBeVisible();
 });
 
-test('field operators retain their assigned-work workspace', async ({
+test('operators are refused at web sign-in and pointed to the field app', async ({
     page,
 }) => {
     const fixtures = browserFixtures();
-    await signIn(page, fixtures.users.operator);
-    await page.goto('/?view=dispatch');
+    await page.goto('/login');
+    await page.getByLabel('Username').fill(fixtures.users.operator!);
+    await page
+        .getByRole('textbox', { name: 'Password' })
+        .fill(fixtures.password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    await expect(page).toHaveURL(/\/login$/);
     await expect(
-        page.getByRole('heading', {
-            name: "Today's assigned work",
-            exact: true,
-        }),
+        page.getByText(/Operators sign in with the Core 2 field app/),
     ).toBeVisible();
-    await expect(
-        page.getByRole('navigation', { name: 'Dispatch work views' }),
-    ).toHaveCount(0);
 });

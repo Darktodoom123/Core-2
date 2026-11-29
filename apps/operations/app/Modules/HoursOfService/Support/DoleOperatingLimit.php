@@ -3,6 +3,7 @@
 namespace App\Modules\HoursOfService\Support;
 
 use App\Modules\HoursOfService\Enums\DutyStatus;
+use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use Carbon\CarbonInterface;
@@ -35,15 +36,24 @@ final class DoleOperatingLimit
         return $status === DutyStatus::OPERATING || $status === DutyStatus::DRIVING;
     }
 
+    public static function isReached(OperatorShift $shift, ?OperatorDutyLog $activeLog, CarbonInterface $at): bool
+    {
+        return self::minutesUsed($shift, $activeLog, $at) >= self::CAP_MINUTES;
+    }
+
     /**
      * Refuse a switch to operating or driving once the shift has reached the
-     * 10-hour cap.
+     * 10-hour cap or is locked out.
      *
      * @throws ValidationException
      */
     public static function assertMayStart(DutyStatus $target, OperatorShift $shift, ?OperatorDutyLog $activeLog, CarbonInterface $at): void
     {
-        if (! self::counts($target) || self::minutesUsed($shift, $activeLog, $at) < self::CAP_MINUTES) {
+        if (! self::counts($target)) {
+            return;
+        }
+
+        if ($shift->status !== ShiftStatus::LOCKED_OUT && ! self::isReached($shift, $activeLog, $at)) {
             return;
         }
 

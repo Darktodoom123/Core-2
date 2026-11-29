@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-    ActivityIndicator,
     Pressable,
     RefreshControl,
     ScrollView,
@@ -11,6 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon } from '../../components/common/Icon';
+import { SkeletonList } from '../../components/common/skeleton-list';
 import type { FieldApiClient } from '../../services/apiClient';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
@@ -22,6 +22,7 @@ import { ConfirmPasswordModal } from './components/ConfirmPasswordModal';
 import { EmailChangeModal } from './components/EmailChangeModal';
 import { OtpSecurityModal } from './components/OtpSecurityModal';
 import { ProfileInfoTab } from './components/ProfileInfoTab';
+import { ProfileTabs } from './components/ProfileTabs';
 import { SecurityTab } from './components/SecurityTab';
 import { SettingsSyncTab } from './components/SettingsSyncTab';
 
@@ -211,7 +212,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     ]}
                     testID="profile-screen-back"
                 >
-                    <Icon color={theme.textPrimary} name="back" size={22} />
+                    <Icon color={theme.textPrimary} name="back" size={24} />
                 </Pressable>
 
                 <View style={styles.topBarCenter}>
@@ -231,189 +232,26 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <View
                     style={[
                         styles.statusPill,
-                        isDarkHud && styles.darkStatusPill,
+                        isOnline === false
+                            ? styles.statusPillOffline
+                            : styles.statusPillOnline,
                     ]}
+                    testID="profile-status-chip"
                 >
-                    <View
+                    <Text
                         style={[
-                            styles.beaconRing,
+                            styles.statusText,
                             isOnline === false
-                                ? styles.beaconRingOffline
-                                : styles.beaconRingOnline,
+                                ? styles.statusTextOffline
+                                : styles.statusTextOnline,
                         ]}
                     >
-                        <View
-                            style={[
-                                styles.statusDot,
-                                isOnline === false
-                                    ? styles.statusDotOffline
-                                    : styles.statusDotOnline,
-                            ]}
-                        />
-                    </View>
-                    <Text style={[styles.statusText]}>
                         {isOnline === false ? 'Offline' : 'Online'}
                     </Text>
                 </View>
             </View>
 
-            {/* Apple/Linear Continuous Sliding Pill Segmented Navigation */}
-            <View style={styles.segmentedTrackWrapper}>
-                <View
-                    style={[
-                        styles.segmentedTrack,
-                        isDarkHud && styles.darkSegmentedTrack,
-                    ]}
-                >
-                    <Pressable
-                        accessibilityLabel="Profile Tab"
-                        accessibilityRole="tab"
-                        accessibilityState={{
-                            selected: activeTab === 'profile',
-                        }}
-                        onPress={() => handleTabSwitch('profile')}
-                        style={({ pressed }) => [
-                            styles.tabPill,
-                            activeTab === 'profile' && styles.tabPillActive,
-                            activeTab === 'profile' &&
-                                isDarkHud &&
-                                styles.darkTabPillActive,
-                            pressed && styles.tabPillPressed,
-                        ]}
-                        testID="tab-profile"
-                    >
-                        <Icon
-                            color={
-                                activeTab === 'profile'
-                                    ? theme.brandAmberText
-                                    : theme.textSecondary
-                            }
-                            name="profile"
-                            size={16}
-                        />
-                        <Text
-                            style={[
-                                styles.tabBtnText,
-                                activeTab === 'profile' &&
-                                    styles.tabBtnTextActive,
-                            ]}
-                        >
-                            Profile
-                        </Text>
-                    </Pressable>
-
-                    <Pressable
-                        accessibilityLabel="Security Tab"
-                        accessibilityRole="tab"
-                        accessibilityState={{
-                            selected: activeTab === 'security',
-                        }}
-                        onPress={() => handleTabSwitch('security')}
-                        style={({ pressed }) => [
-                            styles.tabPill,
-                            activeTab === 'security' && styles.tabPillActive,
-                            activeTab === 'security' &&
-                                isDarkHud &&
-                                styles.darkTabPillActive,
-                            pressed && styles.tabPillPressed,
-                        ]}
-                        testID="tab-security"
-                    >
-                        <Icon
-                            color={
-                                activeTab === 'security'
-                                    ? theme.brandAmberText
-                                    : theme.textSecondary
-                            }
-                            name="shield"
-                            size={16}
-                        />
-                        <Text
-                            style={[
-                                styles.tabBtnText,
-                                activeTab === 'security' &&
-                                    styles.tabBtnTextActive,
-                            ]}
-                        >
-                            Security
-                        </Text>
-                    </Pressable>
-
-                    <Pressable
-                        accessibilityLabel="Activity Tab"
-                        accessibilityRole="tab"
-                        accessibilityState={{
-                            selected: activeTab === 'activity',
-                        }}
-                        onPress={() => handleTabSwitch('activity')}
-                        style={({ pressed }) => [
-                            styles.tabPill,
-                            activeTab === 'activity' && styles.tabPillActive,
-                            activeTab === 'activity' &&
-                                isDarkHud &&
-                                styles.darkTabPillActive,
-                            pressed && styles.tabPillPressed,
-                        ]}
-                        testID="tab-activity"
-                    >
-                        <Icon
-                            color={
-                                activeTab === 'activity'
-                                    ? theme.brandAmberText
-                                    : theme.textSecondary
-                            }
-                            name="clock"
-                            size={16}
-                        />
-                        <Text
-                            style={[
-                                styles.tabBtnText,
-                                activeTab === 'activity' &&
-                                    styles.tabBtnTextActive,
-                            ]}
-                        >
-                            Activity
-                        </Text>
-                    </Pressable>
-
-                    <Pressable
-                        accessibilityLabel="Settings Tab"
-                        accessibilityRole="tab"
-                        accessibilityState={{
-                            selected: activeTab === 'settings',
-                        }}
-                        onPress={() => handleTabSwitch('settings')}
-                        style={({ pressed }) => [
-                            styles.tabPill,
-                            activeTab === 'settings' && styles.tabPillActive,
-                            activeTab === 'settings' &&
-                                isDarkHud &&
-                                styles.darkTabPillActive,
-                            pressed && styles.tabPillPressed,
-                        ]}
-                        testID="tab-settings"
-                    >
-                        <Icon
-                            color={
-                                activeTab === 'settings'
-                                    ? theme.brandAmberText
-                                    : theme.textSecondary
-                            }
-                            name="settings"
-                            size={16}
-                        />
-                        <Text
-                            style={[
-                                styles.tabBtnText,
-                                activeTab === 'settings' &&
-                                    styles.tabBtnTextActive,
-                            ]}
-                        >
-                            Settings
-                        </Text>
-                    </Pressable>
-                </View>
-            </View>
+            <ProfileTabs active={activeTab} onChange={handleTabSwitch} />
 
             {/* Global Toast Alert Banner */}
             {toastMessage ? (
@@ -440,13 +278,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             {/* Main Content Area */}
             {needsAccount && isLoading && !refreshing && !accountData ? (
                 <View style={styles.loadingContainer}>
-                    <ActivityIndicator
-                        color={theme.brandAmberText}
-                        size="large"
+                    <SkeletonList
+                        label="Loading your account"
+                        rows={4}
+                        testID="profile-loading"
                     />
-                    <Text style={[styles.loadingText]}>
-                        Loading account state...
-                    </Text>
                 </View>
             ) : (
                 <ScrollView
@@ -562,6 +398,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <OtpSecurityModal
                 action={otpAction}
                 apiClient={apiClient}
+                email={accountData?.profile.email}
                 onClose={() => setOtpModalVisible(false)}
                 onSuccess={(newStatus) => {
                     showToast(
@@ -585,8 +422,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
             {/* Confirm Password Modal for Revoking Other Sessions */}
             <ConfirmPasswordModal
-                confirmLabel="Sign Out Others"
-                description="Enter your current password to sign out all other web sessions and device trust."
+                confirmLabel="Sign out everywhere else"
+                description="Every other phone and browser signed in as you will be signed out. This phone stays signed in."
                 errorMessage={confirmModalError}
                 isDestructive={true}
                 isLoading={isRevokingOthers}
@@ -595,7 +432,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     setConfirmModalVisible(false);
                 }}
                 onConfirm={handleConfirmRevokeOtherSessions}
-                title="Sign Out Other Sessions"
+                title="Sign out everywhere else?"
                 visible={confirmModalVisible}
             />
         </SafeAreaView>
@@ -604,6 +441,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
+        // 28dp status chip: green online, orange offline.
+        statusPill: {
+            alignItems: 'center',
+            borderRadius: 999,
+            justifyContent: 'center',
+            minHeight: 28,
+            paddingHorizontal: 10,
+        },
+        statusPillOnline: {
+            backgroundColor: theme.successEmeraldLight,
+        },
+        statusPillOffline: {
+            backgroundColor: theme.warningOrangeLight,
+        },
+        statusText: {
+            fontSize: 12,
+            fontWeight: '700',
+        },
+        statusTextOnline: {
+            color: theme.successEmeraldText,
+        },
+        statusTextOffline: {
+            color: theme.warningOrangeText,
+        },
         safeArea: {
             flex: 1,
             backgroundColor: theme.surfaceHighlight,
@@ -621,20 +482,15 @@ const createStyles = (theme: ThemeColors) =>
             borderBottomWidth: 1,
             borderBottomColor: theme.border,
         },
+        // Frame 14: a plain back arrow, like every app bar.
         backBtn: {
             width: 48,
             height: 48,
-            borderRadius: 12,
+            borderRadius: 24,
             justifyContent: 'center',
             alignItems: 'center',
-            backgroundColor: theme.canvas,
-            borderWidth: 1,
-            borderColor: theme.border,
         },
-        darkBackBtn: {
-            backgroundColor: theme.surfaceHighlight,
-            borderColor: theme.border,
-        },
+        darkBackBtn: {},
         topBarCenter: {
             flex: 1,
             marginHorizontal: 12,
@@ -649,109 +505,6 @@ const createStyles = (theme: ThemeColors) =>
             fontSize: 12,
             fontWeight: '500',
             color: theme.textSecondary,
-        },
-        statusPill: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            borderRadius: 20,
-            backgroundColor: theme.canvas,
-            borderWidth: 1,
-            borderColor: theme.border,
-        },
-        darkStatusPill: {
-            backgroundColor: theme.surfaceHighlight,
-            borderColor: theme.border,
-        },
-        beaconRing: {
-            width: 14,
-            height: 14,
-            borderRadius: 7,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        beaconRingOnline: {
-            backgroundColor: `${theme.hudGlowEmerald}40`,
-        },
-        beaconRingOffline: {
-            backgroundColor: `${theme.hazardRed}40`,
-        },
-        statusDot: {
-            width: 7,
-            height: 7,
-            borderRadius: 3.5,
-        },
-        statusDotOnline: {
-            backgroundColor: theme.hudGlowEmerald,
-        },
-        statusDotOffline: {
-            backgroundColor: theme.hazardRed,
-        },
-        statusText: {
-            fontSize: 12,
-            fontWeight: '700',
-            color: theme.textPrimary,
-        },
-        segmentedTrackWrapper: {
-            paddingHorizontal: 16,
-            paddingTop: 12,
-            paddingBottom: 4,
-        },
-        segmentedTrack: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            height: 48,
-            borderRadius: 14,
-            padding: 4,
-            backgroundColor: theme.canvas,
-            borderWidth: 1,
-            borderColor: theme.border,
-        },
-        darkSegmentedTrack: {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-        },
-        tabPill: {
-            flex: 1,
-            height: '100%',
-            borderRadius: 10,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            backgroundColor: 'transparent',
-        },
-        tabPillActive: {
-            backgroundColor: theme.surface,
-            shadowColor: theme.surfaceDark,
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.08,
-            shadowRadius: 4,
-            elevation: 2,
-        },
-        darkTabPillActive: {
-            backgroundColor: theme.surfaceHighlight,
-            borderWidth: 1,
-            borderColor: `${theme.brandAmber}59`,
-            shadowColor: theme.brandAmberText,
-            shadowOffset: { width: 0, height: 1 },
-            shadowOpacity: 0.15,
-            shadowRadius: 3,
-            elevation: 2,
-        },
-        tabPillPressed: {
-            transform: [{ scale: 0.98 }],
-        },
-        tabBtnText: {
-            fontSize: 12,
-            fontWeight: '600',
-            color: theme.textSecondary,
-        },
-        tabBtnTextActive: {
-            color: theme.brandAmberText,
-            fontWeight: '700',
         },
         toastBanner: {
             backgroundColor: theme.hudGlowEmerald,
@@ -779,19 +532,22 @@ const createStyles = (theme: ThemeColors) =>
             borderRadius: 8,
         },
         errorBannerText: {
-            color: theme.hazardRed,
+            color: theme.hazardRedText,
             fontSize: 12,
             fontWeight: '600',
             flex: 1,
         },
         retryBtn: {
-            paddingHorizontal: 10,
-            paddingVertical: 4,
+            minHeight: 48,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            justifyContent: 'center',
+            alignItems: 'center',
             backgroundColor: theme.hazardRed,
             borderRadius: 6,
         },
         retryBtnText: {
-            color: theme.textOnDark,
+            color: theme.textInverse,
             fontSize: 12,
             fontWeight: '700',
         },
@@ -802,9 +558,7 @@ const createStyles = (theme: ThemeColors) =>
         },
         loadingContainer: {
             flex: 1,
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: 12,
+            padding: 16,
         },
         loadingText: {
             fontSize: 14,

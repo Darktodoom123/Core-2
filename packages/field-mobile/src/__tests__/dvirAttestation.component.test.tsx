@@ -64,7 +64,7 @@ describe.each(MODES)('DVIR attestation (%s)', (mode, theme: ThemeColors) => {
         const box = StyleSheet.flatten(
             view.getByTestId('dvir-attestation').props.style,
         );
-        expect(box.borderColor).toBe(theme.brandAmber);
+        expect(box.borderColor).toBe(theme.selectionFill);
         expect(box.minHeight).toBeGreaterThanOrEqual(48);
         expect(view.getByTestId('complete-dvir-button')).toBeEnabled();
 

@@ -1,8 +1,18 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useTheme } from '../../theme';
+import {
+    Modal,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTheme, useThemedStyles } from '../../theme';
+import type { ThemeColors } from '../../theme';
 import { Icon } from '../common/Icon';
-import { shadows } from '../nativeStyles';
+import { ListRow, ListSurface } from '../common/list-row';
+import { TileScreenHeader } from '../layout/tile-screen-header';
 
 export interface PreTripDefectFallbackModalProps {
     visible: boolean;
@@ -13,394 +23,196 @@ export interface PreTripDefectFallbackModalProps {
     onClose?: () => void;
 }
 
+/**
+ * The pre-trip safety lockout (frame 32): a full screen with a red band that
+ * says the unit failed, what happens next, and the two ways forward. The
+ * unit is only locked once the inspection reaches the server.
+ */
 export const PreTripDefectFallbackModal: React.FC<
     PreTripDefectFallbackModalProps
 > = ({ visible, assetCode, onRequestReplacement, onStandby, onClose }) => {
-    const { isDarkHud } = useTheme();
+    const { isDarkHud, theme } = useTheme();
+    const styles = useThemedStyles(createStyles);
 
     return (
         <Modal
-            animationType="fade"
+            animationType="slide"
             onRequestClose={onClose || onStandby}
-            transparent
             visible={visible}
         >
-            <View
-                style={styles.overlay}
+            <SafeAreaView
+                edges={['top', 'bottom']}
+                style={styles.screen}
                 testID="pre-trip-defect-fallback-modal"
             >
-                <View style={[styles.dialog, isDarkHud && styles.darkDialog]}>
-                    {/* Danger Lockout Badge */}
-                    <View
-                        style={[
-                            styles.iconBadge,
-                            isDarkHud && styles.darkIconBadge,
-                        ]}
-                    >
-                        <Icon
-                            color={isDarkHud ? '#EF4444' : '#DC2626'}
-                            name="alert"
-                            size={32}
-                        />
-                    </View>
+                <TileScreenHeader
+                    backAccessibilityHint="Closes the lockout screen"
+                    backAccessibilityLabel="Dismiss"
+                    backIcon="close"
+                    backTestID="close-fallback-modal-btn"
+                    context={assetCode}
+                    onBack={onClose}
+                    title="Safety lockout"
+                />
 
-                    {/* Status Pill */}
+                <ScrollView
+                    bounces={false}
+                    contentContainerStyle={styles.scrollContent}
+                    showsVerticalScrollIndicator={false}
+                    testID="pre-trip-defect-fallback-scroll"
+                >
                     <View
-                        style={[
-                            styles.statusPill,
-                            isDarkHud && styles.darkStatusPill,
-                        ]}
+                        style={[styles.band, isDarkHud && styles.darkBand]}
+                        testID="safety-lockout-band"
                     >
+                        <Icon color={theme.textOnDark} name="alert" size={40} />
                         <Text
-                            style={[
-                                styles.statusPillText,
-                                isDarkHud && styles.darkStatusPillText,
-                            ]}
+                            accessibilityRole="header"
+                            style={styles.bandTitle}
                         >
-                            SAFETY LOCKOUT
+                            Pre-trip safety lockout
+                        </Text>
+                        <Text style={styles.bandBody}>
+                            {`${assetCode ? `Unit ${assetCode}` : 'Your unit'} failed its pre-trip inspection. It is locked out of dispatch once your inspection reaches the server.`}
                         </Text>
                     </View>
 
-                    {/* Title */}
-                    <Text
-                        accessibilityRole="header"
-                        style={[styles.title, isDarkHud && styles.darkTitle]}
-                    >
-                        Pre-Trip Safety Lockout
-                    </Text>
-
-                    {/* Operational Context */}
-                    <Text
-                        style={[
-                            styles.promptText,
-                            isDarkHud && styles.darkPromptText,
-                        ]}
-                    >
-                        {assetCode ? 'Unit ' : 'Your unit '}
-                        {assetCode ? (
-                            <Text
-                                style={[
-                                    styles.assetHighlight,
-                                    isDarkHud && styles.darkAssetHighlight,
-                                ]}
-                            >
-                                {assetCode}
-                            </Text>
-                        ) : null}
-                        {assetCode ? ' ' : ''}
-                        failed its pre-trip inspection. It is locked out of
-                        dispatch once your inspection reaches the server.
-                    </Text>
-
-                    {/* HoS Guardrail Card */}
-                    <View
-                        style={[
-                            styles.hosNoticeCard,
-                            isDarkHud && styles.darkHosNoticeCard,
-                        ]}
-                    >
-                        <Icon
-                            color={isDarkHud ? '#10B981' : '#059669'}
-                            name="clock"
-                            size={16}
-                        />
-                        <Text
-                            style={[
-                                styles.hosNoticeText,
-                                isDarkHud && styles.darkHosNoticeText,
-                            ]}
-                        >
-                            You remain clocked in{' '}
-                            <Text style={styles.boldText}>On Duty</Text> on
-                            Hours of Service.
+                    <View style={styles.body}>
+                        <Text accessibilityRole="header" style={styles.heading}>
+                            What happens next
                         </Text>
+                        <ListSurface>
+                            <ListRow
+                                icon="clock"
+                                subtitle="Hours of Service keeps you clocked in."
+                                title="You stay On Duty"
+                            />
+                            <ListRow
+                                icon="lock"
+                                subtitle="Until a mechanic verifies the repair."
+                                title="Unit stays out of dispatch"
+                            />
+                            <ListRow
+                                icon="crane"
+                                subtitle="Your job updates when they do."
+                                title="Dispatch assigns a new unit"
+                            />
+                        </ListSurface>
                     </View>
+                </ScrollView>
 
-                    {/* Operational Fallback Actions */}
-                    <View style={styles.actionColumn}>
-                        {/* Option A: ask dispatch for another unit */}
-                        <Pressable
-                            accessibilityLabel="Ask dispatch for a replacement unit"
-                            accessibilityRole="button"
-                            onPress={onRequestReplacement}
-                            style={({ pressed }) => [
-                                styles.swapButton,
-                                isDarkHud && styles.darkSwapButton,
-                                pressed && styles.pressed,
-                            ]}
-                            testID="fallback-request-replacement-btn"
-                        >
-                            <View style={styles.actionButtonContent}>
-                                <Icon
-                                    color="#FFFFFF"
-                                    name="message"
-                                    size={18}
-                                />
-                                <View style={styles.actionTextWrap}>
-                                    <Text style={styles.swapButtonText}>
-                                        Ask dispatch for a replacement
-                                    </Text>
-                                    <Text style={styles.swapButtonSubtext}>
-                                        Dispatch assigns the new unit; your job
-                                        updates when they do
-                                    </Text>
-                                </View>
-                            </View>
-                        </Pressable>
-
-                        {/* Option B: Switch to Standby / Await Dispatch */}
-                        <Pressable
-                            accessibilityLabel="Switch to standby and await dispatch reassignment"
-                            accessibilityRole="button"
-                            onPress={onStandby}
-                            style={({ pressed }) => [
-                                styles.standbyButton,
-                                isDarkHud && styles.darkStandbyButton,
-                                pressed && styles.pressed,
-                            ]}
-                            testID="fallback-standby-btn"
-                        >
-                            <View style={styles.actionButtonContent}>
-                                <Icon
-                                    color={isDarkHud ? '#FFBF00' : '#806000'}
-                                    name="clock"
-                                    size={18}
-                                />
-                                <View style={styles.actionTextWrap}>
-                                    <Text
-                                        style={[
-                                            styles.standbyButtonText,
-                                            isDarkHud &&
-                                                styles.darkStandbyButtonText,
-                                        ]}
-                                    >
-                                        Switch to Standby / Await Dispatch
-                                    </Text>
-                                    <Text
-                                        style={[
-                                            styles.standbyButtonSubtext,
-                                            isDarkHud &&
-                                                styles.darkStandbyButtonSubtext,
-                                        ]}
-                                    >
-                                        Keep On Duty while central dispatch
-                                        reassigns orders
-                                    </Text>
-                                </View>
-                            </View>
-                        </Pressable>
-                    </View>
-
-                    {/* Optional Close Button */}
-                    {onClose ? (
-                        <Pressable
-                            accessibilityLabel="Dismiss lockout modal"
-                            accessibilityRole="button"
-                            onPress={onClose}
-                            style={styles.closeRow}
-                            testID="close-fallback-modal-btn"
-                        >
-                            <Text
-                                style={[
-                                    styles.closeText,
-                                    isDarkHud && styles.darkCloseText,
-                                ]}
-                            >
-                                Dismiss
-                            </Text>
-                        </Pressable>
-                    ) : null}
+                <View style={styles.actionBar}>
+                    <Pressable
+                        accessibilityHint="Keeps you On Duty while dispatch reassigns your work"
+                        accessibilityRole="button"
+                        onPress={onStandby}
+                        style={({ pressed }) => [
+                            styles.secondary,
+                            pressed && styles.pressed,
+                        ]}
+                        testID="fallback-standby-btn"
+                    >
+                        <Text style={styles.secondaryText}>
+                            Switch to Standby
+                        </Text>
+                    </Pressable>
+                    <Pressable
+                        accessibilityLabel="Ask dispatch for a replacement unit"
+                        accessibilityRole="button"
+                        onPress={onRequestReplacement}
+                        style={({ pressed }) => [
+                            styles.primary,
+                            pressed && styles.pressed,
+                        ]}
+                        testID="fallback-request-replacement-btn"
+                    >
+                        <Text style={styles.primaryText}>
+                            Ask dispatch for a replacement
+                        </Text>
+                    </Pressable>
                 </View>
-            </View>
+            </SafeAreaView>
         </Modal>
     );
 };
 
-const styles = StyleSheet.create({
-    overlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.7)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 20,
-    },
-    dialog: {
-        width: '100%',
-        maxWidth: 440,
-        backgroundColor: '#FFFFFF',
-        borderRadius: 20,
-        padding: 24,
-        alignItems: 'center',
-        ...shadows.lg,
-    },
-    darkDialog: {
-        backgroundColor: '#1E293B',
-        borderColor: '#334155',
-        borderWidth: 1,
-    },
-    iconBadge: {
-        width: 60,
-        height: 60,
-        borderRadius: 30,
-        backgroundColor: '#FEE2E2',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 12,
-    },
-    darkIconBadge: {
-        backgroundColor: '#451A1A',
-    },
-    statusPill: {
-        backgroundColor: '#FEF2F2',
-        borderColor: '#F87171',
-        borderWidth: 1,
-        borderRadius: 12,
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        marginBottom: 10,
-    },
-    darkStatusPill: {
-        backgroundColor: '#3F1D1D',
-        borderColor: '#991B1B',
-    },
-    statusPillText: {
-        fontSize: 12,
-        fontWeight: '800',
-        color: '#DC2626',
-        letterSpacing: 0.5,
-    },
-    darkStatusPillText: {
-        color: '#F87171',
-    },
-    title: {
-        fontSize: 20,
-        fontWeight: '800',
-        color: '#0F172A',
-        marginBottom: 8,
-        textAlign: 'center',
-    },
-    darkTitle: {
-        color: '#F8FAFC',
-    },
-    promptText: {
-        fontSize: 14,
-        lineHeight: 20,
-        color: '#475569',
-        textAlign: 'center',
-        marginBottom: 14,
-    },
-    darkPromptText: {
-        color: '#94A3B8',
-    },
-    assetHighlight: {
-        fontWeight: '800',
-        color: '#DC2626',
-    },
-    darkAssetHighlight: {
-        color: '#F87171',
-    },
-    hosNoticeCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#ECFDF5',
-        borderColor: '#A7F3D0',
-        borderWidth: 1,
-        borderRadius: 10,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        marginBottom: 18,
-        width: '100%',
-        gap: 8,
-    },
-    darkHosNoticeCard: {
-        backgroundColor: '#064E3B25',
-        borderColor: '#065F46',
-    },
-    hosNoticeText: {
-        fontSize: 12,
-        color: '#065F46',
-        flex: 1,
-    },
-    darkHosNoticeText: {
-        color: '#34D399',
-    },
-    boldText: {
-        fontWeight: '700',
-    },
-    actionColumn: {
-        width: '100%',
-        gap: 12,
-    },
-    actionButtonContent: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-    },
-    actionTextWrap: {
-        flex: 1,
-    },
-    swapButton: {
-        backgroundColor: '#2563EB',
-        borderRadius: 14,
-        paddingVertical: 14,
-        paddingHorizontal: 16,
-        ...shadows.sm,
-    },
-    darkSwapButton: {
-        backgroundColor: '#3B82F6',
-    },
-    swapButtonText: {
-        color: '#FFFFFF',
-        fontSize: 15,
-        fontWeight: '700',
-    },
-    swapButtonSubtext: {
-        color: '#BFDBFE',
-        fontSize: 12,
-        marginTop: 2,
-    },
-    standbyButton: {
-        backgroundColor: '#FFF3C4',
-        borderColor: '#FFBF00',
-        borderWidth: 1.5,
-        borderRadius: 14,
-        paddingVertical: 14,
-        paddingHorizontal: 16,
-    },
-    darkStandbyButton: {
-        backgroundColor: '#33280025',
-        borderColor: '#FFBF00',
-    },
-    standbyButtonText: {
-        color: '#806000',
-        fontSize: 15,
-        fontWeight: '700',
-    },
-    darkStandbyButtonText: {
-        color: '#FFBF00',
-    },
-    standbyButtonSubtext: {
-        color: '#806000',
-        fontSize: 12,
-        marginTop: 2,
-    },
-    darkStandbyButtonSubtext: {
-        color: '#FFBF00',
-    },
-    closeRow: {
-        marginTop: 14,
-        paddingVertical: 6,
-    },
-    closeText: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: '#64748B',
-    },
-    darkCloseText: {
-        color: '#94A3B8',
-    },
-    pressed: {
-        opacity: 0.85,
-        transform: [{ scale: 0.99 }],
-    },
-});
+const createStyles = (theme: ThemeColors) =>
+    StyleSheet.create({
+        screen: {
+            backgroundColor: theme.canvas,
+            flex: 1,
+        },
+        band: {
+            backgroundColor: theme.hazardRed,
+            gap: 8,
+            paddingBottom: 24,
+            paddingHorizontal: 16,
+            paddingTop: 24,
+        },
+        darkBand: {
+            backgroundColor: theme.hazardRedLight,
+        },
+        bandTitle: {
+            color: theme.textOnDark,
+            fontSize: 22,
+            fontWeight: '700',
+            marginTop: 8,
+        },
+        bandBody: {
+            color: theme.textOnDark,
+            fontSize: 16,
+            lineHeight: 22,
+        },
+        scrollContent: {
+            flexGrow: 1,
+            paddingBottom: 24,
+        },
+        body: {
+            gap: 8,
+            paddingHorizontal: 16,
+            paddingTop: 24,
+        },
+        heading: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            fontWeight: '700',
+        },
+        actionBar: {
+            backgroundColor: theme.surface,
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
+            gap: 12,
+            paddingBottom: 16,
+            paddingHorizontal: 16,
+            paddingTop: 16,
+        },
+        secondary: {
+            alignItems: 'center',
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderRadius: 12,
+            borderWidth: 1,
+            justifyContent: 'center',
+            minHeight: 48,
+        },
+        secondaryText: {
+            color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
+        },
+        primary: {
+            alignItems: 'center',
+            backgroundColor: theme.brandAmber,
+            borderRadius: 12,
+            justifyContent: 'center',
+            minHeight: 56,
+        },
+        primaryText: {
+            color: theme.surfaceDark,
+            fontSize: 16,
+            fontWeight: '700',
+        },
+        pressed: {
+            opacity: 0.82,
+        },
+    });

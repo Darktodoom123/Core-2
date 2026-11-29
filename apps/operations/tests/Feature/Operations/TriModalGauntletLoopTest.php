@@ -12,7 +12,6 @@ use App\Modules\Rental\Models\RentalReservation;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -64,7 +63,7 @@ it('Gate 1 & 2: enforces collision locks preventing double-booking across Servic
     $endDate = now()->addDays(5);
 
     // 1. Create and Approve Rental Reservation for the crane
-    $createResponse = $this->actingAs($dispatcher)->postJson('/operations/rental-reservations', [
+    $createResponse = $this->actingAs($dispatcher, 'web')->postJson('/operations/rental-reservations', [
         'reference' => 'REN-GAUNTLET-01',
         'client_id' => $client->id,
         'start_date' => $startDate->toDateString(),
@@ -76,7 +75,7 @@ it('Gate 1 & 2: enforces collision locks preventing double-booking across Servic
     $createResponse->assertCreated();
     $reservation = RentalReservation::query()->where('reference', 'REN-GAUNTLET-01')->sole();
 
-    $this->actingAs($manager)->postJson("/operations/rental-reservations/{$reservation->id}/approve")->assertOk();
+    $this->actingAs($manager, 'web')->postJson("/operations/rental-reservations/{$reservation->id}/approve")->assertOk();
 
     expect($reservation->fresh()->status)->toBe(RentalReservationStatus::Reserved);
 });
@@ -108,7 +107,7 @@ it('Gate 4: captures baseline and return condition diffs on Rental handover', fu
     ]);
 
     // Checkout with structured condition evidence
-    $this->actingAs($dispatcher)->postJson("/operations/rental-reservations/{$reservation->id}/checkout", [
+    $this->actingAs($dispatcher, 'web')->postJson("/operations/rental-reservations/{$reservation->id}/checkout", [
         'condition' => [
             'engine' => 'good',
             'hydraulics' => 'passed',
@@ -120,7 +119,7 @@ it('Gate 4: captures baseline and return condition diffs on Rental handover', fu
     expect($asset->fresh()->status)->toBe(AssetStatus::Assigned);
 
     // Return with condition diff
-    $this->actingAs($dispatcher)->postJson("/operations/rental-reservations/{$reservation->id}/return", [
+    $this->actingAs($dispatcher, 'web')->postJson("/operations/rental-reservations/{$reservation->id}/return", [
         'condition' => [
             'engine' => 'good',
             'hydraulics' => 'passed',
@@ -154,7 +153,7 @@ it('Gate 5: completes job report, records audit trail, and notifies operations',
         'active_from' => now()->subHours(4),
     ]);
 
-    $response = $this->actingAs($driver)->postJson('/operations/job-reports', [
+    $response = actingAsFieldApp($driver)->postJson('/api/v1/job-reports', [
         'dispatch_job_id' => $job->id,
         'started_at' => now()->subHours(4)->toIso8601String(),
         'ended_at' => now()->toIso8601String(),
@@ -167,7 +166,6 @@ it('Gate 5: completes job report, records audit trail, and notifies operations',
     // Verify Audit Event
     $report = JobReport::query()->where('dispatch_job_id', $job->id)->first();
     expect($report)->not->toBeNull();
-    expect($report->status)->toBe(JobReportStatus::Submitted);
 
     $audit = AuditEvent::query()
         ->where('subject_type', $report->getMorphClass())

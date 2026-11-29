@@ -90,10 +90,10 @@ export function EligibilityBadge({ eligible }: { eligible: boolean }) {
     return (
         <span
             className={cn(
-                'inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold shadow-2xs',
+                'inline-flex min-h-6 items-center gap-1.5 text-xs font-semibold',
                 eligible
-                    ? 'bg-success-soft text-success-strong'
-                    : 'bg-danger-soft text-danger',
+                    ? 'text-success-strong'
+                    : 'rounded-full bg-danger-soft px-2.5 py-0.5 text-danger',
             )}
         >
             {eligible ? (
@@ -161,32 +161,35 @@ export function ConflictDetails({
     );
 }
 
-export function SelectionGroup({
-    label,
-    items,
-    emptyMessage,
-}: {
-    label: string;
-    items: string[];
-    emptyMessage: string;
-}) {
-    return (
-        <div>
-            <p className="text-xs font-medium text-ink-soft">{label}</p>
-            {items.length > 0 ? (
-                <ul className="mt-1 space-y-1">
-                    {items.map((item) => (
-                        <li
-                            key={item}
-                            className="truncate text-xs font-medium text-ink"
-                        >
-                            • {item}
-                        </li>
-                    ))}
-                </ul>
-            ) : (
-                <p className="mt-1 text-xs text-ink-soft">{emptyMessage}</p>
-            )}
-        </div>
-    );
+/** The first readable message from an Inertia error bag value. */
+export function firstErrorMessage(...values: unknown[]): string | null {
+    for (const value of values) {
+        const message = errorMessage(value);
+
+        if (message) {
+            return message;
+        }
+    }
+
+    return null;
+}
+
+function errorMessage(value: unknown): string | null {
+    if (typeof value === 'string') {
+        return value;
+    }
+
+    if (Array.isArray(value)) {
+        const messages = value
+            .map((item) => errorMessage(item))
+            .filter((item): item is string => Boolean(item));
+
+        return messages.length ? messages.join(' ') : null;
+    }
+
+    if (value && typeof value === 'object') {
+        return firstErrorMessage(...Object.values(value));
+    }
+
+    return null;
 }

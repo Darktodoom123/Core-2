@@ -9,10 +9,12 @@ return [
     |
     | X-Forwarded-* headers are honoured only from these addresses, so HTTPS
     | URLs are generated behind the hosting platform's TLS terminator while
-    | clients cannot spoof their IP. Defaults to private network ranges.
+    | clients cannot spoof their IP. Defaults to an empty list (no proxies
+    | trusted) so peers on shared networks cannot spoof forwarded headers;
+    | set TRUSTED_PROXIES explicitly to your ingress/load-balancer IP or CIDR.
     |
     */
 
-    'proxies' => env('TRUSTED_PROXIES', '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1,::1'),
+    'proxies' => is_string($proxies = env('TRUSTED_PROXIES')) && trim($proxies) !== '' ? $proxies : [],
 
 ];

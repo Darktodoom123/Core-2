@@ -146,7 +146,7 @@ describe('Outbox Projection & Synchronization Truthfulness', () => {
         assert.equal(projection.headerPill.label, 'Offline (1 waiting)');
         assert.equal(projection.headerPill.tone, 'offline');
         assert.equal(projection.canSyncNow, false);
-        assert.match(projection.syncGuidance, /1 action saved on this device/i);
+        assert.match(projection.syncGuidance, /1 action saved on this phone/i);
     });
 
     test('projects in-flight syncing state with honest stage message', () => {
@@ -261,6 +261,32 @@ describe('Outbox Projection & Synchronization Truthfulness', () => {
         assert.ok(projection.sections.telemetry);
         assert.equal(projection.sections.telemetry.count, 2);
         assert.equal(projection.counts.telemetry, 2);
+    });
+
+    test('keeps rejected location pings out of the operator attention count', () => {
+        // The operator cannot fix a background ping, so a pile of rejected
+        // pings must not raise "need attention" next to the SOS button.
+        const pings = [1, 2, 3].map((n) =>
+            createCommandFixture({
+                id: `ping-rejected-${n}`,
+                type: 'share_location',
+                state: 'failed',
+                payload: { latitude: 14.5, longitude: 121 },
+                error: {
+                    message: 'The selected operational asset id is invalid.',
+                    retryable: false,
+                    code: 'VALIDATION_FAILED',
+                },
+            }),
+        );
+        const projection = projectOutbox(pings, true, true);
+
+        assert.equal(projection.counts.attention, 0);
+        assert.equal(projection.sections.attention.length, 0);
+        assert.equal(projection.sections.telemetry?.count, 3);
+        assert.equal(projection.sections.telemetry?.state, 'failed');
+        assert.doesNotMatch(projection.headerPill.label, /attention/i);
+        assert.equal(projection.headerPill.showOnHome, false);
     });
 
     test('quarantines legacy maintenance work order release commands without allowing replay', () => {

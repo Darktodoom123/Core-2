@@ -292,7 +292,7 @@ it('allows administrator to replace credential file with audit event', function 
     expect($cred->latestAttachment->original_filename)->toBe('tesda_renewed.pdf');
 });
 
-it('allows administrator to delete credential and physically deletes attachment from storage', function (): void {
+it('soft-deletes a removed credential and keeps its attachment as evidence', function (): void {
     $admin = User::factory()->create(['is_active' => true]);
     $admin->syncRoles([RoleName::SystemAdministrator->value]);
 
@@ -322,21 +322,139 @@ it('allows administrator to delete credential and physically deletes attachment 
         'owner_id' => $cred->id,
     ]);
 
-    expect(Storage::disk('private')->exists($filePath))->toBeTrue();
-
     $this->actingAs($admin)
         ->deleteJson("/operations/users/{$operator->id}/credentials/{$cred->id}")
         ->assertOk();
 
-    expect(Storage::disk('private')->exists($filePath))->toBeFalse();
-    $this->assertDatabaseMissing('personnel_credentials', ['id' => $cred->id]);
-    $this->assertDatabaseMissing('attachments', ['id' => $attachment->id]);
+    // Removal is a soft delete: the row and its evidence file are kept for compliance history.
+    $this->assertSoftDeleted('personnel_credentials', ['id' => $cred->id]);
+    $this->assertDatabaseHas('attachments', ['id' => $attachment->id]);
+    expect(Storage::disk('private')->exists($filePath))->toBeTrue();
+    expect($operator->personnelCredentials()->count())->toBe(0);
 
     $this->assertDatabaseHas('audit_events', [
         'action' => 'personnel.credential_removed',
         'subject_type' => $operator->getMorphClass(),
         'subject_id' => $operator->id,
     ]);
+});
+
+it('restores a removed credential with an audit event', function (): void {
+    $admin = User::factory()->create(['is_active' => true]);
+    $admin->syncRoles([RoleName::SystemAdministrator->value]);
+    $operator = User::factory()->create(['is_active' => true]);
+
+    $cred = PersonnelCredential::query()->create([
+        'user_id' => $operator->id,
+        'kind' => 'driver_license',
+        'credential_type' => 'LTO Professional',
+        'credential_number' => 'LTO-RESTORE-01',
+        'status' => 'active',
+    ]);
+    $cred->delete();
+
+    $this->actingAs($admin)
+        ->postJson("/operations/users/{$operator->id}/credentials/{$cred->id}/restore")
+        ->assertOk()
+        ->assertJsonPath('data.id', $cred->id);
+
+    $this->assertNotSoftDeleted('personnel_credentials', ['id' => $cred->id]);
+    $this->assertDatabaseHas('audit_events', [
+        'action' => 'personnel.credential_restored',
+        'subject_type' => $operator->getMorphClass(),
+        'subject_id' => $operator->id,
+    ]);
+});
+
+it('returns 404 when restoring a credential that was never removed', function (): void {
+    $admin = User::factory()->create(['is_active' => true]);
+    $admin->syncRoles([RoleName::SystemAdministrator->value]);
+    $operator = User::factory()->create(['is_active' => true]);
+
+    $cred = PersonnelCredential::query()->create([
+        'user_id' => $operator->id,
+        'kind' => 'driver_license',
+        'credential_type' => 'LTO Professional',
+        'credential_number' => 'LTO-LIVE-01',
+        'status' => 'active',
+    ]);
+
+    $this->actingAs($admin)
+        ->postJson("/operations/users/{$operator->id}/credentials/{$cred->id}/restore")
+        ->assertNotFound();
+});
+
+it('lets a removed credential number be added again but blocks restoring the duplicate', function (): void {
+    $admin = User::factory()->create(['is_active' => true]);
+    $admin->syncRoles([RoleName::SystemAdministrator->value]);
+    $operator = User::factory()->create(['is_active' => true]);
+
+    $removed = PersonnelCredential::query()->create([
+        'user_id' => $operator->id,
+        'kind' => 'driver_license',
+        'credential_type' => 'LTO Professional',
+        'credential_number' => 'LTO-DUP-01',
+        'status' => 'active',
+    ]);
+    $removed->delete();
+
+    $this->actingAs($admin)
+        ->postJson("/operations/users/{$operator->id}/credentials", [
+            'kind' => 'driver_license',
+            'credential_type' => 'LTO Professional',
+            'credential_number' => 'LTO-DUP-01',
+        ])
+        ->assertCreated();
+
+    $this->actingAs($admin)
+        ->postJson("/operations/users/{$operator->id}/credentials/{$removed->id}/restore")
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('credential_number');
+
+    $this->assertSoftDeleted('personnel_credentials', ['id' => $removed->id]);
+});
+
+it('rejects a duplicate credential number with a validation error', function (): void {
+    $admin = User::factory()->create(['is_active' => true]);
+    $admin->syncRoles([RoleName::SystemAdministrator->value]);
+    $operator = User::factory()->create(['is_active' => true]);
+
+    PersonnelCredential::query()->create([
+        'user_id' => $operator->id,
+        'kind' => 'driver_license',
+        'credential_type' => 'LTO Professional',
+        'credential_number' => 'LTO-TAKEN-01',
+        'status' => 'active',
+    ]);
+
+    $this->actingAs($admin)
+        ->postJson("/operations/users/{$operator->id}/credentials", [
+            'kind' => 'driver_license',
+            'credential_type' => 'LTO Professional',
+            'credential_number' => 'LTO-TAKEN-01',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('credential_number');
+});
+
+it('forbids restoring a credential without users.manage', function (): void {
+    $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    $cred = PersonnelCredential::query()->create([
+        'user_id' => $operator->id,
+        'kind' => 'driver_license',
+        'credential_type' => 'LTO Professional',
+        'credential_number' => 'LTO-FORBID-01',
+        'status' => 'active',
+    ]);
+    $cred->delete();
+
+    $this->actingAs($operator)
+        ->postJson("/operations/users/{$operator->id}/credentials/{$cred->id}/restore")
+        ->assertForbidden();
+
+    $this->assertSoftDeleted('personnel_credentials', ['id' => $cred->id]);
 });
 
 it('prohibits unauthorized view-only user from managing credentials', function (): void {
@@ -450,16 +568,15 @@ it('allows authorized user to download credential attachment via web download ro
     $response->assertOk();
     expect($response->streamedContent())->toBe($fileContent);
 
-    // Operator downloading their own credential attachment
+    // The credential holder downloading their own attachment
     $this->actingAs($operator)
         ->get("/operations/attachments/{$attachment->id}/download")
         ->assertOk();
 
-    // Another operator downloading without permission
-    $otherOperator = User::factory()->create(['is_active' => true]);
-    $otherOperator->syncRoles([RoleName::CraneOperator->value]);
+    // Another user downloading without permission
+    $otherUser = User::factory()->create(['is_active' => true]);
 
-    $this->actingAs($otherOperator)
+    $this->actingAs($otherUser)
         ->get("/operations/attachments/{$attachment->id}/download")
         ->assertForbidden();
 });

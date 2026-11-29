@@ -41,14 +41,14 @@ export function DvirStatusBadge({
 
     const config = isCritical
         ? {
-              label: `Critical Defect (${dvir.critical_defects_count})`,
+              label: `Critical defect (${dvir.critical_defects_count})`,
               badgeClass:
                   'bg-danger-soft text-danger-strong border-danger/30 hover:bg-danger-soft/80',
               icon: ShieldAlert,
           }
         : isDefect
           ? {
-                label: 'Defects Flagged',
+                label: 'Defects flagged',
                 badgeClass:
                     'bg-warning-soft text-warning-strong border-warning/30 hover:bg-warning-soft/80',
                 icon: AlertTriangle,
@@ -59,7 +59,7 @@ export function DvirStatusBadge({
                         ? 'Post-Trip Passed'
                         : 'Pre-Trip Passed',
                 badgeClass:
-                    'bg-success-soft text-success-strong border-success/30 hover:bg-success-soft/80',
+                    'border-line bg-surface-subtle text-success-strong hover:bg-surface-subtle/80',
                 icon: CheckCircle2,
             };
 
@@ -94,7 +94,7 @@ export function DvirStatusBadge({
                     e.stopPropagation();
                     onViewInspection(dvir.id);
                 }}
-                className="inline-flex rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-offset-2 focus-visible:outline-hidden"
+                className="inline-flex rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-hidden"
                 title="Click to view DVIR walkaround photos and inspection checklist"
             >
                 {content}

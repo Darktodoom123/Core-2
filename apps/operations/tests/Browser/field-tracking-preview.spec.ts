@@ -8,28 +8,43 @@ test('field tracking keeps filters usable across Map and List at 320px', async (
     const fixtures = browserFixtures();
     await signIn(page, fixtures.users.manager, fixtures.password);
 
-    const tracking = page.getByRole('region', { name: 'Field tracking' });
-    await expect(tracking).toBeVisible();
-    const view = tracking.getByRole('group', { name: 'Tracking view' });
-    const map = view.getByRole('button', { name: 'Map', exact: true });
-    const list = view.getByRole('button', { name: 'List', exact: true });
-    const search = tracking.getByRole('searchbox', { name: 'Find a unit' });
+    // In v3, Today's Readiness card links to Fleet, and Show map opens Live tracking.
+    await page.getByRole('button', { name: 'Fleet →', exact: true }).click();
+    await expect(page).toHaveURL(/view=assets/);
+    await page.getByRole('button', { name: 'Show map', exact: true }).click();
+    await expect(page).toHaveURL(/asset_view=map/);
 
-    await expect(map).toHaveAttribute('aria-pressed', 'true');
-    await search.fill('unit-that-does-not-exist');
-    await expect(tracking.getByLabel('Assigned jobsite')).toBeVisible();
-    await list.click();
-    await expect(list).toHaveAttribute('aria-pressed', 'true');
-    await expect(search).toHaveValue('unit-that-does-not-exist');
+    const mapContainer = page.getByTestId('live-tracking-map');
+    await expect(mapContainer).toBeVisible();
+
+    const mapSearch = page.getByRole('searchbox', {
+        name: 'Search fleet map',
+    });
+    await mapSearch.fill('unit-that-does-not-exist');
+    await expect(mapSearch).toHaveValue('unit-that-does-not-exist');
+
+    await page
+        .getByRole('group', { name: 'Fleet map view' })
+        .getByRole('button', { name: 'list', exact: true })
+        .click();
+    await expect(mapSearch).toHaveValue('unit-that-does-not-exist');
     await expect(
-        tracking.getByRole('button', { name: /^Inspect / }),
-    ).toHaveCount(0);
+        page.getByText(/No locations match “unit-that-does-not-exist”/),
+    ).toBeVisible();
 
-    const assetFilter = tracking.getByRole('button', {
-        name: 'Asset type filter: All Types',
+    await page.getByRole('button', { name: 'Show list', exact: true }).click();
+    const listSearch = page.getByRole('searchbox', { name: 'Search assets' });
+    await expect(listSearch).toBeVisible();
+    await listSearch.fill('unit-that-does-not-exist');
+    await expect(listSearch).toHaveValue('unit-that-does-not-exist');
+
+    const assetFilter = page.getByRole('button', {
+        name: /Filter assets:/,
     });
     await assetFilter.click();
-    const menu = tracking.getByRole('menu', { name: 'Asset type filters' });
+    const menu = page.getByRole('menu', {
+        name: 'Fleet asset category and state filters',
+    });
     await expect(menu).toBeVisible();
     const menuBounds = await menu.boundingBox();
     expect(menuBounds).not.toBeNull();
@@ -44,13 +59,17 @@ test('field tracking keeps filters usable across Map and List at 320px', async (
     await expect(assetFilter).toBeFocused();
     await expect(menu).toBeHidden();
 
-    await map.click();
-    await expect(map).toHaveAttribute('aria-pressed', 'true');
-    await expect(search).toHaveValue('unit-that-does-not-exist');
+    // Clear search, apply a real asset category filter, and verify it persists to Map.
+    await listSearch.fill('');
+    await assetFilter.click();
+    await menu.getByRole('menuitemradio', { name: /Mobile cranes/ }).click();
     await expect(
-        tracking.getByRole('button', { name: /^Needs attention/ }),
+        page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
     ).toBeVisible();
-    const bounds = await tracking.evaluate((element) => {
+
+    await page.getByRole('button', { name: 'Show map', exact: true }).click();
+    await expect(mapContainer).toBeVisible();
+    const bounds = await mapContainer.evaluate((element) => {
         const rect = element.getBoundingClientRect();
 
         return {
@@ -64,6 +83,8 @@ test('field tracking keeps filters usable across Map and List at 320px', async (
     expect(bounds.right).toBeLessThanOrEqual(320);
     expect(bounds.contentWidth).toBeLessThanOrEqual(bounds.width);
 
-    await tracking.getByRole('button', { name: 'Open full tracking' }).click();
-    await expect(page).toHaveURL(/view=assets/);
+    await page.getByRole('button', { name: 'Show list', exact: true }).click();
+    await expect(
+        page.getByRole('button', { name: 'Filter assets: Mobile cranes' }),
+    ).toBeVisible();
 });

@@ -133,7 +133,6 @@ describe('manager action queue', () => {
             forward_fuel: true,
             approve_fuel: false,
             verify_fuel: false,
-            record_fuel: false,
         } as WorkspaceCapabilities;
 
         expect(fuelNextStep(fuel(1, 'submitted'), forwardOnly)).toBe(

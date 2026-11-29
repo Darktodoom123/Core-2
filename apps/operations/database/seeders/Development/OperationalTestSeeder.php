@@ -30,16 +30,21 @@ final class OperationalTestSeeder extends Seeder
         $now = Carbon::now();
 
         // 1. Operator User (user_id: 4 / operator@example.com)
-        $operator = User::query()->firstOrCreate(
+        $operator = User::query()->firstOrNew(
             ['email' => 'operator@example.com'],
             [
                 'name' => 'Dev Crane Operator',
                 'username' => Username::fromEmail('operator@example.com'),
                 'password' => Hash::make('password'),
-                'is_active' => true,
-                'email_verified_at' => $now,
             ]
         );
+        if (! $operator->exists) {
+            $operator->forceFill([
+                'is_active' => true,
+                'email_verified_at' => $now,
+            ]);
+            $operator->save();
+        }
         $operator->syncRoles([RoleName::CraneOperator->value]);
 
         // Manager / Creator User

@@ -2,18 +2,80 @@
 
 namespace App\Platform\Workspace\Queries;
 
+use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Gate;
+use Throwable;
 
 final class WorkspaceAssetsQuery
 {
     /**
+     * Asset kinds per sidebar page, matching the Fleet and CraneEquipment
+     * catalog controllers (BR-AST-001).
+     *
+     * @var array<string, list<string>>
+     */
+    public const SCOPE_KINDS = [
+        'fleet' => ['truck', 'vehicle'],
+        'equipment' => ['crane', 'mobile_crane', 'tower_crane', 'equipment'],
+    ];
+
+    /** The validated `asset_scope` query value, or null for every asset. */
+    public static function scope(mixed $value): ?string
+    {
+        return is_string($value) && array_key_exists($value, self::SCOPE_KINDS) ? $value : null;
+    }
+
+    /**
+     * Parse an optional start/end window into ordered immutable timestamps.
+     *
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable}|null
+     */
+    public static function parseWindow(mixed $from, mixed $until): ?array
+    {
+        if (! is_string($from) || ! is_string($until)) {
+            return null;
+        }
+
+        $trimmedFrom = trim($from);
+        $trimmedUntil = trim($until);
+
+        if ($trimmedFrom === '' || $trimmedUntil === '') {
+            return null;
+        }
+
+        try {
+            $start = CarbonImmutable::parse($trimmedFrom);
+            $end = CarbonImmutable::parse($trimmedUntil);
+        } catch (Throwable) {
+            return null;
+        }
+
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmedUntil) === 1) {
+            $end = $end->endOfDay();
+        }
+
+        if (! $end->isAfter($start)) {
+            return null;
+        }
+
+        return [$start, $end];
+    }
+
+    /**
      * @param  array{
      *     search?: string|null,
      *     category?: string|null,
+     *     scope?: string|null,
+     *     free_from?: string|null,
+     *     free_until?: string|null,
      *     page?: int|null,
      *     per_page?: int|null,
      * }  $filters
@@ -29,7 +91,9 @@ final class WorkspaceAssetsQuery
         }
 
         $query = OperationalAsset::query()->visibleTo($user);
-        $this->applyCategoryFilter($query, $filters['category'] ?? 'all');
+        self::applyScope($query, $filters['scope'] ?? null);
+        self::applyCategoryFilter($query, $filters['category'] ?? 'all');
+        $this->applyFreeInWindowFilter($query, $filters['free_from'] ?? null, $filters['free_until'] ?? null);
 
         $search = trim($filters['search'] ?? '');
         if ($search !== '') {
@@ -55,8 +119,8 @@ final class WorkspaceAssetsQuery
             ])
             ->with([
                 'documents.latestAttachment',
-                'inspections' => fn ($q) => $q->latest('completed_at')->limit(10),
-                'maintenanceWorkOrders' => fn ($q) => $q->latest('created_at')->limit(10),
+                'inspections' => fn ($q) => $q->with('technician:id,name')->latest('completed_at')->limit(10),
+                'maintenanceWorkOrders' => fn ($q) => $q->with(['technician:id,name', 'releaseVerifier:id,name'])->latest('created_at')->limit(10),
                 'activeOperatorShift.user:id,name',
                 'activeOperatorShift.activeDutyLog',
                 'activeOperatorShift.activeDutyLog.operationalAsset',
@@ -67,9 +131,7 @@ final class WorkspaceAssetsQuery
                 'openUnitLink.activeShift.activeDutyLog.operationalAsset',
                 'openUnitLink.activeShift.dutyLogs.operationalAsset',
                 'openUnitLink.activeShift.operationalAsset',
-                'latestDvirInspection.photos',
-                'latestDvirInspection.checks',
-                'dvirInspections' => fn ($q) => $q->latest('completed_at')->limit(15),
+                'dvirInspections' => fn ($q) => $q->latest('completed_at')->orderByDesc('id')->limit(15),
                 'dvirInspections.photos',
                 'dvirInspections.checks',
                 'activeBlockingWorkOrder',
@@ -83,7 +145,13 @@ final class WorkspaceAssetsQuery
     }
 
     /**
-     * @param  array{search?: string|null, category?: string|null}  $filters
+     * @param  array{
+     *     search?: string|null,
+     *     category?: string|null,
+     *     scope?: string|null,
+     *     free_from?: string|null,
+     *     free_until?: string|null,
+     * }  $filters
      */
     public function total(User $user, array $filters = []): int
     {
@@ -92,7 +160,9 @@ final class WorkspaceAssetsQuery
         }
 
         $query = OperationalAsset::query()->visibleTo($user);
-        $this->applyCategoryFilter($query, $filters['category'] ?? 'all');
+        self::applyScope($query, $filters['scope'] ?? null);
+        self::applyCategoryFilter($query, $filters['category'] ?? 'all');
+        $this->applyFreeInWindowFilter($query, $filters['free_from'] ?? null, $filters['free_until'] ?? null);
 
         $search = trim($filters['search'] ?? '');
         if ($search !== '') {
@@ -108,9 +178,94 @@ final class WorkspaceAssetsQuery
     }
 
     /**
+     * Restrict assets to units free from status blocks, blocking maintenance,
+     * overlapping dispatches, and active rentals inside the requested window.
+     *
      * @param  Builder<OperationalAsset>  $query
      */
-    private function applyCategoryFilter(Builder $query, ?string $category): void
+    private function applyFreeInWindowFilter(Builder $query, ?string $freeFrom, ?string $freeUntil): void
+    {
+        $window = self::parseWindow($freeFrom, $freeUntil);
+
+        if ($window === null) {
+            return;
+        }
+
+        [$windowStart, $windowEnd] = $window;
+
+        $query->whereNotIn('operational_assets.status', [
+            AssetStatus::Unavailable->value,
+            AssetStatus::UnderMaintenance->value,
+            AssetStatus::UnderInspection->value,
+            AssetStatus::AwaitingParts->value,
+        ]);
+
+        $query->whereDoesntHave(
+            'maintenanceWorkOrders',
+            static fn (Builder $mwo): Builder => $mwo->where('dispatch_blocking', true)->whereNull('released_at'),
+        );
+
+        $query->whereNotExists(function (QueryBuilder $sub) use ($windowStart, $windowEnd): void {
+            $sub->selectRaw('1')
+                ->from('dispatch_asset_assignments')
+                ->join('dispatch_jobs', 'dispatch_jobs.id', '=', 'dispatch_asset_assignments.dispatch_job_id')
+                ->whereColumn('dispatch_asset_assignments.operational_asset_id', 'operational_assets.id')
+                ->where(function (QueryBuilder $active) use ($windowStart): void {
+                    $active->whereNull('dispatch_asset_assignments.active_until')
+                        ->orWhere('dispatch_asset_assignments.active_until', '>', $windowStart);
+                })
+                ->whereNotIn('dispatch_jobs.status', [
+                    DispatchStatus::Completed->value,
+                    DispatchStatus::Cancelled->value,
+                ])
+                ->whereNull('dispatch_jobs.deleted_at')
+                ->where(function (QueryBuilder $overlap) use ($windowStart, $windowEnd): void {
+                    $overlap->whereNull('dispatch_jobs.scheduled_start')
+                        ->orWhereNull('dispatch_jobs.scheduled_end')
+                        ->orWhere(function (QueryBuilder $range) use ($windowStart, $windowEnd): void {
+                            $range->where('dispatch_jobs.scheduled_start', '<', $windowEnd)
+                                ->where('dispatch_jobs.scheduled_end', '>', $windowStart);
+                        });
+                });
+        });
+
+        $windowStartDate = $windowStart->toDateString();
+        $windowEndDate = $windowEnd->isStartOfDay()
+            ? $windowEnd->toDateString()
+            : $windowEnd->addDay()->toDateString();
+
+        $query->whereNotExists(function (QueryBuilder $sub) use ($windowStartDate, $windowEndDate): void {
+            $sub->selectRaw('1')
+                ->from('rental_reservation_items')
+                ->join('rental_reservations', 'rental_reservations.id', '=', 'rental_reservation_items.rental_reservation_id')
+                ->whereColumn('rental_reservation_items.operational_asset_id', 'operational_assets.id')
+                ->whereNull('rental_reservations.deleted_at')
+                ->whereIn('rental_reservations.status', [
+                    RentalReservationStatus::Requested->value,
+                    RentalReservationStatus::Reserved->value,
+                    RentalReservationStatus::CheckedOut->value,
+                ])
+                ->whereDate('rental_reservations.start_date', '<', $windowEndDate)
+                ->whereDate('rental_reservations.end_date', '>=', $windowStartDate);
+        });
+    }
+
+    /**
+     * @param  Builder<OperationalAsset>  $query
+     */
+    public static function applyScope(Builder $query, ?string $scope): void
+    {
+        $kinds = self::SCOPE_KINDS[self::scope($scope) ?? ''] ?? null;
+
+        if ($kinds !== null) {
+            $query->whereIn('kind', $kinds);
+        }
+    }
+
+    /**
+     * @param  Builder<OperationalAsset>  $query
+     */
+    public static function applyCategoryFilter(Builder $query, ?string $category): void
     {
         match ($category ?? 'all') {
             'tower_cranes' => $query->where(function (Builder $q): void {

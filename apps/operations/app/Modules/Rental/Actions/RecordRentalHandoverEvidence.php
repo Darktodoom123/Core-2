@@ -9,11 +9,11 @@ use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalHandoverEvidence;
 use App\Modules\Rental\Models\RentalReservation;
+use App\Modules\Rental\Support\HandoverEvidenceMedia;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Models\User;
 use App\Platform\Storage\Contracts\StorageFallbackServiceInterface;
 use Exception;
-use finfo;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -38,41 +38,63 @@ final class RecordRentalHandoverEvidence
 
         try {
             // Stage signature outside DB transaction
-            if (! empty($attributes['signature_base64']) && is_string($attributes['signature_base64'])) {
+            if (array_key_exists('signature_base64', $attributes) && $attributes['signature_base64'] !== null && $attributes['signature_base64'] !== '') {
+                if (! is_string($attributes['signature_base64'])) {
+                    throw ValidationException::withMessages([
+                        'signature_base64' => 'The signature payload must be a base64 string.',
+                    ]);
+                }
+
                 $savedSignature = $this->storeBase64File(
                     'rental_evidence/signatures',
                     "res_{$reservation->id}_sig",
                     $attributes['signature_base64'],
+                    'signature_base64',
                 );
-                if ($savedSignature !== null) {
-                    $signaturePath = $savedSignature['path'];
-                    $createdFiles[] = $savedSignature;
-                }
+                $signaturePath = $savedSignature['path'];
+                $createdFiles[] = $savedSignature;
             }
 
             // Stage photos outside DB transaction
             if (! empty($attributes['photos']) && is_array($attributes['photos'])) {
                 foreach ($attributes['photos'] as $idx => $photo) {
-                    if (is_array($photo) && ! empty($photo['base64']) && is_string($photo['base64'])) {
-                        $savedPhoto = $this->storeBase64File(
-                            "rental_evidence/photos/{$reservation->id}",
-                            "res_{$reservation->id}_photo_{$idx}",
-                            $photo['base64'],
-                        );
-                        if ($savedPhoto !== null) {
-                            $createdFiles[] = $savedPhoto;
-                            $storedPhotos[] = [
-                                'file_path' => $savedPhoto['path'],
-                                'storage_disk' => $savedPhoto['disk'],
-                                'url' => Storage::disk($savedPhoto['disk'])->url($savedPhoto['path']),
-                                'mime_type' => $savedPhoto['mime_type'],
-                                'file_size_bytes' => $savedPhoto['file_size_bytes'],
-                                'label' => $photo['label'] ?? 'Photo '.($idx + 1),
-                            ];
-                        }
-                    } elseif (is_array($photo) && ! empty($photo['file_path'])) {
-                        $storedPhotos[] = $photo;
+                    if (! is_array($photo)) {
+                        throw ValidationException::withMessages([
+                            "photos.{$idx}" => 'Each handover photo must be an array with base64 image data.',
+                        ]);
                     }
+
+                    if (
+                        (array_key_exists('file_path', $photo) && $photo['file_path'] !== null && $photo['file_path'] !== '')
+                        || (array_key_exists('path', $photo) && $photo['path'] !== null && $photo['path'] !== '')
+                    ) {
+                        throw ValidationException::withMessages([
+                            "photos.{$idx}.file_path" => 'Client-supplied file paths are not allowed.',
+                        ]);
+                    }
+
+                    if (empty($photo['base64']) || ! is_string($photo['base64'])) {
+                        throw ValidationException::withMessages([
+                            "photos.{$idx}.base64" => 'Each handover photo must include base64 image data.',
+                        ]);
+                    }
+
+                    $savedPhoto = $this->storeBase64File(
+                        "rental_evidence/photos/{$reservation->id}",
+                        "res_{$reservation->id}_photo_{$idx}",
+                        $photo['base64'],
+                        "photos.{$idx}.base64",
+                    );
+                    $createdFiles[] = $savedPhoto;
+                    $storedPhotos[] = [
+                        'file_path' => $savedPhoto['path'],
+                        'storage_disk' => $savedPhoto['disk'],
+                        'mime_type' => $savedPhoto['mime_type'],
+                        'file_size_bytes' => $savedPhoto['file_size_bytes'],
+                        'label' => isset($photo['label']) && is_string($photo['label']) && $photo['label'] !== ''
+                            ? $photo['label']
+                            : 'Photo '.($idx + 1),
+                    ];
                 }
             }
 
@@ -166,18 +188,18 @@ final class RecordRentalHandoverEvidence
                     ->unique();
                 $allAssetsEvidenced = $requiredAssetIds->isEmpty() || $requiredAssetIds->diff($evidencedAssetIds)->isEmpty();
 
-                // Only complete the execution attempt and job if ALL assets have evidence and attempt is working/arrived
+                // Only complete the execution attempt and job if ALL assets have evidence and the record can transition to Completed (i.e. from Working).
                 if ($targetDispatchJobId !== null && $allAssetsEvidenced) {
                     /** @var DispatchJob|null $job */
                     $job = DispatchJob::query()->lockForUpdate()->find($targetDispatchJobId);
-                    if ($job !== null && in_array($job->status, [DispatchStatus::Working, DispatchStatus::Arrived], true)) {
+                    if ($job !== null && $job->status->canTransitionTo(DispatchStatus::Completed)) {
                         $job->update([
                             'status' => DispatchStatus::Completed,
                             'version' => $job->version + 1,
                         ]);
                     }
 
-                    if ($attempt instanceof DispatchExecutionAttempt && in_array($attempt->status, [DispatchAttemptStatus::Working, DispatchAttemptStatus::Arrived], true)) {
+                    if ($attempt instanceof DispatchExecutionAttempt && $attempt->status->canTransitionTo(DispatchAttemptStatus::Completed)) {
                         $attempt->update([
                             'status' => DispatchAttemptStatus::Completed,
                             'version' => $attempt->version + 1,
@@ -210,50 +232,30 @@ final class RecordRentalHandoverEvidence
     }
 
     /**
-     * @return array{path: string, disk: string, mime_type: string, file_size_bytes: int}|null
+     * @return array{path: string, disk: string, mime_type: string, file_size_bytes: int}
      */
-    private function storeBase64File(string $directory, string $filenamePrefix, string $base64Data): ?array
+    private function storeBase64File(string $directory, string $filenamePrefix, string $base64Data, string $field): array
     {
-        $base64 = $base64Data;
-        if (str_contains($base64, ';base64,')) {
-            $parts = explode(';base64,', $base64);
-            $base64 = $parts[1] ?? $base64;
-        }
-
-        $binary = base64_decode($base64, true);
-        if ($binary === false || strlen($binary) === 0) {
-            return null;
-        }
-
-        $finfo = new finfo(FILEINFO_MIME_TYPE);
-        $detectedMime = (string) $finfo->buffer($binary);
-        $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml', 'application/svg+xml'];
-        if (! in_array($detectedMime, $allowedMimes, true)) {
-            return null;
-        }
-        $mimeType = $detectedMime;
-
-        $extension = match ($mimeType) {
-            'image/jpeg' => 'jpg',
-            'image/webp' => 'webp',
-            'image/svg+xml', 'application/svg+xml' => 'svg',
-            default => 'png',
-        };
+        $decoded = HandoverEvidenceMedia::validateAndDecode(
+            $base64Data,
+            HandoverEvidenceMedia::maxBytes(),
+            $field,
+        );
 
         $storageService = $this->storageFallback ?? app(StorageFallbackServiceInterface::class);
-        $desiredDisk = (string) config('filesystems.attachments_disk', 'public');
-        $fallbackDisk = 'public';
-        $actualDisk = $storageService->resolveDisk($desiredDisk, $fallbackDisk);
+        $desiredDisk = (string) config('attachments.disk', 'private');
+        $fallbackDisk = 'private';
+        $actualDisk = $storageService->resolveProtectedDisk($desiredDisk, $fallbackDisk);
 
-        $randomSuffix = Str::random(8);
-        $path = "{$directory}/{$filenamePrefix}_{$randomSuffix}.{$extension}";
+        $randomSuffix = Str::random(12);
+        $path = "{$directory}/{$filenamePrefix}_{$randomSuffix}.{$decoded['extension']}";
 
         try {
-            Storage::disk($actualDisk)->put($path, $binary, ['visibility' => 'public']);
+            Storage::disk($actualDisk)->put($path, $decoded['binary'], ['visibility' => 'private']);
         } catch (Throwable $e) {
             if ($actualDisk !== $fallbackDisk) {
                 $actualDisk = $fallbackDisk;
-                Storage::disk($actualDisk)->put($path, $binary, ['visibility' => 'public']);
+                Storage::disk($actualDisk)->put($path, $decoded['binary'], ['visibility' => 'private']);
             } else {
                 throw $e;
             }
@@ -262,8 +264,8 @@ final class RecordRentalHandoverEvidence
         return [
             'path' => $path,
             'disk' => $actualDisk,
-            'mime_type' => $mimeType,
-            'file_size_bytes' => strlen($binary),
+            'mime_type' => $decoded['mime_type'],
+            'file_size_bytes' => $decoded['size_bytes'],
         ];
     }
 }

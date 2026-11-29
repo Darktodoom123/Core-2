@@ -1,70 +1,419 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
     AssetCandidate,
     AssetCandidates,
 } from '@/components/dispatch-detail/asset-candidates';
-import { AssignmentReadinessSummary } from '@/components/dispatch-detail/assignment-readiness-summary';
+import { AssignmentSummary } from '@/components/dispatch-detail/assignment-summary';
+import type { NextAction } from '@/components/dispatch-detail/next-action';
 import { PersonnelCandidates } from '@/components/dispatch-detail/personnel-candidates';
+import { ReadinessChecks } from '@/components/dispatch-detail/readiness-checks';
+import type {
+    AssetCandidateViewModel,
+    DispatchDetailPageProps,
+    PersonnelCandidateViewModel,
+} from '@/types/workspace';
 
-const activation = {
-    ready: true,
-    blockers: [],
-    approval_required: false,
-    approval_status: null,
+vi.mock('@inertiajs/react', () => ({
+    router: { post: vi.fn(), reload: vi.fn() },
+    Link: ({ children, href, ...props }: React.ComponentProps<'a'>) => (
+        <a href={href} {...props}>
+            {children}
+        </a>
+    ),
+}));
+
+function person(
+    overrides: Partial<PersonnelCandidateViewModel> = {},
+): PersonnelCandidateViewModel {
+    return {
+        id: 2,
+        name: 'Alex Reyes',
+        assignment_type: 'crane_operator',
+        assignment_label: 'Crane operator',
+        eligible: true,
+        reasons: [],
+        availability: { value: 'available', label: 'Available' },
+        account_status: { value: 'active', label: 'Active' },
+        credential: {
+            kind: 'operator_certification',
+            label: 'Operator certificate',
+            status: 'valid',
+            expires_at: '2027-10-07',
+        },
+        schedule_conflicts: [],
+        already_assigned: false,
+        ...overrides,
+    };
+}
+
+function asset(
+    overrides: Partial<AssetCandidateViewModel> = {},
+): AssetCandidateViewModel {
+    return {
+        id: 5,
+        code: 'CRN-01',
+        name: '50T Mobile Crane',
+        subtype: null,
+        capacity: null,
+        assignment_type: 'crane',
+        assignment_label: 'Crane',
+        eligible: true,
+        reasons: [],
+        readiness: { value: 'available', label: 'Available' },
+        blocking_maintenance_count: 0,
+        schedule_conflicts: [],
+        already_assigned: false,
+        ...overrides,
+    };
+}
+
+const job = {
+    id: 1,
+    reference: 'R6-BROWSER-001',
+    client: 'Client',
+    title: 'Lift',
+    site: 'Site',
+    site_notes: null,
+    source: null,
+    priority: { value: 'routine', label: 'Routine' },
+    status: { value: 'draft', label: 'Draft' },
+    scheduled_start: null,
+    scheduled_end: null,
+    requirements: [],
+    resource_requirements: {
+        personnel: { crane_operator: 1 },
+        assets: { crane: 1 },
+    },
+    version: 3,
+    updated_at: null,
+    personnel_assignments: [
+        {
+            id: 11,
+            user_id: 9,
+            name: 'Sam Cruz',
+            type: 'crane_operator',
+            response_status: { value: 'pending', label: 'Pending' },
+            responded_at: null,
+            response_reason: null,
+        },
+    ],
+    asset_assignments: [],
+} as DispatchDetailPageProps['job'];
+
+const capabilities: DispatchDetailPageProps['capabilities'] = {
+    assign_resources: true,
+    reassign_resources: true,
+    view_assignment_candidates: true,
+    activate: true,
+    cancel: true,
+    reopen: false,
+    archive: false,
+    restore: false,
 };
 
-describe('preparation readiness', () => {
-    it('distinguishes unsaved choices from the saved activation result', () => {
-        const review = vi.fn();
+const activation = {
+    activate: vi.fn(),
+    refresh: vi.fn(),
+    processing: false,
+    error: null,
+    stale: false,
+};
+
+describe('readiness checks', () => {
+    it('names each check, its state in text and the fix for a blocked asset', () => {
         render(
-            <AssignmentReadinessSummary
-                activation={activation}
-                personnelCount={0}
-                assetCount={0}
-                hasPendingSelections
-                onReview={review}
+            <ReadinessChecks
+                checks={[
+                    {
+                        id: 'crew',
+                        title: 'Crew',
+                        state: 'done',
+                        detail: 'Alex Reyes',
+                    },
+                    {
+                        id: 'equipment',
+                        title: 'Equipment',
+                        state: 'blocked',
+                        detail: 'TRK-01 is not currently safe for dispatch: Inspection required.',
+                        fix: {
+                            label: 'Open TRK-01 in Fleet & Equipment',
+                            href: '/?view=assets&asset_search=TRK-01',
+                        },
+                    },
+                    {
+                        id: 'before',
+                        title: 'Before activation',
+                        state: 'missing',
+                        detail: 'Checked once crew and equipment are saved',
+                    },
+                ]}
             />,
         );
+        const region = screen.getByRole('region', { name: 'Readiness checks' });
+
+        expect(within(region).getAllByRole('listitem')).toHaveLength(3);
         expect(
-            screen.getByText('Save selections before reviewing readiness'),
+            within(region).getByRole('link', { name: 'Crew: Done' }),
+        ).toHaveAttribute('href', '#crew-candidates');
+        expect(
+            within(region).getByRole('link', { name: 'Equipment: Blocked' }),
         ).toBeInTheDocument();
         expect(
-            screen.queryByText('Ready for activation review'),
-        ).not.toBeInTheDocument();
-        expect(screen.getByText(/No saved personnel/)).toBeInTheDocument();
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Review readiness' }),
-        );
-        expect(review).toHaveBeenCalledOnce();
+            within(region).getByRole('link', {
+                name: 'Open TRK-01 in Fleet & Equipment',
+            }),
+        ).toHaveAttribute('href', '/?view=assets&asset_search=TRK-01');
     });
+});
 
-    it('keeps every saved blocker accessible with an explicit remaining count', () => {
+describe('assignment summary', () => {
+    const save: NextAction = {
+        kind: 'save',
+        label: 'Save assignment',
+        enabled: true,
+        reason: 'Saving checks availability again. You can activate straight after.',
+    };
+
+    it('labels selected items differently from saved ones and offers one primary action', () => {
         render(
-            <AssignmentReadinessSummary
-                activation={{
-                    ...activation,
-                    ready: false,
-                    blockers: [
-                        'Approval needed',
-                        'Inspection needed',
-                        'Operator missing',
-                        'Equipment missing',
-                        'Schedule overlaps',
-                    ],
-                }}
-                personnelCount={0}
-                assetCount={0}
-                hasPendingSelections={false}
-                onReview={vi.fn()}
+            <AssignmentSummary
+                job={job}
+                capabilities={capabilities}
+                blockers={[]}
+                action={save}
+                activation={activation}
+                formId="assignment-selection-form"
+                saving={false}
+                selectedPersonnel={[]}
+                selectedAssets={[asset()]}
+                onRemovePersonnel={vi.fn()}
+                onRemoveAsset={vi.fn()}
+                personnelCandidates={[]}
+                assetCandidates={[]}
             />,
         );
-        const remaining = screen.getByText('Show 2 more blockers');
-        expect(remaining.closest('details')).not.toHaveAttribute('open');
-        fireEvent.click(remaining);
-        expect(remaining.closest('details')).toHaveAttribute('open');
-        expect(screen.getByText('Schedule overlaps')).toBeVisible();
+        const summary = screen.getByRole('region', {
+            name: 'Assignment summary',
+        });
+        const saved = summary.querySelector('[data-assignment-state="saved"]');
+        const selected = summary.querySelector(
+            '[data-assignment-state="selected"]',
+        );
+
+        expect(saved).toHaveTextContent('Sam Cruz');
+        expect(saved).toHaveTextContent('Saved');
+        expect(selected).toHaveTextContent('CRN-01');
+        expect(selected).toHaveTextContent('Selected');
+        expect(
+            within(summary).getAllByRole('button', { name: 'Save assignment' }),
+        ).toHaveLength(1);
+        expect(
+            within(summary).getByRole('button', { name: 'Save assignment' }),
+        ).toHaveAttribute('form', 'assignment-selection-form');
+        expect(summary).toHaveTextContent(save.reason);
+        expect(summary).not.toHaveTextContent(/approv/i);
+    });
+
+    it('removes a selected item without touching saved ones', () => {
+        const onRemoveAsset = vi.fn();
+        render(
+            <AssignmentSummary
+                job={job}
+                capabilities={capabilities}
+                blockers={[]}
+                action={save}
+                activation={activation}
+                formId="assignment-selection-form"
+                saving={false}
+                selectedPersonnel={[]}
+                selectedAssets={[asset()]}
+                onRemovePersonnel={vi.fn()}
+                onRemoveAsset={onRemoveAsset}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'Remove CRN-01 from the selection',
+            }),
+        );
+        expect(onRemoveAsset).toHaveBeenCalledWith(
+            expect.objectContaining({ code: 'CRN-01' }),
+        );
+    });
+
+    it('keeps activation disabled with the constraint named and a fix link', () => {
+        render(
+            <AssignmentSummary
+                job={job}
+                capabilities={capabilities}
+                blockers={[
+                    'TRK-01 is not currently safe for dispatch: Inspection required.',
+                ]}
+                action={{
+                    kind: 'activate',
+                    label: 'Activate dispatch',
+                    enabled: false,
+                    reason: 'TRK-01 is not currently safe for dispatch: Inspection required.',
+                    fix: {
+                        label: 'Open TRK-01 in Fleet & Equipment',
+                        href: '/?view=assets&asset_search=TRK-01',
+                    },
+                }}
+                activation={activation}
+                formId="assignment-selection-form"
+                saving={false}
+                selectedPersonnel={[]}
+                selectedAssets={[]}
+                onRemovePersonnel={vi.fn()}
+                onRemoveAsset={vi.fn()}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+
+        expect(
+            screen.getByRole('button', { name: 'Activate dispatch' }),
+        ).toBeDisabled();
+        expect(
+            screen.getByText(
+                'TRK-01 is not currently safe for dispatch: Inspection required.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', {
+                name: 'Open TRK-01 in Fleet & Equipment',
+            }),
+        ).toHaveAttribute('href', '/?view=assets&asset_search=TRK-01');
+
+        // F34b · Can't activate yet opens blocker list modal
+        fireEvent.click(
+            screen.getByRole('button', { name: 'View blockers (1)' }),
+        );
+        const blockerDialog = screen.getByRole('dialog', {
+            name: /Can't activate .* yet/i,
+        });
+        expect(blockerDialog).toHaveTextContent(
+            'TRK-01 is not currently safe for dispatch: Inspection required.',
+        );
+    });
+
+    it('opens F34 Activate dispatch confirmation modal when enabled and invokes activation on confirm', () => {
+        const activateSpy = vi.fn();
+        render(
+            <AssignmentSummary
+                job={job}
+                capabilities={capabilities}
+                blockers={[]}
+                action={{
+                    kind: 'activate',
+                    label: 'Activate dispatch',
+                    enabled: true,
+                    reason: 'Ready to dispatch.',
+                }}
+                activation={{ ...activation, activate: activateSpy }}
+                formId="assignment-selection-form"
+                saving={false}
+                selectedPersonnel={[]}
+                selectedAssets={[]}
+                onRemovePersonnel={vi.fn()}
+                onRemoveAsset={vi.fn()}
+                personnelCandidates={[]}
+                assetCandidates={[]}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Activate dispatch' }),
+        );
+        const confirmDialog = screen.getByRole('dialog', {
+            name: new RegExp(`Activate ${job.reference}\\?`, 'i'),
+        });
+        expect(confirmDialog).toHaveTextContent(/When you activate/i);
+        expect(activateSpy).not.toHaveBeenCalled();
+
+        fireEvent.click(
+            within(confirmDialog).getByRole('button', { name: 'Activate' }),
+        );
+        expect(activateSpy).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('candidate grouping', () => {
+    it('gathers blocked candidates into one disclosure per category with counted reasons', () => {
+        render(
+            <PersonnelCandidates
+                candidates={[
+                    person(),
+                    person({
+                        id: 3,
+                        name: 'Jordan Santos',
+                        eligible: false,
+                        reasons: ['Operator certificate missing.'],
+                    }),
+                    person({
+                        id: 4,
+                        name: 'Casey Mendoza',
+                        eligible: false,
+                        reasons: ['Operator certificate missing.'],
+                    }),
+                    person({
+                        id: 5,
+                        name: 'Morgan Garcia',
+                        eligible: false,
+                        reasons: ['Booked on R6-BROWSER-004.'],
+                    }),
+                ]}
+                onCandidatesSeen={vi.fn()}
+                selectedIds={[]}
+                canAssign
+                onToggle={vi.fn()}
+            />,
+        );
+        const group = screen.getByRole('group', { name: 'Crane operators' });
+        const disclosure = group.querySelector('details');
+
+        expect(
+            within(group).getByText(/1 can be assigned/),
+        ).toBeInTheDocument();
+        expect(disclosure).not.toHaveAttribute('open');
+        expect(disclosure?.querySelector('summary')).toHaveTextContent(
+            "3 can't be assigned: 2 Operator certificate missing; 1 Booked on R6-BROWSER-004",
+        );
+        // Reasons are written out on each blocked row, not hidden behind hover.
+        expect(
+            within(disclosure as HTMLElement).getAllByText(
+                'Operator certificate missing.',
+            ),
+        ).toHaveLength(2);
+        expect(
+            group.querySelectorAll('[data-candidate-state="blocked"]'),
+        ).toHaveLength(3);
+    });
+
+    it('marks an asset with a pre-activation check as assignable with a warning', () => {
+        render(
+            <AssetCandidate
+                candidate={asset({
+                    activation_constraints: [
+                        'A passing workshop inspection is still required.',
+                    ],
+                })}
+                selected
+                canAssign
+                onToggle={vi.fn()}
+            />,
+        );
+        const row = screen.getByRole('listitem');
+
+        expect(row).toHaveAttribute('data-candidate-state', 'warning');
+        expect(row).toHaveTextContent('Can assign');
+        expect(row).toHaveTextContent('Selected');
+        expect(screen.getByRole('checkbox')).toBeChecked();
     });
 });
 
@@ -102,7 +451,7 @@ describe('candidate type filtering', () => {
         expect(screen.getByText(/Showing 0–0 of 0 assets/)).toBeInTheDocument();
     });
 
-    it('exposes fleet vehicles and tower cranes as distinct asset categories', () => {
+    it('names empty asset categories, including vehicles and tower cranes, in one sentence', () => {
         render(
             <AssetCandidates
                 candidates={[]}
@@ -115,19 +464,40 @@ describe('candidate type filtering', () => {
         );
 
         expect(
-            screen.getByRole('group', { name: 'Vehicles' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('group', { name: 'Tower cranes' }),
+            screen.getByText(
+                'No trucks, vehicles, cranes, mobile cranes, tower cranes or equipment are available for this window.',
+            ),
         ).toBeInTheDocument();
         fireEvent.change(screen.getByLabelText('Filter asset type'), {
             target: { value: 'vehicle' },
         });
         expect(
-            screen.getByRole('group', { name: 'Vehicles' }),
+            screen.getByText('No vehicles are available for this window.'),
+        ).toBeInTheDocument();
+    });
+
+    it('shows a category with candidates as its own group', () => {
+        render(
+            <AssetCandidates
+                candidates={[
+                    asset({
+                        assignment_type: 'tower_crane',
+                        assignment_label: 'Tower crane',
+                    }),
+                ]}
+                onCandidatesSeen={vi.fn()}
+                selectedIds={[]}
+                canAssign
+                onToggle={vi.fn()}
+                assetCatalogAccess={{ fleet: true, equipment: true }}
+            />,
+        );
+
+        expect(
+            screen.getByRole('group', { name: 'Tower cranes' }),
         ).toBeInTheDocument();
         expect(
-            screen.queryByRole('group', { name: 'Tower cranes' }),
+            screen.queryByRole('group', { name: 'Vehicles' }),
         ).not.toBeInTheDocument();
     });
 
@@ -143,7 +513,7 @@ describe('candidate type filtering', () => {
         );
 
         expect(
-            screen.queryByRole('group', { name: 'Drivers' }),
+            screen.queryByText(/No drivers are available/),
         ).not.toBeInTheDocument();
         fireEvent.click(
             screen.getByRole('button', { name: 'Check licensed drivers' }),
@@ -152,7 +522,7 @@ describe('candidate type filtering', () => {
             'driver',
         );
         expect(
-            screen.getByRole('group', { name: 'Drivers' }),
+            screen.getByText('No drivers are available for this window.'),
         ).toBeInTheDocument();
     });
 
@@ -238,11 +608,11 @@ describe('candidate type filtering', () => {
             target: { value: 'driver' },
         });
         expect(
-            screen.getByRole('group', { name: 'Drivers' }),
+            screen.getByText('No drivers are available for this window.'),
         ).toBeInTheDocument();
         expect(
-            screen.queryByRole('group', { name: 'Crane operators' }),
-        ).not.toBeInTheDocument();
+            document.querySelector('[data-empty-categories]'),
+        ).not.toHaveTextContent(/crane operators/i);
     });
 
     it('keeps both crane categories when filtering cranes and hides unrelated equipment', () => {
@@ -260,13 +630,12 @@ describe('candidate type filtering', () => {
             target: { value: 'crane' },
         });
         expect(
-            screen.getByRole('group', { name: 'Cranes' }),
+            screen.getByText(
+                'No cranes or mobile cranes are available for this window.',
+            ),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('group', { name: 'Mobile cranes' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.queryByRole('group', { name: 'Trucks' }),
-        ).not.toBeInTheDocument();
+            document.querySelector('[data-empty-categories]'),
+        ).not.toHaveTextContent(/trucks/i);
     });
 });

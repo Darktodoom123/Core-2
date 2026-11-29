@@ -174,7 +174,7 @@ export function getEquipmentPresentation(
             searchPlaceholder: 'Search defects...',
             safetySafeLabel: 'Safe to operate',
             safetyDisclaimer:
-                'Anything not listed as a defect is certified safe by the operator',
+                "Report anything wrong. Items you don't report are recorded as OK.",
             filterPillLabel: 'Unit',
             designatedBadgeLabel: 'Unit',
         };
@@ -187,12 +187,12 @@ export function getEquipmentPresentation(
                 icon: 'crane',
                 label: 'Tower Crane',
                 shortLabel: 'Tower Crane',
-                modalTitle: 'Add Tower Crane Defects',
+                modalTitle: 'Add tower crane defects',
                 defectsSectionTitle: 'Add crane tower defects',
                 searchPlaceholder: 'Search tower crane & rigging defects...',
                 safetySafeLabel: 'Safe to operate',
                 safetyDisclaimer:
-                    'Any crane tower attributes not displayed are certified safe by the crane operator',
+                    "Report anything wrong. Items you don't report are recorded as OK.",
                 filterPillLabel: 'Tower Crane',
                 designatedBadgeLabel: 'Tower Crane (Designated)',
             };
@@ -202,12 +202,12 @@ export function getEquipmentPresentation(
                 icon: 'truck',
                 label: 'Vehicle / Carrier',
                 shortLabel: 'Vehicle',
-                modalTitle: 'Add Vehicle Defects',
+                modalTitle: 'Add vehicle defects',
                 defectsSectionTitle: 'Add vehicle defects',
                 searchPlaceholder: 'Search vehicle & carrier defects...',
                 safetySafeLabel: 'Safe to drive',
                 safetyDisclaimer:
-                    'Any vehicle attributes not displayed are certified safe by the driver',
+                    "Report anything wrong. Items you don't report are recorded as OK.",
                 filterPillLabel: 'Carrier & Road',
                 designatedBadgeLabel: 'Carrier & Road (Designated)',
             };
@@ -218,12 +218,12 @@ export function getEquipmentPresentation(
                 icon: 'crane',
                 label: 'Mobile Crane',
                 shortLabel: 'Mobile Crane',
-                modalTitle: 'Add Mobile Crane Defects',
+                modalTitle: 'Add mobile crane defects',
                 defectsSectionTitle: 'Add mobile crane defects',
                 searchPlaceholder: 'Search mobile crane & chassis defects...',
                 safetySafeLabel: 'Safe to drive',
                 safetyDisclaimer:
-                    'Any mobile crane attributes not displayed are certified safe by the crane operator',
+                    "Report anything wrong. Items you don't report are recorded as OK.",
                 filterPillLabel: 'Mobile Crane',
                 designatedBadgeLabel: 'Mobile Crane (Designated)',
             };

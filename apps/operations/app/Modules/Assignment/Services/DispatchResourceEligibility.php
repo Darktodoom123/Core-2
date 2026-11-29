@@ -194,7 +194,7 @@ final class DispatchResourceEligibility
 
         return [
             'eligible' => $reasons === [] && $conflicts === [],
-            'reasons' => $reasons,
+            'reasons' => array_values(array_unique($reasons)),
             'activation_constraints' => $activationConstraints,
             'readiness' => [
                 'value' => $asset->status->value,

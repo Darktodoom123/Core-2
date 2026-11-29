@@ -7,14 +7,11 @@ use App\Modules\Assignment\Actions\RespondToDispatchAssignment;
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Dispatch\Actions\ActivateDispatchJob;
 use App\Modules\Dispatch\Actions\ConvertServiceRequestToDispatch;
-use App\Modules\Dispatch\Actions\DecideApprovalRequest;
 use App\Modules\Dispatch\Actions\TransitionDispatchJob;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\BusinessLine;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Enums\ServiceRequestStatus;
-use App\Modules\Dispatch\Models\ApprovalRequest;
 use App\Modules\Dispatch\Models\Client;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\ServiceRequest;
@@ -30,7 +27,6 @@ use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Identity\Support\Username;
-use App\Platform\Reporting\Actions\ReviewJobReport;
 use App\Platform\Reporting\Actions\SubmitJobReport;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -48,9 +44,9 @@ use LogicException;
  *
  * Seven Core 1 service requests are driven through the real domain actions, each one stopped at a
  * different stage so the whole lifecycle can be shown live: intake → convert → link assets →
- * approval → activation → field execution (DVIR, HoS, fuel) → job report → supervisory close-out.
+ * activation → field execution (DVIR, HoS, fuel) → completion record → job completed.
  *
- * See Docs/product/defense-demo.md for the walkthrough.
+ * Opt-in demo data for the capstone defense walkthrough.
  */
 final class DefenseDemoSeeder extends Seeder
 {
@@ -95,10 +91,10 @@ final class DefenseDemoSeeder extends Seeder
 
                 // Ordered oldest-first so every step happens "in time" for the audit trail.
                 $this->stage7ClosedOut($anchor);
-                $this->stage6AwaitingReportReview($anchor);
+                $this->stage6CompletionRecorded($anchor);
                 $this->stage5WorkingOnSite($anchor);
                 $this->stage4AwaitingOperatorAcceptance($anchor);
-                $this->stage3AwaitingManagerApproval($anchor);
+                $this->stage3ReadyToActivate($anchor);
                 $this->stage2ConvertedNeedsAssets($anchor);
                 $this->stage1FreshCore1Intake($anchor);
             });
@@ -114,7 +110,7 @@ final class DefenseDemoSeeder extends Seeder
     // Stages (newest at the bottom of the desk queue, oldest closed out)
     // ---------------------------------------------------------------------
 
-    /** Stage 7 — the full reference run, completed and approved five days ago. */
+    /** Stage 7 — the full reference run, completed five days ago. */
     private function stage7ClosedOut(Carbon $anchor): void
     {
         $start = $anchor->copy()->subDays(5)->setTime(7, 0);
@@ -164,7 +160,7 @@ final class DefenseDemoSeeder extends Seeder
 
         $end = $start->copy()->addHours(9);
         $this->at($end->copy()->subMinutes(10));
-        $report = app(SubmitJobReport::class)->execute($operator, [
+        app(SubmitJobReport::class)->execute($operator, [
             'dispatch_job_id' => $job->id,
             'started_at' => $start->copy()->addHour()->toIso8601String(),
             'ended_at' => $end->copy()->subMinutes(15)->toIso8601String(),
@@ -178,16 +174,15 @@ final class DefenseDemoSeeder extends Seeder
             'signer_role' => 'Site Project Engineer',
             'signed_at' => $end->copy()->subMinutes(12)->toIso8601String(),
         ]);
+        $this->at($end->copy()->subMinutes(5));
+        $this->move($job, $operator, DispatchStatus::Completed);
 
         $this->at($end->copy()->addMinutes(5));
         app(CertifyAndCompleteShiftAction::class)->execute($operator, 'I certify that my duty log for this shift is true and correct.', 'Shift closed after panel erection.', $crane->id, $job->id);
-
-        $this->at($end->copy()->addHours(2));
-        app(ReviewJobReport::class)->execute($this->approver, $report, 'approved', 'Signed off by client engineer; meters and fuel reconcile.');
     }
 
-    /** Stage 6 — work finished this morning, job report waiting for the manager's review. */
-    private function stage6AwaitingReportReview(Carbon $anchor): void
+    /** Stage 6 — work finished this morning: the completion record is saved, the job not yet closed. */
+    private function stage6CompletionRecorded(Carbon $anchor): void
     {
         $start = $anchor->copy()->subHours(7);
         $operator = $this->crew['operator.jvillanueva'];
@@ -276,8 +271,8 @@ final class DefenseDemoSeeder extends Seeder
         Carbon::setTestNow();
     }
 
-    /** Stage 3 — priority job with crew and crane linked; the manager must approve before it can go out. */
-    private function stage3AwaitingManagerApproval(Carbon $anchor): void
+    /** Stage 3 — priority job with crew and crane linked; the manager activates it live. */
+    private function stage3ReadyToActivate(Carbon $anchor): void
     {
         $start = $anchor->copy()->addDays(2)->setTime(6, 0);
 
@@ -363,20 +358,6 @@ final class DefenseDemoSeeder extends Seeder
             [['operational_asset_id' => $crane->id, 'assignment_type' => 'crane']],
             $job->version,
         );
-
-        if ($job->priority->requiresApproval()) {
-            $approval = ApprovalRequest::query()
-                ->where('subject_type', $job->getMorphClass())
-                ->where('subject_id', $job->id)
-                ->where('status', ApprovalStatus::Pending)
-                ->latest('id')
-                ->first();
-
-            // Stage 3 intentionally stops here with the approval still pending.
-            if ($approval !== null && $job->reference !== 'DSP-2026-0103') {
-                app(DecideApprovalRequest::class)->handle($this->approver, $approval, ApprovalStatus::Approved, 'Crew credentials and crane readiness verified.');
-            }
-        }
 
         return $job->refresh();
     }
@@ -471,14 +452,17 @@ final class DefenseDemoSeeder extends Seeder
 
     private function account(string $username, string $name, RoleName $role): User
     {
-        $user = User::query()->create([
+        $user = new User([
             'name' => $name,
             'username' => $username,
             'email' => $username.'@example.com',
             'password' => Hash::make(self::PASSWORD),
+        ]);
+        $user->forceFill([
             'is_active' => true,
             'email_verified_at' => now(),
         ]);
+        $user->save();
         $user->syncRoles([$role->value]);
 
         return $user;

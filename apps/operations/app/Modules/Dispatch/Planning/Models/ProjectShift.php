@@ -22,7 +22,16 @@ class ProjectShift extends Model
 {
     protected $table = 'dispatch_project_shifts';
 
-    protected $guarded = ['id'];
+    /** @var list<string> */
+    protected $fillable = [
+        'project_phase_id',
+        'dispatch_job_id',
+        'version',
+        'pending_roster',
+        'requested_by',
+        'reason',
+        'confirmed_plan_version',
+    ];
 
     protected function casts(): array
     {

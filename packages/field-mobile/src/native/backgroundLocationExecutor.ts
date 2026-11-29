@@ -15,6 +15,11 @@ export interface BackgroundLocationTaskDependencies {
         'activateActor' | 'deactivateActor' | 'enqueueShareLocation'
     >;
     now?: () => Date;
+    /**
+     * Sends what the outbox holds once the samples are saved. Optional so the
+     * task still saves samples when sending is not wired.
+     */
+    drain?: () => Promise<unknown>;
 }
 
 export function createBackgroundLocationTaskExecutor(
@@ -25,11 +30,11 @@ export function createBackgroundLocationTaskExecutor(
 
     const processLocations = async (
         locations: LocationObject[],
-    ): Promise<void> => {
+    ): Promise<boolean> => {
         const context = await dependencies.loadContext();
 
         if (!context) {
-            return;
+            return false;
         }
 
         if (activeActorId !== context.actorId) {
@@ -52,6 +57,8 @@ export function createBackgroundLocationTaskExecutor(
                 await dependencies.outbox.enqueueShareLocation(payload);
             }
         }
+
+        return true;
     };
 
     return async (body): Promise<void> => {
@@ -62,8 +69,21 @@ export function createBackgroundLocationTaskExecutor(
         const next = processing.then(() =>
             processLocations(body.data.locations!),
         );
-        processing = next.catch(() => undefined);
+        processing = next.then(
+            () => undefined,
+            () => undefined,
+        );
 
-        await next;
+        const hasContext = await next;
+
+        // Sending runs after the saving chain is released, so a slow network
+        // never delays saving the next batch of samples.
+        if (hasContext && dependencies.drain) {
+            try {
+                await dependencies.drain();
+            } catch (error: unknown) {
+                console.warn('Background sync failed:', error);
+            }
+        }
     };
 }

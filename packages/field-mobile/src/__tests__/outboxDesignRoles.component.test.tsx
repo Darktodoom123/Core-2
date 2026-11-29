@@ -90,24 +90,12 @@ describe.each(MODES)(
             expect(view.queryByText(/Eligible/)).toBeNull();
         });
 
-        it('draws the summary on a neutral surface, orange for retryable problems and red for rejected ones', async () => {
+        it('keeps the summary flat on the sheet surface', async () => {
             const calm = await renderSheet(mode, [waiting]);
+            const summary = flat(calm, 'outbox-overview-card');
 
-            expect(flat(calm, 'outbox-overview-card').backgroundColor).toBe(
-                theme.surface,
-            );
-
-            const attention = await renderSheet(mode, [retryableFailure]);
-
-            expect(flat(attention, 'outbox-overview-card').borderColor).toBe(
-                theme.warningOrange,
-            );
-
-            const critical = await renderSheet(mode, [rejected]);
-
-            expect(flat(critical, 'outbox-overview-card').borderColor).toBe(
-                theme.hazardRed,
-            );
+            expect(summary.backgroundColor).toBe(theme.surface);
+            expect(summary.borderWidth ?? 0).toBe(0);
         });
 
         it('tones each item by what the operator must do', async () => {
@@ -117,15 +105,20 @@ describe.each(MODES)(
                 waiting,
             ]);
 
-            expect(flat(view, 'outbox-item-cmd-retry').borderColor).toBe(
-                theme.warningOrange,
-            );
-            expect(flat(view, 'outbox-item-cmd-rejected').borderColor).toBe(
-                theme.hazardRed,
-            );
-            expect(flat(view, 'outbox-item-cmd-waiting').borderColor).toBe(
-                theme.border,
-            );
+            // The tone sits on the row's icon and chip, not a border.
+            expect(
+                flat(view, 'outbox-item-icon-cmd-retry').backgroundColor,
+            ).toBe(theme.warningOrangeLight);
+            expect(
+                flat(view, 'outbox-item-icon-cmd-rejected').backgroundColor,
+            ).toBe(theme.hazardRedLight);
+            expect(
+                flat(view, 'outbox-item-icon-cmd-waiting').backgroundColor,
+            ).toBe(theme.borderSubtle);
+            // Waiting to sync is the cobalt queued chip.
+            expect(
+                flat(view, 'outbox-item-chip-cmd-waiting').backgroundColor,
+            ).toBe(theme.actionCobaltLight);
             // Hours of Service commands have a real name.
             expect(view.getByText('Start shift')).toBeTruthy();
             // A waiting item is not claimed to be in progress.
@@ -139,9 +132,7 @@ describe.each(MODES)(
             expect(flat(view, 'sheet-sync-now-btn').backgroundColor).toBe(
                 theme.brandAmber,
             );
-            expect(
-                flat(view, 'sheet-sync-now-btn').minHeight,
-            ).toBeGreaterThanOrEqual(52);
+            expect(flat(view, 'sheet-sync-now-btn').minHeight).toBe(56);
             expect(textColor(view, /^Retry and sync|^Sync now/)).toBe(
                 theme.surfaceDark,
             );
@@ -171,12 +162,13 @@ describe.each(MODES)(
             ).toBe(theme.textInverse);
         });
 
-        it('marks the selected filter with Signal Gold Soft', async () => {
+        it('marks the selected filter with an ink underline', async () => {
             const view = await renderSheet(mode, [retryableFailure, waiting]);
             const all = flat(view, 'outbox-filter-all');
 
-            expect(all.backgroundColor).toBe(theme.brandAmberLight);
-            expect(all.borderColor).toBe(theme.brandAmber);
+            expect(all.borderBottomColor).toBe(theme.textPrimary);
+            expect(all.borderBottomWidth).toBe(3);
+            expect(all.backgroundColor).not.toBe(theme.brandAmberLight);
             expect(all.minHeight).toBeGreaterThanOrEqual(48);
         });
     },

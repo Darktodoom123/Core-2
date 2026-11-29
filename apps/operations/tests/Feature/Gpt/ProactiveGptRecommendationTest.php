@@ -66,8 +66,8 @@ test('scheduled incomplete allocation generates once without a browser action or
 test('automatic requests respect configuration owner authority and draft completeness', function (string $condition): void {
     match ($condition) {
         'disabled' => config(['services.openai.proactive_enabled' => false]),
-        'inactive' => $this->owner->update(['is_active' => false]),
-        'suspended' => $this->owner->update(['suspended_at' => now()]),
+        'inactive' => $this->owner->forceFill(['is_active' => false])->save(),
+        'suspended' => $this->owner->forceFill(['suspended_at' => now()])->save(),
         'unauthorized' => $this->owner->syncRoles([RoleName::CraneOperator->value]),
         'unscheduled' => $this->dispatch->update(['scheduled_start' => null]),
         'invalid_schedule' => $this->dispatch->update(['scheduled_end' => now()]),
@@ -163,7 +163,7 @@ test('automatic worker rechecks context and authority before spending a provider
     $context = app(BoundedContextBuilder::class)->buildForDispatchJob($this->dispatch);
     match ($condition) {
         'access' => $this->owner->syncRoles([RoleName::CraneOperator->value]),
-        'inactive' => $this->owner->update(['is_active' => false]),
+        'inactive' => $this->owner->forceFill(['is_active' => false])->save(),
         'circuit' => Cache::put('gpt_circuit_breaker_disabled', true),
         'context' => $this->dispatch->update(['requirements' => ['Larger crane']]),
         'completed' => $this->dispatch->update(['status' => DispatchStatus::Completed]),

@@ -49,6 +49,7 @@ const tileAccessibilityLabel = (tile: HomeTile): string => {
 const surfaceStyle = (theme: ThemeColors, pressed: boolean) => ({
     backgroundColor: pressed ? theme.surfaceHighlight : theme.surface,
     borderColor: theme.border,
+    shadowColor: theme.surfaceShadow,
 });
 
 export function HomeTileGrid<Id extends string>({
@@ -120,14 +121,6 @@ export function HomeTileGrid<Id extends string>({
                             >
                                 {tile.title}
                             </Text>
-                            <Text
-                                style={[
-                                    styles.sublabel,
-                                    { color: theme.textSecondary },
-                                ]}
-                            >
-                                {tile.sublabel}
-                            </Text>
                         </Pressable>
                     ))}
                     {Array.from(
@@ -176,15 +169,6 @@ export function HomeTileGrid<Id extends string>({
                         >
                             {wideTile.title}
                         </Text>
-                        <Text
-                            style={[
-                                styles.sublabel,
-                                styles.wideSublabel,
-                                { color: theme.textSecondary },
-                            ]}
-                        >
-                            {wideTile.sublabel}
-                        </Text>
                     </View>
                     <Icon
                         color={theme.textSecondary}
@@ -200,7 +184,6 @@ export function HomeTileGrid<Id extends string>({
 const styles = StyleSheet.create({
     grid: {
         gap: 8,
-        marginBottom: 14,
     },
     row: {
         flexDirection: 'row',
@@ -210,11 +193,15 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         borderRadius: 12,
         borderWidth: 1,
+        elevation: 1,
         flex: 1,
-        justifyContent: 'flex-start',
-        minHeight: 112,
-        padding: 10,
+        justifyContent: 'center',
+        minHeight: 104,
+        padding: 8,
         position: 'relative',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.06,
+        shadowRadius: 3,
     },
     spacer: {
         flex: 1,
@@ -227,18 +214,11 @@ const styles = StyleSheet.create({
         marginBottom: 8,
         width: 40,
     },
+    // Titles only; the detail stays in each tile's accessibility label.
     title: {
-        fontSize: 15,
-        fontWeight: '700',
-        letterSpacing: -0.2,
-        lineHeight: 19,
-        textAlign: 'center',
-    },
-    sublabel: {
-        fontSize: 12,
+        fontSize: 14,
         fontWeight: '500',
-        lineHeight: 16,
-        marginTop: 2,
+        lineHeight: 18,
         textAlign: 'center',
     },
     badge: {
@@ -273,9 +253,8 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     wideTitle: {
-        textAlign: 'left',
-    },
-    wideSublabel: {
+        fontSize: 16,
+        lineHeight: 21,
         textAlign: 'left',
     },
 });

@@ -11,11 +11,9 @@ import type {
     ApprovalViewModel,
     ArchivedJobViewModel,
     AssetViewModel,
-    DispatchJobViewModel,
     FuelRequestStatsViewModel,
     FuelRequestViewModel,
     GptRecommendationViewModel,
-    JobReportStatsViewModel,
     JobReportViewModel,
     LocationUpdateViewModel,
     NotificationViewModel,
@@ -41,7 +39,6 @@ export function LiveWorkspaceSection({
     capabilities,
     jobReports = [],
     jobReportsTotal,
-    jobReportsStats,
     jobReportsPagination,
     reportExports = [],
     notifications = [],
@@ -52,7 +49,6 @@ export function LiveWorkspaceSection({
     gptRecommendations = [],
     gptRecommendationHistoryPagination,
     gptSelectedRecommendation,
-    jobs = [],
     users = [],
     activeSosIncidents,
     onSectionChange,
@@ -70,7 +66,6 @@ export function LiveWorkspaceSection({
     capabilities: WorkspaceCapabilities;
     jobReports?: JobReportViewModel[];
     jobReportsTotal?: number;
-    jobReportsStats?: JobReportStatsViewModel;
     jobReportsPagination?: PaginationMeta;
     reportExports?: ReportExportViewModel[];
     notifications?: NotificationViewModel[];
@@ -81,7 +76,6 @@ export function LiveWorkspaceSection({
     gptRecommendations?: GptRecommendationViewModel[];
     gptRecommendationHistoryPagination?: PaginationMeta;
     gptSelectedRecommendation?: GptRecommendationViewModel | null;
-    jobs?: DispatchJobViewModel[];
     users?: WorkspaceUserViewModel[];
     activeSosIncidents?: SosIncidentViewModel[];
     onSectionChange?: (section: WorkspaceSection) => void;
@@ -104,7 +98,6 @@ export function LiveWorkspaceSection({
                 <FuelSurface
                     requests={fuelRequests}
                     capabilities={capabilities}
-                    assets={assets}
                     total={fuelRequestsTotal}
                     stats={fuelRequestsStats}
                     pagination={fuelRequestsPagination}
@@ -135,10 +128,9 @@ export function LiveWorkspaceSection({
                 <ReportsSurface
                     reports={jobReports}
                     exports={reportExports}
-                    jobs={jobs}
+                    activeSosIncidents={activeSosIncidents}
                     capabilities={capabilities}
                     total={jobReportsTotal}
-                    serverStats={jobReportsStats}
                     pagination={jobReportsPagination}
                 />
             );

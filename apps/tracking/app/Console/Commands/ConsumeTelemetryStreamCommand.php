@@ -6,7 +6,11 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Validator as ValidationValidator;
 use Throwable;
+use Tracking\Http\Middleware\ValidateServiceSignature;
+use Tracking\Http\Requests\IngestLocationRequest;
 use Tracking\Services\TelemetryIngestService;
 
 final class ConsumeTelemetryStreamCommand extends Command
@@ -23,6 +27,9 @@ final class ConsumeTelemetryStreamCommand extends Command
         {--once : Run a single consumption cycle and exit}';
 
     protected $description = 'Consume GPS telemetry samples from Redis Stream and ingest into tracking database.';
+
+    /** @var array<string, true> */
+    private array $dlqWrittenIds = [];
 
     public function __construct(
         private readonly TelemetryIngestService $ingestService,
@@ -54,10 +61,25 @@ final class ConsumeTelemetryStreamCommand extends Command
             });
         }
 
-        $secret = (string) config('services.tracking.secret', '');
-        if (app()->environment('production') && (strlen($secret) < 16 || in_array($secret, ['test-tracking-service-secret', 'placeholder', 'secret', 'default-tracking-secret', 'changeme'], true))) {
-            $this->error('Insecure tracking service secret configured for production.');
-            Log::critical('Telemetry stream consumer terminated: insecure tracking secret configured for production.');
+        $secret = trim((string) config('services.tracking.secret', ''));
+        $isWeakSecret = $secret === ''
+            || strlen($secret) < 16
+            || in_array(strtolower($secret), [
+                'test-tracking-service-secret',
+                'placeholder',
+                'secret',
+                'default-tracking-secret',
+                'changeme',
+                '<local-only-shared-secret>',
+                'password',
+            ], true);
+
+        if (! app()->environment('testing') && $isWeakSecret) {
+            $env = app()->environment();
+            $this->error("Insecure or missing tracking service secret configured for [{$env}] environment.");
+            Log::critical('Telemetry stream consumer terminated: insecure or missing tracking secret configured.', [
+                'environment' => $env,
+            ]);
 
             return self::FAILURE;
         }
@@ -167,74 +189,103 @@ final class ConsumeTelemetryStreamCommand extends Command
         int $batchSize,
         string $secret,
     ): void {
-        try {
-            $pendingRaw = Redis::xpending($stream, $group, '-', '+', $batchSize);
-        } catch (Throwable) {
+        $startId = '-';
+        $maxPages = 10;
+
+        for ($page = 0; $page < $maxPages; $page++) {
             try {
-                $pendingRaw = Redis::command('xpending', [$stream, $group, '-', '+', $batchSize]);
+                $pendingRaw = Redis::xpending($stream, $group, $startId, '+', $batchSize);
             } catch (Throwable) {
+                try {
+                    $pendingRaw = Redis::command('xpending', [$stream, $group, $startId, '+', $batchSize]);
+                } catch (Throwable) {
+                    return;
+                }
+            }
+
+            if (empty($pendingRaw) || ! is_array($pendingRaw)) {
                 return;
             }
-        }
 
-        if (empty($pendingRaw) || ! is_array($pendingRaw)) {
-            return;
-        }
+            $pendingEntries = $this->normalizePendingEntries($pendingRaw);
+            if ($pendingEntries === []) {
+                return;
+            }
 
-        $pendingEntries = $this->normalizePendingEntries($pendingRaw);
+            $idsToClaim = [];
 
-        $idsToClaim = [];
+            foreach ($pendingEntries as $entry) {
+                $messageId = $entry['id'];
+                $deliveryCount = $entry['delivery_count'];
+                $idleMs = $entry['idle_ms'];
 
-        foreach ($pendingEntries as $entry) {
-            $messageId = $entry['id'];
-            $deliveryCount = $entry['delivery_count'];
-            $idleMs = $entry['idle_ms'];
-
-            if ($deliveryCount > $maxDeliveries) {
-                // Fetch payload from stream before routing to DLQ if available
-                $payloadForDlq = '';
-                try {
-                    $rawEntries = Redis::xrange($stream, $messageId, $messageId);
-                    $normalized = $this->normalizeStreamEntries([$stream => $rawEntries], $stream);
-                    if (! empty($normalized)) {
-                        $payloadForDlq = (string) ($normalized[0]['fields']['payload'] ?? '');
-                    }
-                } catch (Throwable) {
+                if ($deliveryCount > $maxDeliveries) {
+                    // Fetch payload from stream before routing to DLQ if available
+                    $payloadForDlq = '';
                     try {
-                        $rawEntries = Redis::command('xrange', [$stream, $messageId, $messageId]);
-                        $normalized = $this->normalizeStreamEntries($rawEntries, $stream);
+                        $rawEntries = Redis::xrange($stream, $messageId, $messageId);
+                        $normalized = $this->normalizeStreamEntries([$stream => $rawEntries], $stream);
                         if (! empty($normalized)) {
                             $payloadForDlq = (string) ($normalized[0]['fields']['payload'] ?? '');
                         }
                     } catch (Throwable) {
-                        $payloadForDlq = '';
+                        try {
+                            $rawEntries = Redis::command('xrange', [$stream, $messageId, $messageId]);
+                            $normalized = $this->normalizeStreamEntries($rawEntries, $stream);
+                            if (! empty($normalized)) {
+                                $payloadForDlq = (string) ($normalized[0]['fields']['payload'] ?? '');
+                            }
+                        } catch (Throwable) {
+                            $payloadForDlq = '';
+                        }
                     }
+
+                    // Exceeded max retries -> route to Dead Letter Queue (DLQ)
+                    $this->routeToDeadLetterQueue(
+                        $stream,
+                        $group,
+                        $dlq,
+                        $messageId,
+                        "Exceeded max delivery attempts ({$deliveryCount}/{$maxDeliveries})",
+                        $payloadForDlq
+                    );
+
+                    continue;
                 }
 
-                // Exceeded max retries -> route to Dead Letter Queue (DLQ)
-                $this->routeToDeadLetterQueue(
-                    $stream,
-                    $group,
-                    $dlq,
-                    $messageId,
-                    "Exceeded max delivery attempts ({$deliveryCount}/{$maxDeliveries})",
-                    $payloadForDlq
-                );
-
-                continue;
+                if ($idleMs >= $minIdleMs) {
+                    $idsToClaim[] = $messageId;
+                }
             }
 
-            if ($idleMs >= $minIdleMs) {
-                $idsToClaim[] = $messageId;
+            if (! empty($idsToClaim)) {
+                $claimedMessages = $this->claimPendingMessages($stream, $group, $consumer, $minIdleMs, $idsToClaim);
+                if (! empty($claimedMessages)) {
+                    $this->processMessageBatch($claimedMessages, $stream, $group, $dlq, $secret, isRetry: true);
+                }
             }
+
+            if (count($pendingEntries) < $batchSize) {
+                return;
+            }
+
+            $lastEntry = $pendingEntries[count($pendingEntries) - 1];
+            $nextStartId = $this->incrementStreamId($lastEntry['id']);
+            if ($nextStartId === $startId) {
+                return;
+            }
+            $startId = $nextStartId;
+        }
+    }
+
+    private function incrementStreamId(string $messageId): string
+    {
+        $parts = explode('-', $messageId, 2);
+        if (count($parts) === 2 && is_numeric($parts[0]) && is_numeric($parts[1])) {
+            return $parts[0].'-'.((int) $parts[1] + 1);
         }
 
-        if (! empty($idsToClaim)) {
-            $claimedMessages = $this->claimPendingMessages($stream, $group, $consumer, $minIdleMs, $idsToClaim);
-            if (! empty($claimedMessages)) {
-                $this->processMessageBatch($claimedMessages, $stream, $group, $dlq, $secret);
-            }
-        }
+        return $messageId.'-0';
     }
 
     /**
@@ -273,9 +324,12 @@ final class ConsumeTelemetryStreamCommand extends Command
         string $group,
         string $dlq,
         string $secret,
+        bool $isRetry = false,
     ): void {
         $validSamples = [];
         $messageIdsToAck = [];
+        /** @var list<array{id: string, reason: string, raw_payload: string}> $dlqItems */
+        $dlqItems = [];
 
         foreach ($messages as $message) {
             $id = $message['id'];
@@ -291,62 +345,71 @@ final class ConsumeTelemetryStreamCommand extends Command
             // Validate authorized producer service identity
             $allowedServices = (array) config('services.tracking.allowed_services', ['operations']);
             if ($service === '' || ! in_array($service, $allowedServices, true)) {
-                $this->routeToDeadLetterQueue(
-                    $stream,
-                    $group,
-                    $dlq,
-                    $id,
-                    "Unauthorized or unknown producer service [{$service}]",
-                    $rawPayload
-                );
+                $dlqItems[] = [
+                    'id' => $id,
+                    'reason' => "Unauthorized or unknown producer service [{$service}]",
+                    'raw_payload' => $rawPayload,
+                ];
 
                 continue;
             }
 
-            // Validate HMAC-SHA256 signature
-            if ($secret !== '') {
-                $stringToSign = "STREAM\n{$stream}\n{$timestamp}\n{$digest}";
-                $expectedSig = hash_hmac('sha256', $stringToSign, $secret);
-                $expectedDigest = hash('sha256', $rawPayload);
+            // Validate timestamp presence and, for initial deliveries, 300-second replay window.
+            // Stream retries from PEL are exempt from the producer-timestamp replay window so
+            // delayed/crashed retries are not dead-lettered solely for sitting in PEL.
+            if ($timestamp === '' || ! is_numeric($timestamp) || (! $isRetry && abs(time() - (int) $timestamp) > ValidateServiceSignature::TOLERANCE_WINDOW_SECONDS)) {
+                $dlqItems[] = [
+                    'id' => $id,
+                    'reason' => 'Stream entry timestamp missing, invalid, or outside 300-second freshness window',
+                    'raw_payload' => $rawPayload,
+                ];
 
-                if (! hash_equals($expectedDigest, $digest) || ! hash_equals($expectedSig, $signature)) {
-                    $this->routeToDeadLetterQueue(
-                        $stream,
-                        $group,
-                        $dlq,
-                        $id,
-                        'HMAC payload integrity validation failed (signature or digest mismatch)',
-                        $rawPayload
-                    );
+                continue;
+            }
 
-                    continue;
-                }
+            // Validate HMAC-SHA256 signature (fail closed even if secret is empty)
+            if ($secret === '') {
+                $dlqItems[] = [
+                    'id' => $id,
+                    'reason' => 'Tracking service secret is not configured',
+                    'raw_payload' => $rawPayload,
+                ];
+
+                continue;
+            }
+
+            $stringToSign = "STREAM\n{$stream}\n{$timestamp}\n{$digest}";
+            $expectedSig = hash_hmac('sha256', $stringToSign, $secret);
+            $expectedDigest = hash('sha256', $rawPayload);
+
+            if (! hash_equals($expectedDigest, $digest) || ! hash_equals($expectedSig, $signature)) {
+                $dlqItems[] = [
+                    'id' => $id,
+                    'reason' => 'HMAC payload integrity validation failed (signature or digest mismatch)',
+                    'raw_payload' => $rawPayload,
+                ];
+
+                continue;
             }
 
             $decoded = json_decode($rawPayload, true);
             if (! is_array($decoded)) {
-                $this->routeToDeadLetterQueue(
-                    $stream,
-                    $group,
-                    $dlq,
-                    $id,
-                    'Malformed JSON payload in stream entry',
-                    $rawPayload
-                );
+                $dlqItems[] = [
+                    'id' => $id,
+                    'reason' => 'Malformed JSON payload in stream entry',
+                    'raw_payload' => $rawPayload,
+                ];
 
                 continue;
             }
 
             if ($commandId !== null && $commandId !== '') {
                 if (! empty($decoded['command_id']) && ! hash_equals((string) $commandId, (string) $decoded['command_id'])) {
-                    $this->routeToDeadLetterQueue(
-                        $stream,
-                        $group,
-                        $dlq,
-                        $id,
-                        'Stream command_id does not match payload command_id',
-                        $rawPayload
-                    );
+                    $dlqItems[] = [
+                        'id' => $id,
+                        'reason' => 'Stream command_id does not match payload command_id',
+                        'raw_payload' => $rawPayload,
+                    ];
 
                     continue;
                 }
@@ -354,73 +417,99 @@ final class ConsumeTelemetryStreamCommand extends Command
                 if (empty($decoded['command_id'])) {
                     $decoded['command_id'] = $commandId;
                 }
+            } elseif (empty($decoded['command_id'])) {
+                $syntheticKey = "stream:{$stream}:{$id}";
+                $decoded['command_id'] = strlen($syntheticKey) <= 64
+                    ? $syntheticKey
+                    : 'stream:'.substr(hash('sha256', $syntheticKey), 0, 57);
             }
 
-            $userId = isset($decoded['user_id']) ? (int) $decoded['user_id'] : 0;
-            if ($userId <= 0) {
-                $this->routeToDeadLetterQueue(
-                    $stream,
-                    $group,
-                    $dlq,
-                    $id,
-                    'Invalid or missing user_id in telemetry payload',
-                    $rawPayload
-                );
+            $validator = Validator::make($decoded, IngestLocationRequest::rulesFor($decoded));
+            $validator->after(static function (ValidationValidator $validator) use ($decoded): void {
+                IngestLocationRequest::validateTimestamp($validator, $decoded['captured_at'] ?? null, 'captured_at');
+                IngestLocationRequest::validateTimestamp($validator, $decoded['received_at'] ?? null, 'received_at');
+            });
+
+            if ($validator->fails()) {
+                $reason = $validator->errors()->has('user_id')
+                    ? 'Invalid or missing user_id in telemetry payload'
+                    : 'Telemetry payload validation failed: '.$validator->errors()->first();
+
+                $dlqItems[] = [
+                    'id' => $id,
+                    'reason' => $reason,
+                    'raw_payload' => $rawPayload,
+                ];
 
                 continue;
             }
 
             $validSamples[] = [
                 'stream_id' => $id,
-                'data' => $decoded,
+                'data' => $validator->validated(),
             ];
         }
 
-        if (empty($validSamples)) {
-            return;
-        }
+        if ($validSamples !== []) {
+            $ingestBatch = array_column($validSamples, 'data');
+            $results = $this->ingestService->ingestBatch($ingestBatch);
 
-        $ingestBatch = array_column($validSamples, 'data');
-        $results = $this->ingestService->ingestBatch($ingestBatch);
+            // Acknowledge all processed messages
+            foreach ($validSamples as $index => $item) {
+                $streamId = $item['stream_id'];
+                $result = $results[$index] ?? null;
 
-        // Acknowledge all processed messages
-        foreach ($validSamples as $index => $item) {
-            $streamId = $item['stream_id'];
-            $result = $results[$index] ?? null;
+                if ($result !== null && ($result['status'] === 201 || $result['status'] === 200)) {
+                    $messageIdsToAck[] = $streamId;
 
-            if ($result !== null && ($result['status'] === 201 || $result['status'] === 200)) {
-                $messageIdsToAck[] = $streamId;
+                    // Sanitize log: omit coordinates and secrets
+                    Log::info('Successfully ingested telemetry stream sample', [
+                        'stream_id' => $streamId,
+                        'command_id' => $result['command_id'] ?? null,
+                        'sample_id' => $result['sample_id'] ?? null,
+                    ]);
+                } elseif ($result !== null && $result['status'] === 409) {
+                    // Idempotency conflict with different payload -> route to DLQ and ACK from main stream
+                    $dlqItems[] = [
+                        'id' => $streamId,
+                        'reason' => 'Command ID idempotency conflict: payload differs from previous execution',
+                        'raw_payload' => json_encode($item['data'], JSON_THROW_ON_ERROR),
+                    ];
+                } else {
+                    Log::error('Failed to ingest telemetry sample from stream', [
+                        'stream_id' => $streamId,
+                        'status' => $result['status'] ?? 'unknown',
+                    ]);
+                }
+            }
 
-                // Sanitize log: omit coordinates and secrets
-                Log::info('Successfully ingested telemetry stream sample', [
-                    'stream_id' => $streamId,
-                    'command_id' => $result['command_id'] ?? null,
-                    'sample_id' => $result['sample_id'] ?? null,
-                ]);
-            } elseif ($result !== null && $result['status'] === 409) {
-                // Idempotency conflict with different payload -> route to DLQ and ACK from main stream
-                $this->routeToDeadLetterQueue(
-                    $stream,
-                    $group,
-                    $dlq,
-                    $streamId,
-                    'Command ID idempotency conflict: payload differs from previous execution',
-                    json_encode($item['data'], JSON_THROW_ON_ERROR)
-                );
-            } else {
-                Log::error('Failed to ingest telemetry sample from stream', [
-                    'stream_id' => $streamId,
-                    'status' => $result['status'] ?? 'unknown',
-                ]);
+            if ($messageIdsToAck !== []) {
+                try {
+                    try {
+                        Redis::xack($stream, $group, $messageIdsToAck);
+                    } catch (Throwable) {
+                        Redis::command('xack', array_merge([$stream, $group], $messageIdsToAck));
+                    }
+                } catch (Throwable $e) {
+                    Log::error('Failed to acknowledge ingested telemetry stream messages', [
+                        'stream' => $stream,
+                        'group' => $group,
+                        'message_ids' => $messageIdsToAck,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
             }
         }
 
-        if (! empty($messageIdsToAck)) {
-            try {
-                Redis::xack($stream, $group, $messageIdsToAck);
-            } catch (Throwable) {
-                Redis::command('xack', array_merge([$stream, $group], $messageIdsToAck));
-            }
+        foreach ($dlqItems as $dlqItem) {
+            $this->routeToDeadLetterQueue(
+                $stream,
+                $group,
+                $dlq,
+                $dlqItem['id'],
+                $dlqItem['reason'],
+                $dlqItem['raw_payload'],
+            );
         }
     }
 
@@ -434,19 +523,26 @@ final class ConsumeTelemetryStreamCommand extends Command
         string $messageId,
         string $reason,
         string $rawPayload = '',
-    ): void {
+    ): bool {
         try {
-            $dlqFields = [
-                'original_id' => $messageId,
-                'error' => $reason,
-                'payload' => $rawPayload,
-                'failed_at' => CarbonImmutable::now()->toIso8601String(),
-            ];
+            if (! isset($this->dlqWrittenIds[$messageId])) {
+                $dlqFields = [
+                    'original_id' => $messageId,
+                    'error' => $reason,
+                    'payload' => $rawPayload,
+                    'failed_at' => CarbonImmutable::now()->toIso8601String(),
+                ];
 
-            try {
-                Redis::xadd($dlq, '*', $dlqFields);
-            } catch (Throwable) {
-                Redis::command('xadd', array_merge([$dlq, '*'], $this->flattenKeyValuePairs($dlqFields)));
+                try {
+                    Redis::xadd($dlq, '*', $dlqFields);
+                } catch (Throwable) {
+                    Redis::command('xadd', array_merge([$dlq, '*'], $this->flattenKeyValuePairs($dlqFields)));
+                }
+
+                if (count($this->dlqWrittenIds) >= 1000) {
+                    $this->dlqWrittenIds = array_slice($this->dlqWrittenIds, -500, null, true);
+                }
+                $this->dlqWrittenIds[$messageId] = true;
             }
 
             // Acknowledge the failed message from the primary stream so it stops looping in PEL
@@ -456,17 +552,23 @@ final class ConsumeTelemetryStreamCommand extends Command
                 Redis::command('xack', [$stream, $group, $messageId]);
             }
 
+            unset($this->dlqWrittenIds[$messageId]);
+
             // Sanitized logging: omit raw GPS coordinates and credentials
             Log::warning('Telemetry message routed to DLQ', [
                 'original_id' => $messageId,
                 'dlq' => $dlq,
                 'reason' => $reason,
             ]);
+
+            return true;
         } catch (Throwable $e) {
             Log::error('Failed to route telemetry message to DLQ', [
                 'original_id' => $messageId,
                 'error' => $e->getMessage(),
             ]);
+
+            return false;
         }
     }
 

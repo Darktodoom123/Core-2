@@ -2,6 +2,8 @@
 
 namespace App\Platform\Workspace\Http\Middleware;
 
+use App\Platform\Identity\Models\User;
+use App\Platform\Workspace\Support\ActiveSosIncidents;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -35,6 +37,10 @@ final class HandleInertiaRequests extends Middleware
                 'permissions' => fn (): array => $user?->getAllPermissions()
                     ->pluck('name')->sort()->values()->all() ?? [],
             ],
+            // v3: the SOS strip stays on every in-app screen while an incident is open.
+            'sos_strip' => fn (): array => $user instanceof User
+                ? ActiveSosIncidents::for($user)
+                : [],
         ];
     }
 }

@@ -35,7 +35,7 @@ export const AssignmentResponseCard: React.FC<AssignmentResponseCardProps> = ({
         const trimmed = reason.trim();
 
         if (!trimmed) {
-            setErrorMsg('A rejection reason is required.');
+            setErrorMsg('Tell dispatch why you are declining.');
 
             return;
         }
@@ -48,15 +48,13 @@ export const AssignmentResponseCard: React.FC<AssignmentResponseCardProps> = ({
     return (
         <View style={styles.card} testID="assignment-response-card">
             <Text accessibilityRole="header" style={styles.heading}>
-                Assignment response required
+                Needs your reply
             </Text>
             <Text style={styles.description}>
-                You have been assigned to {job.reference} ({job.title}). Please
-                accept or reject this assignment.
+                Accept to add this job to your schedule.
             </Text>
             <Text style={styles.consequenceText}>
-                Accepting starts your field workflow. Rejecting requires a
-                reason so dispatch can review the assignment.
+                If you decline, tell dispatch why so they can reassign it.
             </Text>
 
             {!showRejectInput ? (
@@ -79,7 +77,7 @@ export const AssignmentResponseCard: React.FC<AssignmentResponseCardProps> = ({
                         </Text>
                     </Pressable>
                     <Pressable
-                        accessibilityLabel="Reject assignment"
+                        accessibilityLabel="Decline assignment"
                         accessibilityRole="button"
                         onPress={() => setShowRejectInput(true)}
                         style={({ pressed }) => [
@@ -90,7 +88,7 @@ export const AssignmentResponseCard: React.FC<AssignmentResponseCardProps> = ({
                         testID="reject-assignment-btn"
                     >
                         <Text style={styles.secondaryButtonText}>
-                            Reject assignment
+                            Decline assignment
                         </Text>
                     </Pressable>
                 </View>
@@ -100,10 +98,10 @@ export const AssignmentResponseCard: React.FC<AssignmentResponseCardProps> = ({
                         nativeID="rejection-reason-label"
                         style={styles.label}
                     >
-                        Rejection reason (required)
+                        Why are you declining? (required)
                     </Text>
                     <TextInput
-                        accessibilityLabel="Rejection reason"
+                        accessibilityLabel="Reason for declining"
                         accessibilityHint="Explain why you cannot accept this assignment"
                         autoCapitalize="sentences"
                         autoCorrect
@@ -134,7 +132,7 @@ export const AssignmentResponseCard: React.FC<AssignmentResponseCardProps> = ({
                     ) : null}
                     <View style={styles.actions}>
                         <Pressable
-                            accessibilityLabel="Confirm rejection"
+                            accessibilityLabel="Decline assignment now"
                             accessibilityRole="button"
                             onPress={handleRejectSubmit}
                             style={({ pressed }) => [
@@ -145,11 +143,11 @@ export const AssignmentResponseCard: React.FC<AssignmentResponseCardProps> = ({
                             testID="submit-rejection-btn"
                         >
                             <Text style={styles.confirmRejectButtonText}>
-                                Confirm rejection
+                                Decline
                             </Text>
                         </Pressable>
                         <Pressable
-                            accessibilityLabel="Cancel rejection"
+                            accessibilityLabel="Keep assignment"
                             accessibilityRole="button"
                             onPress={() => {
                                 setShowRejectInput(false);

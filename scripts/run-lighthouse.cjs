@@ -10,7 +10,7 @@
 
 'use strict';
 
-const { spawn, execSync } = require('node:child_process');
+const { spawn, execSync, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -34,12 +34,12 @@ const getArgValue = (name, fallback) => {
     const matched = args.find((arg) => arg.startsWith(`--${name}=`));
 
     if (matched) {
-return matched.split('=')[1];
-}
+        return matched.split('=')[1];
+    }
 
     if (args.includes(`--${name}`)) {
-return true;
-}
+        return true;
+    }
 
     return fallback;
 };
@@ -70,13 +70,15 @@ function ensureProductionBuild() {
     );
 
     if (shouldBuild || !fs.existsSync(manifestPath)) {
-        console.log('📦 Building production frontend assets (npm run build)...');
+        console.log(
+            '📦 Building production frontend assets (npm run build)...',
+        );
         execSync('npm run build', { cwd: ROOT_DIR, stdio: 'inherit' });
     }
 }
 
 // 2. Server ping utility
-function pingServer(url, timeoutMs = 1500) {
+function pingServer(url, timeoutMs = 8000) {
     return new Promise((resolve) => {
         const req = http.get(url, (res) => {
             res.resume();
@@ -92,7 +94,7 @@ function pingServer(url, timeoutMs = 1500) {
 
 // 3. Start local testing web server
 async function ensureServerRunning() {
-    const isAlreadyRunning = await pingServer(`${BASE_URL}/login`);
+    const isAlreadyRunning = await pingServer(`${BASE_URL}/login`, 3000);
 
     if (isAlreadyRunning) {
         console.log(`⚡ Found active server running at ${BASE_URL}`);
@@ -107,6 +109,10 @@ async function ensureServerRunning() {
         cwd: ROOT_DIR,
         stdio: 'pipe',
         detached: false,
+        env: {
+            ...process.env,
+            LIGHTHOUSE_AUDIT: '1',
+        },
     });
 
     serverProcess.on('exit', (code) => {
@@ -116,7 +122,7 @@ async function ensureServerRunning() {
     });
 
     const startTime = Date.now();
-    const maxWaitMs = 60000;
+    const maxWaitMs = 90000;
 
     while (Date.now() - startTime < maxWaitMs) {
         await new Promise((r) => setTimeout(r, 800));
@@ -129,16 +135,20 @@ async function ensureServerRunning() {
         }
     }
 
-    throw new Error(`Timed out waiting for test server to start at ${BASE_URL}`);
+    throw new Error(
+        `Timed out waiting for test server to start at ${BASE_URL}`,
+    );
 }
 
 // 4. Authenticate via Playwright / HTTP to grab session cookies
 async function obtainAuthSession() {
     if (authCookieHeader) {
-return authCookieHeader;
-}
+        return authCookieHeader;
+    }
 
     console.log('🔑 Authenticating test session for protected routes...');
+
+    let browser = null;
 
     try {
         let fixtures = {};
@@ -147,41 +157,80 @@ return authCookieHeader;
             fixtures = JSON.parse(fs.readFileSync(FIXTURES_PATH, 'utf8'));
         }
 
-        const username = fixtures.users?.manager || fixtures.users?.dispatcher || 'manager';
+        const username =
+            fixtures.users?.manager || fixtures.users?.dispatcher || 'manager';
         const password = fixtures.password || 'password';
+        const otpHelperPath = path.join(
+            ROOT_DIR,
+            'apps',
+            'operations',
+            'tests',
+            'Browser',
+            'otp-helper.php',
+        );
 
-        // Use a lightweight node script with playwright to authenticate and get cookie
-        const authScript = `
-            const { chromium } = require('@playwright/test');
-            (async () => {
-                const browser = await chromium.launch({ headless: true });
-                const page = await browser.newPage();
-                await page.goto('${BASE_URL}/login');
-                await page.getByLabel('Username').fill('${username}');
-                await page.getByLabel('Password').fill('${password}');
-                await page.getByRole('button', { name: 'Sign in' }).click();
-                await page.waitForURL(url => !url.pathname.includes('/login'));
-                const cookies = await page.context().cookies();
-                await browser.close();
-                const cookieStr = cookies.map(c => \`\${c.name}=\${c.value}\`).join('; ');
-                process.stdout.write(cookieStr);
-            })();
-        `;
+        const { chromium } = require('@playwright/test');
+        browser = await chromium.launch({ headless: true });
+        const page = await browser.newPage();
+        await page.goto(`${BASE_URL}/login`, { timeout: 30000 });
+        await page.getByLabel('Username').fill(username);
+        await page.getByRole('textbox', { name: 'Password' }).fill(password);
+        await page.getByRole('button', { name: 'Sign in' }).click();
 
-        const cookieResult = execSync(`node -e "${authScript.replace(/\n/g, ' ')}"`, {
-            cwd: ROOT_DIR,
-            encoding: 'utf8',
-            timeout: 30000,
-        }).trim();
+        await page.waitForURL(
+            (url) =>
+                url.pathname === '/' || url.pathname === '/login/challenge',
+            { timeout: 30000 },
+        );
+
+        if (page.url().includes('/login/challenge')) {
+            const otpRaw = execFileSync(
+                'php',
+                [otpHelperPath, 'get', username],
+                {
+                    cwd: ROOT_DIR,
+                    encoding: 'utf8',
+                    timeout: 15000,
+                },
+            );
+            const otp = JSON.parse(otpRaw.trim());
+            const trustCheckbox = page.getByLabel(
+                /Trust this device for 30 days/i,
+            );
+
+            if (await trustCheckbox.isVisible()) {
+                await trustCheckbox.check();
+            }
+
+            await page.getByPlaceholder('000000').fill(otp.code);
+            await page
+                .getByRole('button', { name: 'Verify and sign in' })
+                .click();
+            await page.waitForURL(/\/$/, { timeout: 30000 });
+        }
+
+        const cookies = await page.context().cookies();
+        const cookieResult = cookies
+            .map((c) => `${c.name}=${c.value}`)
+            .join('; ');
 
         if (cookieResult) {
             authCookieHeader = cookieResult;
-            console.log('✅ Successfully obtained authenticated session cookies.');
+            console.log(
+                '✅ Successfully obtained authenticated session cookies.',
+            );
 
             return authCookieHeader;
         }
     } catch (err) {
-        console.warn('⚠️ Could not obtain authenticated session cookie:', err.message);
+        console.warn(
+            '⚠️ Could not obtain authenticated session cookie:',
+            err.message,
+        );
+    } finally {
+        if (browser) {
+            await browser.close();
+        }
     }
 
     return null;
@@ -190,11 +239,15 @@ return authCookieHeader;
 // 5. Build route targets
 function resolveTargetRoutes() {
     if (customUrl) {
-        return [{
-            name: 'Custom URL',
-            url: customUrl.startsWith('http') ? customUrl : `${BASE_URL}${customUrl}`,
-            authenticated: false,
-        }];
+        return [
+            {
+                name: 'Custom URL',
+                url: customUrl.startsWith('http')
+                    ? customUrl
+                    : `${BASE_URL}${customUrl}`,
+                authenticated: false,
+            },
+        ];
     }
 
     let fixtures = {};
@@ -213,36 +266,116 @@ function resolveTargetRoutes() {
 
     if (runDeep) {
         return [
-            { name: 'Sign In (Public)', url: `${BASE_URL}/login`, authenticated: false },
-            { name: 'Forgot Password (Public)', url: `${BASE_URL}/forgot-password`, authenticated: false },
-            { name: 'Reset Password (Public)', url: `${BASE_URL}/reset-password/sample-token?email=test%40example.com`, authenticated: false },
-            { name: 'Workspace - Overview (Sidebar)', url: `${BASE_URL}/?section=overview`, authenticated: true },
-            { name: 'Workspace - Dispatch (Sidebar)', url: `${BASE_URL}/?section=dispatch`, authenticated: true },
-            { name: 'Workspace - Fleet Assets (Sidebar)', url: `${BASE_URL}/?section=assets`, authenticated: true },
-            { name: 'Workspace - Fuel Requests (Sidebar)', url: `${BASE_URL}/?section=fuel`, authenticated: true },
-            { name: 'Workspace - Live Tracking Map (Sidebar)', url: `${BASE_URL}/?section=tracking`, authenticated: true },
-            { name: 'Workspace - Approvals (Sidebar)', url: `${BASE_URL}/?section=approvals`, authenticated: true },
-            { name: 'Workspace - Reports (Sidebar)', url: `${BASE_URL}/?section=reports`, authenticated: true },
-            { name: 'Workspace - AI Recommendations (Sidebar)', url: `${BASE_URL}/?section=gpt-recommendations`, authenticated: true },
-            { name: 'Workspace - Users & Personnel (Sidebar)', url: `${BASE_URL}/?section=users`, authenticated: true },
-            { name: 'Workspace - Audit Events (Sidebar)', url: `${BASE_URL}/?section=audit`, authenticated: true },
-            { name: 'Dispatch Job Workspace (Auth)', url: `${BASE_URL}/operations/dispatch-jobs/${jobId}`, authenticated: true },
+            {
+                name: 'Sign In (Public)',
+                url: `${BASE_URL}/login`,
+                authenticated: false,
+            },
+            {
+                name: 'Forgot Password (Public)',
+                url: `${BASE_URL}/forgot-password`,
+                authenticated: false,
+            },
+            {
+                name: 'Reset Password (Public)',
+                url: `${BASE_URL}/reset-password/sample-token?email=test%40example.com`,
+                authenticated: false,
+            },
+            {
+                name: 'Workspace - Overview (Sidebar)',
+                url: `${BASE_URL}/?section=overview`,
+                authenticated: true,
+            },
+            {
+                name: 'Workspace - Dispatch (Sidebar)',
+                url: `${BASE_URL}/?section=dispatch`,
+                authenticated: true,
+            },
+            {
+                name: 'Workspace - Fleet Assets (Sidebar)',
+                url: `${BASE_URL}/?section=assets`,
+                authenticated: true,
+            },
+            {
+                name: 'Workspace - Fuel Requests (Sidebar)',
+                url: `${BASE_URL}/?section=fuel`,
+                authenticated: true,
+            },
+            {
+                name: 'Workspace - Live Tracking Map (Sidebar)',
+                url: `${BASE_URL}/?section=tracking`,
+                authenticated: true,
+            },
+            {
+                name: 'Workspace - Approvals (Sidebar)',
+                url: `${BASE_URL}/?section=approvals`,
+                authenticated: true,
+            },
+            {
+                name: 'Workspace - Reports (Sidebar)',
+                url: `${BASE_URL}/?section=reports`,
+                authenticated: true,
+            },
+            {
+                name: 'Workspace - AI Recommendations (Sidebar)',
+                url: `${BASE_URL}/?section=gpt-recommendations`,
+                authenticated: true,
+            },
+            {
+                name: 'Workspace - Users & Personnel (Sidebar)',
+                url: `${BASE_URL}/?section=users`,
+                authenticated: true,
+            },
+            {
+                name: 'Workspace - Audit Events (Sidebar)',
+                url: `${BASE_URL}/?section=audit`,
+                authenticated: true,
+            },
+            {
+                name: 'Dispatch Job Workspace (Auth)',
+                url: `${BASE_URL}/operations/dispatch-jobs/${jobId}`,
+                authenticated: true,
+            },
         ];
     }
 
     if (runAllPages) {
         return [
-            { name: 'Sign In (Public)', url: `${BASE_URL}/login`, authenticated: false },
-            { name: 'Forgot Password (Public)', url: `${BASE_URL}/forgot-password`, authenticated: false },
-            { name: 'Reset Password (Public)', url: `${BASE_URL}/reset-password/sample-token?email=test%40example.com`, authenticated: false },
-            { name: 'Operations Workspace (Auth)', url: `${BASE_URL}/`, authenticated: true },
-            { name: 'Dispatch Job Workspace (Auth)', url: `${BASE_URL}/operations/dispatch-jobs/${jobId}`, authenticated: true },
+            {
+                name: 'Sign In (Public)',
+                url: `${BASE_URL}/login`,
+                authenticated: false,
+            },
+            {
+                name: 'Forgot Password (Public)',
+                url: `${BASE_URL}/forgot-password`,
+                authenticated: false,
+            },
+            {
+                name: 'Reset Password (Public)',
+                url: `${BASE_URL}/reset-password/sample-token?email=test%40example.com`,
+                authenticated: false,
+            },
+            {
+                name: 'Operations Workspace (Auth)',
+                url: `${BASE_URL}/`,
+                authenticated: true,
+            },
+            {
+                name: 'Dispatch Job Workspace (Auth)',
+                url: `${BASE_URL}/operations/dispatch-jobs/${jobId}`,
+                authenticated: true,
+            },
         ];
     }
 
     // Default target
     return [
-        { name: 'Sign In (Public)', url: `${BASE_URL}/login`, authenticated: false },
+        {
+            name: 'Sign In (Public)',
+            url: `${BASE_URL}/login`,
+            authenticated: false,
+        },
     ];
 }
 
@@ -253,7 +386,9 @@ function cleanupServer() {
 
         try {
             if (process.platform === 'win32') {
-                execSync(`taskkill /F /T /PID ${serverProcess.pid}`, { stdio: 'ignore' });
+                execSync(`taskkill /F /T /PID ${serverProcess.pid}`, {
+                    stdio: 'ignore',
+                });
             } else {
                 serverProcess.kill('SIGKILL');
             }
@@ -262,6 +397,22 @@ function cleanupServer() {
         }
 
         serverProcess = null;
+
+        for (const cmd of ['route:clear', 'view:clear']) {
+            try {
+                execFileSync(
+                    'php',
+                    [path.join(ROOT_DIR, 'apps', 'operations', 'artisan'), cmd],
+                    {
+                        cwd: ROOT_DIR,
+                        stdio: 'ignore',
+                        timeout: 15000,
+                    },
+                );
+            } catch {
+                // Best-effort cache cleanup
+            }
+        }
     }
 }
 
@@ -281,7 +432,10 @@ process.on('exit', () => {
 // 7. Run single lighthouse audit iteration
 function runLighthouseIteration(target, formFactor) {
     const isDesktop = formFactor === 'desktop';
-    const tempJsonPath = path.join(REPORT_DIR, `temp-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
+    const tempJsonPath = path.join(
+        REPORT_DIR,
+        `temp-${Date.now()}-${Math.random().toString(36).slice(2)}.json`,
+    );
 
     const flags = [
         '--yes',
@@ -299,7 +453,9 @@ function runLighthouseIteration(target, formFactor) {
     }
 
     if (target.authenticated && authCookieHeader) {
-        const escapedCookie = JSON.stringify({ Cookie: authCookieHeader }).replace(/"/g, '\\"');
+        const escapedCookie = JSON.stringify({
+            Cookie: authCookieHeader,
+        }).replace(/"/g, '\\"');
         flags.push(`--extra-headers="${escapedCookie}"`);
     }
 
@@ -321,7 +477,10 @@ function runLighthouseIteration(target, formFactor) {
             fs.unlinkSync(tempJsonPath);
         }
 
-        console.error(`⚠️ Lighthouse iteration failed for ${target.url} (${formFactor}):`, err.message);
+        console.error(
+            `⚠️ Lighthouse iteration failed for ${target.url} (${formFactor}):`,
+            err.message,
+        );
     }
 
     return null;
@@ -342,11 +501,13 @@ function generateHtmlReport(target, formFactor, outputPath) {
     ];
 
     if (isDesktop) {
-flags.push('--preset=desktop');
-}
+        flags.push('--preset=desktop');
+    }
 
     if (target.authenticated && authCookieHeader) {
-        const escapedCookie = JSON.stringify({ Cookie: authCookieHeader }).replace(/"/g, '\\"');
+        const escapedCookie = JSON.stringify({
+            Cookie: authCookieHeader,
+        }).replace(/"/g, '\\"');
         flags.push(`--extra-headers="${escapedCookie}"`);
     }
 
@@ -375,7 +536,12 @@ function extractMetrics(lhr) {
     const speedIndex = audits['speed-index']?.numericValue;
 
     const opportunities = Object.values(audits)
-        .filter((a) => a.details && a.details.type === 'opportunity' && (a.numericValue || 0) > 100)
+        .filter(
+            (a) =>
+                a.details &&
+                a.details.type === 'opportunity' &&
+                (a.numericValue || 0) > 100,
+        )
         .sort((a, b) => (b.numericValue || 0) - (a.numericValue || 0))
         .map((a) => ({
             title: a.title,
@@ -385,7 +551,14 @@ function extractMetrics(lhr) {
         .slice(0, 5);
 
     const a11yViolations = Object.values(audits)
-        .filter((a) => categories.accessibility && categories.accessibility.auditRefs?.some((ref) => ref.id === a.id) && a.score === 0)
+        .filter(
+            (a) =>
+                categories.accessibility &&
+                categories.accessibility.auditRefs?.some(
+                    (ref) => ref.id === a.id,
+                ) &&
+                a.score === 0,
+        )
         .map((a) => ({
             title: a.title,
             description: a.description,
@@ -400,11 +573,12 @@ function extractMetrics(lhr) {
             seo: formatScore(categories.seo),
         },
         coreWebVitals: {
-            fcpMs: fcp ? Math.round(fcp) : null,
-            lcpMs: lcp ? Math.round(lcp) : null,
-            tbtMs: tbt ? Math.round(tbt) : null,
+            fcpMs: typeof fcp === 'number' ? Math.round(fcp) : null,
+            lcpMs: typeof lcp === 'number' ? Math.round(lcp) : null,
+            tbtMs: typeof tbt === 'number' ? Math.round(tbt) : null,
             cls: cls !== undefined ? Number(cls.toFixed(3)) : null,
-            speedIndexMs: speedIndex ? Math.round(speedIndex) : null,
+            speedIndexMs:
+                typeof speedIndex === 'number' ? Math.round(speedIndex) : null,
         },
         opportunities,
         a11yViolations,
@@ -414,12 +588,12 @@ function extractMetrics(lhr) {
 // Format score badge
 function getScoreEmoji(score) {
     if (score >= 90) {
-return `🟢 ${score}%`;
-}
+        return `🟢 ${score}%`;
+    }
 
     if (score >= 50) {
-return `🟡 ${score}%`;
-}
+        return `🟡 ${score}%`;
+    }
 
     return `🔴 ${score}%`;
 }
@@ -427,27 +601,43 @@ return `🟡 ${score}%`;
 // Format CWV badge
 function getMetricBadge(metricName, val) {
     if (val === null || val === undefined) {
-return 'N/A';
-}
+        return 'N/A';
+    }
 
     if (metricName === 'lcp') {
         const sec = (val / 1000).toFixed(2);
 
-        return val <= 2500 ? `🟢 ${sec}s` : val <= 4000 ? `🟡 ${sec}s` : `🔴 ${sec}s`;
+        return val <= 2500
+            ? `🟢 ${sec}s`
+            : val <= 4000
+              ? `🟡 ${sec}s`
+              : `🔴 ${sec}s`;
     }
 
     if (metricName === 'fcp') {
         const sec = (val / 1000).toFixed(2);
 
-        return val <= 1800 ? `🟢 ${sec}s` : val <= 3000 ? `🟡 ${sec}s` : `🔴 ${sec}s`;
+        return val <= 1800
+            ? `🟢 ${sec}s`
+            : val <= 3000
+              ? `🟡 ${sec}s`
+              : `🔴 ${sec}s`;
     }
 
     if (metricName === 'tbt') {
-        return val <= 200 ? `🟢 ${val}ms` : val <= 600 ? `🟡 ${val}ms` : `🔴 ${val}ms`;
+        return val <= 200
+            ? `🟢 ${val}ms`
+            : val <= 600
+              ? `🟡 ${val}ms`
+              : `🔴 ${val}ms`;
     }
 
     if (metricName === 'cls') {
-        return val <= 0.1 ? `🟢 ${val}` : val <= 0.25 ? `🟡 ${val}` : `🔴 ${val}`;
+        return val <= 0.1
+            ? `🟢 ${val}`
+            : val <= 0.25
+              ? `🟡 ${val}`
+              : `🔴 ${val}`;
     }
 
     return `${val}`;
@@ -469,18 +659,29 @@ async function main() {
         await obtainAuthSession();
     }
 
-    const presetsToRun = presetArg === 'both' ? ['mobile', 'desktop'] : [presetArg];
+    const presetsToRun =
+        presetArg === 'both' ? ['mobile', 'desktop'] : [presetArg];
     const allResults = [];
 
-    console.log(`Auditing ${targets.length} target route(s) across [${presetsToRun.join(', ')}] profiles...\n`);
+    console.log(
+        `Auditing ${targets.length} target route(s) across [${presetsToRun.join(', ')}] profiles...\n`,
+    );
 
     for (const target of targets) {
         const parsedUrl = new URL(target.url);
-        const urlSlug = (parsedUrl.pathname + parsedUrl.search).replace(/[^a-zA-Z0-9]/g, '_') || 'root';
+        const urlSlug =
+            (parsedUrl.pathname + parsedUrl.search).replace(
+                /[^a-zA-Z0-9]/g,
+                '_',
+            ) || 'root';
 
         for (const preset of presetsToRun) {
-            console.log(`\n📊 Auditing [${preset.toUpperCase()}] -> ${target.name} (${target.url})`);
-            console.log(`   Running ${runsCount} iteration(s) to compute unbiased median...`);
+            console.log(
+                `\n📊 Auditing [${preset.toUpperCase()}] -> ${target.name} (${target.url})`,
+            );
+            console.log(
+                `   Running ${runsCount} iteration(s) to compute unbiased median...`,
+            );
 
             const iterationResults = [];
 
@@ -490,7 +691,9 @@ async function main() {
 
                 if (lhr) {
                     iterationResults.push(lhr);
-                    const perf = lhr.categories?.performance?.score ? Math.round(lhr.categories.performance.score * 100) : 0;
+                    const perf = lhr.categories?.performance?.score
+                        ? Math.round(lhr.categories.performance.score * 100)
+                        : 0;
                     console.log(`(Perf: ${perf}%)`);
                 } else {
                     console.log(`(Failed)`);
@@ -498,7 +701,9 @@ async function main() {
             }
 
             if (iterationResults.length === 0) {
-                console.error(`❌ All iterations failed for ${target.url} [${preset}]`);
+                console.error(
+                    `❌ All iterations failed for ${target.url} [${preset}]`,
+                );
                 continue;
             }
 
@@ -509,7 +714,8 @@ async function main() {
 
                 return pA - pB;
             });
-            const medianLhr = iterationResults[Math.floor(iterationResults.length / 2)];
+            const medianLhr =
+                iterationResults[Math.floor(iterationResults.length / 2)];
             const metrics = extractMetrics(medianLhr);
 
             const htmlFilename = `${urlSlug}-${preset}.html`;
@@ -517,7 +723,11 @@ async function main() {
             const htmlPath = path.join(REPORT_DIR, htmlFilename);
             const jsonPath = path.join(REPORT_DIR, jsonFilename);
 
-            fs.writeFileSync(jsonPath, JSON.stringify(medianLhr, null, 2), 'utf8');
+            fs.writeFileSync(
+                jsonPath,
+                JSON.stringify(medianLhr, null, 2),
+                'utf8',
+            );
             generateHtmlReport(target, preset, htmlPath);
 
             allResults.push({
@@ -538,7 +748,8 @@ async function main() {
     markdown += `**Runs per target**: ${runsCount} (Median extraction)\n\n`;
 
     markdown += '## 📈 Category Scores\n\n';
-    markdown += '| Page | Route | Preset | Performance | Accessibility | Best Practices | SEO |\n';
+    markdown +=
+        '| Page | Route | Preset | Performance | Accessibility | Best Practices | SEO |\n';
     markdown += '| :--- | :--- | :--- | :---: | :---: | :---: | :---: |\n';
 
     for (const r of allResults) {
@@ -546,7 +757,8 @@ async function main() {
     }
 
     markdown += '\n## ⚡ Core Web Vitals (Median)\n\n';
-    markdown += '| Page | Preset | LCP (≤ 2.5s) | FCP (≤ 1.8s) | TBT (≤ 200ms) | CLS (≤ 0.1) | Speed Index |\n';
+    markdown +=
+        '| Page | Preset | LCP (≤ 2.5s) | FCP (≤ 1.8s) | TBT (≤ 200ms) | CLS (≤ 0.1) | Speed Index |\n';
     markdown += '| :--- | :--- | :---: | :---: | :---: | :---: | :---: |\n';
 
     for (const r of allResults) {
@@ -575,7 +787,10 @@ async function main() {
             }
         }
 
-        if (r.metrics.opportunities.length === 0 && r.metrics.a11yViolations.length === 0) {
+        if (
+            r.metrics.opportunities.length === 0 &&
+            r.metrics.a11yViolations.length === 0
+        ) {
             markdown += `- ✅ No high-impact bottlenecks detected.\n`;
         }
 
@@ -585,18 +800,31 @@ async function main() {
     const summaryMdPath = path.join(REPORT_DIR, 'summary.md');
     const summaryJsonPath = path.join(REPORT_DIR, 'summary.json');
     fs.writeFileSync(summaryMdPath, markdown, 'utf8');
-    fs.writeFileSync(summaryJsonPath, JSON.stringify(allResults, null, 2), 'utf8');
+    fs.writeFileSync(
+        summaryJsonPath,
+        JSON.stringify(allResults, null, 2),
+        'utf8',
+    );
 
     console.log('\n====================================================');
     console.log('✅ AUDIT COMPLETE — RESULTS SUMMARY');
     console.log('====================================================\n');
     console.log(markdown);
-    console.log(`\n📁 Machine summary written to: ${path.relative(ROOT_DIR, summaryJsonPath)}`);
-    console.log(`📁 Markdown summary written to: ${path.relative(ROOT_DIR, summaryMdPath)}`);
+    console.log(
+        `\n📁 Machine summary written to: ${path.relative(ROOT_DIR, summaryJsonPath)}`,
+    );
+    console.log(
+        `📁 Markdown summary written to: ${path.relative(ROOT_DIR, summaryMdPath)}`,
+    );
 }
 
-main().catch((err) => {
-    console.error('\n❌ Audit runner encountered a fatal error:', err);
-    cleanupServer();
-    process.exit(1);
-});
+main()
+    .then(() => {
+        cleanupServer();
+        process.exit(0);
+    })
+    .catch((err) => {
+        console.error('\n❌ Audit runner encountered a fatal error:', err);
+        cleanupServer();
+        process.exit(1);
+    });

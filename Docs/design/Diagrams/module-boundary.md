@@ -3,13 +3,13 @@
 > **Capstone Project Title:**  
 > **DESIGN AND IMPLEMENTATION OF A GPT MINI POWERED DISPATCH AND RESOURCE MANAGEMENT PLATFORM WITH MOBILE APPLICATION FOR REAL TIME TRACKING FOR FIELD SERVICE MONITORING**
 
-**Last updated:** 2026-09-25  
+**Last updated:** 2026-10-07  
 **Status:** Canonical architecture and boundary diagram
 
 This document visualizes the **5 Main Operational Business Modules** (1. Dispatch Job and Scheduling [Real-Time Activation], 2. Assign Driver/Operator and Equipment, 3. Fleet Management, 4. Crane and Equipment Management, 5. Fuel Management), the **2 Inbound Business Flows** (Service and Rental) plus direct dispatch, shared
 platform services, role-based UI surfaces, and the operational dependency
 flow for the **3 System Users** (`System Administrator`, `Operations Manager`, `Operator`). [modules.md](../../architecture/modules.md),
-[features.md](../../product/features.md), migrations, and application code remain
+[the SRS](../../srs/README.md), migrations, and application code remain
 authoritative.
 
 ## Status legend
@@ -213,13 +213,8 @@ flowchart TD
         CHECK_HOS --> LOCK_BATCH
     end
 
-    subgraph Approval["3. Priority / Emergency Gate (Module 1)"]
-        LOCK_BATCH --> IS_EMERGENCY{"Priority or Emergency Job?"}
-        IS_EMERGENCY -- "No (Routine)" --> ACTIVATION
-        IS_EMERGENCY -- "Yes" --> PENDING["Pending Manager Approval"]
-        PENDING --> MGR_DECISION{"Operations Manager Decision"}
-        MGR_DECISION -- "Approved" --> ACTIVATION["Activate Dispatch"]
-        MGR_DECISION -- "Rejected" --> REJECTED["Return for Revision / Reassignment"]
+    subgraph Approval["3. Activation (Module 1, all priorities)"]
+        LOCK_BATCH --> ACTIVATION["Activate Dispatch"]
     end
 
     subgraph WorkerResponse["4. Operator Response (Module 2)"]

@@ -30,7 +30,7 @@ export const FRESHNESS_META = {
         textClassName: 'text-success-strong',
     },
     delayed: {
-        label: 'Delayed',
+        label: 'Late ping',
         Icon: Clock3,
         textClassName: 'text-warning-strong',
     },
@@ -73,8 +73,10 @@ export function TrackingUnitRow({
                 aria-pressed={selected}
                 onClick={onSelect}
                 className={cn(
-                    'flex min-h-24 w-full gap-3 px-4 py-3 text-left transition-colors duration-150 focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand',
-                    selected ? 'bg-brand-soft' : 'hover:bg-surface-subtle',
+                    'flex min-h-24 w-full gap-3 px-4 py-3 text-left transition-colors duration-150 focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring',
+                    selected
+                        ? 'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
+                        : 'hover:bg-surface-subtle',
                 )}
             >
                 <span
@@ -92,7 +94,7 @@ export function TrackingUnitRow({
                         <span className="min-w-0 truncate text-sm font-semibold text-ink">
                             {location.asset?.code ??
                                 location.asset?.name ??
-                                'Unknown Asset'}
+                                'Unknown asset'}
                         </span>
                         {hasSos && (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-danger">
@@ -194,7 +196,7 @@ export function TrackingUnitDetails({
                     <h3 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold text-ink">
                         {location.asset?.code ??
                             location.asset?.name ??
-                            'Unknown Asset'}
+                            'Unknown asset'}
                         <FreshnessStatus
                             status={location.freshness_status}
                             location={location}

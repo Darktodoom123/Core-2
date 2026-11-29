@@ -29,7 +29,6 @@
                 @endif
             </td>
             <td style="text-align:right; vertical-align:top">
-                <span class="status">{{ $report->status->label() }}</span><br>
                 <span class="muted" style="font-size:7pt">{{ config('app.name') }}</span>
             </td>
         </tr>
@@ -39,8 +38,8 @@
     <table class="facts">
         <tr>
             <td><div class="label">Filed by</div><div class="value">{{ F::text($report->author?->name) }}</div></td>
-            <td><div class="label">Submitted</div><div class="value">{{ $report->submitted_at ? F::dateTime($report->submitted_at) : 'Unsubmitted draft' }}</div></td>
-            <td><div class="label">Resubmissions</div><div class="value">{{ (int) $report->resubmitted_count }}</div></td>
+            <td><div class="label">Recorded</div><div class="value">{{ F::dateTime($report->submitted_at) }}</div></td>
+            <td></td>
         </tr>
         <tr>
             <td><div class="label">Started</div><div class="value">{{ F::dateTime($report->started_at) }}</div></td>
@@ -62,11 +61,6 @@
     @if ($report->remarks)
         <h2>Remarks &amp; site observations</h2>
         <div class="body-text">{!! nl2br(e($report->remarks)) !!}</div>
-    @endif
-
-    @if ($report->status->value === 'rejected' && $report->rejection_reason)
-        <h2>Reviewer return note</h2>
-        <div class="body-text flag" style="font-weight:normal">{!! nl2br(e($report->rejection_reason)) !!}</div>
     @endif
 
     <h2>Attachments ({{ $report->attachments->count() }})</h2>

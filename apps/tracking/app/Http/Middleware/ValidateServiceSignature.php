@@ -19,6 +19,19 @@ final class ValidateServiceSignature
      */
     public function handle(Request $request, Closure $next): Response
     {
+        $errorResponse = $this->verify($request);
+        if ($errorResponse !== null) {
+            return $errorResponse;
+        }
+
+        return $next($request);
+    }
+
+    /**
+     * Verify HMAC-SHA256 service signature, returning an error response on failure or null when valid.
+     */
+    public function verify(Request $request): ?JsonResponse
+    {
         $serviceName = $request->header('X-Service-Name');
         /** @var list<string> $allowedServices */
         $allowedServices = config('services.tracking.allowed_services', ['operations']);
@@ -116,20 +129,18 @@ final class ValidateServiceSignature
         $method = strtoupper($request->getMethod());
         $rawPath = (string) parse_url($request->getRequestUri(), PHP_URL_PATH);
         $canonicalPath = '/'.trim($rawPath, '/');
-        $pathWithoutSlash = trim($rawPath, '/');
-        $rawUri = (string) $request->getRequestUri();
+        $rawQuery = (string) (parse_url($request->getRequestUri(), PHP_URL_QUERY) ?? '');
+        $canonicalQuery = $this->canonicalizeQueryString($rawQuery);
 
-        $expectedSigWithSlash = hash_hmac('sha256', $method."\n".$canonicalPath."\n".$timestamp."\n".$payloadDigest, $secret);
-        $expectedSigWithoutSlash = hash_hmac('sha256', $method."\n".$pathWithoutSlash."\n".$timestamp."\n".$payloadDigest, $secret);
-        $expectedSigRawUri = hash_hmac('sha256', $method."\n".$rawUri."\n".$timestamp."\n".$payloadDigest, $secret);
+        $canonicalTarget = $canonicalQuery !== '' ? $canonicalPath.'?'.$canonicalQuery : $canonicalPath;
+        $expectedSigCanonical = hash_hmac('sha256', $method."\n".$canonicalTarget."\n".$timestamp."\n".$payloadDigest, $secret);
 
         $strippedApiPath = '/'.ltrim((string) (preg_replace('#^/api/#', '/', $canonicalPath) ?? $canonicalPath), '/');
-        $expectedSigStrippedApi = hash_hmac('sha256', $method."\n".$strippedApiPath."\n".$timestamp."\n".$payloadDigest, $secret);
+        $strippedApiTarget = $canonicalQuery !== '' ? $strippedApiPath.'?'.$canonicalQuery : $strippedApiPath;
+        $expectedSigStrippedApi = hash_hmac('sha256', $method."\n".$strippedApiTarget."\n".$timestamp."\n".$payloadDigest, $secret);
 
         if (
-            ! hash_equals($expectedSigWithSlash, $signature)
-            && ! hash_equals($expectedSigWithoutSlash, $signature)
-            && ! hash_equals($expectedSigRawUri, $signature)
+            ! hash_equals($expectedSigCanonical, $signature)
             && ! hash_equals($expectedSigStrippedApi, $signature)
         ) {
             return new JsonResponse([
@@ -138,6 +149,55 @@ final class ValidateServiceSignature
             ], 401);
         }
 
-        return $next($request);
+        return null;
+    }
+
+    private function canonicalizeQueryString(string $rawQuery): string
+    {
+        if ($rawQuery === '') {
+            return '';
+        }
+
+        $parsed = [];
+        parse_str($rawQuery, $parsed);
+        $normalized = $this->normalizeQueryArray($parsed);
+
+        if ($normalized === []) {
+            return '';
+        }
+
+        return http_build_query($normalized, '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $params
+     * @return array<array-key, mixed>
+     */
+    private function normalizeQueryArray(array $params): array
+    {
+        $normalized = [];
+
+        foreach ($params as $key => $value) {
+            if ($value === null) {
+                continue;
+            }
+
+            if (is_array($value)) {
+                $nested = $this->normalizeQueryArray($value);
+                if ($nested !== []) {
+                    $normalized[$key] = $nested;
+                }
+            } elseif (is_bool($value)) {
+                $normalized[$key] = $value ? '1' : '0';
+            } else {
+                $normalized[$key] = (string) $value;
+            }
+        }
+
+        if (! array_is_list($normalized)) {
+            ksort($normalized, SORT_STRING);
+        }
+
+        return $normalized;
     }
 }

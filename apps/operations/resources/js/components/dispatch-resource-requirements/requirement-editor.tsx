@@ -1,6 +1,8 @@
-import { useForm } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
+import { AlertTriangle, UserCheck } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import { Button, Modal } from '@/components/ui';
 import type {
     DispatchJobViewModel,
     DispatchResourceRequirements,
@@ -14,11 +16,24 @@ import {
 export function ResourceRequirementEditor({
     job,
     canEdit,
+    open,
+    onOpenChange,
+    modalOnly = false,
 }: {
     job: DispatchJobViewModel;
     canEdit: boolean;
+    /** Controls the F18 modal externally (v3 M14 action bar). */
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    /** Render only the F18 modal without the inline summary section. */
+    modalOnly?: boolean;
 }) {
-    const [editing, setEditing] = useState(false);
+    const [localEditing, setLocalEditing] = useState(false);
+    const [reloading, setReloading] = useState(false);
+    const editing = open ?? localEditing;
+    const setEditing = (next: boolean) => {
+        (onOpenChange ?? setLocalEditing)(next);
+    };
     const form = useForm<{
         version: number;
         resource_requirements: DispatchResourceRequirements;
@@ -29,9 +44,36 @@ export function ResourceRequirementEditor({
     });
     const recorded = job.resource_requirements;
     const totals = recorded ? resourceRequirementTotals(recorded) : null;
+    const formId = `dispatch-requirements-form-${job.id}`;
+    const versionConflict = Boolean(form.errors.version);
+
+    const closeModal = () => {
+        form.setData({
+            version: job.version,
+            resource_requirements:
+                job.resource_requirements ?? emptyResourceRequirements(),
+        });
+        form.clearErrors();
+        setEditing(false);
+    };
+
+    const reloadAndReapply = () => {
+        setReloading(true);
+        router.reload({
+            only: ['job', 'activation', 'capabilities'],
+            onSuccess: () => {
+                form.clearErrors('version');
+            },
+            onFinish: () => setReloading(false),
+        });
+    };
 
     const save = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        form.transform((data) => ({
+            ...data,
+            version: job.version,
+        }));
         form.patch(
             `/operations/dispatch-jobs/${job.id}/resource-requirements`,
             {
@@ -40,6 +82,124 @@ export function ResourceRequirementEditor({
             },
         );
     };
+
+    const editorModal = (
+        /* F18 / F18e · Edit resource requirements modal (540px) */
+        <Modal
+            open={editing && canEdit}
+            onClose={
+                form.processing || reloading ? () => undefined : closeModal
+            }
+            title="Edit resource requirements"
+            description={
+                versionConflict
+                    ? `${job.reference} · ${job.status.label}`
+                    : `${job.reference} · ${job.status.label} · Only Draft or Scheduled jobs can be edited.`
+            }
+            icon={
+                versionConflict ? (
+                    <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                    <UserCheck className="h-4 w-4" aria-hidden="true" />
+                )
+            }
+            iconTone={versionConflict ? 'warning' : 'neutral'}
+            cardClassName="max-w-[540px]"
+            closeOnBackdrop={false}
+            closeOnEscape={!form.processing && !reloading}
+            footer={
+                versionConflict ? (
+                    <>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="lg"
+                            disabled={reloading}
+                            onClick={closeModal}
+                        >
+                            Discard my edits
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="primary"
+                            size="lg"
+                            disabled={reloading}
+                            onClick={reloadAndReapply}
+                        >
+                            {reloading ? 'Reloading…' : 'Reload and reapply'}
+                        </Button>
+                    </>
+                ) : (
+                    <>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="lg"
+                            disabled={form.processing}
+                            onClick={closeModal}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="submit"
+                            form={formId}
+                            variant="primary"
+                            size="lg"
+                            disabled={form.processing}
+                        >
+                            {form.processing ? 'Saving…' : 'Save requirements'}
+                        </Button>
+                    </>
+                )
+            }
+        >
+            <form
+                id={formId}
+                onSubmit={save}
+                className="space-y-4"
+                aria-busy={form.processing || reloading}
+            >
+                <ResourceRequirementFields
+                    idPrefix="dispatch-detail"
+                    value={form.data.resource_requirements}
+                    onChange={(value) =>
+                        form.setData('resource_requirements', value)
+                    }
+                />
+                {versionConflict ? (
+                    <div
+                        role="alert"
+                        className="flex items-start gap-2.5 rounded-xl border border-warning-edge bg-warning-soft px-3.5 py-3 text-[13px] text-ink"
+                    >
+                        <AlertTriangle
+                            className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                            aria-hidden="true"
+                        />
+                        <p>
+                            {form.errors.version ||
+                                'Changed elsewhere. Your edits are kept — reload the latest dispatch and reapply your numbers, or discard your edits.'}
+                        </p>
+                    </div>
+                ) : Object.keys(form.errors).length > 0 ? (
+                    <p
+                        role="alert"
+                        className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger"
+                    >
+                        {Object.values(form.errors).join(' ')}
+                    </p>
+                ) : null}
+                <p className="text-xs text-muted">
+                    {versionConflict
+                        ? 'Reloading fetches the current dispatch without losing the values you typed above.'
+                        : 'Changing requirements does not remove saved crew automatically; Readiness rechecks on save.'}
+                </p>
+            </form>
+        </Modal>
+    );
+
+    if (modalOnly) {
+        return editorModal;
+    }
 
     return (
         <section
@@ -59,14 +219,15 @@ export function ResourceRequirementEditor({
                         assignments.
                     </p>
                 </div>
-                {canEdit && !editing && (
-                    <button
+                {canEdit && (
+                    <Button
                         type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => setEditing(true)}
-                        className="min-h-11 rounded-lg border border-line px-3 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong"
                     >
                         {recorded ? 'Edit requirements' : 'Record requirements'}
-                    </button>
+                    </Button>
                 )}
             </div>
             {recorded ? (
@@ -98,45 +259,8 @@ export function ResourceRequirementEditor({
                         ))}
                 </ul>
             )}
-            {editing && (
-                <form
-                    onSubmit={save}
-                    className="mt-4 space-y-4 border-t border-line pt-4"
-                >
-                    <ResourceRequirementFields
-                        idPrefix="dispatch-detail"
-                        value={form.data.resource_requirements}
-                        onChange={(value) =>
-                            form.setData('resource_requirements', value)
-                        }
-                    />
-                    {Object.keys(form.errors).length > 0 && (
-                        <p role="alert" className="text-sm text-danger-strong">
-                            {Object.values(form.errors).join(' ')}
-                        </p>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                        <button
-                            type="submit"
-                            disabled={form.processing}
-                            className="min-h-11 rounded-lg bg-brand px-4 text-sm font-semibold text-brand-contrast disabled:opacity-50"
-                        >
-                            {form.processing ? 'Saving…' : 'Save requirements'}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                form.reset();
-                                form.clearErrors();
-                                setEditing(false);
-                            }}
-                            className="min-h-11 rounded-lg border border-line px-4 text-sm font-semibold text-ink"
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                </form>
-            )}
+
+            {editorModal}
         </section>
     );
 }

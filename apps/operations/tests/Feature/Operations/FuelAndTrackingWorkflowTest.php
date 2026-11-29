@@ -20,6 +20,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 beforeEach(function (): void {
@@ -60,18 +61,14 @@ it('enforces the submitted forwarded approved verified logged fuel workflow end-
         'status' => AssetStatus::ReadyForService,
     ]);
 
-    // 1. Submit request with optional dispatch and asset linkage
-    $this->actingAs($driver)
-        ->post('/operations/fuel-requests', [
-            'quantity_litres' => 120,
-            'fuel_type' => 'diesel',
-            'purpose' => 'Assigned haul',
-            'dispatch_job_id' => $job->id,
-            'operational_asset_id' => $asset->id,
-        ])
-        ->assertRedirect('/');
-
-    $fuel = FuelRequest::query()->sole();
+    // 1. Operator submits from the field app with optional dispatch and asset linkage
+    $fuel = submitFieldFuelRequest($driver, [
+        'quantity_litres' => 120,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Assigned haul',
+        'dispatch_job_id' => $job->id,
+        'operational_asset_id' => $asset->id,
+    ]);
     expect($fuel->status)->toBe(FuelRequestStatus::Submitted)
         ->and((float) $fuel->quantity_litres)->toBe(120.00)
         ->and($fuel->dispatch_job_id)->toBe($job->id)
@@ -80,7 +77,7 @@ it('enforces the submitted forwarded approved verified logged fuel workflow end-
     expect(AuditEvent::query()->where('action', 'fuel.requested')->exists())->toBeTrue();
 
     // 2. Forward request
-    $this->actingAs($dispatcher)
+    $this->actingAs($dispatcher, 'web')
         ->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'forwarded'])
         ->assertRedirect('/');
 
@@ -90,7 +87,7 @@ it('enforces the submitted forwarded approved verified logged fuel workflow end-
         ->and($fuel->reviewed_at)->not()->toBeNull();
 
     // 3. Approve request with decision reason
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->post("/operations/fuel-requests/{$fuel->id}/status", [
             'status' => 'approved',
             'reason' => 'Approved for long distance haul',
@@ -104,7 +101,7 @@ it('enforces the submitted forwarded approved verified logged fuel workflow end-
         ->and($fuel->decision_reason)->toBe('Approved for long distance haul');
 
     // 4. Verify request
-    $this->actingAs($verifier)
+    $this->actingAs($verifier, 'web')
         ->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'verified'])
         ->assertRedirect('/');
 
@@ -113,10 +110,9 @@ it('enforces the submitted forwarded approved verified logged fuel workflow end-
         ->and($fuel->verified_by)->toBe($verifier->id)
         ->and($fuel->verified_at)->not()->toBeNull();
 
-    // 5. Final logging by driver
-    $this->actingAs($driver)
-        ->post("/operations/fuel-requests/{$fuel->id}/status", [
-            'status' => 'logged',
+    // 5. Final logging by the operator in the field app
+    actingAsFieldApp($driver)
+        ->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
             'no_receipt_reason' => 'on_site_bowser',
             'quantity_litres' => 120,
             'odometer_km' => 45000,
@@ -126,7 +122,7 @@ it('enforces the submitted forwarded approved verified logged fuel workflow end-
             'fuel_station' => 'Shell Highway 1',
             'remarks' => 'Filled tank completely',
         ])
-        ->assertRedirect('/');
+        ->assertCreated();
 
     $fuel->refresh();
     expect($fuel->status)->toBe(FuelRequestStatus::Logged);
@@ -149,16 +145,14 @@ it('allows an operations manager to forward a fuel request as fallback', functio
     $manager = fieldUser(RoleName::OperationsManager);
     $otherManager = fieldUser(RoleName::OperationsManager);
 
-    $this->actingAs($driver)->post('/operations/fuel-requests', [
+    $id = submitFieldFuelRequest($driver, [
         'quantity_litres' => 120,
         'fuel_type' => 'diesel',
         'purpose' => 'Urgent generator refueling',
-    ])->assertRedirect('/');
-
-    $id = FuelRequest::query()->sole()->id;
+    ])->id;
 
     // Manager forwards the request
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])
         ->assertRedirect('/');
 
     $fuel = FuelRequest::findOrFail($id);
@@ -166,7 +160,7 @@ it('allows an operations manager to forward a fuel request as fallback', functio
         ->and($fuel->reviewed_by)->toBe($manager->id);
 
     // Another manager approves it
-    $this->actingAs($otherManager)->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])
+    $this->actingAs($otherManager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])
         ->assertRedirect('/');
 
     expect(FuelRequest::findOrFail($id)->status)->toBe(FuelRequestStatus::Approved);
@@ -177,17 +171,15 @@ it('handles rejection path with a decision reason', function () {
     $dispatcher = fieldUser(RoleName::OperationsManager);
     $manager = fieldUser(RoleName::OperationsManager);
 
-    $this->actingAs($driver)->post('/operations/fuel-requests', [
+    $id = submitFieldFuelRequest($driver, [
         'quantity_litres' => 500,
         'fuel_type' => 'diesel',
         'purpose' => 'Excessive fuel request',
-    ])->assertRedirect('/');
+    ])->id;
 
-    $id = FuelRequest::query()->sole()->id;
+    $this->actingAs($dispatcher, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertRedirect('/');
 
-    $this->actingAs($dispatcher)->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertRedirect('/');
-
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$id}/status", [
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$id}/status", [
         'status' => 'rejected',
         'reason' => 'Exceeds standard allocation for route.',
     ])->assertRedirect('/');
@@ -199,7 +191,7 @@ it('handles rejection path with a decision reason', function () {
 
     // Attempting further transition on rejected request fails
     $verifier = fieldUser(RoleName::OperationsManager);
-    $this->actingAs($verifier)->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])
+    $this->actingAs($verifier, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])
         ->assertSessionHasErrors('status');
 });
 
@@ -211,24 +203,22 @@ it('prevents self-approval of fuel requests', function () {
     $dispatcher = fieldUser(RoleName::OperationsManager);
 
     // Manager submits request as requester
-    $this->actingAs($manager)->post('/operations/fuel-requests', [
+    $id = submitFieldFuelRequest($manager, [
         'quantity_litres' => 80,
         'fuel_type' => 'diesel',
         'purpose' => 'Self-requested fuel',
-    ])->assertRedirect('/');
+    ])->id;
 
-    $id = FuelRequest::query()->sole()->id;
-
-    $this->actingAs($dispatcher)->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertRedirect('/');
+    $this->actingAs($dispatcher, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertRedirect('/');
 
     // Requester manager attempts to approve own request -> forbidden
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertForbidden();
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertForbidden();
 
     // Requester manager attempts to reject own request -> forbidden
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$id}/status", ['status' => 'rejected'])->assertForbidden();
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'rejected'])->assertForbidden();
 
     // Independent manager approves -> allowed
-    $this->actingAs($otherManager)->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertRedirect('/');
+    $this->actingAs($otherManager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertRedirect('/');
     expect(FuelRequest::findOrFail($id)->status)->toBe(FuelRequestStatus::Approved);
 });
 
@@ -237,25 +227,23 @@ it('prevents skipped stages in fuel request workflow', function () {
     $manager = fieldUser(RoleName::OperationsManager);
     $verifier = fieldUser(RoleName::OperationsManager);
 
-    $this->actingAs($driver)->post('/operations/fuel-requests', [
+    $id = submitFieldFuelRequest($driver, [
         'quantity_litres' => 100,
         'fuel_type' => 'diesel',
         'purpose' => 'Workflow test',
-    ])->assertRedirect('/');
-
-    $id = FuelRequest::query()->sole()->id;
+    ])->id;
 
     // Submitted -> Approved (skipping Forwarded)
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])
         ->assertSessionHasErrors('status');
 
     // Submitted -> Verified (skipping Forwarded and Approved)
-    $this->actingAs($verifier)->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])
+    $this->actingAs($verifier, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])
         ->assertSessionHasErrors('status');
 
     // Submitted -> Logged (skipping all intermediate stages)
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$id}/status", ['status' => 'logged', 'no_receipt_reason' => 'on_site_bowser'])
-        ->assertSessionHasErrors('status');
+    actingAsFieldApp($driver)->postJson("/api/v1/fuel-requests/{$id}/logs", ['no_receipt_reason' => 'on_site_bowser', 'quantity_litres' => 100])
+        ->assertJsonValidationErrors('status');
 });
 
 it('prevents duplicate logging of a fuel request', function () {
@@ -264,38 +252,39 @@ it('prevents duplicate logging of a fuel request', function () {
     $manager = fieldUser(RoleName::OperationsManager);
     $verifier = fieldUser(RoleName::OperationsManager);
 
-    $this->actingAs($driver)->post('/operations/fuel-requests', ['quantity_litres' => 100, 'fuel_type' => 'diesel', 'purpose' => 'Duplicate test'])->assertRedirect('/');
-    $id = FuelRequest::query()->sole()->id;
+    $id = submitFieldFuelRequest($driver, ['quantity_litres' => 100, 'fuel_type' => 'diesel', 'purpose' => 'Duplicate test'])->id;
 
-    $this->actingAs($dispatcher)->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertRedirect('/');
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertRedirect('/');
-    $this->actingAs($verifier)->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])->assertRedirect('/');
+    $this->actingAs($dispatcher, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertRedirect('/');
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertRedirect('/');
+    $this->actingAs($verifier, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])->assertRedirect('/');
 
     // First logging attempt -> succeeds
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$id}/status", ['status' => 'logged', 'no_receipt_reason' => 'on_site_bowser', 'quantity_litres' => 100])->assertRedirect('/');
+    actingAsFieldApp($driver)->postJson("/api/v1/fuel-requests/{$id}/logs", ['no_receipt_reason' => 'on_site_bowser', 'quantity_litres' => 100])->assertCreated();
     expect(FuelRequest::findOrFail($id)->status)->toBe(FuelRequestStatus::Logged);
 
     // Second logging attempt -> fails
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$id}/status", ['status' => 'logged', 'no_receipt_reason' => 'on_site_bowser', 'quantity_litres' => 100])
-        ->assertSessionHasErrors('status');
+    actingAsFieldApp($driver)->postJson("/api/v1/fuel-requests/{$id}/logs", ['no_receipt_reason' => 'on_site_bowser', 'quantity_litres' => 100])
+        ->assertJsonValidationErrors('status');
 });
 
 it('validates quantities and meter readings during creation and logging', function () {
     $driver = fieldUser(RoleName::CraneOperator);
 
     // Creating with 0 litres fails
-    $this->actingAs($driver)->post('/operations/fuel-requests', [
+    actingAsFieldApp($driver)->postJson('/api/v1/fuel-requests', [
+        'client_request_id' => (string) Str::uuid(),
         'quantity_litres' => 0,
         'fuel_type' => 'diesel',
         'purpose' => 'Zero litres',
-    ])->assertSessionHasErrors('quantity_litres');
+    ])->assertJsonValidationErrors('quantity_litres');
 
     // Creating with negative litres fails
-    $this->actingAs($driver)->post('/operations/fuel-requests', [
+    actingAsFieldApp($driver)->postJson('/api/v1/fuel-requests', [
+        'client_request_id' => (string) Str::uuid(),
         'quantity_litres' => -50,
         'fuel_type' => 'diesel',
         'purpose' => 'Negative litres',
-    ])->assertSessionHasErrors('quantity_litres');
+    ])->assertJsonValidationErrors('quantity_litres');
 });
 
 it('enforces role authorization at each step of the fuel workflow', function () {
@@ -303,18 +292,17 @@ it('enforces role authorization at each step of the fuel workflow', function () 
     $dispatcher = fieldUser(RoleName::OperationsManager);
     $manager = fieldUser(RoleName::OperationsManager);
 
-    $this->actingAs($driver)->post('/operations/fuel-requests', ['quantity_litres' => 50, 'fuel_type' => 'diesel', 'purpose' => 'Auth test'])->assertRedirect('/');
-    $id = FuelRequest::query()->sole()->id;
+    $id = submitFieldFuelRequest($driver, ['quantity_litres' => 50, 'fuel_type' => 'diesel', 'purpose' => 'Auth test'])->id;
 
-    // Driver cannot forward, approve, or verify
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertForbidden();
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertForbidden();
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])->assertForbidden();
+    // Operators have no web session, so office steps are refused outright
+    $this->actingAs($driver, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertForbidden();
+    $this->actingAs($driver, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertForbidden();
+    $this->actingAs($driver, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])->assertForbidden();
 
     // Operations Manager can forward, approve, and verify
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertRedirect('/');
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertRedirect('/');
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])->assertRedirect('/');
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertRedirect('/');
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertRedirect('/');
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])->assertRedirect('/');
 });
 
 it('handles receipt file uploads securely during fuel logging', function () {
@@ -325,27 +313,25 @@ it('handles receipt file uploads securely during fuel logging', function () {
     $manager = fieldUser(RoleName::OperationsManager);
     $verifier = fieldUser(RoleName::OperationsManager);
 
-    $this->actingAs($driver)->post('/operations/fuel-requests', ['quantity_litres' => 90, 'fuel_type' => 'diesel', 'purpose' => 'Receipt test'])->assertRedirect('/');
-    $id = FuelRequest::query()->sole()->id;
+    $id = submitFieldFuelRequest($driver, ['quantity_litres' => 90, 'fuel_type' => 'diesel', 'purpose' => 'Receipt test'])->id;
 
-    $this->actingAs($dispatcher)->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertRedirect('/');
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertRedirect('/');
-    $this->actingAs($verifier)->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])->assertRedirect('/');
+    $this->actingAs($dispatcher, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'forwarded'])->assertRedirect('/');
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertRedirect('/');
+    $this->actingAs($verifier, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])->assertRedirect('/');
 
     // Invalid file upload (e.g. php file) -> fails validation
     $badFile = UploadedFile::fake()->create('malicious.php', 10, 'text/x-php');
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$id}/status", [
-        'status' => 'logged',
+    actingAsFieldApp($driver)->postJson("/api/v1/fuel-requests/{$id}/logs", [
+        'quantity_litres' => 90,
         'receipt' => $badFile,
-    ])->assertSessionHasErrors('receipt');
+    ])->assertJsonValidationErrors('receipt');
 
     // Valid receipt upload (e.g. pdf receipt) -> succeeds
     $receipt = UploadedFile::fake()->create('fuel_receipt.pdf', 200, 'application/pdf');
-    $this->actingAs($driver)->post("/operations/fuel-requests/{$id}/status", [
-        'status' => 'logged',
+    actingAsFieldApp($driver)->postJson("/api/v1/fuel-requests/{$id}/logs", [
         'quantity_litres' => 90,
         'receipt' => $receipt,
-    ])->assertRedirect('/');
+    ])->assertCreated();
 
     $fuelLog = FuelLog::query()->where('fuel_request_id', $id)->sole();
     expect($fuelLog->receipt_path)->not()->toBeNull();
@@ -380,9 +366,8 @@ it('rolls back fuel state and receipt storage when audit persistence fails after
         }
     });
 
-    $this->actingAs($driver)
-        ->post("/operations/fuel-requests/{$fuel->id}/status", [
-            'status' => 'logged',
+    actingAsFieldApp($driver)
+        ->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
             'quantity_litres' => 90,
             'receipt' => UploadedFile::fake()->create('rollback.pdf', 100, 'application/pdf'),
         ])
@@ -415,11 +400,14 @@ it('accepts own location sharing but reserves the all-operations feed for office
         'active_from' => now()->subHour(),
     ]);
 
-    $this->actingAs($driver)->post('/operations/locations', ['latitude' => 14.5995, 'longitude' => 120.9842, 'accuracy_metres' => 8, 'captured_at' => now()->subMinute()->toIso8601String(), 'sharing_enabled' => true, 'dispatch_job_id' => $job->id])->assertRedirect('/');
-    expect(LocationUpdate::query()->where('user_id', $driver->id)->where('source', 'browser')->exists())->toBeTrue();
+    actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson('/api/v1/locations', ['latitude' => 14.5995, 'longitude' => 120.9842, 'accuracy_metres' => 8, 'captured_at' => now()->subMinute()->toIso8601String(), 'sharing_enabled' => true, 'dispatch_job_id' => $job->id])
+        ->assertCreated();
+    expect(LocationUpdate::query()->where('user_id', $driver->id)->where('source', 'field-mobile')->exists())->toBeTrue();
     expect(AuditEvent::query()->where('action', 'tracking.location_shared')->where('actor_id', $driver->id)->exists())->toBeTrue();
-    $this->actingAs($driver)->getJson('/operations/locations')->assertForbidden();
-    $this->actingAs($dispatcher)->getJson('/operations/locations')->assertOk();
+    $this->actingAs($driver, 'web')->getJson('/operations/locations')->assertForbidden();
+    $this->actingAs($dispatcher, 'web')->getJson('/operations/locations')->assertOk();
 });
 
 it('includes equipment kind, subtype, and registration number in the fuel workspace view model', function () {

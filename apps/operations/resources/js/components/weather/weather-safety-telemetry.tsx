@@ -201,7 +201,7 @@ export function WeatherSafetyTelemetry({
                                 : null,
                         )
                     }
-                    className="min-h-9 rounded-md border border-line bg-surface px-2 text-ink focus-visible:ring-2 focus-visible:ring-brand-strong"
+                    className="min-h-9 rounded-md border border-line bg-surface px-2 text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                 >
                     <option value="">Base Yard (Metro Manila)</option>
                     {availableLocations.map((item) => (

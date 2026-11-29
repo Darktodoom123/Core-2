@@ -16,7 +16,7 @@ beforeEach(function (): void {
 
 it('lists active web sessions with current device indication', function (): void {
     $user = User::factory()->create(['email_verified_at' => now()]);
-    $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
 
     $otherSessionId = 'other-session-xyz';
     DB::table('sessions')->insert([
@@ -43,7 +43,7 @@ it('lists active web sessions with current device indication', function (): void
 
 it('allows revoking another web session and ensures it cannot access protected routes', function (): void {
     $user = User::factory()->create(['email_verified_at' => now()]);
-    $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
 
     $currentSessionId = 'active-user-session';
     DB::table('sessions')->insert([
@@ -206,7 +206,7 @@ it('ensures revoked sessions cannot continue accessing modular operations routes
 
 it('resolves public IP address to approximate geographic location in active sessions', function (): void {
     $user = User::factory()->create(['email_verified_at' => now()]);
-    $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
 
     $publicSessionId = 'public-ip-session';
     DB::table('sessions')->insert([

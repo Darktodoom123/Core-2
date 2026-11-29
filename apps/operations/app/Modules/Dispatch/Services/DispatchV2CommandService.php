@@ -4,22 +4,22 @@ namespace App\Modules\Dispatch\Services;
 
 use App\Modules\Dispatch\Data\DispatchReadinessProjection;
 use App\Modules\Dispatch\Data\DispatchV2Mutation;
+use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchAttemptStatus;
 use App\Modules\Dispatch\Enums\DispatchPlanApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchPlanVersionStatus;
 use App\Modules\Dispatch\Enums\DispatchSourceType;
 use App\Modules\Dispatch\Enums\DispatchV2CommandCode;
 use App\Modules\Dispatch\Exceptions\DispatchV2CommandException;
+use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
 use App\Modules\Dispatch\Models\DispatchEmergencyOverride;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
-use App\Modules\Dispatch\Models\DispatchPlanApproval;
 use App\Modules\Dispatch\Models\DispatchPlanRequirementSlot;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Modules\Dispatch\Planning\Services\ProjectShiftReadiness;
 use App\Modules\Dispatch\Queries\DispatchReadinessEvaluator;
-use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -237,8 +237,18 @@ final class DispatchV2CommandService
 
                 $before = ['status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version];
                 [$scheduledStart, $scheduledEnd] = $this->planSchedule($snapshot, $lockedAttempt);
-                if ($plan instanceof DispatchPlanVersion && $plan->status !== DispatchPlanVersionStatus::Draft
-                    && ! $this->materiality->changed($plan, $snapshot, $scheduledStart, $scheduledEnd)) {
+
+                // Submitting confirms the plan; there is no separate approval step.
+                // An unchanged plan that is already sealed is confirmed in place;
+                // a superseded plan or a material change starts a new version.
+                $confirmableInPlace = $plan instanceof DispatchPlanVersion
+                    && in_array($plan->status, [
+                        DispatchPlanVersionStatus::Submitted,
+                        DispatchPlanVersionStatus::Rejected,
+                        DispatchPlanVersionStatus::Approved,
+                    ], true)
+                    && ! $this->materiality->changed($plan, $snapshot, $scheduledStart, $scheduledEnd);
+                if ($confirmableInPlace && $plan->status === DispatchPlanVersionStatus::Approved) {
                     return $plan->refresh();
                 }
 
@@ -249,24 +259,22 @@ final class DispatchV2CommandService
                         'scheduled_start' => $scheduledStart,
                         'scheduled_end' => $scheduledEnd,
                     ]);
-                } elseif ($plan instanceof DispatchPlanVersion) {
-                    $this->supersedePlan($plan);
-                    $plan = $this->createPlan($lockedAttempt, $actor, $snapshot, DispatchPlanVersionStatus::Submitted, $scheduledStart, $scheduledEnd);
-                } else {
-                    $plan = $this->createPlan($lockedAttempt, $actor, $snapshot, DispatchPlanVersionStatus::Submitted, $scheduledStart, $scheduledEnd);
+                } elseif (! $confirmableInPlace) {
+                    if ($plan instanceof DispatchPlanVersion) {
+                        $this->supersedePlan($plan);
+                    }
+                    $plan = $this->createPlan($lockedAttempt, $actor, $snapshot, DispatchPlanVersionStatus::Draft, $scheduledStart, $scheduledEnd);
                 }
 
-                if ($plan->status === DispatchPlanVersionStatus::Draft) {
-                    $plan->update([
-                        'status' => DispatchPlanVersionStatus::Submitted,
-                        'submitted_by' => $actor->id,
-                        'submitted_at' => now(),
-                        'sealed_at' => now(),
-                    ]);
-                }
+                /** @var DispatchPlanVersion $plan */
+                $plan->update([
+                    'status' => DispatchPlanVersionStatus::Approved,
+                    'submitted_by' => $actor->id,
+                    'submitted_at' => now(),
+                    'sealed_at' => $confirmableInPlace ? ($plan->sealed_at ?? now()) : now(),
+                ]);
                 $lockedAttempt->update(['scheduled_start' => $scheduledStart, 'scheduled_end' => $scheduledEnd]);
                 $this->syncRequirementSlots($lockedAttempt, $plan, $actor);
-                $this->ensurePendingApproval($plan, $actor, $mutation->reason);
                 $this->incrementAttempt($lockedAttempt);
                 $lockedAttempt->refresh();
                 $this->transactions->recordMutation(
@@ -274,7 +282,7 @@ final class DispatchV2CommandService
                     $lockedAttempt,
                     'dispatch.v2.plan.submitted',
                     $before,
-                    ['status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version, 'plan_version' => $plan->version, 'approval_request_reason' => $mutation->reason],
+                    ['status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version, 'plan_version' => $plan->version, 'plan_status' => $plan->status->value],
                     $mutation->reason,
                     $plan->id,
                 );
@@ -285,85 +293,6 @@ final class DispatchV2CommandService
         );
 
         return $this->asPlan($result);
-    }
-
-    public function approvePlan(
-        User $actor,
-        DispatchExecutionAttempt|int $attempt,
-        DispatchV2Mutation $mutation,
-    ): DispatchPlanApproval {
-        return $this->decidePlan($actor, $attempt, $mutation, DispatchPlanApprovalStatus::Approved);
-    }
-
-    public function rejectPlan(
-        User $actor,
-        DispatchExecutionAttempt|int $attempt,
-        DispatchV2Mutation $mutation,
-    ): DispatchPlanApproval {
-        return $this->decidePlan($actor, $attempt, $mutation, DispatchPlanApprovalStatus::Rejected);
-    }
-
-    private function decidePlan(
-        User $actor,
-        DispatchExecutionAttempt|int $attempt,
-        DispatchV2Mutation $mutation,
-        DispatchPlanApprovalStatus $decision,
-    ): DispatchPlanApproval {
-        $this->requireReason($mutation);
-        $result = $this->transactions->runForAttempt(
-            $actor,
-            $attempt,
-            $mutation,
-            'dispatch.v2.plan.'.$decision->value,
-            'approve',
-            function (DispatchExecutionAttempt $lockedAttempt) use ($actor, $mutation, $decision): DispatchPlanApproval {
-                $plan = $lockedAttempt->planVersions()->orderByDesc('version')->orderByDesc('id')->lockForUpdate()->first();
-                if (! $plan instanceof DispatchPlanVersion || $plan->status !== DispatchPlanVersionStatus::Submitted) {
-                    throw $this->invalidTransition('Only a submitted plan version can receive a decision.');
-                }
-
-                $approval = $plan->approvals()->where('kind', 'plan_approval')->where('status', DispatchPlanApprovalStatus::Pending)->lockForUpdate()->first();
-                if (! $approval instanceof DispatchPlanApproval) {
-                    $approval = $this->ensurePendingApproval($plan, $plan->submitted_by === null ? $plan->created_by : (int) $plan->submitted_by, null);
-                }
-                $canSelfApprove = $actor->hasAnyRole([
-                    RoleName::SystemAdministrator->value,
-                    RoleName::OperationsManager->value,
-                ]);
-
-                if (! $canSelfApprove && $approval->requested_by === $actor->id) {
-                    throw new DispatchV2CommandException(DispatchV2CommandCode::Forbidden, 'The plan requester cannot decide their own approval.', status: 403);
-                }
-
-                $before = ['status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version];
-                $approval->update([
-                    'status' => $decision,
-                    'decided_by' => $actor->id,
-                    'reason' => trim((string) $mutation->reason),
-                    'decided_at' => now(),
-                ]);
-                $plan->update(['status' => $decision === DispatchPlanApprovalStatus::Approved ? DispatchPlanVersionStatus::Approved : DispatchPlanVersionStatus::Rejected, 'sealed_at' => now()]);
-                $this->incrementAttempt($lockedAttempt);
-                $lockedAttempt->refresh();
-                $this->transactions->recordMutation(
-                    $actor,
-                    $lockedAttempt,
-                    'dispatch.v2.plan.'.$decision->value,
-                    $before,
-                    ['status' => $lockedAttempt->status->value, 'version' => $lockedAttempt->version, 'plan_version' => $plan->version, 'requested_by' => $approval->requested_by, 'decided_by' => $actor->id],
-                    trim((string) $mutation->reason),
-                    $plan->id,
-                    null,
-                    null,
-                    $approval,
-                );
-
-                return $approval->refresh();
-            },
-            fn (array $payload): DispatchPlanApproval => $this->replayApproval($payload, $mutation->workspaceKey),
-        );
-
-        return $this->asApproval($result);
     }
 
     public function dispatch(
@@ -464,17 +393,14 @@ final class DispatchV2CommandService
                     throw $this->invalidTransition('That execution step is not a progress transition.');
                 }
 
-                $expectedNext = match ($lockedAttempt->status) {
-                    DispatchAttemptStatus::Dispatched => DispatchAttemptStatus::EnRoute,
-                    DispatchAttemptStatus::EnRoute => DispatchAttemptStatus::Arrived,
-                    DispatchAttemptStatus::Arrived => DispatchAttemptStatus::Working,
-                    DispatchAttemptStatus::Working => DispatchAttemptStatus::Completed,
-                    DispatchAttemptStatus::Draft => null,
-                    DispatchAttemptStatus::Completed, DispatchAttemptStatus::Cancelled => throw new DispatchV2CommandException(
+                if ($lockedAttempt->status->isTerminal()) {
+                    throw new DispatchV2CommandException(
                         DispatchV2CommandCode::TerminalRecord,
                         'Terminal dispatch records cannot be progressed.',
-                    ),
-                };
+                    );
+                }
+
+                $expectedNext = $lockedAttempt->status->nextProgressStatus();
 
                 if ($expectedNext !== $next) {
                     throw $this->invalidTransition('That execution step is not available from the current state.');
@@ -613,6 +539,11 @@ final class DispatchV2CommandService
                     ->lockForUpdate()
                     ->get();
                 $nextNumber = ((int) $handoffAttempts->max('attempt_number')) + 1;
+                $legacyDispatchJobId = $lockedAttempt->legacy_dispatch_job_id ?? $handoff->legacy_dispatch_job_id;
+                if ($lockedAttempt->legacy_dispatch_job_id !== null) {
+                    // Preserve the unique legacy_dispatch_job_id link on the new active attempt.
+                    $lockedAttempt->update(['legacy_dispatch_job_id' => null]);
+                }
                 $replacement = DispatchExecutionAttempt::query()->create([
                     'handoff_id' => $handoff->id,
                     'workspace_key' => $lockedAttempt->workspace_key,
@@ -621,7 +552,7 @@ final class DispatchV2CommandService
                     'replaces_attempt_id' => $lockedAttempt->id,
                     'replacement_policy' => $replacementPolicy,
                     'replacement_reason' => trim((string) $mutation->reason),
-                    'legacy_dispatch_job_id' => null,
+                    'legacy_dispatch_job_id' => $legacyDispatchJobId,
                     'status' => DispatchAttemptStatus::Draft,
                     'compatibility_state' => 'v2_command',
                     'scheduled_start' => $lockedAttempt->scheduled_start,
@@ -760,26 +691,14 @@ final class DispatchV2CommandService
             ->get()
             ->each->update(['status' => DispatchPlanApprovalStatus::Superseded]);
         $plan->assignmentOffers()
-            ->whereIn('status', ['proposed', 'offered', 'accepted'])
+            ->whereIn('status', DispatchAssignmentOfferStatus::openValues())
             ->lockForUpdate()
             ->get()
-            ->each->update(['status' => 'withdrawn', 'withdrawn_at' => now(), 'response_reason' => 'Plan version superseded.']);
+            ->each(fn (DispatchAssignmentOffer $offer) => $offer->transitionTo(DispatchAssignmentOfferStatus::Withdrawn, [
+                'withdrawn_at' => now(),
+                'response_reason' => 'Plan version superseded.',
+            ]));
         $plan->update(['status' => DispatchPlanVersionStatus::Superseded, 'superseded_at' => now()]);
-    }
-
-    private function ensurePendingApproval(DispatchPlanVersion $plan, User|int $actor, ?string $requestReason): DispatchPlanApproval
-    {
-        $approval = $plan->approvals()->where('kind', 'plan_approval')->where('status', DispatchPlanApprovalStatus::Pending)->lockForUpdate()->first();
-        if ($approval instanceof DispatchPlanApproval) {
-            return $approval;
-        }
-
-        return $plan->approvals()->create([
-            'kind' => 'plan_approval',
-            'status' => DispatchPlanApprovalStatus::Pending,
-            'requested_by' => $actor instanceof User ? $actor->id : $actor,
-            'request_reason' => $requestReason === null ? null : trim($requestReason),
-        ]);
     }
 
     private function syncRequirementSlots(DispatchExecutionAttempt $attempt, DispatchPlanVersion $plan, User $actor): void
@@ -964,20 +883,6 @@ final class DispatchV2CommandService
         return $result;
     }
 
-    /** @param array<string, mixed> $payload */
-    private function replayApproval(array $payload, string $workspaceKey): DispatchPlanApproval
-    {
-        $id = $payload['resource_id'] ?? null;
-        $result = is_numeric($id)
-            ? DispatchPlanApproval::query()->whereKey((int) $id)->whereHas('planVersion', static fn ($query) => $query->where('workspace_key', $workspaceKey))->first()
-            : null;
-        if (! $result instanceof DispatchPlanApproval) {
-            throw new DispatchV2CommandException(DispatchV2CommandCode::ObjectNotFound, 'The requested approval is not available.', status: 404);
-        }
-
-        return $result;
-    }
-
     private function asAttempt(Model $result): DispatchExecutionAttempt
     {
         return $result instanceof DispatchExecutionAttempt ? $result : throw new DispatchV2CommandException(DispatchV2CommandCode::InvalidCommand, 'The command returned an invalid dispatch result.');
@@ -986,10 +891,5 @@ final class DispatchV2CommandService
     private function asPlan(Model $result): DispatchPlanVersion
     {
         return $result instanceof DispatchPlanVersion ? $result : throw new DispatchV2CommandException(DispatchV2CommandCode::InvalidCommand, 'The command returned an invalid plan result.');
-    }
-
-    private function asApproval(Model $result): DispatchPlanApproval
-    {
-        return $result instanceof DispatchPlanApproval ? $result : throw new DispatchV2CommandException(DispatchV2CommandCode::InvalidCommand, 'The command returned an invalid approval result.');
     }
 }

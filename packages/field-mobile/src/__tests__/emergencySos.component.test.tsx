@@ -5,6 +5,7 @@ import {
     render,
 } from '@testing-library/react-native/pure';
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { FieldBottomNav } from '../components/layout/field-bottom-nav';
 import { EmergencySosButton } from '../components/sos/emergency-sos-button';
 import { EmergencySosSheet } from '../components/sos/emergency-sos-sheet';
@@ -95,15 +96,7 @@ describe('Emergency SOS sheet', () => {
             jest.advanceTimersByTime(1);
         });
 
-        // 2-second hold completed: confirmation modal is now presented for safety
-        expect(view.getByTestId('confirm-broadcast-modal')).toBeVisible();
-        expect(onActivate).not.toHaveBeenCalled();
-
-        // Operator confirms broadcast to Operations Manager
-        await act(async () => {
-            fireEvent.press(view.getByTestId('confirm-broadcast-btn'));
-        });
-
+        // The completed hold sends at once: there is no second confirmation.
         expect(onActivate).toHaveBeenCalledTimes(1);
         expect(onActivate.mock.calls[0][0]).toMatchObject({
             category: 'unclassified',
@@ -141,7 +134,8 @@ describe('Emergency SOS sheet', () => {
         const styles = Array.isArray(btn.props.style)
             ? Object.assign({}, ...btn.props.style.filter(Boolean))
             : btn.props.style;
-        expect(styles.borderColor).toBe('#1E293B');
+        expect(styles.borderColor).toBe('#2A3950');
+        expect(styles.shadowColor).toBe('#000000');
     });
 
     it('renders FieldBottomNav with clean SOS dock without artificial cutout background disc', async () => {
@@ -195,6 +189,9 @@ describe('Emergency SOS sheet', () => {
             />,
         );
 
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
         // Select Equipment / Asset Failure category
         await act(async () => {
             fireEvent.press(
@@ -223,7 +220,7 @@ describe('Emergency SOS sheet', () => {
             );
         });
 
-        expect(view.getByText('50/200 characters')).toBeVisible();
+        expect(view.getByText('50/200')).toBeVisible();
     });
 
     it('displays humanized safety desk card and classifies emergency in real-time during active incident', async () => {
@@ -262,14 +259,15 @@ describe('Emergency SOS sheet', () => {
             />,
         );
 
-        // Central Safety Desk card with responder information is rendered
+        // Desk card with responder information is rendered
+        expect(view.getByText('Operations desk')).toBeVisible();
         expect(
-            view.getByText('Central Safety Desk (Live Channel)'),
-        ).toBeVisible();
-        expect(
-            view.getByText('Assigned Responder: Elena Ramos (Safety Desk 1)'),
+            view.getByText('Assigned responder: Elena Ramos (Safety Desk 1)'),
         ).toBeVisible();
         expect(view.getByText('Call Safety Desk')).toBeVisible();
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
 
         // Switch emergency category to Site Incident / Worker Injured
         const injuryCategoryBtn = view.getByTestId(
@@ -292,7 +290,7 @@ describe('Emergency SOS sheet', () => {
             '[Worker Injured]',
         );
 
-        // Add detailed notes and submit via Update Dispatch Notes button
+        // Add detailed notes and submit via the Send update button
         const notesInput = view.getByTestId('sos-notes-input');
         await act(async () => {
             fireEvent.changeText(
@@ -334,14 +332,15 @@ describe('Emergency SOS sheet', () => {
             : sheetRoot.props.style;
         expect(sheetStyles.backgroundColor).toBe('#090D16');
 
-        const categoryCard = view.getByTestId(
-            'sos-category-vehicular_accident',
-        );
-        const cardStyles = Array.isArray(categoryCard.props.style)
-            ? Object.assign({}, ...categoryCard.props.style.filter(Boolean))
-            : categoryCard.props.style;
-        expect(cardStyles.backgroundColor).toBe('#1E293B');
-        expect(cardStyles.borderColor).toBe('#334155');
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
+        expect(
+            StyleSheet.flatten(
+                view.getByTestId('sos-category-radio-vehicular_accident').props
+                    .style,
+            ).borderColor,
+        ).toBe('#94A3B8');
     });
 
     it('transmits selected emergency category and notes to Operations Manager upon completing 2-second hold', async () => {
@@ -361,12 +360,11 @@ describe('Emergency SOS sheet', () => {
             />,
         );
 
-        expect(view.getByText('Send to Operations Manager')).toBeVisible();
-        expect(
-            view.getByText(
-                'Select emergency category and situation details before sending to the Operations Manager.',
-            ),
-        ).toBeVisible();
+        expect(view.getByText('Hold to send alert')).toBeVisible();
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
+        expect(view.getByText('Sent with your alert.')).toBeVisible();
 
         // Operator selects Equipment / Asset Failure
         await act(async () => {
@@ -395,25 +393,6 @@ describe('Emergency SOS sheet', () => {
         });
         await act(async () => {
             jest.advanceTimersByTime(2_000);
-        });
-
-        // Confirmation modal is presented with emergency summary
-        expect(view.getByTestId('confirm-broadcast-modal')).toBeVisible();
-        expect(
-            view.getAllByText('Equipment / Asset Failure').length,
-        ).toBeGreaterThanOrEqual(1);
-        expect(view.getAllByText('Tipping Risk').length).toBeGreaterThanOrEqual(
-            1,
-        );
-        expect(
-            view.getByText(
-                '[Tipping / Instability] Outrigger sinking into soft asphalt.',
-            ),
-        ).toBeVisible();
-
-        // Operator confirms broadcast
-        await act(async () => {
-            fireEvent.press(view.getByTestId('confirm-broadcast-btn'));
         });
 
         expect(onActivate).toHaveBeenCalledTimes(1);
@@ -451,16 +430,15 @@ describe('Emergency SOS sheet', () => {
         );
 
         // Beacon banner shows queued/retrying state with Operations Manager context
-        expect(
-            view.getByText('EMERGENCY ALERT QUEUED · RETRYING'),
-        ).toBeVisible();
-        expect(
-            view.getByText('Retrying Transmission to Operations Manager'),
-        ).toBeVisible();
+        expect(view.getByText('Not sent yet · retrying')).toBeVisible();
+        expect(view.getByText('Retrying to send your alert')).toBeVisible();
 
         // Delivery status summary is rendered
         expect(view.getByTestId('sos-delivery-status')).toBeVisible();
 
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
         // CRITICAL BUG FIX: Category selector, chips, and notes are NOT hidden!
         expect(
             view.getByTestId('sos-category-vehicular_accident'),
@@ -476,9 +454,10 @@ describe('Emergency SOS sheet', () => {
         expect(view.getByTestId('sos-notes-input')).toBeVisible();
     });
 
-    it('allows cancelling emergency broadcast from the confirmation modal to edit triage details', async () => {
+    it('offers Cancel alert for five seconds after sending, then hides it', async () => {
         jest.useFakeTimers();
         const onActivate = jest.fn().mockResolvedValue(undefined);
+        const onCancelAlert = jest.fn().mockResolvedValue(undefined);
 
         const view = await render(
             <EmergencySosSheet
@@ -487,29 +466,66 @@ describe('Emergency SOS sheet', () => {
                 isOnline={true}
                 jobs={[job]}
                 onActivate={onActivate}
+                onCancelAlert={onCancelAlert}
                 onClassify={jest.fn().mockResolvedValue(undefined)}
                 onClose={jest.fn()}
                 visible
             />,
         );
 
-        const button = view.getByTestId('activate-emergency-sos');
         await act(async () => {
-            fireEvent(button, 'pressIn');
+            fireEvent(view.getByTestId('activate-emergency-sos'), 'pressIn');
         });
         await act(async () => {
             jest.advanceTimersByTime(2_000);
         });
 
-        expect(view.getByTestId('confirm-broadcast-modal')).toBeVisible();
+        expect(onActivate).toHaveBeenCalledTimes(1);
+        expect(view.getByTestId('sos-cancel-alert-btn')).toBeVisible();
+        expect(view.getByText('5 s')).toBeVisible();
+        expect(view.getByText('left to cancel')).toBeVisible();
 
-        // Operator clicks Cancel & Edit
         await act(async () => {
-            fireEvent.press(view.getByTestId('cancel-broadcast-btn'));
+            jest.advanceTimersByTime(5_250);
         });
 
-        // Broadcast was NOT sent
-        expect(onActivate).not.toHaveBeenCalled();
+        expect(view.queryByTestId('sos-cancel-alert-btn')).toBeNull();
+        expect(onCancelAlert).not.toHaveBeenCalled();
+
+        jest.clearAllTimers();
+        jest.useRealTimers();
+    });
+
+    it('calls off a false alarm when Cancel alert is pressed in the window', async () => {
+        jest.useFakeTimers();
+        const onCancelAlert = jest.fn().mockResolvedValue(undefined);
+
+        const view = await render(
+            <EmergencySosSheet
+                actions={[]}
+                deliveryState="preparing"
+                isOnline={true}
+                jobs={[job]}
+                onActivate={jest.fn().mockResolvedValue(undefined)}
+                onCancelAlert={onCancelAlert}
+                onClassify={jest.fn().mockResolvedValue(undefined)}
+                onClose={jest.fn()}
+                visible
+            />,
+        );
+
+        await act(async () => {
+            fireEvent(view.getByTestId('activate-emergency-sos'), 'pressIn');
+        });
+        await act(async () => {
+            jest.advanceTimersByTime(2_000);
+        });
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-cancel-alert-btn'));
+        });
+
+        expect(onCancelAlert).toHaveBeenCalledTimes(1);
+        expect(view.queryByTestId('sos-cancel-alert-btn')).toBeNull();
 
         jest.clearAllTimers();
         jest.useRealTimers();
@@ -529,7 +545,7 @@ describe('Emergency SOS sheet', () => {
             />,
         );
 
-        expect(view.getByText('Offline · will queue')).toBeVisible();
+        expect(view.getByText('Offline')).toBeVisible();
         expect(view.getByText('No GPS fix')).toBeVisible();
         expect(view.getByText('DISP-007 · CRANE-9')).toBeVisible();
         expect(
@@ -537,19 +553,68 @@ describe('Emergency SOS sheet', () => {
                 'No signal. The alert will be saved and sent automatically when you reconnect.',
             ),
         ).toBeVisible();
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
         expect(view.queryByTestId('sos-send-notes-btn')).toBeNull();
-        expect(
-            view.getByText('Notes and hazard tags are sent with the alert.'),
-        ).toBeVisible();
+        expect(view.getByText('Sent with your alert.')).toBeVisible();
     });
 
-    it('summarises an unclassified alert honestly in the confirmation dialog', async () => {
-        jest.useFakeTimers();
-
+    it('offers a manual 911 call when no company contact is configured, and promises no more than Core-2 does', async () => {
         const view = await render(
             <EmergencySosSheet
                 actions={[]}
-                deliveryState="preparing"
+                deliveryState="escalated"
+                isOnline={true}
+                jobs={[job]}
+                onActivate={jest.fn().mockResolvedValue(undefined)}
+                onClassify={jest.fn().mockResolvedValue(undefined)}
+                onClose={jest.fn()}
+                visible
+            />,
+        );
+
+        expect(
+            view.getByText('No one has acknowledged your alert'),
+        ).toBeVisible();
+        expect(view.getByText('Call 911')).toBeVisible();
+        expect(view.getByText('Have your alert · no reply yet')).toBeVisible();
+        expect(
+            view.queryByText(
+                /Senior Safety Staff|monitoring 24\/7|Response Team/,
+            ),
+        ).toBeNull();
+    });
+
+    it('keeps configured company contacts instead of the 911 fallback', async () => {
+        const view = await render(
+            <EmergencySosSheet
+                actions={[
+                    {
+                        kind: 'call',
+                        label: 'Call Safety Desk',
+                        uri: 'tel:+639171234567',
+                    },
+                ]}
+                deliveryState="retrying"
+                isOnline={true}
+                jobs={[job]}
+                onActivate={jest.fn().mockResolvedValue(undefined)}
+                onClassify={jest.fn().mockResolvedValue(undefined)}
+                onClose={jest.fn()}
+                visible
+            />,
+        );
+
+        expect(view.getByText('Call Safety Desk')).toBeVisible();
+        expect(view.queryByText('Call 911')).toBeNull();
+    });
+
+    it('labels the ambulance tag as a need, and colours a pending alert orange, not gold', async () => {
+        const view = await render(
+            <EmergencySosSheet
+                actions={[]}
+                deliveryState="sending"
                 isOnline={true}
                 jobs={[job]}
                 onActivate={jest.fn().mockResolvedValue(undefined)}
@@ -560,16 +625,16 @@ describe('Emergency SOS sheet', () => {
         );
 
         await act(async () => {
-            fireEvent(view.getByTestId('activate-emergency-sos'), 'pressIn');
+            fireEvent.press(view.getByTestId('sos-add-details'));
         });
-        await act(async () => {
-            jest.advanceTimersByTime(2_000);
-        });
-
-        expect(view.getByText('Unclassified emergency')).toBeVisible();
-
-        jest.clearAllTimers();
-        jest.useRealTimers();
+        expect(view.getByText('Needs ambulance')).toBeVisible();
+        expect(view.queryByText('Ambulance')).toBeNull();
+        const banner = view.getByTestId('sos-delivery-status');
+        const flat = Object.assign(
+            {},
+            ...[banner.props.style].flat(Infinity).filter(Boolean),
+        );
+        expect(flat.backgroundColor).toBe('#9A3412');
     });
 
     it('renders explicit copy for an expired alert and a Done action once resolved', async () => {
@@ -587,7 +652,7 @@ describe('Emergency SOS sheet', () => {
             />,
         );
 
-        expect(view.getByText('EMERGENCY NOT DELIVERED')).toBeVisible();
+        expect(view.getByText('Emergency not delivered')).toBeVisible();
 
         await view.rerender(
             <EmergencySosSheet
@@ -602,10 +667,100 @@ describe('Emergency SOS sheet', () => {
             />,
         );
 
-        expect(view.getByText('INCIDENT RESOLVED')).toBeVisible();
+        expect(view.getByText('Incident resolved')).toBeVisible();
         await act(async () => {
             fireEvent.press(view.getByTestId('sos-done-btn'));
         });
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    it('tells the operator that details added after sending go out as an update', async () => {
+        const view = await render(
+            <EmergencySosSheet
+                actions={[]}
+                deliveryState="delivered"
+                isOnline={true}
+                jobs={[job]}
+                onActivate={jest.fn()}
+                onClassify={jest.fn().mockResolvedValue(undefined)}
+                onClose={jest.fn()}
+                visible
+            />,
+        );
+
+        expect(view.getByText('Sent as an update')).toBeVisible();
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
+        expect(
+            view.getByText('Sent to the operations desk as an update.'),
+        ).toBeVisible();
+        expect(view.queryByText(/before sending/i)).toBeNull();
+        expect(view.queryByText(/Server context/)).toBeNull();
+    });
+    it('marks the chosen category with an ink check, not white on gold', async () => {
+        const view = await render(
+            <EmergencySosSheet
+                actions={[]}
+                deliveryState="preparing"
+                isOnline={true}
+                jobs={[job]}
+                onActivate={jest.fn()}
+                onClassify={jest.fn().mockResolvedValue(undefined)}
+                onClose={jest.fn()}
+                visible
+            />,
+        );
+
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
+        await act(async () => {
+            fireEvent.press(
+                view.getByTestId('sos-category-critical_asset_malfunction'),
+            );
+        });
+
+        // A radio list: the chosen row is highlighted with an ink ring.
+        const radio = StyleSheet.flatten(
+            view.getByTestId('sos-category-radio-critical_asset_malfunction')
+                .props.style,
+        );
+        expect(radio.borderColor).toBe('#0F172A');
+        expect(radio.backgroundColor).not.toBe('#FFBF00');
+        expect(
+            StyleSheet.flatten(
+                view.getByTestId('sos-category-critical_asset_malfunction')
+                    .props.style,
+            ).backgroundColor,
+        ).toBe('#F8FAFC');
+    });
+
+    it('keeps the Dark HUD alert eyebrow readable on the dark banner', async () => {
+        const view = await render(
+            <ThemeProvider initialMode="dark_hud">
+                <EmergencySosSheet
+                    actions={[]}
+                    deliveryState="delivered"
+                    isOnline={true}
+                    jobs={[job]}
+                    onActivate={jest.fn()}
+                    onClassify={jest.fn().mockResolvedValue(undefined)}
+                    onClose={jest.fn()}
+                    visible
+                />
+            </ThemeProvider>,
+        );
+
+        // White on the deep red band reads well past 4.5:1.
+        expect(
+            StyleSheet.flatten(
+                view.getByText('Emergency alert active').props.style,
+            ).color,
+        ).toBe('#FFFFFF');
+        expect(
+            StyleSheet.flatten(
+                view.getByTestId('sos-delivery-status').props.style,
+            ).backgroundColor,
+        ).toBe('#7F1D1D');
     });
 });

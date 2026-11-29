@@ -2,7 +2,8 @@
 # check=skip=SecretsUsedInArgOrEnv
 
 # The tags and digests below were verified against the Docker Official Images
-# registry on 2026-08-25. Dependabot owns routine digest refreshes; major PHP,
+# registry on 2026-08-25. Dependabot owns routine digest refreshes; runtime
+# Alpine packages also receive security updates during builds. Major PHP,
 # PostgreSQL, and Redis upgrades remain an explicit compatibility decision.
 FROM composer:2.10.2@sha256:4d71c3c2109c61d5415544264b59ad4087e4c5b7244481723664138fd36d5040 AS composer-bin
 
@@ -216,6 +217,10 @@ RUN set -eux; \
     sed -i 's/^user nginx;/user www-data;/' /etc/nginx/nginx.conf; \
     update-ca-certificates
 
+# Refresh packages inherited from the pinned base as well as installed runtime
+# tools. Rebuild this stage with --no-cache-filter php-runtime-base for releases.
+RUN apk upgrade --no-cache
+
 FROM php-runtime-base AS tracking-runtime
 
 WORKDIR /var/www/html
@@ -251,6 +256,9 @@ RUN set -eux; \
     php-fpm -tt
 
 EXPOSE 80
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=40s --retries=6 \
+    CMD curl --fail --silent http://127.0.0.1/up || exit 1
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/supervisord.conf"]
@@ -294,7 +302,10 @@ RUN set -eux; \
     su-exec www-data php artisan package:discover --ansi; \
     php-fpm -tt
 
-EXPOSE 80 8080
+EXPOSE 80
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=40s --retries=6 \
+    CMD curl --fail --silent http://127.0.0.1/up || exit 1
 
 # Supervisor remains root only because it must bind Nginx to port 80 and
 # perform named-volume ownership setup. Nginx workers, PHP-FPM workers, queue,

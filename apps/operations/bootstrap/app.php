@@ -5,7 +5,9 @@ use App\Platform\Gpt\Jobs\PruneGptRecommendationsJob;
 use App\Platform\Gpt\Jobs\SweepProactiveGptRecommendationsJob;
 use App\Platform\Identity\Http\Middleware\EnsurePersonalAccessToken;
 use App\Platform\Identity\Http\Middleware\EnsureUserIsActive;
+use App\Platform\Identity\Http\Middleware\EnsureWebWorkspaceRole;
 use App\Platform\Identity\Http\Middleware\ValidateActiveSession;
+use App\Platform\Identity\Models\User;
 use App\Platform\Notifications\Jobs\ProcessPushReceiptsJob;
 use App\Platform\Reporting\Jobs\PruneExpiredExportsJob;
 use App\Platform\Safety\Jobs\PruneSosIncidentCoordinatesJob;
@@ -14,6 +16,7 @@ use App\Platform\Security\Http\Middleware\AssignRequestId;
 use App\Platform\Security\Http\Middleware\EnforceSecurityHeaders;
 use App\Platform\Workspace\Http\Middleware\CollectWorkspacePerformance;
 use App\Platform\Workspace\Http\Middleware\HandleInertiaRequests;
+use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use App\Shared\Http\Exceptions\VersionConflictException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
@@ -24,6 +27,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -66,7 +70,10 @@ return Application::configure(basePath: dirname(__DIR__))
             CollectWorkspacePerformance::class,
             AddLinkHeadersForPreloadedAssets::class,
             ValidateActiveSession::class,
+            EnsureWebWorkspaceRole::class,
         ]);
+        // Refuse operator sessions before route-model binding can reveal whether a record exists.
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsureWebWorkspaceRole::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $resolveRequestId = static function (Request $request): string {
@@ -236,10 +243,25 @@ return Application::configure(basePath: dirname(__DIR__))
                 && ! $request->expectsJson()
                 && in_array($response->getStatusCode(), [403, 404, 429, 500, 503], true)
             ) {
-                return Inertia::render('error', [
-                    'status' => $response->getStatusCode(),
+                $status = $response->getStatusCode();
+                $props = [
+                    'status' => $status,
                     'requestId' => $resolveRequestId($request),
-                ])->toResponse($request)->setStatusCode($response->getStatusCode());
+                ];
+
+                if ($status === 403) {
+                    $user = $request->user();
+
+                    if ($user instanceof User && ! $user->isFieldOnly()) {
+                        $navigation = OperationsWorkspaceViewModel::navigation($user);
+
+                        if ($navigation !== []) {
+                            $props['navigation'] = $navigation;
+                        }
+                    }
+                }
+
+                return Inertia::render('error', $props)->toResponse($request)->setStatusCode($status);
             }
 
             return $response;

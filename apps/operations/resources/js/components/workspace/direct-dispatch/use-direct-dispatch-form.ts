@@ -2,6 +2,7 @@ import { router, useForm } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { emptyResourceRequirements } from '@/components/dispatch-resource-requirements/requirement-fields';
+import { isSosNavigationUrl } from '@/lib/workspace-navigation';
 import {
     deriveDirectDispatchIntakeData,
     getRecommendedRequirements,
@@ -259,25 +260,23 @@ export function useDirectDispatchForm({
             const clientErrors: DirectDispatchFormErrors = {};
 
             if (!form.data.client.trim()) {
-                clientErrors.client = 'The client field is required.';
+                clientErrors.client = 'Choose a client';
             }
 
             if (!form.data.title.trim()) {
-                clientErrors.title = 'The title field is required.';
+                clientErrors.title = 'Enter a job title';
             }
 
             if (!form.data.site.trim()) {
-                clientErrors.site = 'The site field is required.';
+                clientErrors.site = 'Enter the site address';
             }
 
             if (!form.data.scheduled_start) {
-                clientErrors.scheduled_start =
-                    'The scheduled start field is required.';
+                clientErrors.scheduled_start = 'Pick when the work starts';
             }
 
             if (!form.data.scheduled_end) {
-                clientErrors.scheduled_end =
-                    'The scheduled end field is required.';
+                clientErrors.scheduled_end = 'Pick when the work ends';
             }
 
             if (Object.keys(clientErrors).length > 0) {
@@ -354,11 +353,19 @@ export function useDirectDispatchForm({
                 return;
             }
 
-            // The inline Add Client flow intentionally keeps this draft mounted
-            // and must not treat its own client-record submission as a discard.
-            const visitUrl = event.detail.visit.url.toString();
+            const visit = event.detail.visit;
+            const visitUrl = visit.url.toString();
 
-            if (/\/operations\/clients(?:\?|$)/.test(visitUrl)) {
+            // Ignore background partial reloads (e.g. workspace polling/Reverb),
+            // SOS emergency navigation, and other in-place partial visits.
+            if (
+                isSosNavigationUrl(visit.url) ||
+                visit.preserveUrl ||
+                (visit.method === 'get' &&
+                    visit.only.length > 0 &&
+                    visit.url.pathname === window.location.pathname) ||
+                /\/operations\/clients(?:\?|$)/.test(visitUrl)
+            ) {
                 return;
             }
 

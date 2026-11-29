@@ -282,3 +282,91 @@ it('broadcasts SosIncidentChanged when incident is classified', function (): voi
         return $event->incident->id === $incident->id && $event->action === 'classified';
     });
 });
+
+it('lists deactivated company emergency contacts only when include_inactive is requested without exposing phones', function (): void {
+    $admin = safetyUser(RoleName::SystemAdministrator);
+
+    $active = SosEmergencyContact::factory()->create([
+        'name' => 'Active Contact',
+        'role_label' => 'Safety Lead',
+        'phone_e164' => '+15550000010',
+        'phone_hash' => hash_hmac('sha256', '+15550000010', (string) config('app.key')),
+        'escalation_order' => 1,
+        'is_active' => true,
+    ]);
+    $inactive = SosEmergencyContact::factory()->create([
+        'name' => 'Archived Contact',
+        'role_label' => 'Former Duty',
+        'phone_e164' => '+15550000011',
+        'phone_hash' => hash_hmac('sha256', '+15550000011', (string) config('app.key')),
+        'escalation_order' => 2,
+        'is_active' => false,
+    ]);
+
+    $defaultIds = collect(
+        test()->actingAs($admin)
+            ->getJson('/operations/sos-configuration/contacts')
+            ->assertOk()
+            ->assertJsonMissing(['phone_e164' => '+15550000010'])
+            ->assertJsonMissing(['phone_e164' => '+15550000011'])
+            ->json('data'),
+    )->pluck('id')->all();
+
+    expect($defaultIds)->toBe([$active->id]);
+
+    $allIds = collect(
+        test()->actingAs($admin)
+            ->getJson('/operations/sos-configuration/contacts?include_inactive=1')
+            ->assertOk()
+            ->assertJsonMissing(['phone_e164' => '+15550000010'])
+            ->assertJsonMissing(['phone_e164' => '+15550000011'])
+            ->json('data'),
+    )->pluck('id')->all();
+
+    expect($allIds)->toBe([$active->id, $inactive->id]);
+});
+
+it('reorders company emergency contacts, writes an audit event, blocks non-admins, and omits phone numbers', function (): void {
+    $admin = safetyUser(RoleName::SystemAdministrator);
+    $manager = safetyUser(RoleName::OperationsManager);
+
+    $first = SosEmergencyContact::factory()->create([
+        'name' => 'First Contact',
+        'role_label' => 'Duty Officer',
+        'phone_e164' => '+15550000021',
+        'phone_hash' => hash_hmac('sha256', '+15550000021', (string) config('app.key')),
+        'escalation_order' => 1,
+        'is_active' => true,
+    ]);
+    $second = SosEmergencyContact::factory()->create([
+        'name' => 'Second Contact',
+        'role_label' => 'Backup Officer',
+        'phone_e164' => '+15550000022',
+        'phone_hash' => hash_hmac('sha256', '+15550000022', (string) config('app.key')),
+        'escalation_order' => 2,
+        'is_active' => true,
+    ]);
+
+    test()->actingAs($manager)
+        ->putJson('/operations/sos-configuration/contacts/reorder', [
+            'contact_ids' => [$second->id, $first->id],
+        ])
+        ->assertForbidden();
+
+    $response = test()->actingAs($admin)
+        ->putJson('/operations/sos-configuration/contacts/reorder', [
+            'contact_ids' => [$second->id, $first->id],
+        ])
+        ->assertOk()
+        ->assertJsonMissing(['phone_e164' => '+15550000021'])
+        ->assertJsonMissing(['phone_e164' => '+15550000022']);
+
+    expect(collect($response->json('data'))->pluck('id')->all())->toBe([$second->id, $first->id])
+        ->and($second->fresh()->escalation_order)->toBe(1)
+        ->and($first->fresh()->escalation_order)->toBe(2);
+
+    $auditCount = DB::table('audit_events')
+        ->where('action', 'safety.sos_contacts_reordered')
+        ->count();
+    expect($auditCount)->toBe(1);
+});

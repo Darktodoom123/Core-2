@@ -35,16 +35,21 @@ class DatabaseSeeder extends Seeder
 
         // Look the admin up by username: production may have moved it to a real email.
         $administrator = User::query()->where('username', Username::fromEmail('admin@example.com'))->first()
-            ?? User::query()->firstOrCreate(
-                ['email' => 'admin@example.com'],
-                [
-                    'name' => 'System Administrator',
-                    'username' => Username::fromEmail('admin@example.com'),
-                    'email_verified_at' => now(),
-                    'password' => Hash::make(is_string($bootstrapPassword) ? $bootstrapPassword : 'password'),
-                    'is_active' => true,
-                ],
-            );
+            ?? User::query()->where('email', 'admin@example.com')->first();
+
+        if ($administrator === null) {
+            $administrator = new User([
+                'name' => 'System Administrator',
+                'username' => Username::fromEmail('admin@example.com'),
+                'email' => 'admin@example.com',
+                'password' => Hash::make(is_string($bootstrapPassword) ? $bootstrapPassword : 'password'),
+            ]);
+            $administrator->forceFill([
+                'email_verified_at' => now(),
+                'is_active' => true,
+            ]);
+            $administrator->save();
+        }
         $administrator->syncRoles([RoleName::SystemAdministrator->value]);
         $productionAccounts?->apply();
 

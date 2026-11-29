@@ -82,9 +82,9 @@ final class AccountSecurityController extends Controller
             ip: $request->ip(),
         );
 
-        $user->update([
+        $user->forceFill([
             'email_otp_enabled' => true,
-        ]);
+        ])->save();
 
         $deviceInfo = UserAgentParser::parse($request->userAgent());
         $audit->handle($user, $user, 'user.email_otp_enabled', ['email_otp_enabled' => false], [
@@ -167,9 +167,9 @@ final class AccountSecurityController extends Controller
             ip: $request->ip(),
         );
 
-        $user->update([
+        $user->forceFill([
             'email_otp_enabled' => false,
-        ]);
+        ])->save();
 
         $deviceInfo = UserAgentParser::parse($request->userAgent());
         $audit->handle($user, $user, 'user.email_otp_disabled', ['email_otp_enabled' => true], [

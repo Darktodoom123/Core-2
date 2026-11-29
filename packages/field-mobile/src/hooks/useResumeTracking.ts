@@ -52,11 +52,17 @@ export function useResumeTracking(
     const { isLinked, isSharing } = input;
 
     useEffect(() => {
+        if (!isLinked) {
+            settledRef.current = false;
+
+            return;
+        }
+
         if (settledRef.current) {
             return;
         }
 
-        if (isLinked && isSharing) {
+        if (isSharing) {
             settledRef.current = true;
 
             return;

@@ -1,4 +1,8 @@
 import { Head, useForm } from '@inertiajs/react';
+import { Eye, EyeOff } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Button, FormField, Input } from '@/components/ui';
+import { cn } from '@/lib/utils';
 import { AuthShell } from './auth-shell';
 
 export default function ResetPassword({
@@ -14,13 +18,25 @@ export default function ResetPassword({
         password: '',
         password_confirmation: '',
     });
+    const [showPassword, setShowPassword] = useState(false);
+
+    const emailId = useId();
+    const passwordId = useId();
+    const passwordErrorId = `${passwordId}-error`;
+    const confirmId = useId();
 
     return (
-        <AuthShell>
+        <AuthShell illustration="key-reset">
             <Head title="Choose password" />
-            <h1 id="auth-title" className="text-2xl font-semibold text-ink">
+            <h1
+                id="auth-title"
+                className="text-2xl font-semibold tracking-[-0.02em] text-ink"
+            >
                 Choose a new password
             </h1>
+            <p className="mt-2 text-sm leading-6 text-ink-soft">
+                Set a strong new password for your Core 2 operations account.
+            </p>
             <form
                 onSubmit={(event) => {
                     event.preventDefault();
@@ -31,35 +47,75 @@ export default function ResetPassword({
                 }}
                 className="mt-6 space-y-4"
             >
-                <label className="block text-sm font-medium text-ink">
-                    Email
-                    <input
+                <FormField label="Email" htmlFor={emailId}>
+                    <Input
+                        id={emailId}
+                        name="email"
+                        type="email"
                         readOnly
                         value={form.data.email}
-                        className="mt-1 h-11 w-full rounded-lg border border-line bg-surface-subtle px-3"
+                        autoComplete="username"
+                        className="bg-surface-subtle text-ink-soft"
                     />
-                </label>
-                <label className="block text-sm font-medium text-ink">
-                    New password
-                    <input
-                        type="password"
-                        value={form.data.password}
-                        onChange={(e) =>
-                            form.setData('password', e.target.value)
-                        }
-                        autoComplete="new-password"
-                        className="mt-1 h-11 w-full rounded-lg border border-line px-3"
-                    />
-                    {form.errors.password && (
-                        <span className="mt-1 block text-sm text-red-700">
-                            {form.errors.password}
-                        </span>
-                    )}
-                </label>
-                <label className="block text-sm font-medium text-ink">
-                    Confirm password
-                    <input
-                        type="password"
+                </FormField>
+
+                <FormField
+                    label="New password"
+                    htmlFor={passwordId}
+                    error={form.errors.password}
+                    errorId={form.errors.password ? passwordErrorId : undefined}
+                >
+                    <div className="relative">
+                        <Input
+                            id={passwordId}
+                            name="password"
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            value={form.data.password}
+                            onChange={(e) =>
+                                form.setData('password', e.target.value)
+                            }
+                            autoComplete="new-password"
+                            enterKeyHint="next"
+                            error={form.errors.password}
+                            aria-describedby={
+                                form.errors.password
+                                    ? passwordErrorId
+                                    : undefined
+                            }
+                            className="pr-12"
+                        />
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setShowPassword((visible) => !visible)
+                            }
+                            aria-label={
+                                showPassword ? 'Hide password' : 'Show password'
+                            }
+                            aria-pressed={showPassword}
+                            className={cn(
+                                'absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-focus-ring',
+                            )}
+                        >
+                            {showPassword ? (
+                                <EyeOff
+                                    className="h-4 w-4"
+                                    aria-hidden="true"
+                                />
+                            ) : (
+                                <Eye className="h-4 w-4" aria-hidden="true" />
+                            )}
+                        </button>
+                    </div>
+                </FormField>
+
+                <FormField label="Confirm password" htmlFor={confirmId}>
+                    <Input
+                        id={confirmId}
+                        name="password_confirmation"
+                        type={showPassword ? 'text' : 'password'}
+                        required
                         value={form.data.password_confirmation}
                         onChange={(e) =>
                             form.setData(
@@ -68,15 +124,19 @@ export default function ResetPassword({
                             )
                         }
                         autoComplete="new-password"
-                        className="mt-1 h-11 w-full rounded-lg border border-line px-3"
+                        enterKeyHint="done"
                     />
-                </label>
-                <button
+                </FormField>
+
+                <Button
+                    type="submit"
+                    variant="primary"
                     disabled={form.processing}
-                    className="h-11 w-full rounded-lg bg-brand px-4 text-sm font-semibold text-ink disabled:opacity-60"
+                    aria-busy={form.processing}
+                    className="w-full"
                 >
-                    Update password
-                </button>
+                    {form.processing ? 'Updating password…' : 'Update password'}
+                </Button>
             </form>
         </AuthShell>
     );

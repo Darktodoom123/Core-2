@@ -34,8 +34,7 @@ final class ReopenDispatchJob
             }
 
             $before = $job->only(['status', 'version', 'cancelled_by', 'cancellation_reason']);
-            $job->update([
-                'status' => DispatchStatus::Draft,
+            $job->transitionTo(DispatchStatus::Draft, [
                 'cancelled_by' => null,
                 'cancellation_reason' => null,
                 'version' => $job->version + 1,

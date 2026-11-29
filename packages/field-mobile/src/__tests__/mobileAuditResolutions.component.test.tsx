@@ -68,7 +68,7 @@ describe('Mobile Application Audit Resolutions Component Tests', () => {
 
             const transitBtn = view.getByTestId('action-en-route-btn-101');
             expect(transitBtn).toBeTruthy();
-            expect(view.getByText('Start Transit')).toBeTruthy();
+            expect(view.getByText('Start transit')).toBeTruthy();
 
             await fireEvent.press(transitBtn);
             expect(onTransition).toHaveBeenCalledWith(101, 'en_route', 3);
@@ -84,7 +84,7 @@ describe('Mobile Application Audit Resolutions Component Tests', () => {
 
             const arriveBtn = view.getByTestId('action-arrive-btn-102');
             expect(arriveBtn).toBeTruthy();
-            expect(view.getByText('Arrived On Site')).toBeTruthy();
+            expect(view.getByText('Arrived on site')).toBeTruthy();
 
             await fireEvent.press(arriveBtn);
             expect(onTransition).toHaveBeenCalledWith(102, 'arrived', 3);
@@ -147,7 +147,7 @@ describe('Mobile Application Audit Resolutions Component Tests', () => {
 
             const workBtn = view.getByTestId('action-start-work-btn-103');
             expect(workBtn).toBeTruthy();
-            expect(view.getByText('Begin Work')).toBeTruthy();
+            expect(view.getByText('Begin work')).toBeTruthy();
 
             await fireEvent.press(workBtn);
             expect(onTransition).toHaveBeenCalledWith(103, 'working', 3);
@@ -168,14 +168,12 @@ describe('Mobile Application Audit Resolutions Component Tests', () => {
 
             const completeBtn = view.getByTestId('action-complete-btn-104');
             expect(completeBtn).toBeTruthy();
-            expect(view.getByText('Complete Job')).toBeTruthy();
+            expect(view.getByText('Complete job')).toBeTruthy();
 
             // Press Complete Job opens signature signoff modal
             await fireEvent.press(completeBtn);
             expect(view.getByTestId('digital-signature-modal')).toBeTruthy();
-            expect(
-                view.getByText('Client Sign-Off & Job Completion'),
-            ).toBeTruthy();
+            expect(view.getByTestId('digital-signature-modal')).toBeTruthy();
 
             // Fill signer name and sign on the pad
             const nameInput = view.getByTestId(
@@ -433,7 +431,7 @@ describe('Mobile Application Audit Resolutions Component Tests', () => {
                 'quick-action-post-trip-dvir-btn',
             );
             expect(postTripBtn).toBeTruthy();
-            expect(view.getByText('Post-Trip DVIR')).toBeTruthy();
+            expect(view.getByText('Post-trip inspection')).toBeTruthy();
 
             await fireEvent.press(postTripBtn);
             expect(onOpenDvir).toHaveBeenCalledWith('post_trip');

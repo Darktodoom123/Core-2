@@ -8,9 +8,9 @@ use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Tracking\Models\LocationUpdate;
-use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -77,13 +77,15 @@ it('handles sharing-off and consent state updates', function () {
     $driver = createFieldUser(RoleName::CraneOperator);
 
     // Post location update with sharing disabled
-    $this->actingAs($driver)->post('/operations/locations', [
-        'latitude' => 14.5995,
-        'longitude' => 120.9842,
-        'accuracy_metres' => 5,
-        'sharing_enabled' => false,
-        'captured_at' => now()->toIso8601String(),
-    ])->assertRedirect('/');
+    actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson('/api/v1/locations', [
+            'latitude' => 14.5995,
+            'longitude' => 120.9842,
+            'accuracy_metres' => 5,
+            'sharing_enabled' => false,
+            'captured_at' => now()->toIso8601String(),
+        ])->assertCreated();
 
     $update = LocationUpdate::query()->where('user_id', $driver->id)->sole();
     expect($update->sharing_enabled)->toBeFalse()
@@ -96,7 +98,8 @@ it('handles sharing-off and consent state updates', function () {
         ->exists())->toBeTrue();
 });
 
-it('requires a currently active assignment window for precise location sharing', function () {
+it('requires an assignment within the active or early-start window for precise location sharing', function () {
+    config(['hours_of_service.shift_early_start_minutes' => 180]);
     $driver = createFieldUser(RoleName::CraneOperator);
     $job = DispatchJob::query()->create([
         'reference' => 'LOC-FUTURE-001',
@@ -112,18 +115,19 @@ it('requires a currently active assignment window for precise location sharing',
         'user_id' => $driver->id,
         'assignment_type' => 'driver',
         'assigned_by' => $driver->id,
-        'active_from' => now()->addMinute(),
+        'active_from' => now()->addMinutes(181),
     ]);
 
-    $this->actingAs($driver)
-        ->post('/operations/locations', [
+    actingAsFieldApp($driver)
+        ->withHeader('Idempotency-Key', (string) Str::uuid())
+        ->postJson('/api/v1/locations', [
             'latitude' => 14.5995,
             'longitude' => 120.9842,
             'captured_at' => now()->toIso8601String(),
             'sharing_enabled' => true,
             'dispatch_job_id' => $job->id,
         ])
-        ->assertSessionHasErrors('dispatch_job_id');
+        ->assertJsonValidationErrors('dispatch_job_id');
 
     expect(LocationUpdate::query()->where('user_id', $driver->id)->exists())->toBeFalse();
 });
@@ -205,7 +209,4 @@ it('prevents system administrators from having location sharing permissions', fu
     expect($admin->can(PermissionName::TrackingShareOwn->value))->toBeFalse()
         ->and($admin->can(PermissionName::TrackingViewAll->value))->toBeTrue()
         ->and($driver->can(PermissionName::TrackingShareOwn->value))->toBeTrue();
-
-    expect(OperationsWorkspaceViewModel::capabilities($admin)['share_location'])->toBeFalse()
-        ->and(OperationsWorkspaceViewModel::capabilities($driver)['share_location'])->toBeTrue();
 });

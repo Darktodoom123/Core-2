@@ -339,3 +339,34 @@ it('prevents archiving active field jobs directly', function () {
 
     expect($activeJob->fresh()->trashed())->toBeFalse();
 });
+
+it('cancels a dispatch after its resource plan was edited, using the version the page shows', function () {
+    $dispatcher = createTestUser(RoleName::OperationsManager);
+
+    $this->actingAs($dispatcher)->post('/operations/dispatch-jobs', [
+        'client' => 'Plan Edit Client',
+        'title' => 'Cancel after plan edit',
+        'site' => 'Cavite',
+        'scheduled_start' => now()->addDay()->toIso8601String(),
+        'scheduled_end' => now()->addDay()->addHours(4)->toIso8601String(),
+        'priority' => 'routine',
+        'requirements' => [],
+        'resource_requirements' => ['personnel' => ['crane_operator' => 1], 'assets' => ['crane' => 1]],
+    ])->assertRedirect();
+    $job = DispatchJob::query()->latest('id')->firstOrFail();
+
+    $this->actingAs($dispatcher)->patch("/operations/dispatch-jobs/{$job->id}/resource-requirements", [
+        'resource_requirements' => ['personnel' => ['crane_operator' => 2], 'assets' => ['crane' => 1]],
+        'version' => $job->version,
+    ])->assertRedirect();
+
+    $edited = $job->fresh();
+    expect($edited->version)->toBeGreaterThan($job->version);
+
+    $this->actingAs($dispatcher)->post("/operations/dispatch-jobs/{$job->id}/cancel", [
+        'reason' => 'Client postponed after plan change',
+        'version' => $edited->version,
+    ])->assertRedirect();
+
+    expect($job->fresh()->status)->toBe(DispatchStatus::Cancelled);
+});

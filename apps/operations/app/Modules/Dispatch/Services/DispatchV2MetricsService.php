@@ -9,8 +9,6 @@ use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dispatch\Models\DispatchOutboxMessage;
 use App\Modules\Dispatch\Models\DispatchPlanVersion;
-use App\Modules\Dispatch\Models\DispatchReconciliationFinding;
-use App\Modules\Dispatch\Models\DispatchReconciliationRun;
 
 final class DispatchV2MetricsService
 {
@@ -53,13 +51,6 @@ final class DispatchV2MetricsService
         $outboxDelivered = DispatchOutboxMessage::query()->where('workspace_key', $workspaceKey)->where('status', 'delivered')->count();
         $outboxFailed = DispatchOutboxMessage::query()->where('workspace_key', $workspaceKey)->where('status', 'failed')->count();
 
-        // Reconciliation stats
-        $latestRun = DispatchReconciliationRun::query()->where('workspace_key', $workspaceKey)->latest('id')->first();
-        $unresolvedFindings = DispatchReconciliationFinding::query()
-            ->where('workspace_key', $workspaceKey)
-            ->whereNull('resolved_at')
-            ->count();
-
         $enabledCohorts = config('dispatch.rollout_cohorts', ['operations']);
         $isCohortActive = in_array($workspaceKey, $enabledCohorts, true);
 
@@ -86,11 +77,6 @@ final class DispatchV2MetricsService
                 'pending' => $outboxPending,
                 'delivered' => $outboxDelivered,
                 'failed' => $outboxFailed,
-            ],
-            'reconciliation' => [
-                'latest_run_id' => $latestRun?->id,
-                'latest_run_status' => $latestRun?->getRawOriginal('status'),
-                'unresolved_findings' => $unresolvedFindings,
             ],
         ];
     }

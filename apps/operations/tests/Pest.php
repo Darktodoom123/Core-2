@@ -4,8 +4,12 @@ ini_set('memory_limit', '1024M');
 
 require_once __DIR__.'/../bootstrap/autoload.php';
 
+use App\Modules\Fuel\Actions\SubmitMobileFuelRequest;
+use App\Modules\Fuel\Models\FuelRequest;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Models\OperationalAsset;
+use Illuminate\Support\Str;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /*
@@ -61,4 +65,30 @@ function clearDispatchAsset(OperationalAsset $asset): void
         'checklist' => ['fixture_readiness' => true],
         'completed_at' => now()->subDay(),
     ]);
+}
+
+/**
+ * Submits a fuel request the way the field app does. Operators have no web
+ * workspace, so tests create their requests through the mobile action.
+ *
+ * @param  array<string, mixed>  $data
+ */
+function submitFieldFuelRequest(User $operator, array $data): FuelRequest
+{
+    return app(SubmitMobileFuelRequest::class)->handle($operator, [
+        'client_request_id' => (string) Str::uuid(),
+        ...$data,
+    ]);
+}
+
+/**
+ * Signs an operator in the way the field app does: an API token, never a web session.
+ *
+ * @return TestCase
+ */
+function actingAsFieldApp(User $operator)
+{
+    Sanctum::actingAs($operator, ['*']);
+
+    return test();
 }

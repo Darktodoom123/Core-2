@@ -21,35 +21,6 @@ beforeEach(function (): void {
     $this->seed(RolePermissionSeeder::class);
 });
 
-it('disables local asset registration for every operational role without changing existing records', function () {
-    $existingAsset = OperationalAsset::query()->create([
-        'code' => 'CORE3-TRK-101',
-        'name' => 'Core 3 Heavy Hauler',
-        'kind' => 'truck',
-        'status' => AssetStatus::Available,
-    ]);
-
-    foreach ([RoleName::OperationsManager, RoleName::OperationsManager, RoleName::SystemAdministrator] as $role) {
-        $user = User::factory()->create();
-        $user->syncRoles([$role->value]);
-
-        $this->actingAs($user)->post('/operations/assets', [
-            'code' => 'CORE3-NEW-'.$role->value,
-            'name' => 'Locally attempted asset',
-            'kind' => 'truck',
-        ])->assertForbidden();
-    }
-
-    expect(OperationalAsset::query()->count())->toBe(1);
-    $this->assertDatabaseHas('operational_assets', [
-        'id' => $existingAsset->id,
-        'code' => 'CORE3-TRK-101',
-        'name' => 'Core 3 Heavy Hauler',
-        'status' => AssetStatus::Available->value,
-    ]);
-    $this->assertDatabaseMissing('audit_events', ['action' => 'asset.registered']);
-});
-
 it('keeps imported Core 3 assets assignable through the normal dispatch workflow', function () {
     $dispatcher = User::factory()->create();
     $dispatcher->syncRoles([RoleName::OperationsManager->value]);

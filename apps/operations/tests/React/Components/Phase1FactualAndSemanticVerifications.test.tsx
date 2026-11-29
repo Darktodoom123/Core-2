@@ -1,10 +1,10 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { router } from '@inertiajs/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetAssetCard } from '@/components/workspace/fleet/fleet-asset-card';
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
 import { LiveWorkspaceSection } from '@/components/workspace/live-workspace-sections';
-import { JobReportSignatureCard } from '@/components/workspace/reports/job-report-signature-card';
 import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import { setCachedLocationName } from '@/services/reverse-geocoder';
 import type {
@@ -98,19 +98,13 @@ function createCapabilities(
 ): WorkspaceCapabilities {
     return {
         create_dispatch: true,
-        create_client: true,
-        create_service_request: true,
         convert_service_request: true,
         create_rental_dispatch: true,
-        share_location: true,
         view_tracking: true,
-        request_fuel: true,
         forward_fuel: true,
         approve_fuel: true,
         verify_fuel: true,
-        record_fuel: true,
         decide_approval: true,
-        update_assigned_dispatch_status: true,
         update_asset_status: true,
         safety_lockdown_asset: true,
         inspect_asset: true,
@@ -118,15 +112,13 @@ function createCapabilities(
         request_gpt_assistance: false,
         decide_gpt_recommendation: false,
         retry_gpt_recommendation: false,
-        create_job_report: true,
-        attachment_upload: true,
         attachment_policy: {
             owner_type: 'job_report',
             max_bytes: 10485760,
             max_count: 5,
             accepted_mime_types: ['image/jpeg', 'application/pdf'],
         },
-        review_job_report: true,
+        view_asset_reports: true,
         export_reports: true,
         manage_notifications: true,
         view_archive: true,
@@ -203,6 +195,30 @@ function createLocation(
         freshness_status: freshness,
         ...overrides,
     };
+}
+
+function reportFor(overrides: Partial<JobReportViewModel>): JobReportViewModel {
+    return {
+        id: 77,
+        dispatch_job_id: 1077,
+        job: { id: 1077, reference: 'JOB-77', title: 'Sign-off check' },
+        author: { id: 277, name: 'Operator 77' },
+        work_summary: 'Lift completed',
+        remarks: null,
+        started_at: '2026-09-06T08:00:00Z',
+        ended_at: '2026-09-06T12:00:00Z',
+        submitted_at: '2026-09-06T12:30:00Z',
+        attachments: [],
+        ...overrides,
+    };
+}
+
+function openReportDetail(reference: string) {
+    fireEvent.click(
+        screen.getByRole('button', { name: new RegExp(reference) }),
+    );
+
+    return screen.getByRole('region', { name: 'Completion record details' });
 }
 
 describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () => {
@@ -318,38 +334,48 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             expect(screen.queryByText(/Base Yard/i)).not.toBeInTheDocument();
         });
 
-        it('renders "Location not recorded" in JobReportSignatureCard when latitude/longitude are null', () => {
+        it('says the site check-in is not recorded when a signed report has no coordinates', () => {
             render(
-                <JobReportSignatureCard
-                    signerName="John Doe"
-                    signerRole="Site Supervisor"
-                    signedAt="2026-09-06T15:00:00Z"
-                    latitude={null}
-                    longitude={null}
+                <ReportsSurface
+                    reports={[
+                        reportFor({
+                            signer_name: 'John Doe',
+                            signer_role: 'Site Supervisor',
+                            signed_at: '2026-09-06T15:00:00Z',
+                            latitude: null,
+                            longitude: null,
+                        }),
+                    ]}
+                    exports={[]}
+                    capabilities={createCapabilities()}
                 />,
             );
+            const detail = openReportDetail('JOB-77');
 
-            expect(
-                screen.getByText('Location not recorded'),
-            ).toBeInTheDocument();
-            expect(screen.queryByText(/Base Yard/i)).not.toBeInTheDocument();
-            expect(
-                screen.queryByText(/GPS coordinates verified/i),
-            ).not.toBeInTheDocument();
+            expect(detail).toHaveTextContent('Site check-inNot recorded');
+            expect(detail).toHaveTextContent('John Doe, Site Supervisor');
+            expect(detail).not.toHaveTextContent(/Base Yard/i);
+            expect(detail).not.toHaveTextContent(/GPS coordinates verified/i);
         });
 
-        it('renders "Client Sign-Off: Not recorded" when sign-off metadata is missing', () => {
+        it('says no client sign-off is recorded when sign-off metadata is missing', () => {
             render(
-                <JobReportSignatureCard
-                    signerName={null}
-                    signerRole={null}
-                    signedAt={null}
+                <ReportsSurface
+                    reports={[
+                        reportFor({
+                            signer_name: null,
+                            signer_role: null,
+                            signed_at: null,
+                        }),
+                    ]}
+                    exports={[]}
+                    capabilities={createCapabilities()}
                 />,
             );
 
-            expect(
-                screen.getByText('Client Sign-Off: Not recorded'),
-            ).toBeInTheDocument();
+            expect(openReportDetail('JOB-77')).toHaveTextContent(
+                'No client sign-off recorded.',
+            );
         });
     });
 
@@ -408,12 +434,19 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 />,
             );
 
-            expect(screen.getByText('Not recorded')).toBeInTheDocument();
+            const capacityRow = screen
+                .getByText('Rated capacity / bucket')
+                .closest('div');
+
+            expect(capacityRow).not.toBeNull();
+            expect(
+                within(capacityRow as HTMLElement).getByText('Not recorded'),
+            ).toBeInTheDocument();
         });
     });
 
     describe('Verification 4: Fuel requests distinguish requested volume from dispensed fuel logs, and verified vs logged stages are distinct', () => {
-        it('computes and labels Requested Litres distinctly from dispensed logs and separates verified and logged stages', () => {
+        it('counts each stage separately and labels requested litres distinctly from dispensed logs', () => {
             const fuelRequests: FuelRequestViewModel[] = [
                 {
                     id: 1,
@@ -481,59 +514,57 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
             render(
                 <FuelSurface
                     requests={fuelRequests}
-                    assets={[]}
                     capabilities={createCapabilities()}
                 />,
             );
 
-            // KPI strip verification:
-            // 1. Pending: 1
-            expect(screen.getByText('Pending Review')).toBeInTheDocument();
-            // 2. Approved: 1
-            expect(
-                screen.getAllByText('Approved').length,
-            ).toBeGreaterThanOrEqual(1);
-            // 3. Verified: 1
-            expect(
-                screen.getAllByText('Verified').length,
-            ).toBeGreaterThanOrEqual(1);
-            // 4. Logged: 1
-            expect(screen.getAllByText('Logged').length).toBeGreaterThanOrEqual(
-                1,
+            // Each stage has its own counted chip.
+            for (const name of [
+                'Pending review (1)',
+                'Approved (1)',
+                'Verified (1)',
+                'Logged (1)',
+            ]) {
+                expect(
+                    screen.getByRole('button', { name }),
+                ).toBeInTheDocument();
+            }
+
+            // Verified and logged are separate server filters.
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Verified (1)' }),
             );
-            // 5. Requested Litres: 1,050 (100+250+300+400)
-            expect(screen.getByText('Requested Litres')).toBeInTheDocument();
-            expect(screen.getByText('1,050')).toBeInTheDocument();
+            expect(router.get).toHaveBeenLastCalledWith(
+                expect.stringContaining('fuel_status=verified'),
+                {},
+                expect.anything(),
+            );
+            fireEvent.click(screen.getByRole('button', { name: 'Logged (1)' }));
+            expect(router.get).toHaveBeenLastCalledWith(
+                expect.stringContaining('fuel_status=logged'),
+                {},
+                expect.anything(),
+            );
 
-            // Distinct filter buttons
-            const verifiedFilterBtn = screen.getByRole('button', {
-                name: /verified \(1\)/i,
+            // The request keeps requested and dispensed litres apart.
+            fireEvent.click(
+                screen.getByRole('button', { name: /FUEL-REQ-004/ }),
+            );
+            const detail = screen.getByRole('region', {
+                name: 'Fuel request details',
             });
-            const loggedFilterBtn = screen.getByRole('button', {
-                name: /logged \(1\)/i,
-            });
-            expect(verifiedFilterBtn).toBeInTheDocument();
-            expect(loggedFilterBtn).toBeInTheDocument();
-
-            // Click "Verified (1)" filter: shows FUEL-REQ-003, excludes FUEL-REQ-004
-            fireEvent.click(verifiedFilterBtn);
-            expect(screen.getByText('FUEL-REQ-003')).toBeInTheDocument();
-            expect(screen.queryByText('FUEL-REQ-004')).not.toBeInTheDocument();
-
-            // Click "Logged (1)" filter: shows FUEL-REQ-004, excludes FUEL-REQ-003
-            fireEvent.click(loggedFilterBtn);
-            expect(screen.getByText('FUEL-REQ-004')).toBeInTheDocument();
-            expect(screen.queryByText('FUEL-REQ-003')).not.toBeInTheDocument();
-
-            // In request card: Requested quantity is explicitly labeled "Requested"
             expect(
-                screen.getByText('Requested').parentElement,
-            ).toHaveTextContent('400');
+                within(detail).getByText('Requested').nextSibling,
+            ).toHaveTextContent('400 L');
+            expect(
+                within(detail).getByText('Dispensed').nextSibling,
+            ).toHaveTextContent('380 L');
+            window.history.replaceState({}, '', '/');
         });
     });
 
-    describe('Verification 5: In absence of baseline consumption data or prior meter logs, "Not enough data to assess consumption" is displayed', () => {
-        it('renders "Not enough data to assess consumption" when no evaluated logs exist', () => {
+    describe('Verification 5: In absence of baseline consumption data or prior meter logs, Consumption says there is not enough data yet', () => {
+        it('says there are no fuel logs yet when nothing has been logged', () => {
             const fuelRequestsWithoutLogs: FuelRequestViewModel[] = [
                 {
                     id: 1,
@@ -549,23 +580,25 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 },
             ];
 
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
+            );
             render(
                 <FuelSurface
                     requests={fuelRequestsWithoutLogs}
-                    assets={[]}
                     capabilities={createCapabilities()}
                 />,
             );
 
+            expect(screen.getByText('No fuel logs yet')).toBeInTheDocument();
             expect(
-                screen.getByText('Not enough data to assess consumption'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText('All within baseline burn rate'),
+                screen.queryByText(/within the baseline/),
             ).not.toBeInTheDocument();
         });
 
-        it('renders "Not enough data to assess consumption" when logs exist but effective_burn_rate is null', () => {
+        it('says there is not enough data yet when logs exist but effective_burn_rate is null', () => {
             const fuelRequestsWithUncalculatedLog: FuelRequestViewModel[] = [
                 {
                     id: 2,
@@ -597,23 +630,25 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 },
             ];
 
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
+            );
             render(
                 <FuelSurface
                     requests={fuelRequestsWithUncalculatedLog}
-                    assets={[]}
                     capabilities={createCapabilities()}
                 />,
             );
 
+            expect(screen.getByText(/Not enough data yet/)).toBeInTheDocument();
             expect(
-                screen.getByText('Not enough data to assess consumption'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText('All within baseline burn rate'),
+                screen.queryByText(/within the baseline/),
             ).not.toBeInTheDocument();
         });
 
-        it('renders "All evaluated logs within baseline burn rate" only when evaluated logs exist and have zero anomalies', () => {
+        it('says all evaluated logs are within the baseline only when evaluated logs exist and have zero anomalies', () => {
             const fuelRequestsWithEvaluatedLog: FuelRequestViewModel[] = [
                 {
                     id: 3,
@@ -645,62 +680,47 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 },
             ];
 
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
+            );
             render(
                 <FuelSurface
                     requests={fuelRequestsWithEvaluatedLog}
-                    assets={[]}
                     capabilities={createCapabilities()}
                 />,
             );
 
             expect(
-                screen.getByText(
-                    'All evaluated logs within baseline burn rate',
-                ),
+                screen.getByText('All evaluated logs are within the baseline'),
             ).toBeInTheDocument();
             expect(
-                screen.queryByText('Not enough data to assess consumption'),
+                screen.queryByText(/Not enough data yet/),
             ).not.toBeInTheDocument();
+            window.history.replaceState({}, '', '/');
         });
     });
 
-    describe('Verification 6: Empty job reports state "No job reports in loaded scope" rather than "All reports verified"', () => {
-        it('renders honest empty states and descriptions in ReportsSurface when reports array is empty', () => {
+    describe('Verification 6: Empty job reports say there are none yet rather than "All reports verified"', () => {
+        it('renders an honest empty state in ReportsSurface when reports array is empty', () => {
             render(
                 <ReportsSurface
                     reports={[]}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
 
-            // Empty state heading must state "No job reports in loaded scope"
             expect(
-                screen.getByText('No job reports in loaded scope'),
+                screen.getByText('No completion records yet'),
             ).toBeInTheDocument();
             expect(
                 screen.queryByText(/All field reports verified & signed off/i),
             ).not.toBeInTheDocument();
-
-            // Stat descriptions must be honest about scope
-            expect(
-                screen.getByText('No pending submissions in loaded scope'),
-            ).toBeInTheDocument();
             expect(
                 screen.queryByText(/All submissions up to date/i),
             ).not.toBeInTheDocument();
-
-            expect(
-                screen.getByText('Loaded in current scope'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText(/Logged across active fleet/i),
-            ).not.toBeInTheDocument();
-
-            expect(
-                screen.getByText('Approved by operations review'),
-            ).toBeInTheDocument();
             expect(
                 screen.queryByText(/ready for billing/i),
             ).not.toBeInTheDocument();
@@ -713,7 +733,6 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                     dispatch_job_id: 1099,
                     job: { id: 1099, reference: 'JOB-99', title: 'Test Job' },
                     author: { id: 299, name: 'Operator 99' },
-                    status: { value: 'submitted', label: 'SUBMITTED' },
                     work_summary: 'Work done with photos',
                     remarks: null,
                     started_at: '2026-09-06T08:00:00Z',
@@ -737,16 +756,14 @@ describe('Phase 1 Empirical Challenger: Factual and Semantic Verifications', () 
                 <ReportsSurface
                     reports={reportWithAttachments}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
 
-            // Must say "1 attachments", NOT "1 verified attachments"
-            expect(screen.getByText('1 attachments')).toBeInTheDocument();
-            expect(
-                screen.queryByText(/verified attachments/i),
-            ).not.toBeInTheDocument();
+            // Files are listed as files, never as "verified attachments"
+            const detail = openReportDetail('JOB-99');
+            expect(detail).toHaveTextContent('Files (1)');
+            expect(detail).not.toHaveTextContent(/verified/i);
         });
     });
 });

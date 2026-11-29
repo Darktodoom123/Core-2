@@ -210,13 +210,7 @@ final class DispatchAssignmentOfferCommandService
 
     private function assertTransition(DispatchAssignmentOfferStatus $current, DispatchAssignmentOfferStatus $target): void
     {
-        $allowed = match ($current) {
-            DispatchAssignmentOfferStatus::Proposed => [$target === DispatchAssignmentOfferStatus::Offered],
-            DispatchAssignmentOfferStatus::Offered => in_array($target, [DispatchAssignmentOfferStatus::Accepted, DispatchAssignmentOfferStatus::Rejected, DispatchAssignmentOfferStatus::Withdrawn, DispatchAssignmentOfferStatus::Expired], true),
-            DispatchAssignmentOfferStatus::Accepted => in_array($target, [DispatchAssignmentOfferStatus::Withdrawn, DispatchAssignmentOfferStatus::Ended], true),
-            DispatchAssignmentOfferStatus::Rejected, DispatchAssignmentOfferStatus::Withdrawn, DispatchAssignmentOfferStatus::Expired, DispatchAssignmentOfferStatus::Ended => false,
-        };
-        if (! $allowed) {
+        if (! $current->canTransitionTo($target)) {
             throw new DispatchV2CommandException(DispatchV2CommandCode::InvalidTransition, 'The assignment offer cannot make that transition.');
         }
     }

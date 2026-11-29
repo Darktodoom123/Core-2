@@ -85,10 +85,28 @@ final class StadiaGeocoder implements ForwardGeocoder, ReverseGeocoder
 
             return is_array($feature) ? $feature : null;
         } catch (\Throwable $exception) {
-            Log::info('Stadia geocoding error', ['path' => $path, 'error' => $exception->getMessage()]);
+            Log::info('Stadia geocoding error', [
+                'path' => $path,
+                'error' => $this->redactSecrets($exception->getMessage()),
+            ]);
 
             return null;
         }
+    }
+
+    private function redactSecrets(string $message): string
+    {
+        $redacted = (string) preg_replace('/(api_key=)[^&\s\'"]+/i', '$1[REDACTED]', $message);
+
+        if (is_string($this->apiKey) && strlen($this->apiKey) >= 4) {
+            $redacted = str_replace(
+                [$this->apiKey, urlencode($this->apiKey), rawurlencode($this->apiKey)],
+                '[REDACTED]',
+                $redacted,
+            );
+        }
+
+        return $redacted;
     }
 
     /** @param  array<string, mixed>  $p */

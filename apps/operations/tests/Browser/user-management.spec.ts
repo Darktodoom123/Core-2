@@ -113,6 +113,10 @@ test.describe('system administrator account management', () => {
         await page.keyboard.press('Enter');
         const keyboardDialog = page.getByRole('dialog');
         await expect(keyboardDialog).toBeVisible();
+        const hasSkipToSos =
+            (await keyboardDialog
+                .getByRole('link', { name: 'Skip to SOS' })
+                .count()) > 0;
         await expect(
             keyboardDialog.getByRole('button', { name: 'Close dialog' }),
         ).toBeFocused();
@@ -125,10 +129,26 @@ test.describe('system administrator account management', () => {
             keyboardDialog.getByRole('button', { name: 'Close dialog' }),
         ).toBeFocused();
         await page.keyboard.press('Shift+Tab');
+
+        if (hasSkipToSos) {
+            await expect(
+                keyboardDialog.getByRole('link', { name: 'Skip to SOS' }),
+            ).toBeFocused();
+            await page.keyboard.press('Shift+Tab');
+        }
+
         await expect(
             keyboardDialog.getByRole('button', { name: 'Create account' }),
         ).toBeFocused();
         await page.keyboard.press('Tab');
+
+        if (hasSkipToSos) {
+            await expect(
+                keyboardDialog.getByRole('link', { name: 'Skip to SOS' }),
+            ).toBeFocused();
+            await page.keyboard.press('Tab');
+        }
+
         await expect(
             keyboardDialog.getByRole('button', { name: 'Close dialog' }),
         ).toBeFocused();
@@ -198,11 +218,16 @@ test.describe('system administrator account management', () => {
             page.getByRole('heading', { name: accountName, exact: true }),
         ).toBeVisible();
 
-        const passwordReveal = page.getByLabel('Temporary password');
-        await expect(passwordReveal).toHaveText(created.temporary_password);
-        await page.getByRole('button', { name: 'Copy password' }).click();
+        const passwordReveal = page.getByRole('textbox', {
+            name: 'Temporary password',
+        });
+        await expect(passwordReveal).toHaveValue(created.temporary_password);
         await expect(
-            page.getByText('Temporary password copied.', { exact: true }),
+            page.getByRole('button', { name: 'Done', exact: true }),
+        ).toBeDisabled();
+        await page.getByRole('button', { name: 'Copy', exact: true }).click();
+        await expect(
+            page.getByRole('button', { name: 'Copied', exact: true }),
         ).toBeVisible();
         await page.getByRole('button', { name: 'Done', exact: true }).click();
         await expect(passwordReveal).toBeHidden();
@@ -215,28 +240,39 @@ test.describe('system administrator account management', () => {
             roleControl.locator('option[value="operations_manager"]'),
         ).toBeEnabled();
         await roleControl.selectOption('operations_manager');
+        await page.getByRole('button', { name: 'Save role' }).click();
+        const roleDialog = page.getByRole('dialog', {
+            name: 'Change account role?',
+        });
+        await expect(roleDialog).toBeVisible();
+        await expect(
+            roleDialog.getByRole('button', { name: 'Keep current role' }),
+        ).toBeFocused();
         const roleChangePromise = page.waitForResponse(
             (response) =>
                 new URL(response.url()).pathname ===
                     `/operations/users/${created.data.id}` &&
                 response.request().method() === 'PATCH',
         );
-        await page.getByRole('button', { name: 'Save role' }).click();
+        await roleDialog.getByRole('button', { name: 'Change role' }).click();
         expect((await roleChangePromise).status()).toBe(200);
         await expect(roleControl).toHaveValue('operations_manager');
         await expect(createdAccountItem).toContainText('Operations Manager');
 
         await page.getByRole('button', { name: 'Suspend account' }).click();
-        await expect(
-            page.getByText('Suspend this account?', { exact: true }),
-        ).toBeVisible();
+        const suspendDialog = page.getByRole('dialog', {
+            name: 'Suspend this account?',
+        });
+        await expect(suspendDialog).toBeVisible();
         const suspendPromise = page.waitForResponse(
             (response) =>
                 new URL(response.url()).pathname ===
                     `/operations/users/${created.data.id}` &&
                 response.request().method() === 'PATCH',
         );
-        await page.getByRole('button', { name: 'Confirm suspension' }).click();
+        await suspendDialog
+            .getByRole('button', { name: 'Suspend account' })
+            .click();
         expect((await suspendPromise).status()).toBe(200);
         await expect(
             page.getByRole('button', { name: 'Reactivate account' }),
@@ -254,24 +290,28 @@ test.describe('system administrator account management', () => {
         await page.getByRole('button', { name: 'Reactivate account' }).click();
         expect((await reactivatePromise).status()).toBe(200);
         await expect(
-            page.getByText('Account reactivated.', { exact: true }),
+            page.getByText(
+                'Account reactivated. Recorded in the audit trail.',
+                { exact: true },
+            ),
         ).toBeVisible();
         await expect(
             createdAccountItem.getByText('Active', { exact: true }),
         ).toBeVisible();
 
         await page.getByRole('button', { name: 'Reset password' }).click();
-        await expect(
-            page.getByText('Reset this password?', { exact: true }),
-        ).toBeVisible();
+        const resetDialog = page.getByRole('dialog', {
+            name: 'Reset this password?',
+        });
+        await expect(resetDialog).toBeVisible();
         const resetPromise = page.waitForResponse(
             (response) =>
                 new URL(response.url()).pathname ===
                     `/operations/users/${created.data.id}/reset-password` &&
                 response.request().method() === 'POST',
         );
-        await page
-            .getByRole('button', { name: 'Confirm password reset' })
+        await resetDialog
+            .getByRole('button', { name: 'Reset password' })
             .click();
         const resetResponse = await resetPromise;
         expect(resetResponse.status()).toBe(200);
@@ -279,7 +319,8 @@ test.describe('system administrator account management', () => {
             temporary_password: string;
         };
         expect(reset.temporary_password).not.toBe(created.temporary_password);
-        await expect(passwordReveal).toHaveText(reset.temporary_password);
+        await expect(passwordReveal).toHaveValue(reset.temporary_password);
+        await page.getByRole('checkbox', { name: "I've saved it" }).check();
         await page.getByRole('button', { name: 'Done', exact: true }).click();
         await expect(passwordReveal).toBeHidden();
 
@@ -319,7 +360,7 @@ test.describe('system administrator account management', () => {
         await signIn(page, fixtures.users.manager, fixtures.password);
         await page.goto('/?view=users');
         await expect(
-            page.getByRole('heading', { name: 'Operation Dashboard' }),
+            page.getByRole('heading', { name: 'Today', exact: true }),
         ).toBeVisible();
 
         const moduleNavigation = page.getByRole('navigation', {

@@ -1,3 +1,4 @@
+import { AlertCircle } from 'lucide-react';
 import { forwardRef } from 'react';
 import type {
     InputHTMLAttributes,
@@ -16,14 +17,17 @@ export const Label = forwardRef<HTMLLabelElement, LabelProps>(
         <label
             ref={ref}
             className={cn(
-                'block text-sm font-medium leading-none text-ink select-none',
+                'block text-sm leading-none font-medium text-ink select-none',
                 className,
             )}
             {...props}
         >
             {children}
             {required && (
-                <span className="ml-1 text-danger font-semibold" aria-hidden="true">
+                <span
+                    className="ml-1 font-semibold text-danger"
+                    aria-hidden="true"
+                >
                     *
                 </span>
             )}
@@ -42,10 +46,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             ref={ref}
             type={type}
             className={cn(
-                'flex min-h-11 w-full rounded-lg border bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-soft/70 transition-colors duration-150 file:border-0 file:bg-transparent file:text-sm file:font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50',
+                'flex min-h-11 w-full rounded-lg border bg-surface px-3.5 py-2 text-sm text-ink transition-colors duration-150 file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
                 error
-                    ? 'border-danger focus-visible:outline-danger text-danger'
-                    : 'border-line hover:border-line-strong focus:border-brand-strong',
+                    ? 'border-danger text-danger focus-visible:outline-danger'
+                    : 'border-border-control hover:border-line-strong focus:border-brand',
                 className,
             )}
             aria-invalid={Boolean(error)}
@@ -65,10 +69,10 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
         <textarea
             ref={ref}
             className={cn(
-                'flex min-h-[88px] w-full rounded-lg border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft/70 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50',
+                'flex min-h-[88px] w-full rounded-lg border bg-surface px-3.5 py-2.5 text-sm text-ink transition-colors duration-150 placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
                 error
-                    ? 'border-danger focus-visible:outline-danger text-danger'
-                    : 'border-line hover:border-line-strong focus:border-brand-strong',
+                    ? 'border-danger text-danger focus-visible:outline-danger'
+                    : 'border-border-control hover:border-line-strong focus:border-brand',
                 className,
             )}
             aria-invalid={Boolean(error)}
@@ -87,10 +91,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         <select
             ref={ref}
             className={cn(
-                'flex min-h-11 w-full rounded-lg border bg-surface px-3.5 py-2 text-sm text-ink transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50',
+                'flex min-h-11 w-full rounded-lg border bg-surface px-3.5 py-2 text-sm text-ink transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
                 error
-                    ? 'border-danger focus-visible:outline-danger text-danger'
-                    : 'border-line hover:border-line-strong focus:border-brand-strong',
+                    ? 'border-danger text-danger focus-visible:outline-danger'
+                    : 'border-border-control hover:border-line-strong focus:border-brand',
                 className,
             )}
             aria-invalid={Boolean(error)}
@@ -104,29 +108,49 @@ Select.displayName = 'Select';
 
 export function FormField({
     label,
+    htmlFor,
     description,
+    descriptionId,
     error,
+    errorId,
     required,
     children,
     className,
 }: {
     label?: string;
+    htmlFor?: string;
     description?: string;
+    descriptionId?: string;
     error?: string;
+    errorId?: string;
     required?: boolean;
     children: React.ReactNode;
     className?: string;
 }) {
     return (
         <div className={cn('space-y-1.5', className)}>
-            {label && <Label required={required}>{label}</Label>}
+            {label && (
+                <Label htmlFor={htmlFor} required={required}>
+                    {label}
+                </Label>
+            )}
             {children}
             {description && !error && (
-                <p className="text-xs text-ink-soft">{description}</p>
+                <p id={descriptionId} className="text-xs text-ink-soft">
+                    {description}
+                </p>
             )}
             {error && (
-                <p className="text-xs font-medium text-danger" role="alert">
-                    {error}
+                <p
+                    id={errorId}
+                    className="flex items-start gap-1.5 text-xs font-medium text-danger"
+                    role="alert"
+                >
+                    <AlertCircle
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                    />
+                    <span>{error}</span>
                 </p>
             )}
         </div>

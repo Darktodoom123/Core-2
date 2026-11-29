@@ -35,7 +35,7 @@ class RedisStreamTrackingClient implements TrackingClientInterface
     ) {
         $this->streamKey = $streamKey ?? (string) config('services.tracking.stream_key', 'telemetry.gps.v1');
         $this->maxLen = $maxLen ?? (int) config('services.tracking.stream_maxlen', 100000);
-        $this->secret = $secret ?? (string) config('services.tracking.secret', 'test-tracking-service-secret');
+        $this->secret = $secret ?? (string) config('services.tracking.secret', '');
         $this->redisConnection = $redisConnection;
         $this->httpTrackingClient = $httpTrackingClient;
     }

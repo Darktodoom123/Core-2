@@ -19,52 +19,53 @@ export type BadgeVariant = 'soft' | 'outline' | 'minimal';
 export type BadgeSize = 'sm' | 'md' | 'lg';
 export type StatusPresentation = 'pill' | 'inline';
 
+/** Status → tone, taken from the v3 boards' pills (census of all 150 boards, 2026-11-28). */
 export const statusTones: Record<CanonicalStatusValue, StatusTone> = {
-    // Neutral (Drafts, queues, logs)
+    // Neutral grey (#E4E7EC / #475467): drafts, closed or declined states
     draft: 'neutral',
     routine: 'neutral',
-    submitted: 'neutral',
     queued: 'neutral',
-    expired: 'neutral',
     withdrawn: 'neutral',
+    cancelled: 'neutral',
+    accepted: 'neutral',
+    rejected: 'neutral',
 
-    // Brand / Assignment (Internal dispatch staging)
+    // Gold (#FFF3C4 / #6B4E00): scheduled dispatches, priority
     scheduled: 'brand',
-    assigned: 'brand',
-    dispatching: 'brand',
-    forwarded: 'brand',
+    priority: 'brand',
 
-    // Info (Active in-transit & active field operations)
-    dispatched: 'info',
-    accepted: 'info',
+    // Info blue (#E0EDFF / #175CD3): moving, waiting on someone, approved for the next step
+    assigned: 'info',
+    dispatching: 'info',
+    forwarded: 'info',
     en_route: 'info',
     in_transit: 'info',
+    arrived: 'info',
     working: 'info',
     processing: 'info',
+    pending_approval: 'info',
+    pending: 'info',
+    approved: 'info',
 
-    // Success (Resolved, confirmed, healthy, ready)
-    arrived: 'success',
+    // Success green (#DCFAE6 / #067647)
+    dispatched: 'success',
     completed: 'success',
-    approved: 'success',
     verified: 'success',
     logged: 'success',
     available: 'success',
     on_site: 'success',
     ready_for_service: 'success',
 
-    // Warning (Needs attention, delays, inspection)
-    pending_approval: 'warning',
-    pending: 'warning',
-    priority: 'warning',
+    // Warning amber (#FEF0C7 / #B54708)
+    submitted: 'warning',
     maintenance: 'warning',
     under_inspection: 'warning',
-    under_maintenance: 'warning',
     awaiting_parts: 'warning',
 
-    // Danger (Critical, rejected, blocked, failure)
-    cancelled: 'danger',
+    // Danger red (#FEE4E2 / #B42318)
+    under_maintenance: 'danger',
+    expired: 'danger',
     emergency: 'danger',
-    rejected: 'danger',
     out_of_service: 'danger',
     unavailable: 'danger',
     failed: 'danger',
@@ -99,13 +100,12 @@ export const statusIcons: Partial<Record<CanonicalStatusValue, LucideIcon>> = {
 };
 
 export const toneClasses: Record<StatusTone, string> = {
-    neutral: 'border border-line-strong bg-surface-subtle text-ink-soft',
-    brand: 'border border-brand-strong/25 bg-brand-soft text-brand-strong',
-    info: 'border border-info/25 bg-info-soft text-info-strong',
-    success: 'border border-success/25 bg-success-soft text-success-strong',
-    warning:
-        'border border-warning/30 bg-warning-soft text-warning-strong font-medium',
-    danger: 'border border-danger/25 bg-danger-soft text-danger-strong',
+    neutral: 'bg-pill-neutral text-neutral-fg',
+    brand: 'bg-brand-soft text-brand-strong',
+    info: 'bg-info-soft text-info',
+    success: 'bg-success-soft text-success',
+    warning: 'bg-warning-soft text-warning',
+    danger: 'bg-danger-soft text-danger',
 };
 
 export const variantToneClasses: Record<
@@ -136,12 +136,12 @@ export const variantToneClasses: Record<
 };
 
 export const toneDotClasses: Record<StatusTone, string> = {
-    neutral: 'bg-ink-muted',
+    neutral: 'bg-neutral-fg',
     brand: 'bg-brand-strong',
-    info: 'bg-info-strong',
-    success: 'bg-success-strong',
-    warning: 'bg-warning-strong',
-    danger: 'bg-danger-strong',
+    info: 'bg-info',
+    success: 'bg-success',
+    warning: 'bg-warning',
+    danger: 'bg-danger',
 };
 
 export const sizeClasses: Record<
@@ -149,12 +149,12 @@ export const sizeClasses: Record<
     { badge: string; dot: string; icon: string }
 > = {
     sm: {
-        badge: 'min-h-5 gap-1 px-2 py-0.5 text-[11px]',
+        badge: 'min-h-5 gap-1 px-2 py-0.5 text-xs',
         dot: 'h-1.5 w-1.5',
         icon: 'h-3 w-3',
     },
     md: {
-        badge: 'min-h-6 gap-1.5 px-2.5 py-0.5 text-xs',
+        badge: 'h-[22px] gap-[5px] px-2.5 text-xs',
         dot: 'h-1.5 w-1.5',
         icon: 'h-3.5 w-3.5',
     },
@@ -187,7 +187,8 @@ export function CanonicalStatusBadge({
     pulse,
 }: CanonicalStatusBadgeProps) {
     const tone = statusTones[status.value] ?? 'neutral';
-    const isLive = pulse ?? liveStatuses.has(status.value);
+    // v3 pills are static; a pulse is opt-in only.
+    const isLive = pulse ?? false;
     const Icon = showIcon ? statusIcons[status.value] : null;
     const sizeConfig = sizeClasses[size];
     const isInline = presentation === 'inline';
@@ -195,17 +196,21 @@ export function CanonicalStatusBadge({
     return (
         <span
             role="status"
+            data-status-pill="true"
             aria-label={`Status: ${status.label}`}
             className={cn(
-                'inline-flex items-center font-semibold tracking-wide transition-colors select-none',
+                'inline-flex items-center font-semibold whitespace-nowrap transition-colors select-none',
                 isInline
                     ? {
-                          'gap-1.5 text-[11px]': size === 'sm',
-                          'gap-1.5 text-xs': size === 'md',
+                          'gap-1.5 text-xs': size === 'sm' || size === 'md',
                           'gap-2 text-sm': size === 'lg',
                       }
                     : 'rounded-full',
-                variantToneClasses[variant][tone],
+                variant === 'soft' && status.value === 'emergency'
+                    ? 'border border-danger/35 bg-warning-soft text-warning-strong'
+                    : variant === 'soft' && status.value === 'routine'
+                      ? 'border border-border-control bg-surface text-ink-soft'
+                      : variantToneClasses[variant][tone],
                 isInline ? 'min-h-0 px-0 py-0' : sizeConfig.badge,
                 className,
             )}

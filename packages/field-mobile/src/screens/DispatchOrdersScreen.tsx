@@ -1,12 +1,17 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { AssignmentResponseCard } from '../components/cards/AssignmentResponseCard';
+import { JobActionBar } from '../components/cards/job-card/job-action-bar';
+import { hasPrimaryAction } from '../components/cards/job-card/job-primary-action';
+import { JobReplyBar } from '../components/cards/job-card/job-reply-bar';
 import { JobListItemCard } from '../components/cards/JobListItemCard';
-import { Icon } from '../components/common/Icon';
+import { EmptyStateIllustration } from '../components/common/empty-state-illustration';
+import { SkeletonList } from '../components/common/skeleton-list';
 import { TileScreenHeader } from '../components/layout/tile-screen-header';
 import { ReportDelayModal } from '../components/sheets/ReportDelayModal';
+import { DigitalSignatureModal } from '../components/signature/DigitalSignatureModal';
+import type { DigitalSignatureData } from '../components/signature/DigitalSignatureModal';
 import type { FieldApiClient } from '../services/apiClient';
-import { useTheme, useThemedStyles } from '../theme';
+import { useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
 import type {
     DispatchJob,
@@ -23,6 +28,10 @@ import { useJobHistoryDetail } from './dispatch/use-job-history-detail';
 
 export interface DispatchOrdersScreenProps {
     jobs: DispatchJob[];
+    /** The job list is still loading from the server. */
+    isLoading?: boolean;
+    /** The operator's unit; the header strip reads "CRN-2504 · 1 order". */
+    unitCode?: string;
     /** Loads the History tab; finished jobs come only from the server. */
     apiClient?: FieldApiClient;
     onBack?: () => void;
@@ -42,6 +51,7 @@ export interface DispatchOrdersScreenProps {
         jobId: number,
         nextStatus: DispatchStatus,
         version: number,
+        signatureData?: DigitalSignatureData,
     ) => void;
     onOpenDvir?: () => void;
     /** Delegates delay reporting to a parent that owns its own delay form. */
@@ -59,8 +69,17 @@ export interface DispatchOrdersScreenProps {
     backTestID?: string;
 }
 
+const SECTION_LABELS: Record<DispatchTab, string> = {
+    pending: 'Needs your reply',
+    scheduled: 'Soonest first',
+    active: 'Under way',
+    history: 'History',
+};
+
 export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
     jobs: allJobs,
+    isLoading = false,
+    unitCode,
     apiClient,
     onBack,
     onAcceptAssignment,
@@ -77,7 +96,6 @@ export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
     testID = 'dispatch-orders-screen',
     backTestID = 'dispatch-back-btn',
 }) => {
-    const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
 
     // Each live job sits in one tab; History loads finished jobs separately.
@@ -94,7 +112,6 @@ export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
         null,
     );
 
-    const hasPending = pendingJobs.length > 0;
     const selectedTab: DispatchTab = userTab ?? defaultIntakeTab(intake);
     const displayedJobs =
         selectedTab === 'pending'
@@ -102,22 +119,43 @@ export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
             : selectedTab === 'scheduled'
               ? scheduledJobs
               : activeJobs;
+    // The bar features one job's next step; every other job keeps its own.
+    const featuredJob =
+        selectedTab === 'scheduled' || selectedTab === 'active'
+            ? displayedJobs.find((job) => hasPrimaryAction(job))
+            : undefined;
+    const featuredReply =
+        selectedTab === 'pending' && onAcceptAssignment && onRejectAssignment
+            ? displayedJobs[0]
+            : undefined;
+    const [completionJob, setCompletionJob] = useState<DispatchJob | null>(
+        null,
+    );
     const history = useJobHistory(apiClient);
     const historyDetail = useJobHistoryDetail(apiClient);
-    const tabs: Array<{ id: DispatchTab; label: string; a11y: string }> = [
+    // The count sits on its own line so four tabs never wrap mid-label.
+    const tabs: Array<{
+        id: DispatchTab;
+        label: string;
+        count?: number;
+        a11y: string;
+    }> = [
         {
             id: 'pending',
-            label: `Respond (${pendingJobs.length})`,
+            label: 'Respond',
+            count: pendingJobs.length,
             a11y: `Needs response tab, ${pendingJobs.length} orders`,
         },
         {
             id: 'scheduled',
-            label: `Scheduled (${scheduledJobs.length})`,
+            label: 'Scheduled',
+            count: scheduledJobs.length,
             a11y: `Scheduled orders tab, ${scheduledJobs.length} not started yet`,
         },
         {
             id: 'active',
-            label: `Active (${activeJobs.length})`,
+            label: 'Active',
+            count: activeJobs.length,
             a11y: `Active orders tab, ${activeJobs.length} under way`,
         },
         { id: 'history', label: 'History', a11y: 'Finished jobs history tab' },
@@ -127,48 +165,18 @@ export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
 
     return (
         <View style={styles.screenRoot} testID={testID}>
-            {/* Unified Tile Screen Header */}
             <TileScreenHeader
                 backAccessibilityHint="Returns to dashboard launcher"
                 backAccessibilityLabel="Back to dashboard"
                 backTestID={backTestID}
-                category="Central Dispatch"
-                onBack={onBack}
-                rightElement={
-                    <View
-                        style={[
-                            styles.headerBadge,
-                            hasPending
-                                ? styles.headerBadgePending
-                                : styles.headerBadgeClear,
-                        ]}
-                        testID="dispatch-header-badge"
-                    >
-                        <Icon
-                            color={
-                                hasPending
-                                    ? theme.warningOrangeText
-                                    : theme.successEmeraldText
-                            }
-                            name={hasPending ? 'alert' : 'check'}
-                            size={14}
-                        />
-                        <Text
-                            style={[
-                                styles.headerBadgeText,
-                                hasPending
-                                    ? styles.headerBadgeTextPending
-                                    : styles.headerBadgeTextClear,
-                            ]}
-                        >
-                            {hasPending
-                                ? `${pendingJobs.length} PENDING`
-                                : 'ALL CLEAR'}
-                        </Text>
-                    </View>
+                context={
+                    unitCode
+                        ? `${unitCode} · ${liveJobCount} order${liveJobCount === 1 ? '' : 's'}`
+                        : undefined
                 }
+                onBack={onBack}
                 subtitle={`${pendingJobs.length} needs response · ${scheduledJobs.length} scheduled · ${activeJobs.length} active`}
-                title="Dispatch Intake & Orders"
+                title="Dispatch orders"
             />
 
             {/* Segmented Filter Tab Rail */}
@@ -196,7 +204,7 @@ export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
                             testID={`intake-tab-${tab.id}`}
                         >
                             <Text
-                                numberOfLines={2}
+                                numberOfLines={1}
                                 style={[
                                     styles.tabItemText,
                                     isSelected && styles.tabItemTextActive,
@@ -204,6 +212,26 @@ export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
                             >
                                 {tab.label}
                             </Text>
+                            {tab.count !== undefined && tab.count > 0 ? (
+                                <View
+                                    style={[
+                                        styles.tabCountPill,
+                                        tab.id === 'pending' &&
+                                            styles.tabCountPillAttention,
+                                    ]}
+                                    testID={`intake-tab-count-${tab.id}`}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.tabCountText,
+                                            tab.id === 'pending' &&
+                                                styles.tabCountTextAttention,
+                                        ]}
+                                    >
+                                        {tab.count}
+                                    </Text>
+                                </View>
+                            ) : null}
                         </Pressable>
                     );
                 })}
@@ -222,107 +250,164 @@ export const DispatchOrdersScreen: React.FC<DispatchOrdersScreenProps> = ({
                         history={history}
                         onOpenJob={historyDetail.open}
                     />
+                ) : isLoading && allJobs.length === 0 ? (
+                    <SkeletonList
+                        label="Loading dispatch orders"
+                        testID="dispatch-loading"
+                    />
                 ) : displayedJobs.length === 0 ? (
                     <View
                         style={styles.emptyCard}
                         testID="dispatch-intake-empty"
                     >
-                        <View style={styles.emptyIconCircle}>
-                            <Icon
-                                color={theme.textSecondary}
-                                name="clipboard"
-                                size={28}
+                        <View style={styles.emptyIllustration}>
+                            <EmptyStateIllustration
+                                height={104}
+                                testID="dispatch-empty-illustration"
+                                variant="empty-dispatch"
+                                width={156}
                             />
                         </View>
                         <Text style={styles.emptyTitle}>
                             {selectedTab === 'pending'
-                                ? 'No Orders Pending Response'
+                                ? 'No orders need a reply'
                                 : selectedTab === 'scheduled'
-                                  ? 'Nothing Scheduled'
-                                  : 'No Work Under Way'}
+                                  ? 'Nothing scheduled'
+                                  : 'No work under way'}
                         </Text>
                         <Text style={styles.emptySubtext}>
                             {selectedTab === 'pending'
-                                ? 'All dispatched job orders have been reviewed. New incoming orders from central dispatch will appear here immediately.'
+                                ? 'New orders from dispatch show up here as soon as they arrive.'
                                 : selectedTab === 'scheduled'
                                   ? 'Accepted jobs that have not started yet will appear here, soonest first.'
                                   : 'Jobs you are en route to, on site at, or working appear here.'}
                         </Text>
                     </View>
                 ) : (
-                    displayedJobs.map((job) => {
-                        const isPending =
-                            job.my_assignment?.response_status === 'pending';
+                    <>
+                        <Text
+                            accessibilityRole="header"
+                            style={styles.sectionLabel}
+                            testID="dispatch-section-label"
+                        >
+                            {SECTION_LABELS[selectedTab]}
+                        </Text>
+                        {displayedJobs.map((job) => {
+                            const isPending =
+                                job.my_assignment?.response_status ===
+                                'pending';
 
-                        const jobConflictedCommands =
-                            conflictedCommands?.filter(
+                            const jobConflictedCommands =
+                                conflictedCommands?.filter(
+                                    (command) =>
+                                        command.jobId === job.id ||
+                                        (command.payload as any)
+                                            ?.dispatch_job_id === job.id ||
+                                        (command.payload as any)?.jobId ===
+                                            job.id ||
+                                        (!command.jobId && liveJobCount === 1),
+                                );
+
+                            const queuedDelayCommand = outboxCommands?.find(
                                 (command) =>
-                                    command.jobId === job.id ||
-                                    (command.payload as any)
-                                        ?.dispatch_job_id === job.id ||
-                                    (command.payload as any)?.jobId ===
-                                        job.id ||
-                                    (!command.jobId && liveJobCount === 1),
+                                    command.type === 'report_delay' &&
+                                    (command.state === 'queued' ||
+                                        command.state === 'syncing') &&
+                                    (command.jobId === job.id ||
+                                        (command.payload as any)
+                                            ?.dispatch_job_id === job.id),
                             );
 
-                        const queuedDelayCommand = outboxCommands?.find(
-                            (command) =>
-                                command.type === 'report_delay' &&
-                                (command.state === 'queued' ||
-                                    command.state === 'syncing') &&
-                                (command.jobId === job.id ||
-                                    (command.payload as any)
-                                        ?.dispatch_job_id === job.id),
-                        );
-
-                        return (
-                            <View
-                                key={job.id}
-                                style={styles.jobCardWrapper}
-                                testID={`dispatch-intake-job-${job.id}`}
-                            >
-                                {/* Full Job Detail Card */}
-                                <View testID={`dispatch-job-context-${job.id}`}>
-                                    <JobListItemCard
-                                        conflictedCommands={
-                                            jobConflictedCommands
-                                        }
-                                        job={job}
-                                        hideAssignmentActions={isPending}
-                                        onAcceptAssignment={onAcceptAssignment}
-                                        onAcceptServerState={
-                                            onAcceptServerState
-                                        }
-                                        onRejectAssignment={onRejectAssignment}
-                                        onReportDelay={handleReportDelay}
-                                        queuedDelayCommand={queuedDelayCommand}
-                                        onRetryNewVersion={onRetryNewVersion}
-                                        onSelectJob={onSelectJob}
-                                        onTransitionStatus={onTransitionStatus}
-                                    />
-                                </View>
-
-                                {/* Keep response controls adjacent to their job context. */}
-                                {isPending &&
-                                onAcceptAssignment &&
-                                onRejectAssignment ? (
+                            return (
+                                <View
+                                    key={job.id}
+                                    style={styles.jobCardWrapper}
+                                    testID={`dispatch-intake-job-${job.id}`}
+                                >
+                                    {/* Full Job Detail Card */}
                                     <View
-                                        testID={`dispatch-job-response-${job.id}`}
+                                        testID={`dispatch-job-context-${job.id}`}
                                     >
-                                        <AssignmentResponseCard
+                                        <JobListItemCard
+                                            conflictedCommands={
+                                                jobConflictedCommands
+                                            }
                                             job={job}
-                                            onAccept={onAcceptAssignment}
-                                            onReject={onRejectAssignment}
+                                            hideAssignmentActions={
+                                                isPending &&
+                                                featuredReply?.id === job.id
+                                            }
+                                            onAcceptAssignment={
+                                                onAcceptAssignment
+                                            }
+                                            onAcceptServerState={
+                                                onAcceptServerState
+                                            }
+                                            onRejectAssignment={
+                                                onRejectAssignment
+                                            }
+                                            onReportDelay={handleReportDelay}
+                                            queuedDelayCommand={
+                                                queuedDelayCommand
+                                            }
+                                            onRetryNewVersion={
+                                                onRetryNewVersion
+                                            }
+                                            onSelectJob={onSelectJob}
+                                            onTransitionStatus={
+                                                onTransitionStatus
+                                            }
+                                            hidePrimaryAction={
+                                                featuredJob?.id === job.id &&
+                                                Boolean(onTransitionStatus)
+                                            }
                                         />
                                     </View>
-                                ) : null}
-                            </View>
-                        );
-                    })
+                                </View>
+                            );
+                        })}
+                    </>
                 )}
             </ScrollView>
 
+            {featuredReply && onAcceptAssignment && onRejectAssignment ? (
+                <JobReplyBar
+                    job={featuredReply}
+                    onAcceptAssignment={onAcceptAssignment}
+                    onRejectAssignment={onRejectAssignment}
+                />
+            ) : null}
+
+            {featuredJob && onTransitionStatus ? (
+                <JobActionBar
+                    job={featuredJob}
+                    onRequestCompletion={() => setCompletionJob(featuredJob)}
+                    onTransitionStatus={onTransitionStatus}
+                />
+            ) : null}
+
             <JobHistoryDetailSheet state={historyDetail} />
+
+            {completionJob ? (
+                <DigitalSignatureModal
+                    allowNoClient
+                    clientName={completionJob.client}
+                    jobReference={completionJob.reference}
+                    onClose={() => setCompletionJob(null)}
+                    onConfirmSignature={(sigData) => {
+                        setCompletionJob(null);
+                        onTransitionStatus?.(
+                            completionJob.id,
+                            'completed',
+                            completionJob.version,
+                            sigData,
+                        );
+                    }}
+                    requireWorkSummary
+                    testID="dispatch-completion-signature"
+                    visible
+                />
+            ) : null}
 
             {delayModalJob && onSubmitDelay ? (
                 <ReportDelayModal
@@ -346,60 +431,27 @@ const createStyles = (theme: ThemeColors) =>
             backgroundColor: theme.canvas,
             flex: 1,
         },
-        headerBadge: {
-            alignItems: 'center',
-            borderRadius: 14,
-            borderWidth: 1,
-            flexDirection: 'row',
-            gap: 6,
-            minHeight: 32,
-            paddingHorizontal: 10,
-        },
-        headerBadgePending: {
-            backgroundColor: theme.warningOrangeLight,
-            borderColor: theme.warningOrange,
-        },
-        headerBadgeClear: {
-            backgroundColor: theme.successEmeraldLight,
-            borderColor: theme.successEmerald,
-        },
-        headerBadgeText: {
-            fontSize: 12,
-            fontWeight: '700',
-            letterSpacing: 0.4,
-        },
-        headerBadgeTextPending: {
-            color: theme.warningOrangeText,
-        },
-        headerBadgeTextClear: {
-            color: theme.successEmeraldText,
-        },
         tabRailContainer: {
-            backgroundColor: theme.surfaceHighlight,
-            borderColor: theme.border,
-            borderRadius: 12,
-            borderWidth: 1,
+            backgroundColor: theme.surface,
+            borderBottomColor: theme.border,
+            borderBottomWidth: 1,
             flexDirection: 'row',
-            gap: 4,
-            marginHorizontal: 16,
-            marginTop: 12,
-            padding: 4,
         },
         tabItem: {
             alignItems: 'center',
-            borderColor: 'transparent',
-            borderRadius: 8,
-            borderWidth: 1,
+            borderBottomColor: 'transparent',
+            borderBottomWidth: 3,
             flex: 1,
+            flexDirection: 'row',
+            gap: 6,
             justifyContent: 'center',
             minHeight: 48,
             paddingHorizontal: 6,
             paddingVertical: 4,
         },
-        // Selected filter: Signal Gold Soft with ink text (selection, not action).
+        // Selected tab: an ink underline (selection, not action).
         tabItemActive: {
-            backgroundColor: theme.brandAmberLight,
-            borderColor: theme.brandAmber,
+            borderBottomColor: theme.textPrimary,
         },
         tabItemText: {
             color: theme.textSecondary,
@@ -407,9 +459,39 @@ const createStyles = (theme: ThemeColors) =>
             fontWeight: '500',
             textAlign: 'center',
         },
+        // Counts sit in a small pill; replies waiting turn it orange.
+        tabCountPill: {
+            alignItems: 'center',
+            backgroundColor: theme.border,
+            borderRadius: 999,
+            justifyContent: 'center',
+            minWidth: 20,
+            paddingHorizontal: 6,
+        },
+        // Frame 19: replies waiting get an orange ring, not a fill.
+        tabCountPillAttention: {
+            backgroundColor: theme.surface,
+            borderColor: theme.warningOrange,
+            borderWidth: 1,
+        },
+        tabCountTextAttention: {
+            color: theme.warningOrangeText,
+        },
+        tabCountText: {
+            color: theme.textPrimary,
+            fontSize: 12,
+            fontWeight: '700',
+            lineHeight: 20,
+        },
         tabItemTextActive: {
             color: theme.textPrimary,
             fontWeight: '700',
+        },
+        sectionLabel: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            fontWeight: '700',
+            marginBottom: 8,
         },
         scrollView: {
             flex: 1,
@@ -423,27 +505,18 @@ const createStyles = (theme: ThemeColors) =>
             marginBottom: 16,
         },
         // Resting panel: border only, no shadow.
+        // Frame 70: centred in the open space, no card around it.
         emptyCard: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 16,
-            borderWidth: 1,
-            marginTop: 24,
-            padding: 32,
+            paddingHorizontal: 29,
+            paddingVertical: 56,
         },
-        emptyIconCircle: {
-            alignItems: 'center',
-            backgroundColor: theme.surfaceHighlight,
-            borderRadius: 30,
-            height: 60,
-            justifyContent: 'center',
-            marginBottom: 16,
-            width: 60,
+        emptyIllustration: {
+            marginBottom: 12,
         },
         emptyTitle: {
             color: theme.textPrimary,
-            fontSize: 17,
+            fontSize: 18,
             fontWeight: '700',
             marginBottom: 8,
             textAlign: 'center',

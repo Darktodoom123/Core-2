@@ -93,12 +93,24 @@ describe('Job Delay Reporting Mobile Components', () => {
                 />,
             );
 
-            expect(view.getByText('Report Operational Delay')).toBeTruthy();
+            expect(view.getByText('Report a delay')).toBeTruthy();
             expect(
                 view.getByText('DISP-2026-0891 · 50T Crane Transit & Rigging'),
             ).toBeTruthy();
-            expect(view.getByText('Traffic Congestion')).toBeTruthy();
-            expect(view.getByText('Road Closure / Detour')).toBeTruthy();
+            expect(view.getByText('Traffic congestion')).toBeTruthy();
+            expect(view.getByText('Road closure or detour')).toBeTruthy();
+            // Plain questions, sentence-case reasons, no "operational stage".
+            expect(view.getByText('Where are you?')).toBeTruthy();
+            expect(view.getByText('How late?')).toBeTruthy();
+            expect(view.getByText('Notes')).toBeTruthy();
+            expect(
+                view.getByPlaceholderText(
+                    'Root cause, expected fix, or site hold details',
+                ),
+            ).toBeTruthy();
+            expect(
+                view.queryByText(/Operational|Congestion|Execution/),
+            ).toBeNull();
 
             // Select Traffic Congestion
             await fireEvent.press(view.getByTestId('delay-reason-traffic'));
@@ -145,11 +157,11 @@ describe('Job Delay Reporting Mobile Components', () => {
             );
 
             // Defaults to on_site for working status
-            expect(view.getByText('Site Not Prepared')).toBeTruthy();
-            expect(view.getByText('Materials / Rigging Missing')).toBeTruthy();
-            expect(view.getByText('Awaiting Safety Clearance')).toBeTruthy();
+            expect(view.getByText('Site not ready')).toBeTruthy();
+            expect(view.getByText('Materials or rigging missing')).toBeTruthy();
+            expect(view.getByText('Waiting for safety clearance')).toBeTruthy();
 
-            // Select Site Not Prepared
+            // Select Site not ready
             await fireEvent.press(
                 view.getByTestId('delay-reason-site_not_ready'),
             );
@@ -185,9 +197,7 @@ describe('Job Delay Reporting Mobile Components', () => {
 
             // DVIR notice banner appears explaining it does not replace DVIR or cause auto-lockout
             expect(
-                view.getByText(
-                    /Reporting a delay explains operational hold-up to dispatch/i,
-                ),
+                view.getByText(/It tells dispatch why you are late/),
             ).toBeTruthy();
 
             // Open DVIR button navigates
@@ -213,7 +223,8 @@ describe('Job Delay Reporting Mobile Components', () => {
             expect(
                 view.getByText('Please select a delay reason.'),
             ).toBeTruthy();
-            expect(view.getByText('DELAY REASON (REQUIRED)')).toBeTruthy();
+            expect(view.getByText('Reason')).toBeTruthy();
+            expect(view.getByText('Required')).toBeTruthy();
             expect(
                 view.getByTestId('delay-error').props.accessibilityRole,
             ).toBe('alert');
@@ -367,7 +378,7 @@ describe('Job Delay Reporting Mobile Components', () => {
             );
 
             await fireEvent.press(view.getByTestId('report-delay-btn-102'));
-            expect(view.getByText('Report Operational Delay')).toBeTruthy();
+            expect(view.getByText('Report a delay')).toBeTruthy();
 
             await fireEvent.press(
                 view.getByTestId('delay-reason-site_not_ready'),
@@ -381,7 +392,7 @@ describe('Job Delay Reporting Mobile Components', () => {
             ];
             expect(jobId).toBe(102);
             expect(payload.reason).toBe('site_not_ready');
-            expect(view.queryByText('Report Operational Delay')).toBeNull();
+            expect(view.queryByText('Report a delay')).toBeNull();
         });
 
         it('hides the Report Delay button when no delay handler is provided', async () => {
@@ -401,7 +412,7 @@ describe('Job Delay Reporting Mobile Components', () => {
                 payload: {
                     dispatch_job_id: 102,
                     reason: 'site_not_ready',
-                    reason_label: 'Site Not Prepared',
+                    reason_label: 'Site not ready',
                     estimated_minutes: 30,
                 },
                 payloadHash: 'queued-delay-hash',
@@ -422,7 +433,7 @@ describe('Job Delay Reporting Mobile Components', () => {
             expect(view.getByTestId('queued-delay-banner-102')).toBeTruthy();
             expect(
                 view.getByText(
-                    /Delay waiting to send: Site Not Prepared \(\+30m\)/,
+                    /Delay waiting to send: Site not ready \(\+30m\)/,
                 ),
             ).toBeTruthy();
         });

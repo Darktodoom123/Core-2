@@ -29,6 +29,7 @@ const operationsUser = `ops_${suffix}`;
 const trackingUser = `tracking_${suffix}`;
 const operationsPassword = randomBytes(24).toString('base64url');
 const trackingPassword = randomBytes(24).toString('base64url');
+const redisPassword = randomBytes(24).toString('base64url');
 
 const reverbAppId = `core2-it-${suffix}`;
 const reverbAppKey = `core2-it-key-${suffix}`;
@@ -123,7 +124,10 @@ async function removeGeneratedContainers(): Promise<void> {
         '--filter',
         `label=com.docker.compose.project=${projectName}`,
     ]);
-    const containerIds = containerOutput.stdout.trim().split(/\s+/).filter(Boolean);
+    const containerIds = containerOutput.stdout
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
 
     if (containerIds.length > 0) {
         await docker(['rm', '--force', ...containerIds], 30_000);
@@ -137,6 +141,7 @@ function redact(value: string): string {
         serviceSecret,
         operationsPassword,
         trackingPassword,
+        redisPassword,
         operationsUser,
         trackingUser,
         reverbAppId,
@@ -156,6 +161,9 @@ function redact(value: string): string {
 
 async function writeGeneratedEnvironment(): Promise<void> {
     const entries: Record<string, string> = {
+        CORE2_APP_IMAGE: process.env.CORE2_APP_IMAGE ?? 'core2/runtime:ci',
+        CORE2_TRACKING_IMAGE:
+            process.env.CORE2_TRACKING_IMAGE ?? 'core2/tracking:ci',
         APP_ENV: 'testing',
         APP_KEY: appKey,
         APP_DEBUG: 'false',
@@ -167,6 +175,7 @@ async function writeGeneratedEnvironment(): Promise<void> {
         DB_USERNAME: operationsUser,
         DB_PASSWORD: operationsPassword,
         DB_SSLMODE: 'disable',
+        REDIS_PASSWORD: redisPassword,
         TRACKING_APP_KEY: trackingAppKey,
         TRACKING_DB_CONNECTION: 'pgsql',
         TRACKING_DB_HOST: 'tracking-db',
@@ -358,6 +367,31 @@ type TrackingRequestOptions = {
     headers?: Record<string, string>;
 };
 
+function encodeRfc3986(value: string): string {
+    return encodeURIComponent(value).replace(
+        /[!'()*]/g,
+        (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+}
+
+function canonicalTrackingTarget(path: string): string {
+    const parsed = new URL(path, 'http://tracking');
+    const canonicalPath = `/${parsed.pathname.replace(/^\/+|\/+$/g, '')}`;
+    const entries = Array.from(parsed.searchParams.entries()).sort(
+        ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
+    );
+
+    if (entries.length === 0) {
+        return canonicalPath;
+    }
+
+    const canonicalQuery = entries
+        .map(([key, value]) => `${encodeRfc3986(key)}=${encodeRfc3986(value)}`)
+        .join('&');
+
+    return `${canonicalPath}?${canonicalQuery}`;
+}
+
 function trackingSignatureHeaders(
     method: string,
     path: string,
@@ -365,10 +399,10 @@ function trackingSignatureHeaders(
     timestamp = Math.floor(Date.now() / 1000),
 ): Record<string, string> {
     const digest = createHash('sha256').update(rawBody).digest('hex');
-    const canonicalPath = `/${path.replace(/^\/+|\/+$/g, '')}`;
+    const canonicalTarget = canonicalTrackingTarget(path);
     const signature = createHmac('sha256', serviceSecret)
         .update(
-            `${method.toUpperCase()}\n${canonicalPath}\n${timestamp}\n${digest}`,
+            `${method.toUpperCase()}\n${canonicalTarget}\n${timestamp}\n${digest}`,
         )
         .digest('hex');
 
@@ -386,11 +420,9 @@ async function trackingRequest(
     path: string,
     options: TrackingRequestOptions = {},
 ): Promise<{ status: number; body: any }> {
-    const requestPath = new URL(path, 'http://tracking').pathname;
     const rawBody = options.body ?? '';
     const headers =
-        options.headers ??
-        trackingSignatureHeaders(method, requestPath, rawBody);
+        options.headers ?? trackingSignatureHeaders(method, path, rawBody);
     const args = [
         'exec',
         '-T',
@@ -535,7 +567,10 @@ async function runTrackingReadContract(
         `/internal/v1/locations${rangeQuery}`,
     );
     assert.equal(rangeExport.status, 200, 'Tracking range export query failed');
-    assert.ok(Array.isArray(rangeExport.body?.data), 'Range export data must be an array');
+    assert.ok(
+        Array.isArray(rangeExport.body?.data),
+        'Range export data must be an array',
+    );
     assert.ok(
         rangeExport.body.data.length >= commandIds.length,
         'Range export must include ingested samples',
@@ -579,19 +614,53 @@ async function exerciseMobileBoundary(): Promise<void> {
     assert.equal(opsUp.status, 200, 'Operations /up health check failed');
 
     const opsReady = await fetchJson(`${baseUrl}/ready`);
-    assert.equal(opsReady.status, 200, 'Operations /ready readiness check failed');
-    assert.equal(opsReady.body?.status, 'ready', 'Operations must report ready');
-    assert.equal(opsReady.body?.database, 'ok', 'Operations database must be ok');
-    assert.equal(opsReady.body?.migrations, 'ok', 'Operations migrations must be ok');
+    assert.equal(
+        opsReady.status,
+        200,
+        'Operations /ready readiness check failed',
+    );
+    assert.equal(
+        opsReady.body?.status,
+        'ready',
+        'Operations must report ready',
+    );
+    assert.equal(
+        opsReady.body?.database,
+        'ok',
+        'Operations database must be ok',
+    );
+    assert.equal(
+        opsReady.body?.migrations,
+        'ok',
+        'Operations migrations must be ok',
+    );
 
     const trackingUp = await trackingRequest('GET', '/up', { headers: {} });
     assert.equal(trackingUp.status, 200, 'Tracking /up health check failed');
 
-    const trackingReady = await trackingRequest('GET', '/ready', { headers: {} });
-    assert.equal(trackingReady.status, 200, 'Tracking /ready readiness check failed');
-    assert.equal(trackingReady.body?.status, 'ready', 'Tracking must report ready');
-    assert.equal(trackingReady.body?.database, 'ok', 'Tracking database must be ok');
-    assert.equal(trackingReady.body?.migrations, 'ok', 'Tracking migrations must be ok');
+    const trackingReady = await trackingRequest('GET', '/ready', {
+        headers: {},
+    });
+    assert.equal(
+        trackingReady.status,
+        200,
+        'Tracking /ready readiness check failed',
+    );
+    assert.equal(
+        trackingReady.body?.status,
+        'ready',
+        'Tracking must report ready',
+    );
+    assert.equal(
+        trackingReady.body?.database,
+        'ok',
+        'Tracking database must be ok',
+    );
+    assert.equal(
+        trackingReady.body?.migrations,
+        'ok',
+        'Tracking migrations must be ok',
+    );
 
     const login = await fetchJson(`${baseUrl}/api/v1/auth/login`, {
         method: 'POST',
@@ -773,7 +842,11 @@ async function exerciseMobileBoundary(): Promise<void> {
         recoveryCommand,
     ]);
 
-    await runPlaywright(baseUrl, false);
+    const trackedAssetCode = await queryDatabase(
+        'db',
+        `SELECT code FROM operational_assets WHERE id = ${assetId}`,
+    );
+    await runPlaywright(baseUrl, false, trackedAssetCode);
 
     const oldSample = await queryDatabase(
         'tracking-db',
@@ -832,7 +905,11 @@ fwrite(STDERR, "No matching login code.\n");
 exit(1);
 `;
 
-async function runPlaywright(baseUrl: string, outage: boolean): Promise<void> {
+async function runPlaywright(
+    baseUrl: string,
+    outage: boolean,
+    trackedAssetCode?: string,
+): Promise<void> {
     const playwrightCli = join(
         workspace,
         'node_modules',
@@ -855,6 +932,9 @@ async function runPlaywright(baseUrl: string, outage: boolean): Promise<void> {
                     ...hostEnvironment,
                     PLAYWRIGHT_BASE_URL: baseUrl,
                     CORE2_TRACKING_OUTAGE: outage ? 'true' : 'false',
+                    CORE2_TRACKING_RECOVERED:
+                        trackedAssetCode === undefined ? 'false' : 'true',
+                    CORE2_TRACKED_ASSET_CODE: trackedAssetCode ?? '',
                     CORE2_E2E_OTP_COMMAND: JSON.stringify([
                         'docker',
                         'compose',
@@ -927,6 +1007,8 @@ async function main(): Promise<void> {
     );
     await waitForHealthy(['db', 'redis', 'tracking-db', 'tracking', 'app']);
     await seedOperations();
+    const baseUrl = `http://127.0.0.1:${operationsPort}`;
+    await runPlaywright(baseUrl, false);
     await exerciseMobileBoundary();
     console.log(`Integration services passed (${projectName}).`);
 }
@@ -965,7 +1047,8 @@ try {
 } finally {
     if (stackAttempted) {
         try {
-            await compose(['down', '--remove-orphans'], 120_000);
+            // The project name is unique per run, so this only removes this run's volumes.
+            await compose(['down', '--volumes', '--remove-orphans'], 120_000);
         } catch (error) {
             console.error(
                 `Unable to tear down isolated Compose project ${projectName}: ${redact(String(error))}`,

@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { notificationTarget } from '@/components/workspace/notification-center-popover';
+import type { NotificationViewModel } from '@/types/workspace';
+
+function notification(
+    event: string,
+    data: Record<string, unknown> = {},
+    dispatchJob: NotificationViewModel['dispatch_job'] = null,
+): NotificationViewModel {
+    return {
+        id: event,
+        type: event,
+        status: 'unread',
+        data: { event, ...data },
+        read_at: null,
+        created_at: null,
+        dispatch_job: dispatchJob,
+    };
+}
+
+describe('notificationTarget', () => {
+    it('opens the dispatch job a notification names', () => {
+        expect(
+            notificationTarget(
+                notification(
+                    'dispatch.delayed',
+                    {},
+                    {
+                        id: 42,
+                        reference: 'DSP-42',
+                        title: 'Lift',
+                    },
+                ),
+            ),
+        ).toEqual({ section: 'dispatch', params: { dispatch_job: '42' } });
+    });
+
+    it('opens the fuel request a fuel notification names', () => {
+        expect(
+            notificationTarget(
+                notification('fuel.submitted', { fuel_request_id: 7 }),
+            ),
+        ).toEqual({ section: 'fuel', params: { fuel_request: '7' } });
+    });
+
+    it('opens the SOS incident a safety alert names', () => {
+        expect(
+            notificationTarget(
+                notification('safety.sos_received', { incident_id: 'abc-1' }),
+            ),
+        ).toEqual({ section: 'sos', params: { sos_incident: 'abc-1' } });
+    });
+
+    it('searches the fleet for the asset an inspection alert names', () => {
+        expect(
+            notificationTarget(
+                notification('inspection.failed', { asset_code: 'CRN-01' }),
+            ),
+        ).toEqual({ section: 'assets', params: { asset_search: 'CRN-01' } });
+    });
+
+    it('falls back to the section when no record id is present', () => {
+        expect(notificationTarget(notification('fuel.status_changed'))).toEqual(
+            { section: 'fuel' },
+        );
+        expect(
+            notificationTarget(
+                notification('fuel.submitted', { fuel_request_id: 'bogus' }),
+            ),
+        ).toEqual({ section: 'fuel' });
+    });
+
+    it('opens Assign hours history for an HoS cap alert', () => {
+        expect(
+            notificationTarget(
+                notification('safety.hos_cap_reached', { operator_id: 5 }),
+            ),
+        ).toEqual({ section: 'assign', params: { assign_tab: 'hours' } });
+    });
+
+    it('opens the locked-out asset for a DVIR lockout alert', () => {
+        expect(
+            notificationTarget(
+                notification('inspection.dvir_lockout', {
+                    asset_code: 'CRN-LOCK-01',
+                }),
+            ),
+        ).toEqual({
+            section: 'assets',
+            params: { asset_search: 'CRN-LOCK-01' },
+        });
+    });
+    it('returns null for notifications with no destination', () => {
+        expect(
+            notificationTarget(notification('system.maintenance')),
+        ).toBeNull();
+    });
+});

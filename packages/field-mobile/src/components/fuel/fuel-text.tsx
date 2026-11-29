@@ -32,26 +32,50 @@ export function FuelSectionLabel({
     );
 }
 
-/** Field label with a muted "(optional)" suffix, as in the request concept. */
+/** Field label with "Optional" or "Required" at the end of the line. */
 export function FuelLabel({
     children,
     optional = false,
+    required = false,
 }: {
     children: string;
     optional?: boolean;
+    required?: boolean;
 }) {
     const { theme } = useTheme();
+    const note = required ? 'Required' : optional ? 'Optional' : null;
 
     return (
-        <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
-            {children}
-            {optional ? (
-                <Text style={{ color: theme.textSecondary, fontWeight: '400' }}>
-                    {' '}
-                    (optional)
+        <View
+            style={{
+                alignItems: 'baseline',
+                flexDirection: 'row',
+                gap: 8,
+                justifyContent: 'space-between',
+            }}
+        >
+            <Text
+                style={{
+                    color: theme.textPrimary,
+                    flexShrink: 1,
+                    fontSize: 14,
+                    fontWeight: '600',
+                }}
+            >
+                {children}
+            </Text>
+            {note ? (
+                <Text
+                    style={{
+                        color: theme.textSecondary,
+                        fontSize: 12,
+                        fontWeight: '500',
+                    }}
+                >
+                    {note}
                 </Text>
             ) : null}
-        </Text>
+        </View>
     );
 }
 

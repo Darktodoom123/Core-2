@@ -5,9 +5,10 @@ import {
     ChevronLeft,
     ChevronRight,
     CircleAlert,
+    Info,
     Search,
     ShieldCheck,
-    X,
+    UserCheck,
 } from 'lucide-react';
 import React, {
     useCallback,
@@ -32,7 +33,6 @@ import {
 } from './dispatch-detail-helpers';
 
 type ResourceTab = 'personnel' | 'assets';
-type PickerMode = 'initial' | 'replacement';
 
 type ReassignmentTarget = {
     kind: 'personnel' | 'asset';
@@ -66,7 +66,6 @@ function candidateFilterType(targetType?: string | null): string {
 
 type ResourcePickerProps = {
     open: boolean;
-    mode: PickerMode;
     job: DispatchDetailPageProps['job'];
     target?: ReassignmentTarget;
     initialReplacementCandidate?: Candidate | null;
@@ -76,6 +75,7 @@ type ResourcePickerProps = {
     assetPage?: CandidatePageViewModel<AssetCandidateViewModel>;
     selectedPersonnelIds: number[];
     selectedAssetIds: number[];
+    selectedCandidate?: Candidate | null;
     canSelect: boolean;
     onTogglePersonnel: (candidate: PersonnelCandidateViewModel) => void;
     onToggleAsset: (candidate: AssetCandidateViewModel) => void;
@@ -86,7 +86,6 @@ type ResourcePickerProps = {
     submitting?: boolean;
     error?: string | null;
     onRetry?: () => void;
-    confirmFormId?: string;
 };
 
 const personnelTypes: Array<{
@@ -127,20 +126,6 @@ function getInitials(name: string): string {
     return initials || '?';
 }
 
-function selectedCountLabel(personnel: number, assets: number): string {
-    const parts: string[] = [];
-
-    if (personnel > 0) {
-        parts.push(`${personnel} employee${personnel === 1 ? '' : 's'}`);
-    }
-
-    if (assets > 0) {
-        parts.push(`${assets} asset${assets === 1 ? '' : 's'}`);
-    }
-
-    return parts.length > 0 ? parts.join(' · ') : 'No resources selected yet';
-}
-
 function isCandidatePageStale(
     page: { job_version: number } | undefined,
     jobVersion: number,
@@ -165,12 +150,13 @@ function replacementActionLabel(target?: ReassignmentTarget): string {
         return 'Replace equipment';
     }
 
-    if (target?.type === 'crane_operator') {
+    if (
+        target?.kind === 'personnel' ||
+        target?.type === 'crane_operator' ||
+        target?.type === 'driver' ||
+        target?.type === 'operator'
+    ) {
         return 'Replace operator';
-    }
-
-    if (target?.type === 'driver') {
-        return 'Replace driver';
     }
 
     return 'Replace resource';
@@ -194,17 +180,17 @@ function replacementTitle(target?: ReassignmentTarget): string {
     return `Replace ${
         target?.kind === 'asset'
             ? 'equipment'
-            : target?.type === 'crane_operator'
+            : target?.kind === 'personnel' ||
+                target?.type === 'crane_operator' ||
+                target?.type === 'driver' ||
+                target?.type === 'operator'
               ? 'operator'
-              : target?.type === 'driver'
-                ? 'driver'
-                : humanize(target?.type ?? 'resource')
+              : humanize(target?.type ?? 'resource')
     }`;
 }
 
 export function ResourcePicker({
     open,
-    mode,
     job,
     target,
     initialReplacementCandidate = null,
@@ -214,6 +200,7 @@ export function ResourcePicker({
     assetPage,
     selectedPersonnelIds,
     selectedAssetIds,
+    selectedCandidate,
     canSelect,
     onTogglePersonnel,
     onToggleAsset,
@@ -224,33 +211,23 @@ export function ResourcePicker({
     submitting = false,
     error = null,
     onRetry,
-    confirmFormId,
 }: ResourcePickerProps) {
     const replacementTab: ResourceTab =
         target?.kind === 'asset' ? 'assets' : 'personnel';
-    const [activeTab, setActiveTab] = useState<ResourceTab>(replacementTab);
     const [searchQuery, setSearchQuery] = useState('');
     const [eligibleOnly, setEligibleOnly] = useState(false);
-    const [typeFilter, setTypeFilter] = useState<string>(
-        mode === 'replacement' ? (target?.type ?? 'all') : 'all',
-    );
     const [currentPage, setCurrentPage] = useState(1);
     const [loading, setLoading] = useState(false);
-    const [replacementCandidate, setReplacementCandidate] =
-        useState<Candidate | null>(initialReplacementCandidate);
     const filterInitialized = useRef(false);
     const initialFetchRequested = useRef(false);
     const requestSequence = useRef(0);
-    const resourceTab = mode === 'replacement' ? replacementTab : activeTab;
-    const resourceTypeFilter =
-        mode === 'replacement' ? candidateFilterType(target?.type) : typeFilter;
+    const resourceTab = replacementTab;
+    const resourceTypeFilter = candidateFilterType(target?.type);
 
     const activePage =
         resourceTab === 'personnel'
             ? candidatePage<PersonnelCandidateViewModel>(personnelPage)
             : candidatePage<AssetCandidateViewModel>(assetPage);
-    const activeTypes =
-        resourceTab === 'personnel' ? personnelTypes : assetTypes;
     const activePageStale = isCandidatePageStale(activePage, job.version);
     const displayedCandidates = useMemo(() => {
         const candidates =
@@ -331,6 +308,7 @@ export function ResourcePicker({
     useEffect(() => {
         if (!open) {
             initialFetchRequested.current = false;
+            filterInitialized.current = false;
 
             return;
         }
@@ -363,13 +341,22 @@ export function ResourcePicker({
     const hasActiveResults = displayedCandidates.length > 0;
     const resultCount =
         activePage?.pagination.total ?? displayedCandidates.length;
-    const selectedReplacementId = replacementCandidate?.id ?? null;
-    const selectedPersonnel = personnelCandidates.filter((candidate) =>
-        selectedPersonnelIds.includes(candidate.id),
-    );
-    const selectedAssets = assetCandidates.filter((candidate) =>
-        selectedAssetIds.includes(candidate.id),
-    );
+    const selectedReplacementId =
+        resourceTab === 'personnel'
+            ? (selectedPersonnelIds[0] ?? null)
+            : (selectedAssetIds[0] ?? null);
+    const replacementCandidate: Candidate | null =
+        selectedCandidate !== undefined
+            ? selectedCandidate
+            : selectedReplacementId === null
+              ? null
+              : ((resourceTab === 'personnel'
+                    ? personnelCandidates
+                    : assetCandidates
+                ).find((candidate) => candidate.id === selectedReplacementId) ??
+                (initialReplacementCandidate?.id === selectedReplacementId
+                    ? initialReplacementCandidate
+                    : null));
     const replacementIsValid =
         replacementCandidate !== null &&
         replacementCandidate.eligible &&
@@ -380,22 +367,11 @@ export function ResourcePicker({
         !submitting &&
         !loading &&
         !activePageStale &&
-        (mode === 'initial'
-            ? selectedPersonnelIds.length + selectedAssetIds.length > 0
-            : replacementIsValid);
-
-    const changeTab = (tab: ResourceTab) => {
-        setActiveTab(tab);
-        setCurrentPage(1);
-        setTypeFilter('all');
-    };
+        replacementIsValid;
 
     const clearFilters = () => {
         setSearchQuery('');
         setEligibleOnly(false);
-        setTypeFilter(
-            mode === 'replacement' ? candidateFilterType(target?.type) : 'all',
-        );
         setCurrentPage(1);
     };
 
@@ -411,17 +387,15 @@ export function ResourcePicker({
             return;
         }
 
-        setReplacementCandidate(candidate);
+        if (resourceTab === 'personnel') {
+            onTogglePersonnel(candidate as PersonnelCandidateViewModel);
+        } else {
+            onToggleAsset(candidate as AssetCandidateViewModel);
+        }
     };
 
-    const title =
-        mode === 'initial'
-            ? 'Assign Driver/Operator and Equipment'
-            : replacementTitle(target);
-    const actionLabel =
-        mode === 'initial'
-            ? 'Assign selected resources'
-            : replacementActionLabel(target);
+    const title = replacementTitle(target);
+    const actionLabel = replacementActionLabel(target);
     const metadata = (
         <span className="block space-y-0.5">
             <span className="block break-words">
@@ -441,6 +415,8 @@ export function ResourcePicker({
             onClose={onClose}
             title={title}
             description={metadata}
+            icon={<UserCheck className="h-5 w-5" aria-hidden="true" />}
+            iconTone="info"
             size="full"
             returnFocusTo={undefined}
             className="!flex !max-h-[calc(100dvh-3rem)] !min-h-0 !max-w-[1080px] flex-col max-md:-m-4 max-md:!h-[100dvh] max-md:!max-h-[100dvh] max-md:!w-screen max-md:max-w-none max-md:rounded-none"
@@ -461,28 +437,14 @@ export function ResourcePicker({
                         className="order-2 min-w-0 flex-1 text-center text-xs leading-5 font-medium text-ink-soft max-sm:order-1 max-sm:col-span-2"
                         aria-live="polite"
                     >
-                        {mode === 'initial'
-                            ? selectedCountLabel(
-                                  selectedPersonnelIds.length,
-                                  selectedAssetIds.length,
-                              )
-                            : replacementCandidate
-                              ? `Replacement selected: ${candidateLabel(replacementCandidate)}`
-                              : 'Choose one eligible replacement to continue.'}
+                        {replacementCandidate
+                            ? `Replacement selected: ${candidateLabel(replacementCandidate)}`
+                            : 'Choose one eligible replacement to continue.'}
                     </p>
                     <Button
-                        type={
-                            mode === 'initial' && confirmFormId
-                                ? 'submit'
-                                : 'button'
-                        }
+                        type="button"
                         variant="primary"
-                        onClick={
-                            mode === 'initial' && confirmFormId
-                                ? undefined
-                                : onConfirm
-                        }
-                        form={mode === 'initial' ? confirmFormId : undefined}
+                        onClick={onConfirm}
                         disabled={!canConfirm}
                         aria-busy={submitting}
                         className="order-3 max-sm:order-2 max-sm:justify-self-end"
@@ -509,35 +471,7 @@ export function ResourcePicker({
                     )}
 
                     <div className="flex flex-none flex-col gap-3">
-                        {mode === 'initial' && (
-                            <div
-                                className="grid grid-cols-2 rounded-lg border border-line bg-surface-subtle p-1"
-                                role="tablist"
-                                aria-label="Resource category"
-                            >
-                                <PickerTab
-                                    active={activeTab === 'personnel'}
-                                    count={selectedPersonnelIds.length}
-                                    onClick={() => changeTab('personnel')}
-                                    label="Employees"
-                                />
-                                <PickerTab
-                                    active={activeTab === 'assets'}
-                                    count={selectedAssetIds.length}
-                                    onClick={() => changeTab('assets')}
-                                    label="Assets"
-                                />
-                            </div>
-                        )}
-
-                        <div
-                            className={cn(
-                                'grid gap-2',
-                                mode === 'initial'
-                                    ? 'md:grid-cols-[minmax(0,1fr)_13rem_auto]'
-                                    : 'md:grid-cols-[minmax(0,1fr)_auto]',
-                            )}
-                        >
+                        <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
                             <label className="relative block">
                                 <span className="sr-only">
                                     Search{' '}
@@ -561,46 +495,10 @@ export function ResourcePicker({
                                             ? 'Search employee name'
                                             : 'Search asset code or name'
                                     }
-                                    className="min-h-11 w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-10 text-sm text-ink placeholder:text-ink-soft/70 focus:border-brand-strong focus:ring-2 focus:ring-brand-strong/30 focus:outline-none"
+                                    className="focus-visible:border-border-focus min-h-11 w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-10 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                     aria-label={`Search ${resourceTab === 'personnel' ? 'employees' : 'assets'}`}
                                 />
                             </label>
-                            {mode === 'initial' && (
-                                <>
-                                    <label
-                                        className="sr-only"
-                                        htmlFor="resource-picker-type"
-                                    >
-                                        Filter by{' '}
-                                        {resourceTab === 'personnel'
-                                            ? 'role'
-                                            : 'asset type'}
-                                    </label>
-                                    <select
-                                        id="resource-picker-type"
-                                        value={resourceTypeFilter}
-                                        onChange={(event) => {
-                                            setTypeFilter(event.target.value);
-                                            setCurrentPage(1);
-                                        }}
-                                        className="min-h-11 rounded-lg border border-line bg-surface px-3 text-sm text-ink"
-                                    >
-                                        <option value="all">
-                                            {resourceTab === 'personnel'
-                                                ? 'All roles'
-                                                : 'All types'}
-                                        </option>
-                                        {activeTypes.map((type) => (
-                                            <option
-                                                key={type.value}
-                                                value={type.value}
-                                            >
-                                                {type.label}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </>
-                            )}
                             <label className="flex min-h-11 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink-soft">
                                 <input
                                     type="checkbox"
@@ -609,32 +507,14 @@ export function ResourcePicker({
                                         setEligibleOnly(event.target.checked);
                                         setCurrentPage(1);
                                     }}
-                                    className="h-4 w-4 accent-[var(--color-brand)]"
+                                    className="h-4 w-4 accent-[var(--color-ink)]"
                                 />
                                 Eligible only
                             </label>
                         </div>
                     </div>
 
-                    {mode === 'initial' &&
-                        resourceTab === 'personnel' &&
-                        resourceTypeFilter === 'all' && (
-                            <p className="text-xs text-ink-soft">
-                                Need a driver?{' '}
-                                <button
-                                    type="button"
-                                    className="font-semibold text-brand-strong underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-brand-strong"
-                                    onClick={() => {
-                                        setTypeFilter('driver');
-                                        setCurrentPage(1);
-                                    }}
-                                >
-                                    Check licensed drivers
-                                </button>{' '}
-                                to evaluate driver licences for this schedule.
-                            </p>
-                        )}
-                    {mode === 'replacement' && (
+                    {
                         <div className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft">
                             <span className="font-semibold text-ink">
                                 {eligibleOnly ? 'Available ' : ''}
@@ -648,7 +528,7 @@ export function ResourcePicker({
                                 )}
                             </span>
                         </div>
-                    )}
+                    }
 
                     {activePageStale && (
                         <div
@@ -686,16 +566,12 @@ export function ResourcePicker({
                                         id="resource-picker-candidates-heading"
                                         className="text-xs font-semibold tracking-[0.14em] text-ink-soft uppercase"
                                     >
-                                        {mode === 'replacement'
-                                            ? compatibleResourceLabel(target)
-                                            : resourceTab === 'personnel'
-                                              ? 'Employees'
-                                              : 'Assets'}
+                                        {compatibleResourceLabel(target)}
                                     </h3>
                                     <p className="mt-1 text-xs text-ink-soft">
-                                        {mode === 'replacement' && !eligibleOnly
-                                            ? 'Results include blocked resources.'
-                                            : 'Review the eligibility status before selecting.'}
+                                        {eligibleOnly
+                                            ? 'Review the eligibility status before selecting.'
+                                            : 'Results include blocked resources.'}
                                     </p>
                                 </div>
                                 <span
@@ -788,38 +664,24 @@ export function ResourcePicker({
                                                           selectable={
                                                               canSelect &&
                                                               !activePageStale &&
-                                                              (mode !==
-                                                                  'replacement' ||
-                                                                  isCompatibleCandidate(
-                                                                      candidate,
-                                                                      target?.type,
-                                                                  ))
+                                                              isCompatibleCandidate(
+                                                                  candidate,
+                                                                  target?.type,
+                                                              )
                                                           }
                                                           assigned={assignedPersonnelIds.has(
                                                               candidate.id,
                                                           )}
-                                                          replacement={
-                                                              mode ===
-                                                              'replacement'
-                                                          }
+                                                          replacement
                                                           replacementSelected={
                                                               selectedReplacementId ===
                                                               candidate.id
                                                           }
-                                                          onToggle={() => {
-                                                              if (
-                                                                  mode ===
-                                                                  'replacement'
-                                                              ) {
-                                                                  handleReplacementSelection(
-                                                                      candidate,
-                                                                  );
-                                                              }
-
-                                                              onTogglePersonnel(
+                                                          onToggle={() =>
+                                                              handleReplacementSelection(
                                                                   candidate,
-                                                              );
-                                                          }}
+                                                              )
+                                                          }
                                                       />
                                                   ))
                                             : assetCandidates
@@ -838,38 +700,24 @@ export function ResourcePicker({
                                                           selectable={
                                                               canSelect &&
                                                               !activePageStale &&
-                                                              (mode !==
-                                                                  'replacement' ||
-                                                                  isCompatibleCandidate(
-                                                                      candidate,
-                                                                      target?.type,
-                                                                  ))
+                                                              isCompatibleCandidate(
+                                                                  candidate,
+                                                                  target?.type,
+                                                              )
                                                           }
                                                           assigned={assignedAssetIds.has(
                                                               candidate.id,
                                                           )}
-                                                          replacement={
-                                                              mode ===
-                                                              'replacement'
-                                                          }
+                                                          replacement
                                                           replacementSelected={
                                                               selectedReplacementId ===
                                                               candidate.id
                                                           }
-                                                          onToggle={() => {
-                                                              if (
-                                                                  mode ===
-                                                                  'replacement'
-                                                              ) {
-                                                                  handleReplacementSelection(
-                                                                      candidate,
-                                                                  );
-                                                              }
-
-                                                              onToggleAsset(
+                                                          onToggle={() =>
+                                                              handleReplacementSelection(
                                                                   candidate,
-                                                              );
-                                                          }}
+                                                              )
+                                                          }
                                                       />
                                                   ))}
                                     </ul>
@@ -901,13 +749,8 @@ export function ResourcePicker({
                         </section>
 
                         <ReviewAside
-                            mode={mode}
                             target={target}
                             replacementCandidate={replacementCandidate}
-                            selectedPersonnel={selectedPersonnel}
-                            selectedAssets={selectedAssets}
-                            onRemovePersonnel={onTogglePersonnel}
-                            onRemoveAsset={onToggleAsset}
                             reason={reason}
                             onReasonChange={onReasonChange}
                         />
@@ -915,37 +758,6 @@ export function ResourcePicker({
                 </div>
             </div>
         </Modal>
-    );
-}
-
-function PickerTab({
-    active,
-    count,
-    onClick,
-    label,
-}: {
-    active: boolean;
-    count: number;
-    onClick: () => void;
-    label: string;
-}) {
-    return (
-        <button
-            type="button"
-            role="tab"
-            aria-selected={active}
-            aria-label={`${label}: ${count} selected`}
-            onClick={onClick}
-            className={cn(
-                'min-h-11 rounded-md px-3 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
-                active
-                    ? 'bg-surface text-ink shadow-sm'
-                    : 'text-ink-soft hover:text-ink',
-            )}
-        >
-            <span>{label}</span>{' '}
-            <span className="text-xs text-ink-soft">· {count} selected</span>
-        </button>
     );
 }
 
@@ -1044,7 +856,8 @@ function CandidateRowShell({
         <li
             className={cn(
                 'p-3 transition-colors sm:p-3.5',
-                selected && 'bg-brand-soft/60',
+                selected &&
+                    'bg-row-selected shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]',
                 !eligible && 'bg-danger-soft/20',
                 assigned && 'bg-surface-subtle/70',
             )}
@@ -1110,7 +923,7 @@ function ChoiceControl({
                 checked={selected}
                 disabled={disabled}
                 onChange={onChange}
-                className="h-5 w-5 accent-[var(--color-brand)] disabled:cursor-not-allowed"
+                className="h-5 w-5 accent-[var(--color-ink)] disabled:cursor-not-allowed"
                 aria-label={label}
                 aria-describedby={describedBy}
             />
@@ -1175,7 +988,7 @@ function PersonnelPickerRow({
             />
             <div className="flex min-w-0 flex-1 gap-3">
                 <div
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-xs font-bold text-brand-strong"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-subtle text-xs font-bold text-ink"
                     aria-hidden="true"
                 >
                     {getInitials(candidate.name)}
@@ -1358,7 +1171,7 @@ function CandidateDetails({ children }: { children: React.ReactNode }) {
             className="group mt-1"
             onClick={(event) => event.stopPropagation()}
         >
-            <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-1 text-xs font-semibold text-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-1 text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden">
                 <ChevronDown
                     className="h-3.5 w-3.5 transition-transform group-open:rotate-180"
                     aria-hidden="true"
@@ -1397,229 +1210,44 @@ function ScheduleConflicts({
 }
 
 function ReviewAside({
-    mode,
     target,
     replacementCandidate,
-    selectedPersonnel,
-    selectedAssets,
-    onRemovePersonnel,
-    onRemoveAsset,
     reason,
     onReasonChange,
 }: {
-    mode: PickerMode;
     target?: ReassignmentTarget;
     replacementCandidate: Candidate | null;
-    selectedPersonnel: PersonnelCandidateViewModel[];
-    selectedAssets: AssetCandidateViewModel[];
-    onRemovePersonnel: (candidate: PersonnelCandidateViewModel) => void;
-    onRemoveAsset: (candidate: AssetCandidateViewModel) => void;
     reason: string;
     onReasonChange?: (reason: string) => void;
 }) {
-    const selectedCount = selectedPersonnel.length + selectedAssets.length;
-
-    return (
-        <aside className="min-h-0 min-w-0 max-md:flex-none">
-            <div className="hidden h-full min-h-0 overflow-y-auto border-l border-line pr-1 pl-5 lg:block">
-                <ReviewHeading mode={mode} selectedCount={selectedCount} />
-                <ReviewContent
-                    mode={mode}
-                    target={target}
-                    replacementCandidate={replacementCandidate}
-                    selectedPersonnel={selectedPersonnel}
-                    selectedAssets={selectedAssets}
-                    onRemovePersonnel={onRemovePersonnel}
-                    onRemoveAsset={onRemoveAsset}
-                    reason={reason}
-                    onReasonChange={onReasonChange}
-                />
-            </div>
-            <details className="overflow-hidden rounded-xl border border-line bg-surface-subtle/40 lg:hidden">
-                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-                    <span>
-                        {mode === 'replacement'
-                            ? 'Review replacement'
-                            : `Review selections · ${selectedCount} selected`}
-                    </span>
-                    <ChevronDown
-                        className="h-4 w-4 shrink-0 text-ink-soft"
-                        aria-hidden="true"
-                    />
-                </summary>
-                <div className="border-t border-line p-4">
-                    <ReviewContent
-                        mode={mode}
-                        target={target}
-                        replacementCandidate={replacementCandidate}
-                        selectedPersonnel={selectedPersonnel}
-                        selectedAssets={selectedAssets}
-                        onRemovePersonnel={onRemovePersonnel}
-                        onRemoveAsset={onRemoveAsset}
-                        reason={reason}
-                        onReasonChange={onReasonChange}
-                    />
-                </div>
-            </details>
-        </aside>
-    );
-}
-
-function ReviewHeading({
-    mode,
-    selectedCount,
-}: {
-    mode: PickerMode;
-    selectedCount: number;
-}) {
-    return (
-        <div className="flex items-center justify-between gap-3">
-            <h3 className="text-xs font-semibold tracking-[0.14em] text-ink-soft uppercase">
-                {mode === 'replacement' ? 'Replacement' : 'Selected resources'}
-            </h3>
-            {mode === 'initial' && (
-                <span className="text-xs font-semibold text-ink-soft">
-                    {selectedCount} selected
-                </span>
-            )}
-        </div>
-    );
-}
-
-function ReviewContent({
-    mode,
-    target,
-    replacementCandidate,
-    selectedPersonnel,
-    selectedAssets,
-    onRemovePersonnel,
-    onRemoveAsset,
-    reason,
-    onReasonChange,
-}: {
-    mode: PickerMode;
-    target?: ReassignmentTarget;
-    replacementCandidate: Candidate | null;
-    selectedPersonnel: PersonnelCandidateViewModel[];
-    selectedAssets: AssetCandidateViewModel[];
-    onRemovePersonnel: (candidate: PersonnelCandidateViewModel) => void;
-    onRemoveAsset: (candidate: AssetCandidateViewModel) => void;
-    reason: string;
-    onReasonChange?: (reason: string) => void;
-}) {
-    return mode === 'replacement' ? (
+    const content = (
         <ReplacementReview
             target={target}
             candidate={replacementCandidate}
             reason={reason}
             onReasonChange={onReasonChange}
         />
-    ) : (
-        <SelectionReview
-            personnel={selectedPersonnel}
-            assets={selectedAssets}
-            onRemovePersonnel={onRemovePersonnel}
-            onRemoveAsset={onRemoveAsset}
-        />
     );
-}
 
-function SelectionReview({
-    personnel,
-    assets,
-    onRemovePersonnel,
-    onRemoveAsset,
-}: {
-    personnel: PersonnelCandidateViewModel[];
-    assets: AssetCandidateViewModel[];
-    onRemovePersonnel: (candidate: PersonnelCandidateViewModel) => void;
-    onRemoveAsset: (candidate: AssetCandidateViewModel) => void;
-}) {
     return (
-        <div className="mt-4 space-y-4">
-            <SelectionReviewGroup
-                label={`Employees · ${personnel.length} selected`}
-                emptyMessage="No employees selected"
-            >
-                {personnel.map((candidate) => (
-                    <SelectedResourceRow
-                        key={candidate.id}
-                        label={candidate.name}
-                        detail={candidate.assignment_label}
-                        onRemove={() => onRemovePersonnel(candidate)}
-                    />
-                ))}
-            </SelectionReviewGroup>
-            <SelectionReviewGroup
-                label={`Assets · ${assets.length} selected`}
-                emptyMessage="No assets selected"
-            >
-                {assets.map((candidate) => (
-                    <SelectedResourceRow
-                        key={candidate.id}
-                        label={candidate.code}
-                        detail={candidate.name}
-                        onRemove={() => onRemoveAsset(candidate)}
-                    />
-                ))}
-            </SelectionReviewGroup>
-            <p className="border-t border-line pt-3 text-xs leading-5 text-ink-soft">
-                Selections remain staged while you search, change pages, or
-                review the other category.
-            </p>
-        </div>
-    );
-}
-
-function SelectionReviewGroup({
-    label,
-    emptyMessage,
-    children,
-}: {
-    label: string;
-    emptyMessage: string;
-    children: React.ReactNode;
-}) {
-    return (
-        <section>
-            <h4 className="text-xs font-semibold text-ink">{label}</h4>
-            {React.Children.count(children) > 0 ? (
-                <div className="mt-2 space-y-2">{children}</div>
-            ) : (
-                <p className="mt-1 text-xs text-ink-soft">{emptyMessage}</p>
-            )}
-        </section>
-    );
-}
-
-function SelectedResourceRow({
-    label,
-    detail,
-    onRemove,
-}: {
-    label: string;
-    detail: string;
-    onRemove: () => void;
-}) {
-    return (
-        <div className="flex min-w-0 items-start justify-between gap-2 rounded-lg border border-brand-strong/25 bg-brand-soft/60 p-2.5">
-            <div className="min-w-0">
-                <p className="text-xs font-semibold break-words text-ink">
-                    {label}
-                </p>
-                <p className="mt-0.5 text-xs break-words text-ink-soft">
-                    {detail}
-                </p>
+        <aside className="min-h-0 min-w-0 max-md:flex-none">
+            <div className="hidden h-full min-h-0 overflow-y-auto border-l border-line pr-1 pl-5 lg:block">
+                <h3 className="text-xs font-semibold text-ink-soft">
+                    Replacement
+                </h3>
+                {content}
             </div>
-            <button
-                type="button"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-soft hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
-                onClick={onRemove}
-                aria-label={`Remove ${label}`}
-            >
-                <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-        </div>
+            <details className="overflow-hidden rounded-xl border border-line bg-surface-subtle/40 lg:hidden">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden">
+                    <span>Review replacement</span>
+                    <ChevronDown
+                        className="h-4 w-4 shrink-0 text-ink-soft"
+                        aria-hidden="true"
+                    />
+                </summary>
+                <div className="border-t border-line p-4">{content}</div>
+            </details>
+        </aside>
     );
 }
 
@@ -1656,7 +1284,7 @@ function ReplacementReview({
                     Chosen replacement
                 </p>
                 {candidate ? (
-                    <div className="mt-2 rounded-lg border border-brand-strong/25 bg-brand-soft/60 p-2.5">
+                    <div className="mt-2 rounded-lg border border-line-strong bg-surface-subtle p-2.5">
                         <p className="text-xs font-semibold break-words text-ink">
                             {candidateLabel(candidate)}
                         </p>
@@ -1690,10 +1318,20 @@ function ReplacementReview({
                         value={reason}
                         onChange={(event) => onReasonChange(event.target.value)}
                         placeholder="Add context for the reassignment…"
-                        className="mt-2 block w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-soft/70 focus:border-brand-strong focus:ring-2 focus:ring-brand-strong/30 focus:outline-none"
+                        className="focus-visible:border-border-focus mt-2 block w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     />
                 </div>
             )}
+            <div className="flex items-start gap-2 rounded-xl border border-info/30 bg-info-soft px-3 py-2.5 text-xs leading-5 text-ink">
+                <Info
+                    className="mt-0.5 h-4 w-4 shrink-0 text-info"
+                    aria-hidden="true"
+                />
+                <span>
+                    Crew will be notified of the change immediately on the field
+                    app (no extra approval step).
+                </span>
+            </div>
             <p className="border-t border-line pt-3 text-xs leading-5 text-ink-soft">
                 The current assignment stays in place until you confirm the
                 replacement.

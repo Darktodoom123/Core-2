@@ -17,19 +17,13 @@ const mockClipboardWrite = vi.fn();
 
 const capabilities = {
     create_dispatch: false,
-    create_client: false,
-    create_service_request: false,
     convert_service_request: false,
     create_rental_dispatch: false,
-    share_location: false,
     view_tracking: false,
-    request_fuel: false,
     forward_fuel: false,
     approve_fuel: false,
     verify_fuel: false,
-    record_fuel: false,
     decide_approval: false,
-    update_assigned_dispatch_status: false,
     update_asset_status: false,
     safety_lockdown_asset: false,
     inspect_asset: false,
@@ -37,15 +31,13 @@ const capabilities = {
     request_gpt_assistance: false,
     decide_gpt_recommendation: false,
     retry_gpt_recommendation: false,
-    create_job_report: false,
-    attachment_upload: false,
     attachment_policy: {
         owner_type: 'job_report',
         max_bytes: 1,
         max_count: 1,
         accepted_mime_types: [],
     },
-    review_job_report: false,
+    view_asset_reports: false,
     export_reports: false,
     manage_notifications: false,
     view_archive: false,
@@ -117,6 +109,16 @@ function renderSection(overrides: Partial<WorkspaceCapabilities> = {}) {
     );
 }
 
+async function openAccountInspector(name = 'Alex Admin') {
+    const buttons = await screen.findAllByRole('button', {
+        name: new RegExp(name),
+    });
+    fireEvent.click(buttons[0]);
+    await screen.findByRole('heading', { name });
+
+    return buttons[0];
+}
+
 describe('UserManagementWorkspaceSection', () => {
     beforeEach(() => {
         // The selected tab is kept in the URL; start every test on Accounts.
@@ -133,18 +135,28 @@ describe('UserManagementWorkspaceSection', () => {
             '<meta name="csrf-token" content="test-csrf-token">';
     });
 
-    it('loads real accounts and provides a separate personnel-credentials view', async () => {
+    it('loads real accounts full-width at rest, opens inspector on selection, and closes on Escape', async () => {
         renderSection();
 
         expect(
-            await screen.findByRole('heading', { name: 'Alex Admin' }),
+            await screen.findByRole('table', { name: 'User accounts' }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('table', { name: 'User accounts' }),
-        ).toBeInTheDocument();
+            screen.queryByRole('heading', { name: 'Alex Admin' }),
+        ).not.toBeInTheDocument();
         expect(
             screen.getByText('Showing 1–1 of 1 accounts'),
         ).toBeInTheDocument();
+
+        await openAccountInspector('Alex Admin');
+        expect(
+            screen.getByRole('heading', { name: 'Alex Admin' }),
+        ).toBeInTheDocument();
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(
+            screen.queryByRole('heading', { name: 'Alex Admin' }),
+        ).not.toBeInTheDocument();
 
         fireEvent.click(
             screen.getByRole('tab', { name: /Personnel credentials/ }),
@@ -164,7 +176,7 @@ describe('UserManagementWorkspaceSection', () => {
 
     it('offers no Rigger role in the account filter or role assignment', async () => {
         renderSection();
-        await screen.findByRole('heading', { name: 'Alex Admin' });
+        await screen.findAllByRole('button', { name: /Alex Admin/ });
 
         const roleFilter = screen.getByRole('combobox', {
             name: 'Filter accounts by role',
@@ -280,7 +292,7 @@ describe('UserManagementWorkspaceSection', () => {
 
         renderSection();
 
-        await screen.findByRole('heading', { name: 'Alex Admin' });
+        await screen.findAllByRole('button', { name: /Alex Admin/ });
         expect(
             screen.queryByText('Single-person role assignments need review'),
         ).not.toBeInTheDocument();
@@ -343,10 +355,7 @@ describe('UserManagementWorkspaceSection', () => {
 
         renderSection();
 
-        await screen.findByRole('heading', { name: 'Alex Admin' });
-        fireEvent.click(
-            screen.getAllByRole('button', { name: /Taylor Manager/ })[0],
-        );
+        await openAccountInspector('Taylor Manager');
         expect(
             screen.queryByText(/Keep at least one active Operations Manager/),
         ).not.toBeInTheDocument();
@@ -393,7 +402,7 @@ describe('UserManagementWorkspaceSection', () => {
         );
 
         renderSection();
-        await screen.findByRole('heading', { name: 'Alex Admin' });
+        await screen.findAllByRole('button', { name: /Alex Admin/ });
         fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
         const dialog = screen.getByRole('dialog');
@@ -421,8 +430,12 @@ describe('UserManagementWorkspaceSection', () => {
         );
 
         expect(
-            await screen.findByText('Only-once-Password-24!'),
+            await screen.findByDisplayValue('Only-once-Password-24!'),
         ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Done' })).toHaveAttribute(
+            'aria-disabled',
+            'true',
+        );
         const createCall = mockFetch.mock.calls.find(
             ([url, init]) =>
                 url === '/operations/users' && init?.method === 'POST',
@@ -437,15 +450,18 @@ describe('UserManagementWorkspaceSection', () => {
         });
 
         mockClipboardWrite.mockResolvedValue(undefined);
-        fireEvent.click(screen.getByRole('button', { name: 'Copy password' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
         await waitFor(() =>
             expect(mockClipboardWrite).toHaveBeenCalledWith(
                 'Only-once-Password-24!',
             ),
         );
         expect(
-            await screen.findByText('Temporary password copied.'),
+            await screen.findByRole('button', { name: 'Copied' }),
         ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Done' }),
+        ).not.toHaveAttribute('aria-disabled', 'true');
     });
 
     it('shows server field errors without discarding the create form', async () => {
@@ -468,7 +484,7 @@ describe('UserManagementWorkspaceSection', () => {
         );
 
         renderSection();
-        await screen.findByRole('heading', { name: 'Alex Admin' });
+        await screen.findAllByRole('button', { name: /Alex Admin/ });
         fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
         const dialog = screen.getByRole('dialog');
         fireEvent.change(
@@ -515,7 +531,7 @@ describe('UserManagementWorkspaceSection', () => {
         );
 
         renderSection();
-        await screen.findByRole('heading', { name: 'Alex Admin' });
+        await openAccountInspector('Alex Admin');
         fireEvent.change(
             screen.getByRole('combobox', { name: 'Account role' }),
             {
@@ -523,6 +539,20 @@ describe('UserManagementWorkspaceSection', () => {
             },
         );
         fireEvent.click(screen.getByRole('button', { name: 'Save role' }));
+
+        const roleDialog = await screen.findByRole('dialog', {
+            name: 'Change account role?',
+        });
+        await waitFor(() =>
+            expect(
+                within(roleDialog).getByRole('button', {
+                    name: 'Keep current role',
+                }),
+            ).toHaveFocus(),
+        );
+        fireEvent.click(
+            within(roleDialog).getByRole('button', { name: 'Change role' }),
+        );
 
         expect(await screen.findByRole('alert')).toHaveTextContent(
             protectionMessage,
@@ -566,14 +596,25 @@ describe('UserManagementWorkspaceSection', () => {
         );
 
         renderSection();
-        await screen.findByRole('heading', { name: 'Alex Admin' });
+        await openAccountInspector('Alex Admin');
 
         fireEvent.click(
             screen.getByRole('button', { name: 'Suspend account' }),
         );
-        expect(screen.getByText('Suspend this account?')).toBeInTheDocument();
+        const suspendDialog = await screen.findByRole('dialog', {
+            name: 'Suspend this account?',
+        });
+        await waitFor(() =>
+            expect(
+                within(suspendDialog).getByRole('button', {
+                    name: 'Keep account active',
+                }),
+            ).toHaveFocus(),
+        );
         fireEvent.click(
-            screen.getByRole('button', { name: 'Confirm suspension' }),
+            within(suspendDialog).getByRole('button', {
+                name: 'Suspend account',
+            }),
         );
         await waitFor(() =>
             expect(mockFetch).toHaveBeenCalledWith(
@@ -583,12 +624,21 @@ describe('UserManagementWorkspaceSection', () => {
         );
 
         fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
-        expect(screen.getByText('Reset this password?')).toBeInTheDocument();
+        const resetDialog = await screen.findByRole('dialog', {
+            name: 'Reset this password?',
+        });
+        await waitFor(() =>
+            expect(
+                within(resetDialog).getByRole('button', { name: 'Cancel' }),
+            ).toHaveFocus(),
+        );
         fireEvent.click(
-            screen.getByRole('button', { name: 'Confirm password reset' }),
+            within(resetDialog).getByRole('button', {
+                name: 'Reset password',
+            }),
         );
         expect(
-            await screen.findByText('Reset-once-Password-31!'),
+            await screen.findByDisplayValue('Reset-once-Password-31!'),
         ).toBeInTheDocument();
         expect(mockFetch).toHaveBeenCalledWith(
             '/operations/users/1/reset-password',
@@ -628,9 +678,7 @@ describe('UserManagementWorkspaceSection', () => {
 
         renderSection({ view_audit: true });
 
-        expect(
-            await screen.findByRole('heading', { name: 'Alex Admin' }),
-        ).toBeInTheDocument();
+        await openAccountInspector('Alex Admin');
         expect(screen.getByText('Two-step sign-in')).toBeInTheDocument();
         expect(screen.getByText('Email verification code')).toBeInTheDocument();
         expect(screen.getByText('Enabled')).toBeInTheDocument();
@@ -669,6 +717,7 @@ describe('UserManagementWorkspaceSection', () => {
     it('keeps sign-in history view-only and reports failures with a retry path', async () => {
         const { unmount: unmountWithoutAudit } = renderSection();
 
+        await openAccountInspector('Alex Admin');
         expect(
             await screen.findByText(
                 'Audit permission is required to view account sign-in activity.',
@@ -693,6 +742,7 @@ describe('UserManagementWorkspaceSection', () => {
         });
 
         const { unmount } = renderSection({ view_audit: true });
+        await openAccountInspector('Alex Admin');
         expect(await screen.findByRole('alert')).toHaveTextContent(
             'Audit service unavailable.',
         );
@@ -725,7 +775,50 @@ describe('UserManagementWorkspaceSection', () => {
 
         renderSection();
 
-        expect(await screen.findByText('Disabled')).toBeInTheDocument();
+        await openAccountInspector('Alex Admin');
+        expect(screen.getAllByText('Disabled').length).toBeGreaterThan(0);
+    });
+
+    it('shows the SOS contacts tab only with configure_sos and supports ArrowRight navigation', async () => {
+        const { unmount } = renderSection();
+        await screen.findAllByRole('button', { name: /Alex Admin/ });
+        expect(
+            screen.queryByRole('tab', { name: /SOS contacts/ }),
+        ).not.toBeInTheDocument();
+        unmount();
+
+        mockFetch.mockImplementation(async (url: string) => {
+            if (url.startsWith('/operations/sos-configuration/contacts')) {
+                return jsonResponse({ data: [] });
+            }
+
+            return jsonResponse(paginated([account]));
+        });
+
+        renderSection({ configure_sos: true });
+        await screen.findAllByRole('button', { name: /Alex Admin/ });
+
+        const accountsTab = screen.getByRole('tab', { name: /Accounts/ });
+        const credentialsTab = screen.getByRole('tab', {
+            name: /Personnel credentials/,
+        });
+        const sosTab = screen.getByRole('tab', { name: /SOS contacts/ });
+
+        accountsTab.focus();
+        fireEvent.keyDown(accountsTab, { key: 'ArrowRight' });
+        expect(credentialsTab).toHaveAttribute('aria-selected', 'true');
+        expect(credentialsTab).toHaveFocus();
+
+        fireEvent.keyDown(credentialsTab, { key: 'ArrowRight' });
+        expect(sosTab).toHaveAttribute('aria-selected', 'true');
+        expect(sosTab).toHaveFocus();
+
+        expect(
+            await screen.findByText('SOS emergency contacts'),
+        ).toBeInTheDocument();
+        expect(
+            await screen.findByText('No active emergency contacts'),
+        ).toBeInTheDocument();
     });
 
     it('does not expose account controls without the user-management capability', () => {

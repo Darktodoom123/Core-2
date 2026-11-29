@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import React, {
     createContext,
     useContext,
-    useState,
+    useReducer,
+    useRef,
     useEffect,
     useCallback,
     useMemo,
@@ -16,6 +17,11 @@ import type { LoginChallengeResult } from '../services/apiClient';
 import { getInstallationId } from '../services/notificationService';
 import { WalletService } from '../services/walletService';
 import type { User } from '../types/index';
+import {
+    authMachineReducer,
+    initialAuthMachineState,
+    projectAuthMachineState,
+} from './authMachine';
 import { resolveApiBaseUrl } from './config';
 import { isAuthorizedFieldRole } from './fieldRoles';
 import type { TokenStorageProvider } from './tokenStorage';
@@ -86,35 +92,47 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     tokenStorage = defaultTokenStorage,
     fetchFn,
 }) => {
-    const [user, setUser] = useState<User | null>(null);
-    const [token, setToken] = useState<string | null>(null);
-    const [status, setStatus] = useState<AuthStatus>('uninitialized');
-    const [error, setError] = useState<string | null>(null);
-    const [hasPendingRevocation, setHasPendingRevocation] = useState(false);
-    const [isChallenging, setIsChallenging] = useState(false);
-    const [challengeData, setChallengeData] =
-        useState<LoginChallengeResult | null>(null);
-    const [isOffline, setIsOffline] = useState(false);
+    const [machineState, dispatch] = useReducer(
+        authMachineReducer,
+        initialAuthMachineState,
+    );
+    const projected = projectAuthMachineState(machineState);
+    const {
+        user,
+        token,
+        status,
+        error,
+        hasPendingRevocation,
+        isChallenging,
+        challengeData,
+        isOffline,
+    } = projected;
+
+    const tokenRef = useRef<string | null>(token);
+
+    useEffect(() => {
+        tokenRef.current = token;
+    }, [token]);
+
+    const handleTokenRefreshed = useCallback(
+        async (newToken: string) => {
+            await tokenStorage.setToken(newToken);
+            dispatch({ type: 'TOKEN_REFRESHED', token: newToken });
+        },
+        [tokenStorage],
+    );
 
     const apiClient = useMemo(() => {
         return new FieldApiClient({
             baseUrl,
             getToken: () => token,
             fetchFn,
+            onTokenRefreshed: handleTokenRefreshed,
         });
-    }, [baseUrl, token, fetchFn]);
+    }, [baseUrl, fetchFn, handleTokenRefreshed, token]);
 
     const clearError = useCallback(() => {
-        setError(null);
-    }, []);
-
-    const clearLocalIdentity = useCallback(() => {
-        setUser(null);
-        setToken(null);
-        setStatus('unauthenticated');
-        setIsOffline(false);
-        setIsChallenging(false);
-        setChallengeData(null);
+        dispatch({ type: 'CLEAR_ERROR' });
     }, []);
 
     const revokeStagedToken = useCallback(
@@ -148,10 +166,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                 });
             } catch (err: unknown) {
                 if (!(err instanceof ApiClientError && err.status === 401)) {
-                    setHasPendingRevocation(true);
-                    setError(
-                        'Secure sign-out is pending. Reconnect and retry before signing in again.',
-                    );
+                    dispatch({
+                        type: 'UNAUTHENTICATED',
+                        hasPendingRevocation: true,
+                        error: 'Secure sign-out is pending. Reconnect and retry before signing in again.',
+                    });
 
                     return false;
                 }
@@ -161,16 +180,20 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                 await tokenStorage.clearToken();
                 await tokenStorage.clearPendingRevocationToken();
             } catch {
-                setHasPendingRevocation(true);
-                setError(
-                    'The server rejected the previous token, but secure local cleanup is pending. Retry before signing in again.',
-                );
+                dispatch({
+                    type: 'UNAUTHENTICATED',
+                    hasPendingRevocation: true,
+                    error: 'The server rejected the previous token, but secure local cleanup is pending. Retry before signing in again.',
+                });
 
                 return false;
             }
 
-            setHasPendingRevocation(false);
-            setError(null);
+            dispatch({
+                type: 'UNAUTHENTICATED',
+                hasPendingRevocation: false,
+                error: null,
+            });
 
             return true;
         },
@@ -190,56 +213,63 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                 await tokenStorage.stageTokenForRevocation(tokenToRevoke);
                 await tokenStorage.clearToken();
             } catch {
-                setError(
-                    'Secure sign-out could not be prepared. Try again before leaving the app.',
-                );
+                dispatch({
+                    type: 'SET_ERROR',
+                    error: 'Secure sign-out could not be prepared. Try again before leaving the app.',
+                });
 
                 return false;
             }
 
-            clearLocalIdentity();
-            setHasPendingRevocation(true);
+            tokenRef.current = null;
+            dispatch({
+                type: 'UNAUTHENTICATED',
+                hasPendingRevocation: true,
+                error: null,
+            });
 
             return revokeStagedToken(tokenToRevoke, logoutOptions);
         },
-        [clearLocalIdentity, revokeStagedToken, tokenStorage],
+        [revokeStagedToken, tokenStorage],
     );
 
     const bootstrap = useCallback(async () => {
-        setStatus('bootstrapping');
-        setError(null);
-        setIsChallenging(false);
-        setChallengeData(null);
+        dispatch({ type: 'START_BOOTSTRAP', token: tokenRef.current });
 
         try {
             const pendingToken = await tokenStorage.getPendingRevocationToken();
 
             if (pendingToken) {
-                clearLocalIdentity();
-                setHasPendingRevocation(true);
+                tokenRef.current = null;
+                dispatch({
+                    type: 'UNAUTHENTICATED',
+                    hasPendingRevocation: true,
+                });
 
                 if (!(await revokeStagedToken(pendingToken))) {
                     return;
                 }
             }
 
-            let activeToken = token;
+            let activeToken = tokenRef.current;
 
             if (!activeToken) {
                 activeToken = await tokenStorage.getToken();
             }
 
             if (!activeToken) {
-                setUser(null);
-                setToken(null);
-                setStatus('unauthenticated');
-                setHasPendingRevocation(false);
-                setIsOffline(false);
+                tokenRef.current = null;
+                dispatch({
+                    type: 'UNAUTHENTICATED',
+                    hasPendingRevocation: false,
+                    error: null,
+                });
 
                 return;
             }
 
-            setToken(activeToken);
+            tokenRef.current = activeToken;
+            dispatch({ type: 'SET_BOOTSTRAP_TOKEN', token: activeToken });
 
             const verifyClient = new FieldApiClient({
                 baseUrl,
@@ -257,14 +287,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                         await tokenStorage.clearOfflineSession();
                     }
 
-                    setUser(null);
-                    setToken(null);
-                    setStatus('suspended');
-                    setHasPendingRevocation(false);
-                    setIsOffline(false);
-                    setError(
-                        'This account is suspended. Contact a system administrator.',
-                    );
+                    tokenRef.current = null;
+                    dispatch({
+                        type: 'SUSPENDED',
+                        error: 'This account is suspended. Contact a system administrator.',
+                    });
 
                     return;
                 }
@@ -275,9 +302,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                     }
 
                     if (await stageAndRevokeToken(activeToken)) {
-                        setError(
-                            'This account role cannot use the field mobile application.',
-                        );
+                        dispatch({
+                            type: 'SET_ERROR',
+                            error: 'This account role cannot use the field mobile application.',
+                        });
                     }
 
                     return;
@@ -294,10 +322,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                     });
                 }
 
-                setUser(meUser);
-                setStatus('authenticated');
-                setIsOffline(false);
-                setHasPendingRevocation(false);
+                dispatch({
+                    type: 'AUTHENTICATED',
+                    user: meUser,
+                    token: activeToken,
+                    isOffline: false,
+                });
             } catch (err: unknown) {
                 if (err instanceof ApiClientError) {
                     if (err.status === 403) {
@@ -307,15 +337,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                             await tokenStorage.clearOfflineSession();
                         }
 
-                        setUser(null);
-                        setToken(null);
-                        setStatus('suspended');
-                        setHasPendingRevocation(false);
-                        setIsOffline(false);
-                        setError(
-                            err.message ||
+                        tokenRef.current = null;
+                        dispatch({
+                            type: 'SUSPENDED',
+                            error:
+                                err.message ||
                                 'Account access is forbidden or suspended.',
-                        );
+                        });
 
                         return;
                     }
@@ -327,14 +355,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                             await tokenStorage.clearOfflineSession();
                         }
 
-                        setUser(null);
-                        setToken(null);
-                        setStatus('unauthenticated');
-                        setHasPendingRevocation(false);
-                        setIsOffline(false);
-                        setError(
-                            'Your session has expired. Please sign in again.',
-                        );
+                        tokenRef.current = null;
+                        dispatch({
+                            type: 'UNAUTHENTICATED',
+                            hasPendingRevocation: false,
+                            error: 'Your session has expired. Please sign in again.',
+                        });
 
                         return;
                     }
@@ -353,12 +379,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                         now < offlineSession.verifiedAt ||
                         now < offlineSession.lastObservedTime
                     ) {
-                        setUser(null);
-                        setStatus('unauthenticated');
-                        setIsOffline(false);
-                        setError(
-                            'Clock tampering detected. Please connect to the internet to verify your identity.',
-                        );
+                        dispatch({
+                            type: 'UNAUTHENTICATED',
+                            error: 'Clock tampering detected. Please connect to the internet to verify your identity.',
+                        });
 
                         return;
                     }
@@ -369,12 +393,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
 
                     if (now - offlineSession.verifiedAt > allowanceMs) {
                         // Allowance expired: do NOT clear stored token or outbox, but require online sign-in
-                        setUser(null);
-                        setStatus('unauthenticated');
-                        setIsOffline(false);
-                        setError(
-                            'Offline access expired. Connect to internet to verify identity.',
-                        );
+                        dispatch({
+                            type: 'UNAUTHENTICATED',
+                            error: 'Offline access expired. Connect to internet to verify identity.',
+                        });
 
                         return;
                     }
@@ -387,10 +409,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                         });
                     }
 
-                    setUser(offlineSession.user);
-                    setStatus('authenticated');
-                    setIsOffline(true);
-                    setError(null);
+                    dispatch({
+                        type: 'AUTHENTICATED',
+                        user: offlineSession.user,
+                        token: activeToken,
+                        isOffline: true,
+                    });
 
                     return;
                 }
@@ -398,32 +422,28 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                 // Preserve a stored token when identity verification failed because the
                 // device is offline or the API is temporarily unavailable. The next
                 // bootstrap can retry without forcing the worker to sign in again.
-                setUser(null);
-                setStatus('unauthenticated');
-                setIsOffline(false);
-                setError(offlineSessionVerificationError);
+                dispatch({
+                    type: 'UNAUTHENTICATED',
+                    error: offlineSessionVerificationError,
+                });
             }
         } catch {
-            setUser(null);
-            setStatus('unauthenticated');
-            setIsOffline(false);
-            setError(offlineSessionVerificationError);
+            dispatch({
+                type: 'UNAUTHENTICATED',
+                error: offlineSessionVerificationError,
+            });
         }
     }, [
         baseUrl,
-        clearLocalIdentity,
         fetchFn,
         revokeStagedToken,
         stageAndRevokeToken,
-        token,
         tokenStorage,
     ]);
 
     const login = useCallback(
         async (username: string, password: string, deviceName?: string) => {
-            setError(null);
-            setIsChallenging(false);
-            setChallengeData(null);
+            dispatch({ type: 'UNAUTHENTICATED', error: null });
 
             try {
                 const pendingToken =
@@ -445,17 +465,20 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                 );
 
                 if (isLoginChallenge(result)) {
-                    setIsChallenging(true);
-                    setChallengeData(result);
+                    dispatch({
+                        type: 'CHALLENGE_STARTED',
+                        challengeData: result,
+                    });
 
                     return;
                 }
 
                 if (!isAuthorizedFieldRole(result.user.role)) {
                     if (await stageAndRevokeToken(result.token)) {
-                        setError(
-                            'This account role cannot use the field mobile application.',
-                        );
+                        dispatch({
+                            type: 'SET_ERROR',
+                            error: 'This account role cannot use the field mobile application.',
+                        });
                     }
 
                     return;
@@ -478,48 +501,57 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
 
                 await tokenStorage.setToken(result.token);
                 await tokenStorage.clearPendingRevocationToken();
-                setToken(result.token);
-                setUser(result.user);
-                setStatus('authenticated');
-                setIsOffline(false);
-                setHasPendingRevocation(false);
+                tokenRef.current = result.token;
+                dispatch({
+                    type: 'AUTHENTICATED',
+                    user: result.user,
+                    token: result.token,
+                    isOffline: false,
+                });
             } catch (err: unknown) {
                 if (err instanceof ApiClientError) {
                     if (err.status === 403) {
-                        setStatus('suspended');
-                        setError(
-                            err.message ||
+                        dispatch({
+                            type: 'SUSPENDED',
+                            error:
+                                err.message ||
                                 'This account is suspended. Contact a system administrator.',
-                        );
+                        });
 
                         return;
                     }
 
                     if (err.status === 429) {
-                        setError(
-                            'Too many login attempts. Please wait before trying again.',
-                        );
+                        dispatch({
+                            type: 'SET_ERROR',
+                            error: 'Too many login attempts. Please wait before trying again.',
+                        });
 
                         return;
                     }
 
-                    setError(
-                        err.message || 'The provided credentials are invalid.',
-                    );
+                    dispatch({
+                        type: 'SET_ERROR',
+                        error:
+                            err.message ||
+                            'The provided credentials are invalid.',
+                    });
 
                     return;
                 }
 
-                setError(
-                    err instanceof Error &&
+                dispatch({
+                    type: 'SET_ERROR',
+                    error:
+                        err instanceof Error &&
                         /fetch failed|network request failed|network error|connectexception|failed to connect/i.test(
                             err.message,
                         )
-                        ? 'Unable to reach the field API. Check that the phone and computer are on the same Wi-Fi network, then start Laravel with: php apps/operations/artisan serve --host=0.0.0.0 --port=8000'
-                        : err instanceof Error
-                          ? err.message
-                          : 'An unexpected error occurred during sign in.',
-                );
+                            ? 'Unable to reach the field API. Check that the phone and computer are on the same Wi-Fi network, then start Laravel with: php apps/operations/artisan serve --host=0.0.0.0 --port=8000'
+                            : err instanceof Error
+                              ? err.message
+                              : 'An unexpected error occurred during sign in.',
+                });
             }
         },
         [apiClient, revokeStagedToken, stageAndRevokeToken, tokenStorage],
@@ -528,12 +560,15 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     const verifyChallenge = useCallback(
         async (code: string, trustDevice = false, deviceName?: string) => {
             if (!challengeData) {
-                setError('No active verification challenge.');
+                dispatch({
+                    type: 'SET_ERROR',
+                    error: 'No active verification challenge.',
+                });
 
                 return;
             }
 
-            setError(null);
+            dispatch({ type: 'CLEAR_ERROR' });
 
             try {
                 const result = await apiClient.verifyLoginChallenge(
@@ -545,13 +580,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
 
                 if (!isAuthorizedFieldRole(result.user.role)) {
                     if (await stageAndRevokeToken(result.token)) {
-                        setError(
-                            'This account role cannot use the field mobile application.',
-                        );
+                        dispatch({
+                            type: 'UNAUTHENTICATED',
+                            error: 'This account role cannot use the field mobile application.',
+                        });
+                    } else {
+                        dispatch({ type: 'CHALLENGE_CANCELLED' });
                     }
-
-                    setIsChallenging(false);
-                    setChallengeData(null);
 
                     return;
                 }
@@ -573,48 +608,52 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
 
                 await tokenStorage.setToken(result.token);
                 await tokenStorage.clearPendingRevocationToken();
-                setToken(result.token);
-                setUser(result.user);
-                setStatus('authenticated');
-                setIsOffline(false);
-                setHasPendingRevocation(false);
-                setIsChallenging(false);
-                setChallengeData(null);
+                tokenRef.current = result.token;
+                dispatch({
+                    type: 'AUTHENTICATED',
+                    user: result.user,
+                    token: result.token,
+                    isOffline: false,
+                });
             } catch (err: unknown) {
                 if (err instanceof ApiClientError) {
                     if (err.status === 403) {
-                        setStatus('suspended');
-                        setError(
-                            err.message ||
+                        dispatch({
+                            type: 'SUSPENDED',
+                            error:
+                                err.message ||
                                 'This account is suspended. Contact a system administrator.',
-                        );
-                        setIsChallenging(false);
-                        setChallengeData(null);
+                        });
 
                         return;
                     }
 
                     if (err.status === 429) {
-                        setError(
-                            'Too many verification attempts. Please wait before trying again.',
-                        );
+                        dispatch({
+                            type: 'SET_ERROR',
+                            error: 'Too many verification attempts. Please wait before trying again.',
+                        });
 
                         return;
                     }
 
-                    setError(
-                        err.message ||
+                    dispatch({
+                        type: 'SET_ERROR',
+                        error:
+                            err.message ||
                             'Invalid verification code. Please try again.',
-                    );
+                    });
 
                     return;
                 }
 
-                setError(
-                    err instanceof Error
-                        ? err.message
-                        : 'An unexpected error occurred during verification.',
-                );
+                dispatch({
+                    type: 'SET_ERROR',
+                    error:
+                        err instanceof Error
+                            ? err.message
+                            : 'An unexpected error occurred during verification.',
+                });
             }
         },
         [apiClient, challengeData, stageAndRevokeToken, tokenStorage],
@@ -622,58 +661,62 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
 
     const resendChallenge = useCallback(async () => {
         if (!challengeData) {
-            setError('No active verification challenge.');
+            dispatch({
+                type: 'SET_ERROR',
+                error: 'No active verification challenge.',
+            });
 
             return;
         }
 
-        setError(null);
+        dispatch({ type: 'CLEAR_ERROR' });
 
         try {
             const result = await apiClient.resendLoginChallenge(
                 challengeData.challenge_id,
             );
 
-            setChallengeData((prev) =>
-                prev
-                    ? {
-                          ...prev,
-                          challenge_id: result.challenge_id,
-                          expires_in_seconds: result.expires_in_seconds,
-                          cooldown_seconds: result.cooldown_seconds,
-                      }
-                    : null,
-            );
+            dispatch({
+                type: 'CHALLENGE_RESENT',
+                challenge_id: result.challenge_id,
+                expires_in_seconds: result.expires_in_seconds,
+                cooldown_seconds: result.cooldown_seconds,
+            });
         } catch (err: unknown) {
             if (err instanceof ApiClientError) {
                 if (err.status === 429) {
-                    setError(
-                        'Please wait before requesting another verification code.',
-                    );
+                    dispatch({
+                        type: 'SET_ERROR',
+                        error: 'Please wait before requesting another verification code.',
+                    });
 
                     return;
                 }
 
-                setError(
-                    err.message || 'Unable to resend code. Please try again.',
-                );
+                dispatch({
+                    type: 'SET_ERROR',
+                    error:
+                        err.message ||
+                        'Unable to resend code. Please try again.',
+                });
 
                 return;
             }
 
-            setError('An unexpected error occurred while resending the code.');
+            dispatch({
+                type: 'SET_ERROR',
+                error: 'An unexpected error occurred while resending the code.',
+            });
         }
     }, [apiClient, challengeData]);
 
     const cancelChallenge = useCallback(() => {
-        setIsChallenging(false);
-        setChallengeData(null);
-        setError(null);
+        dispatch({ type: 'CHALLENGE_CANCELLED' });
     }, []);
 
     const logout = useCallback(
         async (options?: LogoutOptions): Promise<boolean> => {
-            setError(null);
+            dispatch({ type: 'CLEAR_ERROR' });
 
             try {
                 if (tokenStorage.clearOfflineSession) {
@@ -698,13 +741,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
 
                 const pendingToken =
                     await tokenStorage.getPendingRevocationToken();
-                const tokenToRevoke = token ?? pendingToken;
+                const currentToken = tokenRef.current;
+                const tokenToRevoke = currentToken ?? pendingToken;
 
                 if (!tokenToRevoke) {
                     await tokenStorage.clearToken();
-                    clearLocalIdentity();
-                    setHasPendingRevocation(false);
-                    setIsOffline(false);
+                    tokenRef.current = null;
+                    dispatch({
+                        type: 'UNAUTHENTICATED',
+                        hasPendingRevocation: false,
+                        error: null,
+                    });
 
                     return true;
                 }
@@ -716,33 +763,27 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                     registeredBefore: options?.registeredBefore,
                 };
 
-                if (pendingToken && !token) {
-                    clearLocalIdentity();
-                    setHasPendingRevocation(true);
-                    setIsOffline(false);
+                if (pendingToken && !currentToken) {
+                    tokenRef.current = null;
+                    dispatch({
+                        type: 'UNAUTHENTICATED',
+                        hasPendingRevocation: true,
+                    });
 
                     return revokeStagedToken(pendingToken, logoutOptions);
                 }
 
-                setIsOffline(false);
-
                 return stageAndRevokeToken(tokenToRevoke, logoutOptions);
             } catch {
-                setError(
-                    'Secure sign-out could not access protected storage. Try again before leaving the app.',
-                );
+                dispatch({
+                    type: 'SET_ERROR',
+                    error: 'Secure sign-out could not access protected storage. Try again before leaving the app.',
+                });
 
                 return false;
             }
         },
-        [
-            clearLocalIdentity,
-            revokeStagedToken,
-            stageAndRevokeToken,
-            token,
-            tokenStorage,
-            user,
-        ],
+        [revokeStagedToken, stageAndRevokeToken, tokenStorage, user],
     );
 
     useEffect(() => {

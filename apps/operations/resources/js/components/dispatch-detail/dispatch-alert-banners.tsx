@@ -17,7 +17,7 @@ export function DispatchAlertBanners({
                     className={cn(
                         'flex items-start gap-3 rounded-lg border px-4 py-3 text-sm',
                         flash.tone === 'success' &&
-                            'border-success bg-success-soft text-success-strong',
+                            'border-toast-success-border bg-toast-success-bg text-toast-success-fg',
                         flash.tone === 'warning' &&
                             'border-warning bg-warning-soft text-warning-strong',
                         flash.tone === 'error' &&
@@ -55,8 +55,8 @@ export function DispatchAlertBanners({
                         <p className="mt-1">{conflictMessage}</p>
                         <p className="mt-1 text-xs">
                             The server rechecked the current schedule, resource
-                            state, safety, and approval. Review the recorded
-                            blockers below before trying again.
+                            state, and safety. Review the recorded blockers
+                            below before trying again.
                         </p>
                     </div>
                 </div>

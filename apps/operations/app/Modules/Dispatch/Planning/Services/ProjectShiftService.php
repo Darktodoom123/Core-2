@@ -4,10 +4,13 @@ namespace App\Modules\Dispatch\Planning\Services;
 
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Actions\CreateManualDispatchHandoff;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
+use App\Modules\Dispatch\Enums\DispatchAssignmentOfferStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
-use App\Modules\Dispatch\Models\ApprovalRequest;
+use App\Modules\Dispatch\Models\DispatchAssignmentOffer;
+use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Dispatch\Models\DispatchPlanRequirementSlot;
+use App\Modules\Dispatch\Models\DispatchPlanVersion;
 use App\Modules\Dispatch\Planning\Models\ProjectPlan;
 use App\Modules\Dispatch\Planning\Models\ProjectShift;
 use App\Platform\Audit\Actions\RecordAuditEvent;
@@ -15,9 +18,9 @@ use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Data\AssetUsageRequest;
 use App\Shared\Assets\Data\AssetUsageSource;
 use App\Shared\Assets\Enums\AssetUsageType;
+use App\Shared\Assets\Models\OperationalAsset;
 use App\Shared\Assets\Services\OperationalAssetAvailability;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class ProjectShiftService
@@ -82,13 +85,13 @@ final class ProjectShiftService
         }
         foreach ($counts as $role => $count) {
             if ($count > ($shift->phase->coverage[$role] ?? 0)) {
-                throw ValidationException::withMessages(['personnel' => 'Crew exceeds the approved role coverage. Update the baseline first.']);
+                throw ValidationException::withMessages(['personnel' => 'Crew exceeds the baseline role coverage. Update the baseline first.']);
             }
         }
         if (! in_array($job->status, [DispatchStatus::Draft, DispatchStatus::PendingApproval, DispatchStatus::Scheduled], true)) {
             foreach ($shift->phase->coverage as $role => $required) {
                 if (($counts[$role] ?? 0) < $required) {
-                    throw ValidationException::withMessages(['personnel' => 'An active shift must retain its complete approved crew coverage.']);
+                    throw ValidationException::withMessages(['personnel' => 'An active shift must keep its complete crew coverage.']);
                 }
             }
         }
@@ -99,42 +102,22 @@ final class ProjectShiftService
     {
         $this->plans->change($actor, $plan, (int) $data['version'], 'project_plan.coverage_changed', function (ProjectPlan $locked) use ($actor, $shiftId, $data) {
             $shift = $this->lockedShift($locked, $shiftId, (int) $data['shift_version']);
-            if ($locked->status !== 'approved') {
-                throw ValidationException::withMessages(['plan' => 'Approve the baseline before confirming named crews.']);
+            if (! $locked->statusEnum()->isApproved()) {
+                throw ValidationException::withMessages(['plan' => 'Confirm the baseline before naming shift crews.']);
             }
+            // Inside 24 hours, or once the shift is active, a crew change used to
+            // wait for a second approver. It now applies at once, needs the same
+            // permission that approval needed, and its reason is audited.
+            $isLocked = $shift->job->scheduled_start->lte(now()->addDay())
+                || ! in_array($shift->job->status, [DispatchStatus::Draft, DispatchStatus::PendingApproval, DispatchStatus::Scheduled], true);
+            abort_if($isLocked && ! PlanningAccess::confirm($actor), 403);
             $roster = $this->rosterData($data);
             $this->validateRoster($shift, $roster);
-            if ($shift->job->scheduled_start->lte(now()->addDay())
-                || ! in_array($shift->job->status, [DispatchStatus::Draft, DispatchStatus::PendingApproval, DispatchStatus::Scheduled], true)) {
-                $shift->update(['pending_roster' => $roster, 'requested_by' => $actor->id, 'reason' => $data['reason'], 'version' => $shift->version + 1]);
-                $this->audit->handle($actor, $shift, 'project_shift.exception_requested', null, ['personnel' => $roster], $data['reason']);
-            } else {
-                $this->applyRoster($actor, $shift, $roster, (int) $locked->approved_by);
+            $this->applyRoster($actor, $shift, $roster, $isLocked ? $actor->id : (int) $locked->approved_by, (string) $data['reason']);
+            if ($isLocked) {
+                $this->audit->handle($actor, $shift, 'project_shift.locked_change_applied', null, ['personnel' => $roster], (string) $data['reason']);
             }
         }, false);
-    }
-
-    /** @param array<string, mixed> $data */
-    public function decide(User $actor, ProjectPlan $plan, int $shiftId, array $data): void
-    {
-        abort_unless(PlanningAccess::approve($actor), 403);
-        DB::transaction(function () use ($actor, $plan, $shiftId, $data) {
-            $locked = ProjectPlan::query()->lockForUpdate()->findOrFail($plan->id);
-            $this->plans->assertVersion($locked, (int) $data['version']);
-            $shift = $this->lockedShift($locked, $shiftId, (int) $data['shift_version']);
-            abort_if($shift->requested_by === $actor->id, 403);
-            if ($shift->pending_roster === null || $locked->status !== 'approved') {
-                throw ValidationException::withMessages(['shift' => 'A pending crew change and an approved baseline are required.']);
-            }
-            if ($data['decision'] === 'approved') {
-                $this->validateRoster($shift, $shift->pending_roster);
-                $this->applyRoster($actor, $shift, $shift->pending_roster, $actor->id);
-            } else {
-                $shift->update(['pending_roster' => null, 'requested_by' => null, 'version' => $shift->version + 1]);
-            }
-            $locked->increment('version');
-            $this->audit->handle($actor, $shift, 'project_shift.exception_'.$data['decision'], null, null, $data['reason']);
-        });
     }
 
     private function lockedShift(ProjectPlan $plan, int $id, int $version): ProjectShift
@@ -178,7 +161,7 @@ final class ProjectShiftService
     }
 
     /** @param list<array{user_id:int,assignment_type:string}> $roster */
-    private function applyRoster(User $actor, ProjectShift $shift, array $roster, int $approverId): void
+    private function applyRoster(User $actor, ProjectShift $shift, array $roster, int $approverId, string $reason): void
     {
         $job = $shift->job;
         $phase = $shift->phase;
@@ -208,14 +191,107 @@ final class ProjectShiftService
         foreach ($assets as $asset) {
             $job->assetAssignments()->firstOrCreate(['operational_asset_id' => $asset->id, 'active_until' => null], ['assignment_type' => $asset->kind, 'assigned_by' => $actor->id, 'approved_by' => $approverId, 'active_from' => $job->scheduled_start]);
         }
-        ApprovalRequest::query()->create([
-            'subject_type' => $job->getMorphClass(), 'subject_id' => $job->id, 'kind' => 'assignment_override',
-            'requested_changes' => ['project_plan_id' => $plan->id, 'baseline_version' => $plan->approved_version, 'personnel' => $roster],
-            'status' => ApprovalStatus::Approved, 'requested_by' => $shift->requested_by ?? $plan->submitted_by,
-            'decided_by' => $approverId, 'decided_at' => now(), 'reason' => 'Covered by approved project baseline or independent shift exception.',
-        ]);
         $shift->update(['pending_roster' => null, 'requested_by' => null, 'confirmed_plan_version' => $plan->approved_version, 'version' => $shift->version + 1]);
         $job->increment('version');
-        $this->audit->handle($actor, $job, 'project_shift.coverage_confirmed', ['personnel' => $before], ['personnel' => $roster, 'project_plan_id' => $plan->id, 'baseline_version' => $plan->approved_version]);
+
+        $this->syncV2ExecutionPlan($actor, $job, $roster, array_values($assets->all()), $approverId);
+
+        $this->audit->handle($actor, $job, 'project_shift.coverage_confirmed', ['personnel' => $before], ['personnel' => $roster, 'project_plan_id' => $plan->id, 'baseline_version' => $plan->approved_version], $reason);
+    }
+
+    /**
+     * Keep V2 execution plan requirement slots and offers aligned with the confirmed shift roster/assets.
+     *
+     * @param  list<array{user_id:int,assignment_type:string}>  $roster
+     * @param  list<OperationalAsset>  $assets
+     */
+    private function syncV2ExecutionPlan(User $actor, DispatchJob $job, array $roster, array $assets, int $approverId): void
+    {
+        /** @var DispatchExecutionAttempt|null $attempt */
+        $attempt = $job->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first()
+            ?? $job->canonicalHandoff?->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first();
+        if (! $attempt instanceof DispatchExecutionAttempt) {
+            return;
+        }
+
+        /** @var DispatchPlanVersion|null $executionPlan */
+        $executionPlan = $attempt->planVersions()->latest('version')->latest('id')->lockForUpdate()->first();
+        if (! $executionPlan instanceof DispatchPlanVersion) {
+            return;
+        }
+
+        $now = now();
+        // Rejected, withdrawn, expired and ended offers are history: a person kept
+        // on the roster gets a new offer below instead of reviving a closed one.
+        $openOffers = $attempt->offers()
+            ->where('plan_version_id', $executionPlan->id)
+            ->whereIn('status', DispatchAssignmentOfferStatus::openValues())
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($openOffers as $offer) {
+            $retained = collect($roster)->contains(
+                fn (array $entry): bool => $entry['user_id'] === $offer->user_id && $entry['assignment_type'] === $offer->assignment_type
+            );
+            if (! $retained) {
+                $offer->release($actor->id, 'Removed by project shift roster update.', $now);
+                if ((int) $attempt->designated_lead_offer_id === $offer->id) {
+                    $attempt->update([
+                        'designated_lead_offer_id' => null,
+                        'lead_designated_by' => null,
+                        'lead_designated_at' => null,
+                        'lead_designation_reason' => null,
+                    ]);
+                }
+            } elseif ($offer->status !== DispatchAssignmentOfferStatus::Accepted) {
+                // The roster is confirmed by the approver, which counts as the offer
+                // being sent and accepted.
+                if ($offer->status === DispatchAssignmentOfferStatus::Proposed) {
+                    $offer->transitionTo(DispatchAssignmentOfferStatus::Offered, ['offered_at' => $now]);
+                }
+                $offer->transitionTo(DispatchAssignmentOfferStatus::Accepted, [
+                    'responded_at' => $offer->responded_at ?? $now,
+                    'accepted_at' => $offer->accepted_at ?? $now,
+                    'approved_by' => $approverId,
+                ]);
+            }
+        }
+
+        foreach ($roster as $entry) {
+            $alreadyOpen = $openOffers->contains(
+                fn (DispatchAssignmentOffer $offer): bool => $offer->user_id === $entry['user_id'] && $offer->assignment_type === $entry['assignment_type']
+            );
+            if (! $alreadyOpen) {
+                DispatchAssignmentOffer::query()->create([
+                    'attempt_id' => $attempt->id,
+                    'plan_version_id' => $executionPlan->id,
+                    'workspace_key' => $attempt->workspace_key,
+                    'user_id' => $entry['user_id'],
+                    'assignment_type' => $entry['assignment_type'],
+                    'is_mandatory' => true,
+                    'status' => DispatchAssignmentOfferStatus::Accepted,
+                    'offered_at' => $now,
+                    'responded_at' => $now,
+                    'accepted_at' => $now,
+                    'created_by' => $actor->id,
+                    'approved_by' => $approverId,
+                ]);
+            }
+        }
+
+        $executionPlan->requirementSlots()->where('kind', 'asset')->delete();
+        foreach ($assets as $index => $asset) {
+            DispatchPlanRequirementSlot::query()->create([
+                'attempt_id' => $attempt->id,
+                'plan_version_id' => $executionPlan->id,
+                'workspace_key' => $attempt->workspace_key,
+                'kind' => 'asset',
+                'slot_key' => 'asset_'.($index + 1),
+                'assignment_type' => $asset->kind,
+                'is_mandatory' => true,
+                'operational_asset_id' => $asset->id,
+                'created_by' => $actor->id,
+            ]);
+        }
     }
 }

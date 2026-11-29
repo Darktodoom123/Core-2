@@ -72,7 +72,7 @@ final class BlockerAdviceAttribution
                             || $currentBlocker['replace_assignment_id'] !== $proposal['replace_assignment_id']) {
                             $this->metrics->handle($rec, 'blocker_resolved');
                         }
-                        $freshJob = $job->fresh()?->load(['personnelAssignments.user', 'assetAssignments.asset', 'approvals']);
+                        $freshJob = $job->fresh()?->load(['personnelAssignments.user', 'assetAssignments.asset']);
                         if ($freshJob !== null && $this->readiness->make($freshJob)['ready']) {
                             $this->metrics->handle($rec, 'job_ready');
                         }

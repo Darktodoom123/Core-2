@@ -39,10 +39,10 @@ it('rejects unauthenticated requests to register device tokens', function (): vo
 
 it('rejects registration from suspended or inactive accounts', function (): void {
     ['user' => $suspendedUser, 'token' => $token] = createDeviceTestUser();
-    $suspendedUser->update([
+    $suspendedUser->forceFill([
         'is_active' => false,
         'suspended_at' => now(),
-    ]);
+    ])->save();
 
     $this->withToken($token)
         ->postJson('/api/v1/auth/device-tokens', [

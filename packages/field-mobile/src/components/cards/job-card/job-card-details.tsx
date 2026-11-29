@@ -82,7 +82,7 @@ export const JobCardDetails: React.FC<JobCardDetailsProps> = ({ job }) => {
 
     return (
         <View style={styles.detailsContainer}>
-            <DetailRow icon="pin" label="Jobsite Location">
+            <DetailRow icon="pin" label="Site">
                 <Text numberOfLines={2} style={styles.detailValue}>
                     {job.site}
                 </Text>
@@ -96,10 +96,10 @@ export const JobCardDetails: React.FC<JobCardDetailsProps> = ({ job }) => {
             <DetailRow
                 icon="crane"
                 isLast={!job.scheduled_start && !hasRequirements}
-                label="Assigned Equipment"
+                label="Unit"
             >
                 <Text style={styles.detailValue}>
-                    {equipment ?? 'No equipment assigned'}
+                    {equipment ?? 'No unit assigned'}
                 </Text>
             </DetailRow>
 
@@ -107,7 +107,7 @@ export const JobCardDetails: React.FC<JobCardDetailsProps> = ({ job }) => {
                 <DetailRow
                     icon="clock"
                     isLast={!hasRequirements}
-                    label="Report Time / Schedule"
+                    label="Report time"
                 >
                     <Text style={styles.detailValue}>
                         {formatPHT(job.scheduled_start, 'datetime')}
@@ -116,11 +116,7 @@ export const JobCardDetails: React.FC<JobCardDetailsProps> = ({ job }) => {
             ) : null}
 
             {hasRequirements ? (
-                <DetailRow
-                    icon="file-text"
-                    isLast
-                    label="Lift Scope & Specifications"
-                >
+                <DetailRow icon="file-text" isLast label="Lift scope">
                     {requirements.map((line, index) => (
                         <Text
                             key={index}
@@ -140,31 +136,23 @@ export const JobCardDetails: React.FC<JobCardDetailsProps> = ({ job }) => {
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
+        // Frame 19: the rows sit straight in the card, no inner panel.
         detailsContainer: {
-            backgroundColor: theme.surfaceHighlight,
-            borderColor: theme.border,
-            borderRadius: 12,
-            borderWidth: 1,
+            gap: 12,
             marginBottom: 14,
-            padding: 12,
+            marginTop: 16,
         },
         detailRow: {
             alignItems: 'flex-start',
-            borderBottomColor: theme.border,
-            borderBottomWidth: 1,
             flexDirection: 'row',
-            marginBottom: 8,
-            paddingBottom: 8,
+            gap: 16,
         },
-        detailRowLast: {
-            borderBottomWidth: 0,
-            marginBottom: 0,
-            paddingBottom: 0,
-        },
+        detailRowLast: {},
+        // Frame 20: values line up with the card title, past a 40dp column.
         iconCol: {
             alignItems: 'center',
             marginTop: 2,
-            width: 24,
+            width: 40,
         },
         detailTextCol: {
             flex: 1,
@@ -174,12 +162,11 @@ const createStyles = (theme: ThemeColors) =>
             fontSize: 12,
             fontWeight: '500',
             marginBottom: 1,
-            textTransform: 'uppercase',
         },
         detailValue: {
             color: theme.textPrimary,
             fontSize: 14,
-            fontWeight: '700',
+            fontWeight: '500',
             lineHeight: 19,
         },
         detailSubNotes: {

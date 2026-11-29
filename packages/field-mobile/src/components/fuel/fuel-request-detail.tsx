@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { QueuedFuelRequest } from '../../hooks/useFuelManagement';
 import { useTheme } from '../../theme';
 import type { ThemeColors } from '../../theme/tokens';
@@ -327,6 +327,23 @@ export function FuelRequestListItem({
     onPress: () => void;
 }) {
     const { theme } = useTheme();
+    const fuel = request.fuel_type === 'diesel' ? 'Diesel' : 'Gasoline';
+    const log = request.logs[0];
+    const detail = log
+        ? `${log.quantity_litres} L received · ${formatFuelDate(log.recorded_at ?? request.created_at)}${
+              log.requires_receipt_review
+                  ? ' · receipt awaiting office review'
+                  : ''
+          }`
+        : request.needed_by &&
+            !['rejected', 'withdrawn', 'verified'].includes(request.status)
+          ? `Needed by ${formatFuelDate(request.needed_by)}`
+          : [
+                request.job?.reference,
+                `Requested ${formatFuelDate(request.created_at)}`,
+            ]
+                .filter(Boolean)
+                .join(' · ');
 
     return (
         <Pressable
@@ -336,90 +353,72 @@ export function FuelRequestListItem({
             onPress={onPress}
             testID={`fuel-view-request-${request.id}`}
             style={({ pressed }) => [
-                fuelStyles.card,
-                {
-                    backgroundColor: theme.surface,
-                    borderColor:
-                        request.status === 'verified'
-                            ? theme.successEmerald
-                            : theme.border,
-                    borderWidth: request.status === 'verified' ? 2 : 1,
-                },
-                pressed && { opacity: 0.85 },
+                listStyles.row,
+                pressed && { backgroundColor: theme.surfaceHighlight },
             ]}
         >
-            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                <FuelStatusPill status={request.status} />
-                <UrgencyPill urgency={request.urgency} />
-            </View>
-            <Text
-                style={{
-                    color: theme.textPrimary,
-                    fontSize: 17,
-                    fontWeight: '700',
-                }}
+            <View
+                style={[
+                    listStyles.icon,
+                    { backgroundColor: theme.borderSubtle },
+                ]}
             >
-                {request.quantity_litres} L{' '}
-                {request.fuel_type === 'diesel' ? 'Diesel' : 'Gasoline'} ·{' '}
-                {request.asset?.code ?? 'General use'}
-            </Text>
-            <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
-                {request.reference} · {formatFuelDate(request.created_at)}
-                {request.job?.reference ? ` · ${request.job.reference}` : ''}
-            </Text>
-            {request.logs[0] ? (
-                <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
-                    {request.logs[0].quantity_litres} L received
-                    {request.logs[0].requires_receipt_review
-                        ? ' · receipt awaiting office review'
-                        : ''}
+                <Icon name="fuel" size={20} color={theme.textPrimary} />
+            </View>
+            <View style={listStyles.body}>
+                <Text style={[listStyles.title, { color: theme.textPrimary }]}>
+                    {`${request.quantity_litres} L ${fuel} · ${request.asset?.code ?? 'General use'}`}
                 </Text>
-            ) : request.needed_by &&
-              !['rejected', 'withdrawn'].includes(request.status) ? (
-                <View style={fuelStyles.inlineRow}>
-                    <Icon name="clock" size={14} color={theme.textSecondary} />
-                    <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
-                        Needed by {formatFuelDate(request.needed_by)}
-                    </Text>
-                </View>
-            ) : null}
-            {request.status === 'verified' && (
-                <View
-                    style={[
-                        fuelStyles.inlineRow,
-                        {
-                            backgroundColor: theme.successEmeraldLight,
-                            borderRadius: 8,
-                            paddingHorizontal: 10,
-                            paddingVertical: 8,
-                        },
-                    ]}
+                <Text
+                    style={[listStyles.detail, { color: theme.textSecondary }]}
                 >
-                    <Icon
-                        name="fuel"
-                        size={16}
-                        color={theme.successEmeraldText}
-                    />
-                    <Text
-                        style={{
-                            color: theme.successEmeraldText,
-                            fontWeight: '700',
-                            fontSize: 14,
-                            flex: 1,
-                        }}
-                    >
-                        Ready — refuel, then capture the receipt
-                    </Text>
-                    <Icon
-                        name="chevron-right"
-                        size={16}
-                        color={theme.successEmeraldText}
-                    />
+                    {detail}
+                </Text>
+                <View style={listStyles.chips}>
+                    <FuelStatusPill status={request.status} />
+                    <UrgencyPill urgency={request.urgency} />
                 </View>
-            )}
+            </View>
+            <Icon name="chevron-right" size={20} color={theme.textSecondary} />
         </Pressable>
     );
 }
+
+const listStyles = StyleSheet.create({
+    row: {
+        alignItems: 'flex-start',
+        flexDirection: 'row',
+        gap: 16,
+        minHeight: 72,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+    },
+    icon: {
+        alignItems: 'center',
+        borderRadius: 20,
+        height: 40,
+        justifyContent: 'center',
+        width: 40,
+    },
+    body: {
+        flex: 1,
+        gap: 4,
+    },
+    title: {
+        fontSize: 16,
+        fontWeight: '500',
+    },
+    detail: {
+        fontSize: 14,
+        lineHeight: 19,
+    },
+    chips: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginTop: 4,
+    },
+});
 
 export function QueuedFuelRequestItem({
     queued,

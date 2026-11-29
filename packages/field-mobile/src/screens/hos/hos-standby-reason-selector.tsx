@@ -1,7 +1,10 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Icon } from '../../components/common/Icon';
-import { useTheme, useThemedStyles } from '../../theme';
+import {
+    createSelectionStyles,
+    SelectionCheck,
+} from '../../components/common/selection';
+import { useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { StandbyReason } from '../../types/index';
 import { createHosSharedStyles } from './hos-shared-styles';
@@ -20,8 +23,8 @@ export interface HosStandbyReasonSelectorProps {
 export const HosStandbyReasonSelector: React.FC<
     HosStandbyReasonSelectorProps
 > = ({ options, standbyReason, machineLabel, onChoose }) => {
-    const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
+    const selection = useThemedStyles(createSelectionStyles);
     const hosSharedStyles = useThemedStyles(createHosSharedStyles);
 
     return (
@@ -40,8 +43,8 @@ export const HosStandbyReasonSelector: React.FC<
                 testID="standby-reason-helper"
             >
                 {machineLabel
-                    ? `Required. Reasons for ${machineLabel}.`
-                    : 'Required. Link to your machine to see reasons for it.'}
+                    ? `Choose why you're on standby with ${machineLabel}.`
+                    : "Choose why you're on standby."}
             </Text>
 
             <View accessibilityRole="radiogroup" style={styles.list}>
@@ -57,12 +60,20 @@ export const HosStandbyReasonSelector: React.FC<
                             onPress={() => onChoose(item.reason)}
                             style={({ pressed }) => [
                                 styles.option,
-                                isSelected && styles.optionSelected,
+                                isSelected && selection.segmentSelected,
                                 pressed && hosSharedStyles.pressed,
                             ]}
                             testID={`standby-reason-${item.reason}`}
                         >
-                            <Text style={styles.label}>{item.label}</Text>
+                            {isSelected ? <SelectionCheck size={18} /> : null}
+                            <Text
+                                style={[
+                                    styles.label,
+                                    isSelected && selection.segmentTextSelected,
+                                ]}
+                            >
+                                {item.label}
+                            </Text>
                             {item.billable ? (
                                 <View
                                     style={styles.billable}
@@ -72,13 +83,6 @@ export const HosStandbyReasonSelector: React.FC<
                                         Billable
                                     </Text>
                                 </View>
-                            ) : null}
-                            {isSelected ? (
-                                <Icon
-                                    color={theme.textPrimary}
-                                    name="check"
-                                    size={18}
-                                />
                             ) : null}
                         </Pressable>
                     );
@@ -104,11 +108,6 @@ const createStyles = (theme: ThemeColors) =>
             minHeight: 52,
             paddingHorizontal: 14,
             paddingVertical: 12,
-        },
-        optionSelected: {
-            backgroundColor: theme.brandAmberLight,
-            borderColor: theme.brandAmber,
-            borderWidth: 1.5,
         },
         label: {
             color: theme.textPrimary,

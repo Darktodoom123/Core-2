@@ -18,7 +18,7 @@ test('Dual-mode theme tokens satisfy contrast and color assignments', () => {
     assert.equal(lightThemeColors.canvas, '#F1F5F9');
     assert.equal(lightThemeColors.surface, '#FFFFFF');
     assert.equal(lightThemeColors.textPrimary, '#0F172A');
-    assert.equal(lightThemeColors.textSecondary, '#64748B');
+    assert.equal(lightThemeColors.textSecondary, '#475569');
     assert.equal(lightThemeColors.border, '#E2E8F0');
     assert.equal(lightThemeColors.brandAmber, '#FFBF00');
 
@@ -31,6 +31,20 @@ test('Dual-mode theme tokens satisfy contrast and color assignments', () => {
     assert.equal(darkHudThemeColors.border, '#334155');
     assert.equal(darkHudThemeColors.hudGlowAmber, '#FFBF00');
     assert.equal(darkHudThemeColors.brandAmber, '#FFBF00');
+});
+
+test('Selection is an ink fill in light mode and its mirror in dark HUD', () => {
+    assert.equal(lightThemeColors.selectionFill, '#0F172A');
+    assert.equal(lightThemeColors.selectionText, '#FFFFFF');
+    assert.equal(darkHudThemeColors.selectionFill, '#F8FAFC');
+    assert.equal(darkHudThemeColors.selectionText, '#0F172A');
+
+    for (const theme of [lightThemeColors, darkHudThemeColors]) {
+        assert.ok(
+            contrastRatio(theme.selectionText, theme.selectionFill) >= 4.5,
+            `${theme.mode}: selection text on selection fill`,
+        );
+    }
 });
 
 const relativeLuminance = (hex: string): number => {
@@ -263,4 +277,103 @@ test('Duty category tokens are distinct from action and state colors and readabl
             );
         }
     }
+});
+
+test('Secondary text passes AA on the canvas and on panels in both modes', () => {
+    for (const theme of [lightThemeColors, darkHudThemeColors]) {
+        for (const text of [theme.textSecondary, theme.textMuted]) {
+            for (const background of [theme.canvas, theme.surface]) {
+                assert.ok(
+                    contrastRatio(text, background) >= 4.5,
+                    `${theme.mode} ${text} on ${background}`,
+                );
+            }
+        }
+    }
+});
+
+test('Green text and filled green buttons use the AA emerald', () => {
+    assert.equal(lightThemeColors.successEmeraldText, '#047857');
+    assert.ok(contrastRatio('#FFFFFF', '#047857') >= 4.5);
+    assert.ok(
+        contrastRatio(lightThemeColors.successEmeraldText, '#FFFFFF') >= 4.5,
+    );
+    // Dark HUD filled green keeps dark slate text.
+    assert.ok(
+        contrastRatio('#0F172A', darkHudThemeColors.successEmerald) >= 4.5,
+    );
+    assert.ok(contrastRatio('#FFFFFF', '#059669') < 4.5, 'the old fill fails');
+});
+
+test('Warning surfaces never use brand gold', () => {
+    // SOS sending/retrying banners and the Pre-Trip Due badge use these.
+    assert.ok(contrastRatio('#FFFFFF', '#9A3412') >= 4.5);
+    assert.ok(contrastRatio('#9A3412', '#FFF7ED') >= 4.5);
+    assert.ok(contrastRatio('#FDBA74', '#7C2D12') >= 4.5);
+});
+
+test('Filled hazard/cobalt actions and dark HUD bands meet WCAG AA contrast', () => {
+    for (const theme of [lightThemeColors, darkHudThemeColors]) {
+        assert.ok(
+            contrastRatio(theme.textInverse, theme.hazardRed) >= 4.5,
+            `${theme.mode}: textInverse on hazardRed`,
+        );
+        assert.ok(
+            contrastRatio(theme.textInverse, theme.actionCobalt) >= 4.5,
+            `${theme.mode}: textInverse on actionCobalt`,
+        );
+        assert.ok(
+            contrastRatio(theme.hazardRed, theme.surface) >= 3.0,
+            `${theme.mode}: hazardRed icon/border on surface`,
+        );
+        assert.ok(
+            contrastRatio(theme.actionCobalt, theme.surface) >= 3.0,
+            `${theme.mode}: actionCobalt icon/border on surface`,
+        );
+    }
+
+    assert.ok(
+        contrastRatio(
+            darkHudThemeColors.textOnDark,
+            darkHudThemeColors.hazardRedLight,
+        ) >= 4.5,
+        'dark_hud: textOnDark on hazardRedLight',
+    );
+    assert.ok(
+        contrastRatio(
+            darkHudThemeColors.textOnDark,
+            darkHudThemeColors.actionCobaltLight,
+        ) >= 4.5,
+        'dark_hud: textOnDark on actionCobaltLight',
+    );
+    assert.ok(
+        contrastRatio(lightThemeColors.brandAmber, lightThemeColors.surface) <
+            4.5,
+        'light brandAmber fails text contrast on surface; use brandAmberText',
+    );
+});
+
+test('Control borders meet WCAG 1.4.11 >= 3:1 non-text contrast and Dark HUD elevation stays monotonic', () => {
+    for (const theme of [lightThemeColors, darkHudThemeColors]) {
+        assert.ok(
+            contrastRatio(theme.borderStrong, theme.surface) >= 3.0,
+            `${theme.mode}: borderStrong on surface must be >= 3:1`,
+        );
+        assert.ok(
+            contrastRatio(theme.borderStrong, theme.canvas) >= 3.0,
+            `${theme.mode}: borderStrong on canvas must be >= 3:1`,
+        );
+        assert.match(theme.brandAmberLip, /^#[0-9A-F]{6}$/);
+        assert.match(theme.hazardRedLip, /^#[0-9A-F]{6}$/);
+        assert.match(theme.surfaceDock, /^#[0-9A-F]{6}$/);
+    }
+
+    // Dark HUD elevation climbs monotonically: canvas < surface < surfaceElevated < surfaceDock.
+    const lCanvas = relativeLuminance(darkHudThemeColors.canvas);
+    const lSurface = relativeLuminance(darkHudThemeColors.surface);
+    const lElevated = relativeLuminance(darkHudThemeColors.surfaceElevated);
+    const lDock = relativeLuminance(darkHudThemeColors.surfaceDock);
+    assert.ok(lCanvas < lSurface, 'dark_hud: canvas < surface');
+    assert.ok(lSurface < lElevated, 'dark_hud: surface < surfaceElevated');
+    assert.ok(lElevated < lDock, 'dark_hud: surfaceElevated < surfaceDock');
 });

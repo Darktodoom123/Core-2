@@ -66,6 +66,66 @@ export interface TelemetryGroupSummary {
     latestTimestamp: string;
     state: 'queued' | 'syncing' | 'failed';
     samplePings: OutboxItemDisplay[];
+    /** Why the pings are waiting, in words the operator can act on. */
+    detail: string;
+}
+
+function retryWaitLabel(seconds: number): string {
+    return seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)} min`;
+}
+
+/**
+ * One plain sentence or two on where the background pings stand: sending,
+ * waiting for signal, waiting to retry (and why), or refused by the server.
+ */
+export function describeTelemetry(
+    items: readonly OutboxItemDisplay[],
+    isOnline: boolean | null,
+): string {
+    if (items.some((item) => item.state === 'syncing')) {
+        return 'Sending now.';
+    }
+
+    const isRefused = (item: OutboxItemDisplay): boolean =>
+        item.state === 'conflict' ||
+        (item.state === 'failed' && !item.retryable);
+    const refused = items.filter(isRefused).length;
+    const pending = items.filter((item) => !isRefused(item));
+    const sentences: string[] = [];
+
+    if (pending.length > 0) {
+        const retrying = pending
+            .filter((item) => (item.nextRetryDelaySeconds ?? 0) > 0)
+            .sort(
+                (a, b) =>
+                    (a.nextRetryDelaySeconds ?? 0) -
+                    (b.nextRetryDelaySeconds ?? 0),
+            )[0];
+
+        if (isOnline === false) {
+            sentences.push(
+                'Waiting for signal. Sends on its own once the phone is online.',
+            );
+        } else if (retrying) {
+            const wait = retryWaitLabel(retrying.nextRetryDelaySeconds ?? 0);
+
+            sentences.push(
+                retrying.rawError?.code === 'RATE_LIMITED'
+                    ? `The server asked the phone to slow down. Retrying in ${wait}.`
+                    : `The server could not be reached. Retrying in ${wait}.`,
+            );
+        } else {
+            sentences.push('Ready to send. Goes out on the next sync.');
+        }
+    }
+
+    if (refused > 0) {
+        sentences.push(
+            `${refused} ping${refused === 1 ? '' : 's'} refused by the server.`,
+        );
+    }
+
+    return sentences.join(' ');
 }
 
 export interface OutboxProjection {
@@ -385,7 +445,7 @@ export function getHumanReadableActionType(cmd: OutboxCommand): {
                 typeof payload.status === 'string'
                     ? payload.status.replaceAll('_', ' ')
                     : 'Updated';
-            title = 'Status Transition';
+            title = 'Status update';
             reference = cmd.jobId ? `Job #${cmd.jobId}` : 'Dispatch Job';
             subtitle = `Progressing to: ${targetStatus}`;
             break;
@@ -482,11 +542,79 @@ export function getHumanReadableActionType(cmd: OutboxCommand): {
     };
 }
 
+const NON_RETRYABLE_ERROR_CODES = new Set([
+    'MALFORMED_COMMAND',
+    'LEGACY_RELEASE_DISALLOWED',
+    'AUTHORIZATION_DENIED',
+    'VALIDATION_FAILED',
+    'UNPROCESSABLE_ENTITY',
+    'UNKNOWN_COMMAND_TYPE',
+    'MISSING_ATTACHMENTS',
+    'SOS_EXPIRED',
+    'QUARANTINED',
+    'AUTH_BLOCKED',
+]);
+
+const NON_RETRYABLE_HTTP_STATUSES = new Set([400, 401, 403, 404, 405, 422]);
+
+/**
+ * Shared eligibility guard for retrying a command. Used by both
+ * CommandOutboxManager (retryCommand / retryAllEligible) and UI projection.
+ */
+export function isCommandRetryable(
+    command: OutboxCommand,
+    options?: { allowAuthRequired?: boolean },
+): boolean {
+    if (command.type === 'release_maintenance_work_order') {
+        return false;
+    }
+
+    const code = command.error?.code;
+
+    if (code && NON_RETRYABLE_ERROR_CODES.has(code)) {
+        return false;
+    }
+
+    if (!options?.allowAuthRequired && code === 'AUTHENTICATION_REQUIRED') {
+        return false;
+    }
+
+    if (
+        command.state === 'unresolved' &&
+        Boolean(command.error?.missingAttachmentUri)
+    ) {
+        return false;
+    }
+
+    if (
+        typeof command.error?.status === 'number' &&
+        NON_RETRYABLE_HTTP_STATUSES.has(command.error.status)
+    ) {
+        return false;
+    }
+
+    if (
+        command.state === 'completed' ||
+        command.state === 'conflict' ||
+        command.state === 'syncing' ||
+        command.state === 'expired'
+    ) {
+        return false;
+    }
+
+    if (command.state === 'failed' && command.error?.retryable !== true) {
+        return false;
+    }
+
+    return true;
+}
+
 export function isCommandDiscardable(
     command: OutboxCommand,
     allCommands?: OutboxCommand[],
+    options?: { allowCompleted?: boolean; variant?: 'manager' | 'display' },
 ): { canDiscard: boolean; reason?: string } {
-    if (command.state === 'completed') {
+    if (command.state === 'completed' && !options?.allowCompleted) {
         return {
             canDiscard: false,
             reason: 'Completed actions have already been synced to dispatch.',
@@ -496,7 +624,10 @@ export function isCommandDiscardable(
     if (command.state === 'syncing') {
         return {
             canDiscard: false,
-            reason: 'Cannot discard an action while it is syncing.',
+            reason:
+                options?.variant === 'manager'
+                    ? 'Cannot discard an action that is currently syncing.'
+                    : 'Cannot discard an action while it is syncing.',
         };
     }
 
@@ -516,72 +647,77 @@ export function isCommandDiscardable(
 
     const payload = (command.payload || {}) as Record<string, unknown>;
 
-    // Safety DVIR inspection with critical defects / lockout cannot be discarded
-    if (
-        command.type === 'submit_dvir' &&
-        (payload.has_defects === true ||
-            payload.hasDefects === true ||
-            payload.safety_status === 'unsafe' ||
-            payload.status === 'unsafe' ||
-            payload.defect_severity === 'critical' ||
-            payload.has_critical_defects === true ||
-            (Array.isArray(payload.defects) && payload.defects.length > 0))
-    ) {
-        return {
-            canDiscard: false,
-            reason: 'Safety DVIR inspections reporting defects cannot be discarded locally.',
-        };
-    }
-
-    // Failed equipment inspection cannot be discarded
-    if (
-        command.type === 'submit_equipment_inspection' &&
-        (payload.result === 'failed' ||
-            payload.status === 'failed' ||
-            payload.passed === false ||
-            payload.has_defects === true ||
-            payload.hasDefects === true ||
-            payload.defect_severity === 'critical' ||
-            (Array.isArray(payload.defects) && payload.defects.length > 0))
-    ) {
-        return {
-            canDiscard: false,
-            reason: 'Equipment inspections with defects cannot be discarded locally.',
-        };
-    }
-
-    // Maintenance work order cannot be discarded
-    if (command.type === 'submit_maintenance_work_order') {
-        return {
-            canDiscard: false,
-            reason: 'Maintenance work orders cannot be discarded locally.',
-        };
-    }
-
-    // Signed customer handovers cannot be discarded
-    if (
-        command.type === 'submit_rental_handover' &&
-        Boolean(
-            payload.signee_name ||
-            payload.signature_image_path ||
-            payload.signature,
-        )
-    ) {
-        return {
-            canDiscard: false,
-            reason: 'Signed custody handovers cannot be discarded.',
-        };
-    }
-
-    // Check for later commands that still depend on this one
-    if (allCommands) {
-        const hasDependent = hasLaterDependent(command, allCommands);
-
-        if (hasDependent) {
+    if (command.state !== 'completed') {
+        // Safety DVIR inspection with critical defects / lockout cannot be discarded
+        if (
+            command.type === 'submit_dvir' &&
+            (payload.has_defects === true ||
+                payload.hasDefects === true ||
+                payload.safety_status === 'unsafe' ||
+                payload.status === 'unsafe' ||
+                payload.defect_severity === 'critical' ||
+                payload.has_critical_defects === true ||
+                (Array.isArray(payload.defects) && payload.defects.length > 0))
+        ) {
             return {
                 canDiscard: false,
-                reason: 'Cannot discard this action because subsequent dependent actions exist for this job.',
+                reason:
+                    options?.variant === 'manager'
+                        ? 'Safety DVIR inspections reporting critical defects cannot be discarded locally.'
+                        : 'Safety DVIR inspections reporting defects cannot be discarded locally.',
             };
+        }
+
+        // Failed equipment inspection cannot be discarded
+        if (
+            command.type === 'submit_equipment_inspection' &&
+            (payload.result === 'failed' ||
+                payload.status === 'failed' ||
+                payload.passed === false ||
+                payload.has_defects === true ||
+                payload.hasDefects === true ||
+                payload.defect_severity === 'critical' ||
+                (Array.isArray(payload.defects) && payload.defects.length > 0))
+        ) {
+            return {
+                canDiscard: false,
+                reason: 'Equipment inspections with defects cannot be discarded locally.',
+            };
+        }
+
+        // Maintenance work order cannot be discarded
+        if (command.type === 'submit_maintenance_work_order') {
+            return {
+                canDiscard: false,
+                reason: 'Maintenance work orders cannot be discarded locally.',
+            };
+        }
+
+        // Signed customer handovers cannot be discarded
+        if (
+            command.type === 'submit_rental_handover' &&
+            Boolean(
+                payload.signee_name ||
+                payload.signature_image_path ||
+                payload.signature,
+            )
+        ) {
+            return {
+                canDiscard: false,
+                reason: 'Signed custody handovers cannot be discarded.',
+            };
+        }
+
+        // Check for later commands that still depend on this one
+        if (allCommands) {
+            const hasDependent = hasLaterDependent(command, allCommands);
+
+            if (hasDependent) {
+                return {
+                    canDiscard: false,
+                    reason: 'Cannot discard this action because subsequent dependent actions exist for this job.',
+                };
+            }
         }
     }
 
@@ -725,7 +861,7 @@ export function projectCommandToDisplay(
                     : 'Evidence is preserved locally. Contact central dispatch to review and reconcile.';
             explanation = `${discardBlockReason} Required next action: ${nextAction}`;
         } else if (serverReference && serverStatusLabel) {
-            explanation = `Central dispatch updated this job (${serverReference} — ${serverStatusLabel}). Review and reconcile before proceeding.`;
+            explanation = `Central dispatch updated this job (${serverReference} — ${serverStatusLabel}). Review it before you go on.`;
         } else {
             explanation =
                 'Server state was updated by another operator or dispatcher. Review and reconcile before proceeding.';
@@ -816,8 +952,7 @@ export function projectCommandToDisplay(
         } else if (isOnline === false) {
             stateLabel = 'Waiting for connection';
             stateTone = 'queued';
-            explanation =
-                'Saved securely on this phone. Will upload automatically when connectivity returns.';
+            explanation = 'Saved on this phone — sends when online';
             retryable = false;
         } else {
             stateLabel = 'Waiting to sync';
@@ -901,6 +1036,10 @@ export function projectOutbox(
     for (const item of displays) {
         if (item.state === 'completed') {
             completedItems.push(item);
+        } else if (item.isTelemetry) {
+            // Background pings, even rejected ones, are not the operator's
+            // to fix: they stay in the telemetry group, never in attention.
+            telemetryItems.push(item);
         } else if (
             item.state === 'failed' ||
             item.state === 'conflict' ||
@@ -908,8 +1047,6 @@ export function projectOutbox(
             item.state === 'unresolved'
         ) {
             attentionItems.push(item);
-        } else if (item.isTelemetry) {
-            telemetryItems.push(item);
         } else {
             activeItems.push(item);
         }
@@ -965,6 +1102,7 @@ export function projectOutbox(
             latestTimestamp: latest,
             state,
             samplePings: telemetryItems.slice(0, 3),
+            detail: describeTelemetry(telemetryItems, isOnline),
         };
     }
 
@@ -1083,8 +1221,7 @@ export function projectOutbox(
     const accessibilityLabel = `Sync status: ${pillLabel}, ${pillMessage}`;
 
     // Guidance text
-    let syncGuidance =
-        'Actions sync automatically when connection is available.';
+    let syncGuidance = 'Actions sync automatically when there is a connection.';
 
     if (!isAuthenticated) {
         syncGuidance = 'Sign-in required to sync saved actions with dispatch.';
@@ -1107,7 +1244,7 @@ export function projectOutbox(
                 syncGuidance = `${conflicts} conflict${conflicts === 1 ? '' : 's'} and ${unresolved} unresolved outcome${unresolved === 1 ? '' : 's'} need attention.`;
             }
         } else if (conflicts > 0) {
-            syncGuidance = `${conflicts} saved action${conflicts === 1 ? '' : 's'} need conflict review.`;
+            syncGuidance = `${conflicts} saved action${conflicts === 1 ? ' needs' : 's need'} conflict review.`;
         } else if (unresolved > 0 && failed > 0) {
             syncGuidance = `${failed} failed action${failed === 1 ? '' : 's'} and ${unresolved} unresolved outcome${unresolved === 1 ? '' : 's'} need attention.`;
         } else if (unresolved > 0) {
@@ -1119,7 +1256,7 @@ export function projectOutbox(
         syncGuidance = 'Saved actions are uploading to dispatch server now.';
     } else if (waitingUserActions > 0) {
         if (isOnline === false) {
-            syncGuidance = `${waitingUserActions} action${waitingUserActions === 1 ? '' : 's'} saved on this device. Reconnect to sync.`;
+            syncGuidance = `${waitingUserActions} action${waitingUserActions === 1 ? '' : 's'} saved on this phone. Reconnect to send.`;
         } else {
             syncGuidance = `${waitingUserActions} action${waitingUserActions === 1 ? '' : 's'} waiting to sync.`;
         }

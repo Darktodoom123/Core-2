@@ -14,6 +14,7 @@ export interface DispatchIntakeSheetProps {
     visible: boolean;
     onClose: () => void;
     jobs: DispatchJob[];
+    isLoading?: boolean;
     apiClient?: FieldApiClient;
     onAcceptAssignment?: (
         jobId: number,
@@ -42,6 +43,7 @@ export const DispatchIntakeSheet: React.FC<DispatchIntakeSheetProps> = ({
     visible,
     onClose,
     jobs,
+    isLoading = false,
     apiClient,
     onAcceptAssignment,
     onRejectAssignment,
@@ -77,6 +79,7 @@ export const DispatchIntakeSheet: React.FC<DispatchIntakeSheetProps> = ({
                         apiClient={apiClient}
                         backTestID="close-dispatch-intake-btn"
                         conflictedCommands={conflictedCommands}
+                        isLoading={isLoading}
                         jobs={jobs}
                         onAcceptAssignment={onAcceptAssignment}
                         onAcceptServerState={onAcceptServerState}

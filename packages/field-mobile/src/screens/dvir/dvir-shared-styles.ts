@@ -51,33 +51,36 @@ export const createDvirSharedStyles = (theme: ThemeColors) =>
         timelineSection: {
             gap: 8,
         },
+        // Frame 6: one segmented control, a 4dp inset ink fill on the choice.
         toggleCard: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 12,
-            borderWidth: 1.5,
+            borderRadius: 9,
             flex: 1,
+            flexDirection: 'row',
+            gap: 8,
             justifyContent: 'center',
-            minHeight: 52,
+            minHeight: 48,
             paddingHorizontal: 12,
         },
-        // Selected choice: Signal Gold Soft with a gold edge and ink text.
+        // Selected choice: ink fill with a check, like every segment.
         toggleCardActive: {
-            backgroundColor: theme.brandAmberLight,
-            borderColor: theme.brandAmber,
-            borderWidth: 2,
+            backgroundColor: theme.selectionFill,
         },
         toggleCardText: {
             color: theme.textPrimary,
-            fontSize: 15,
-            fontWeight: '700',
+            fontSize: 16,
+            fontWeight: '500',
         },
         toggleCardTextActive: {
-            color: theme.textPrimary,
+            color: theme.selectionText,
+            fontWeight: '700',
         },
         toggleRow: {
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderRadius: 12,
+            borderWidth: 1,
             flexDirection: 'row',
-            gap: 12,
+            padding: 3,
         },
     });

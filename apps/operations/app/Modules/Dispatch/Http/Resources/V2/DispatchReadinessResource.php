@@ -23,7 +23,6 @@ class DispatchReadinessResource extends JsonResource
         return [
             'ready' => $projection->ready,
             'scheduled' => $projection->scheduled,
-            'awaiting_approval' => $projection->awaitingApproval,
             'blocking_codes' => array_map(
                 static fn (DispatchReadinessBlocker $b): string => $b->code->value,
                 $projection->blockers

@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
+import { DvirSectionHeading } from './dvir-section-heading';
 import { createDvirSharedStyles } from './dvir-shared-styles';
 
 export interface DvirRemarksSectionProps {
@@ -11,6 +12,8 @@ export interface DvirRemarksSectionProps {
     required?: boolean;
     setIsSaved: React.Dispatch<React.SetStateAction<boolean>>;
     setRemarks: React.Dispatch<React.SetStateAction<string>>;
+    /** Inside "More details" the row above is the heading. */
+    showHeading?: boolean;
 }
 
 export const DvirRemarksSection: React.FC<DvirRemarksSectionProps> = ({
@@ -19,6 +22,7 @@ export const DvirRemarksSection: React.FC<DvirRemarksSectionProps> = ({
     required = false,
     setIsSaved,
     setRemarks,
+    showHeading = true,
 }) => {
     const isMissing = required && remarks.trim() === '';
 
@@ -27,11 +31,15 @@ export const DvirRemarksSection: React.FC<DvirRemarksSectionProps> = ({
     const dvirSharedStyles = useThemedStyles(createDvirSharedStyles);
 
     return (
-        <View style={[dvirSharedStyles.telemetryCard]}>
-            <Text style={[dvirSharedStyles.telemetryHeading]}>
-                {required ? 'REMARKS · REQUIRED' : 'REMARKS · OPTIONAL'}
-            </Text>
+        <View style={showHeading ? dvirSharedStyles.formSection : null}>
+            {showHeading ? (
+                <DvirSectionHeading
+                    note={required ? 'Required' : 'Optional'}
+                    title="Remarks"
+                />
+            ) : null}
             <TextInput
+                accessibilityLabel="Remarks"
                 multiline
                 numberOfLines={3}
                 onChangeText={(val) => {
@@ -50,9 +58,12 @@ export const DvirRemarksSection: React.FC<DvirRemarksSectionProps> = ({
                 testID="dvir-remarks-input"
                 value={remarks}
             />
-            {isMissing ? (
-                <Text accessibilityLiveRegion="polite" style={styles.missing}>
-                    Describe where the problem is and how bad it is.
+            {required ? (
+                <Text
+                    accessibilityLiveRegion="polite"
+                    style={[styles.helper, isMissing && styles.missing]}
+                >
+                    Say where the problem is and how bad it is.
                 </Text>
             ) : null}
         </View>
@@ -61,21 +72,25 @@ export const DvirRemarksSection: React.FC<DvirRemarksSectionProps> = ({
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
+        helper: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            marginTop: 8,
+        },
+        // Still empty when it is required: the same words, in the warning ink.
         missing: {
             color: theme.warningOrangeText,
-            fontSize: 13,
             fontWeight: '500',
-            marginTop: 6,
         },
         remarksInput: {
-            backgroundColor: theme.surfaceHighlight,
+            backgroundColor: theme.surface,
             borderColor: theme.borderStrong,
             borderRadius: 12,
             borderWidth: 1,
             color: theme.textPrimary,
             fontSize: 16,
             minHeight: 96,
-            padding: 10,
+            padding: 12,
             textAlignVertical: 'top',
         },
     });

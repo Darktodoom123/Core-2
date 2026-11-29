@@ -38,7 +38,6 @@
 <polyline points="267,904 267,924 433,924 433,951" fill="none" stroke="#222222" stroke-width="0.8"/>
 <polyline points="710,564 710,701 578,701 578,810 610,810" fill="none" stroke="#222222" stroke-width="0.8"/>
 <polyline points="750,564 750,699 1162,699 1162,924 730,924 730,949" fill="none" stroke="#222222" stroke-width="0.8"/>
-<polyline points="799,564 799,706 1015,706 1015,768" fill="none" stroke="#222222" stroke-width="0.8"/>
 <polyline points="890,514 919,514 919,723 1143,723 1143,941 1015,941 1015,968" fill="none" stroke="#222222" stroke-width="0.8"/>
 <polyline points="850,564 850,715 1398,715 1398,768" fill="none" stroke="#222222" stroke-width="0.8"/>
 <polyline points="531,589 531,720 1170,720 1170,834 1200,834" fill="none" stroke="#222222" stroke-width="0.8"/>
@@ -103,7 +102,7 @@
 <text x="63" y="448" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.7" font-weight="700" text-anchor="start">job_reports</text>
 <text x="60" y="472" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" text-anchor="start">PK</text>
 <text x="103" y="472" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="400" text-anchor="start">id</text>
-<text x="60" y="489" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" text-anchor="start">FK</text>
+<text x="60" y="489" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" text-anchor="start">FK/UK</text>
 <text x="103" y="489" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="400" text-anchor="start">dispatch_job_id</text>
 <text x="60" y="506" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" text-anchor="start">FK</text>
 <text x="103" y="506" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="400" text-anchor="start">author_id</text>
@@ -307,22 +306,6 @@
 <text x="660" y="1042" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="400" text-anchor="start">status</text>
 <text x="617" y="1059" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" text-anchor="start"></text>
 <text x="660" y="1059" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="400" text-anchor="start">dispatch_blocking</text>
-<rect x="895" y="768" width="240" height="136" fill="white" stroke="#222222" stroke-width="0.8"/>
-<rect x="895" y="768" width="240" height="26" fill="#eeeeee" stroke="#222222" stroke-width="0.8"/>
-<polyline points="937,794 937,904" fill="none" stroke="#b6b6b6" stroke-width="0.45"/>
-<text x="905" y="786" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.7" font-weight="700" text-anchor="start">critical_lift_plans</text>
-<text x="902" y="810" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" text-anchor="start">PK</text>
-<text x="945" y="810" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="400" text-anchor="start">id</text>
-<text x="902" y="827" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" text-anchor="start">FK</text>
-<text x="945" y="827" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="400" text-anchor="start">dispatch_job_id ?</text>
-<text x="902" y="844" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" text-anchor="start">FK</text>
-<text x="945" y="844" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="400" text-anchor="start">operational_asset_id ?</text>
-<text x="902" y="861" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" text-anchor="start">FK</text>
-<text x="945" y="861" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="400" text-anchor="start">crane_operator_id ?</text>
-<text x="902" y="878" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" text-anchor="start">UK</text>
-<text x="945" y="878" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="400" text-anchor="start">lift_reference</text>
-<text x="902" y="895" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="8.5" font-weight="700" text-anchor="start"></text>
-<text x="945" y="895" fill="#222222" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="400" text-anchor="start">status</text>
 <rect x="895" y="968" width="240" height="136" fill="white" stroke="#222222" stroke-width="0.8"/>
 <rect x="895" y="968" width="240" height="26" fill="#eeeeee" stroke="#222222" stroke-width="0.8"/>
 <polyline points="937,994 937,1104" fill="none" stroke="#b6b6b6" stroke-width="0.45"/>
@@ -383,9 +366,8 @@
 <circle cx="463.0" cy="366.0" r="3.2" fill="white" stroke="#222222" stroke-width="0.8"/>
 <polyline points="340.0,498.0 340.0,488.0" fill="none" stroke="#222222" stroke-width="0.8"/>
 <polyline points="334.0,498.0 334.0,488.0" fill="none" stroke="#222222" stroke-width="0.8"/>
-<polyline points="285.0,488.0 296.0,493.0" fill="none" stroke="#222222" stroke-width="0.8"/>
-<polyline points="285.0,498.0 296.0,493.0" fill="none" stroke="#222222" stroke-width="0.8"/>
-<circle cx="304.0" cy="493.0" r="3.2" fill="white" stroke="#222222" stroke-width="0.8"/>
+<polyline points="292.0,488.0 292.0,498.0" fill="none" stroke="#222222" stroke-width="0.8"/>
+<circle cx="302.0" cy="493.0" r="3.2" fill="white" stroke="#222222" stroke-width="0.8"/>
 <polyline points="586.0,416.0 586.0,426.0" fill="none" stroke="#222222" stroke-width="0.8"/>
 <polyline points="592.0,416.0 592.0,426.0" fill="none" stroke="#222222" stroke-width="0.8"/>
 <polyline points="956.0,367.0 945.0,362.0" fill="none" stroke="#222222" stroke-width="0.8"/>
@@ -460,11 +442,6 @@
 <polyline points="725.0,949.0 730.0,938.0" fill="none" stroke="#222222" stroke-width="0.8"/>
 <polyline points="735.0,949.0 730.0,938.0" fill="none" stroke="#222222" stroke-width="0.8"/>
 <circle cx="730.0" cy="930.0" r="3.2" fill="white" stroke="#222222" stroke-width="0.8"/>
-<polyline points="804.0,571.0 794.0,571.0" fill="none" stroke="#222222" stroke-width="0.8"/>
-<circle cx="799.0" cy="581.0" r="3.2" fill="white" stroke="#222222" stroke-width="0.8"/>
-<polyline points="1010.0,768.0 1015.0,757.0" fill="none" stroke="#222222" stroke-width="0.8"/>
-<polyline points="1020.0,768.0 1015.0,757.0" fill="none" stroke="#222222" stroke-width="0.8"/>
-<circle cx="1015.0" cy="749.0" r="3.2" fill="white" stroke="#222222" stroke-width="0.8"/>
 <polyline points="897.0,509.0 897.0,519.0" fill="none" stroke="#222222" stroke-width="0.8"/>
 <polyline points="903.0,509.0 903.0,519.0" fill="none" stroke="#222222" stroke-width="0.8"/>
 <polyline points="1010.0,968.0 1015.0,957.0" fill="none" stroke="#222222" stroke-width="0.8"/>

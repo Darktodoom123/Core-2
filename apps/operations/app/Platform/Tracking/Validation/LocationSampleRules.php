@@ -2,6 +2,7 @@
 
 namespace App\Platform\Tracking\Validation;
 
+use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Modules\Dispatch\Models\DispatchJob;
@@ -127,7 +128,7 @@ final class LocationSampleRules
         }
 
         try {
-            return Carbon::parse($raw);
+            return Carbon::parse($raw)->timezone((string) config('app.timezone', 'UTC'));
         } catch (Throwable) {
             return null;
         }
@@ -136,19 +137,14 @@ final class LocationSampleRules
     /** @return Builder<DispatchPersonnelAssignment> */
     private static function assignmentsAt(?User $user, ?Carbon $capturedAt): Builder
     {
-        $query = DispatchPersonnelAssignment::query()->where('user_id', $user?->id);
-
-        if ($capturedAt === null) {
-            return $query->active();
-        }
-
-        return $query->where(function (Builder $q) use ($capturedAt): void {
-            $q->where(function (Builder $inner) use ($capturedAt): void {
-                $inner->whereNull('active_from')->orWhere('active_from', '<=', $capturedAt);
-            })->where(function (Builder $inner) use ($capturedAt): void {
-                $inner->whereNull('active_until')->orWhere('active_until', '>=', $capturedAt);
+        $query = DispatchPersonnelAssignment::query()
+            ->where('user_id', $user?->id)
+            ->where(function (Builder $q): void {
+                $q->whereNull('response_status')
+                    ->orWhere('response_status', '!=', AssignmentResponse::Rejected->value);
             });
-        });
+
+        return self::withinWindowAt($query, $capturedAt);
     }
 
     /** The unit is assigned to the job at the sample's time. */
@@ -158,16 +154,36 @@ final class LocationSampleRules
             ->where('dispatch_job_id', $job->id)
             ->where('operational_asset_id', $assetId);
 
-        if ($capturedAt === null) {
-            return $query->active()->exists();
-        }
+        return self::withinWindowAt($query, $capturedAt)->exists();
+    }
 
-        return $query->where(function (Builder $q) use ($capturedAt): void {
-            $q->where(function (Builder $inner) use ($capturedAt): void {
-                $inner->whereNull('active_from')->orWhere('active_from', '<=', $capturedAt);
-            })->where(function (Builder $inner) use ($capturedAt): void {
-                $inner->whereNull('active_until')->orWhere('active_until', '>=', $capturedAt);
-            });
-        })->exists();
+    /**
+     * Accepts assignments active at $capturedAt or starting within the
+     * BR-HOS-006 early-start window so operators can share location while
+     * driving to site.
+     *
+     * @template TModel of DispatchPersonnelAssignment|DispatchAssetAssignment
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    private static function withinWindowAt(Builder $query, ?Carbon $capturedAt): Builder
+    {
+        $query->where(function (Builder $inner) use ($capturedAt): void {
+            if ($capturedAt === null) {
+                $inner->whereNull('active_until')->orWhere('active_until', '>', now());
+
+                return;
+            }
+
+            $inner->whereNull('active_until')->orWhere('active_until', '>=', $capturedAt);
+        });
+
+        $earlyMinutes = max(0, (int) config('hours_of_service.shift_early_start_minutes', 0));
+        $earliestActiveFrom = ($capturedAt ?? now())->copy()->addMinutes($earlyMinutes);
+
+        return $query->where(function (Builder $inner) use ($earliestActiveFrom): void {
+            $inner->whereNull('active_from')->orWhere('active_from', '<=', $earliestActiveFrom);
+        });
     }
 }

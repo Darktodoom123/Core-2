@@ -1,254 +1,505 @@
-import { CircleAlert, CircleCheck, ReceiptText } from 'lucide-react';
-import { Button, EmptyState, Panel } from '@/components/ui';
-import type { FuelLogViewModel, FuelRequestViewModel } from '@/types/workspace';
+import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import {
+    Table,
+    TableBody,
+    TableCaption,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import { formatCurrency, formatWhen } from '@/lib/formatters';
+import { cn } from '@/lib/utils';
+import {
+    burnRateVariancePercent,
+    formatLitres,
+    meterReading,
+    receiptState,
+} from './fuel-helpers';
+import type { FuelRecord, WeeklyFuelSummaryData } from './fuel-helpers';
 
-function receiptState(log: FuelLogViewModel): {
-    label: string;
-    detail: string;
-    tone: string;
-    icon: typeof ReceiptText;
-} {
-    if (log.receipt_url) {
-        return {
-            label: 'Receipt attached',
-            detail: log.receipt_number
-                ? `Receipt no. ${log.receipt_number}`
-                : 'Evidence available',
-            tone: 'text-success-strong',
-            icon: CircleCheck,
-        };
-    }
+const RECEIPT_TONES = {
+    ok: 'text-success-strong',
+    attention: 'font-medium text-warning-strong',
+    muted: 'text-ink-soft',
+} as const;
 
-    if (log.no_receipt_reason) {
-        return log.requires_receipt_review
-            ? {
-                  label: 'No receipt · needs review',
-                  detail: log.no_receipt_reason.label,
-                  tone: 'text-warning-strong',
-                  icon: CircleAlert,
-              }
-            : {
-                  label: 'No receipt · exception reviewed',
-                  detail: log.no_receipt_reason.label,
-                  tone: 'text-ink-soft',
-                  icon: CircleCheck,
-              };
-    }
-
-    return {
-        label: 'Receipt not recorded',
-        detail: 'Check the request for evidence',
-        tone: 'text-ink-soft',
-        icon: ReceiptText,
-    };
+interface RecordTableProps {
+    records: FuelRecord[];
+    selectedId: number | null;
+    onSelect: (requestId: number) => void;
 }
 
-export function FuelRecordsPanel({
-    requests,
-    consumption,
-    canReviewReceipt,
-    onOpenRequest,
+/** The first cell of a log row: when, and the request it belongs to. */
+function RecordButton({
+    record,
+    selected,
+    onSelect,
 }: {
-    requests: FuelRequestViewModel[];
-    consumption: boolean;
-    canReviewReceipt: boolean;
-    onOpenRequest: (id: number) => void;
+    record: FuelRecord;
+    selected: boolean;
+    onSelect: (requestId: number) => void;
 }) {
-    const records = requests.flatMap((request) =>
-        (request.logs ?? []).map((log) => ({ request, log })),
+    return (
+        <button
+            type="button"
+            id={`fuel-log-row-${record.log.id}`}
+            aria-current={selected ? 'true' : undefined}
+            onClick={(event) => {
+                event.stopPropagation();
+                onSelect(record.request.id);
+            }}
+            className="block min-h-11 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+        >
+            <span className="block text-sm text-ink tabular-nums">
+                {formatWhen(record.log.recorded_at)}
+            </span>
+            <span className="block font-mono text-xs text-ink-soft">
+                {record.request.reference}
+            </span>
+        </button>
     );
+}
+
+/** Logged fuel: when, unit, litres received, receipt evidence and recorder. */
+export function FuelLogTable({
+    records,
+    selectedId,
+    onSelect,
+}: RecordTableProps) {
+    const panelOpen = selectedId !== null;
+    const attentionRecords = records.filter(
+        ({ log }) => log.requires_receipt_review || log.is_anomaly,
+    );
+    const normalRecords = records.filter(
+        ({ log }) => !log.requires_receipt_review && !log.is_anomaly,
+    );
+    const orderedRecords = [...attentionRecords, ...normalRecords];
 
     return (
-        <Panel className="p-4 sm:p-6">
-            <h2 className="text-base font-semibold text-ink">
-                {consumption ? 'Recorded consumption' : 'Fuel Logs'}
-            </h2>
-            <p className="mt-1 text-sm text-ink-soft">
-                {consumption
-                    ? 'Recorded burn rates use the equipment’s meter and baseline. Missing measurements are not treated as zero consumption.'
-                    : 'Actual fuel received, linked to its request and the person who recorded it.'}
-            </p>
-            {records.length === 0 ? (
-                <div className="py-8">
-                    <EmptyState
-                        compact
-                        title="No fuel logs on this page"
-                        message="Completed refueling logs appear here after fuel is recorded against a verified request."
-                    />
-                </div>
-            ) : (
-                <ul
-                    className="mt-4 divide-y divide-line"
-                    aria-label={
-                        consumption ? 'Consumption records' : 'Fuel log records'
-                    }
-                >
-                    {records.map(({ request, log }) => {
-                        const receipt = receiptState(log);
-                        const ReceiptIcon = receipt.icon;
+        <Table
+            density="compact"
+            stickyHeader
+            stack
+            containerClassName="rounded-none border-0"
+        >
+            <TableHeader>
+                <TableRow hoverable={false}>
+                    <TableHead className="pl-4 sm:pl-5">Logged</TableHead>
+                    <TableHead>Unit</TableHead>
+                    <TableHead className="text-right">Received</TableHead>
+                    <TableHead>Receipt</TableHead>
+                    {!panelOpen && <TableHead>Recorded by</TableHead>}
+                </TableRow>
+            </TableHeader>
+            <TableBody>
+                {orderedRecords.map((record) => {
+                    const receipt = receiptState(record.log);
+                    const selected = record.request.id === selectedId;
+                    const needsAttention = Boolean(
+                        record.log.requires_receipt_review ||
+                        record.log.is_anomaly,
+                    );
 
-                        return (
-                            <li
-                                key={log.id}
-                                className="py-4 first:pt-0 last:pb-0"
+                    return (
+                        <TableRow
+                            key={record.log.id}
+                            selected={selected}
+                            className={cn(
+                                'cursor-pointer align-top',
+                                needsAttention &&
+                                    !selected &&
+                                    (record.log.is_anomaly
+                                        ? 'bg-danger-soft/20'
+                                        : 'bg-warning-soft/25'),
+                            )}
+                            onClick={() => onSelect(record.request.id)}
+                        >
+                            <TableCell label="Logged" className="pl-4 sm:pl-5">
+                                <RecordButton
+                                    record={record}
+                                    selected={selected}
+                                    onSelect={onSelect}
+                                />
+                            </TableCell>
+                            <TableCell
+                                label="Unit"
+                                className="text-sm text-ink"
                             >
-                                <div className="flex flex-wrap items-start justify-between gap-3">
-                                    <div className="min-w-0">
-                                        <p className="font-medium text-ink">
-                                            {request.asset
-                                                ? request.asset.name &&
-                                                  request.asset.name !==
-                                                      request.asset.code
-                                                    ? `${request.asset.code} · ${request.asset.name}`
-                                                    : request.asset.code
-                                                : 'No asset linked'}
-                                        </p>
-                                        <p className="mt-1 text-xs text-ink-soft">
-                                            {request.reference} ·{' '}
-                                            {log.recorded_by?.name ??
-                                                'Recorder unavailable'}
-                                        </p>
-                                        <p className="mt-1 text-xs text-ink-soft tabular-nums">
-                                            {log.recorded_at
-                                                ? new Date(
-                                                      log.recorded_at,
-                                                  ).toLocaleString()
-                                                : 'Date unavailable'}
-                                        </p>
-                                        {!consumption && (
-                                            <p
-                                                className={`mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-medium ${receipt.tone}`}
-                                            >
-                                                <ReceiptIcon
-                                                    className="h-3.5 w-3.5 shrink-0"
-                                                    aria-hidden="true"
-                                                />
-                                                <span>{receipt.label}</span>
-                                                <span className="font-normal text-ink-soft">
-                                                    {receipt.detail}
-                                                </span>
-                                            </p>
-                                        )}
-                                    </div>
-                                    <Button
-                                        variant={
-                                            log.requires_receipt_review &&
-                                            !consumption
-                                                ? 'secondary'
-                                                : 'quiet'
-                                        }
-                                        size="sm"
-                                        onClick={() =>
-                                            onOpenRequest(request.id)
-                                        }
-                                    >
-                                        {log.requires_receipt_review &&
-                                        !consumption
-                                            ? canReviewReceipt
-                                                ? 'Review receipt exception'
-                                                : 'View receipt exception'
-                                            : `View request ${request.reference}`}
-                                    </Button>
-                                </div>
-                                <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
-                                    <div>
-                                        <dt className="text-xs text-ink-soft">
-                                            Received
-                                        </dt>
-                                        <dd className="mt-1 font-medium tabular-nums">
-                                            {log.quantity_litres} L
-                                        </dd>
-                                    </div>
-                                    <div>
-                                        <dt className="text-xs text-ink-soft">
-                                            Meter reading
-                                        </dt>
-                                        <dd className="mt-1 tabular-nums">
-                                            {log.hour_meter !== null
-                                                ? `${log.hour_meter} hr`
-                                                : log.odometer_km !== null
-                                                  ? `${log.odometer_km} km`
-                                                  : 'Not recorded'}
-                                        </dd>
-                                    </div>
-                                    {consumption ? (
-                                        <>
-                                            <div>
-                                                <dt className="text-xs text-ink-soft">
-                                                    Effective burn rate
-                                                </dt>
-                                                <dd className="mt-1 tabular-nums">
-                                                    {log.effective_burn_rate !=
-                                                    null
-                                                        ? `${log.effective_burn_rate} ${log.burn_rate_unit ?? ''}`
-                                                        : 'Not evaluated'}
-                                                </dd>
-                                            </div>
-                                            <div>
-                                                <dt className="text-xs text-ink-soft">
-                                                    Variance
-                                                </dt>
-                                                <dd className="mt-1 tabular-nums">
-                                                    {log.variance_percentage !=
-                                                    null
-                                                        ? `${log.variance_percentage}%`
-                                                        : 'Not evaluated'}
-                                                    {log.is_anomaly && (
-                                                        <span className="ml-2 font-medium text-danger-strong">
-                                                            Flagged
-                                                        </span>
-                                                    )}
-                                                </dd>
-                                            </div>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <div>
-                                                <dt className="text-xs text-ink-soft">
-                                                    Recorded total cost
-                                                </dt>
-                                                <dd className="mt-1 tabular-nums">
-                                                    {log.total_cost ??
-                                                        'Not recorded'}
-                                                </dd>
-                                            </div>
-                                            <div>
-                                                <dt className="text-xs text-ink-soft">
-                                                    Fuel station
-                                                </dt>
-                                                <dd className="mt-1">
-                                                    {log.fuel_station ||
-                                                        'Not recorded'}
-                                                </dd>
-                                            </div>
-                                        </>
-                                    )}
-                                </dl>
-                                {consumption && log.anomaly_reason && (
-                                    <p className="mt-3 text-sm text-danger-strong">
-                                        {log.anomaly_reason}
-                                    </p>
+                                {record.request.asset?.code ?? 'No unit'}
+                            </TableCell>
+                            <TableCell
+                                label="Received"
+                                className="text-sm whitespace-nowrap text-ink tabular-nums lg:text-right"
+                            >
+                                {formatLitres(record.log.quantity_litres)}
+                            </TableCell>
+                            <TableCell
+                                label="Receipt"
+                                className={cn(
+                                    'text-sm',
+                                    RECEIPT_TONES[receipt.tone],
                                 )}
-                                {!consumption && log.receipt_url && (
-                                    <a
-                                        className="mt-3 inline-flex min-h-11 items-center rounded-xs text-sm font-medium text-brand-strong underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                                        href={log.receipt_url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                    >
-                                        View receipt
-                                    </a>
-                                )}
-                                {!consumption && log.remarks && (
-                                    <p className="mt-2 text-sm text-ink-soft">
-                                        {log.remarks}
-                                    </p>
-                                )}
-                            </li>
-                        );
-                    })}
-                </ul>
+                            >
+                                {receipt.label}
+                            </TableCell>
+                            {!panelOpen && (
+                                <TableCell
+                                    label="Recorded by"
+                                    className="text-sm text-ink"
+                                >
+                                    {record.log.recorded_by?.name ??
+                                        'Not recorded'}
+                                </TableCell>
+                            )}
+                        </TableRow>
+                    );
+                })}
+            </TableBody>
+        </Table>
+    );
+}
+
+/** One line on burn-rate health, saying plainly when there is not enough data. */
+export function ConsumptionSummary({ records }: { records: FuelRecord[] }) {
+    const evaluated = records.filter(
+        ({ log }) =>
+            log.effective_burn_rate !== null &&
+            log.effective_burn_rate !== undefined,
+    ).length;
+    const anomalies = records.filter(({ log }) => log.is_anomaly).length;
+    const unevaluated = records.length - evaluated;
+
+    if (anomalies > 0) {
+        return (
+            <p className="flex items-center gap-2 border-b border-line px-4 py-2 text-sm font-medium text-danger sm:px-5">
+                <AlertTriangle
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                />
+                <span>{`${anomalies} burn-rate ${anomalies === 1 ? 'anomaly' : 'anomalies'}`}</span>
+            </p>
+        );
+    }
+
+    if (evaluated === 0) {
+        return (
+            <p className="flex items-start gap-2 border-b border-line px-4 py-2 text-sm text-ink-soft sm:px-5">
+                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                    <span className="font-medium text-ink">
+                        Not enough data yet.
+                    </span>{' '}
+                    A burn rate needs the unit&apos;s baseline and an earlier
+                    meter reading, so these logs can&apos;t be assessed yet.
+                </span>
+            </p>
+        );
+    }
+
+    return (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-4 py-2 text-sm sm:px-5">
+            <span className="inline-flex items-center gap-2 font-medium text-success-strong">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>All evaluated logs are within the baseline</span>
+            </span>
+            {unevaluated > 0 && (
+                <span className="text-ink-soft">
+                    {`${unevaluated} not evaluated yet (no baseline or earlier meter reading)`}
+                </span>
             )}
-        </Panel>
+        </p>
+    );
+}
+
+/** Each log's meter, burn rate and variance against the unit's baseline. */
+export function FuelConsumptionTable({
+    records,
+    selectedId,
+    onSelect,
+}: RecordTableProps) {
+    return (
+        <Table
+            density="compact"
+            stickyHeader
+            stack
+            containerClassName="rounded-none border-0"
+        >
+            <TableHeader>
+                <TableRow hoverable={false}>
+                    <TableHead className="pl-4 sm:pl-5">Logged</TableHead>
+                    <TableHead>Unit</TableHead>
+                    <TableHead className="text-right">Received</TableHead>
+                    <TableHead>Meter</TableHead>
+                    <TableHead>Burn rate</TableHead>
+                    <TableHead>Variance</TableHead>
+                </TableRow>
+            </TableHeader>
+            <TableBody>
+                {records.map((record) => {
+                    const { log } = record;
+                    const selected = record.request.id === selectedId;
+
+                    return (
+                        <TableRow
+                            key={log.id}
+                            selected={selected}
+                            className="cursor-pointer align-top"
+                            onClick={() => onSelect(record.request.id)}
+                        >
+                            <TableCell label="Logged" className="pl-4 sm:pl-5">
+                                <RecordButton
+                                    record={record}
+                                    selected={selected}
+                                    onSelect={onSelect}
+                                />
+                            </TableCell>
+                            <TableCell
+                                label="Unit"
+                                className="text-sm text-ink"
+                            >
+                                {record.request.asset?.code ?? 'No unit'}
+                            </TableCell>
+                            <TableCell
+                                label="Received"
+                                className="text-sm whitespace-nowrap text-ink tabular-nums lg:text-right"
+                            >
+                                {formatLitres(log.quantity_litres)}
+                            </TableCell>
+                            <TableCell
+                                label="Meter"
+                                className="text-sm text-ink tabular-nums"
+                            >
+                                {meterReading(log)}
+                            </TableCell>
+                            <TableCell
+                                label="Burn rate"
+                                className="text-sm text-ink tabular-nums"
+                            >
+                                {log.effective_burn_rate != null
+                                    ? `${log.effective_burn_rate} ${log.burn_rate_unit ?? ''}`.trim()
+                                    : 'Not evaluated'}
+                            </TableCell>
+                            <TableCell
+                                label="Variance"
+                                className={cn(
+                                    'text-sm tabular-nums',
+                                    log.is_anomaly
+                                        ? 'font-medium text-danger'
+                                        : 'text-ink',
+                                )}
+                            >
+                                {log.variance_percentage != null
+                                    ? `${log.variance_percentage}%`
+                                    : 'Not evaluated'}
+                                {log.is_anomaly && ' · Flagged'}
+                            </TableCell>
+                        </TableRow>
+                    );
+                })}
+            </TableBody>
+        </Table>
+    );
+}
+
+/** Weekly aggregate KPIs and unit burn-rate vs baseline from the reporting summary API. */
+export function WeeklyFuelSummaryPanel({
+    summary,
+    loading,
+    error,
+}: {
+    summary: WeeklyFuelSummaryData | null;
+    loading: boolean;
+    error: string | null;
+}) {
+    if (loading) {
+        return (
+            <div
+                role="progressbar"
+                aria-label="Loading weekly fuel summary"
+                className="space-y-3 border-b border-line px-4 py-4 sm:px-5"
+            >
+                <div className="h-4 w-44 animate-pulse rounded bg-surface-subtle" />
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {[0, 1, 2, 3].map((slot) => (
+                        <div
+                            key={slot}
+                            className="h-16 animate-pulse rounded-lg border border-line bg-surface-subtle/60"
+                        />
+                    ))}
+                </div>
+            </div>
+        );
+    }
+
+    if (error || !summary) {
+        return null;
+    }
+
+    const kpis = [
+        {
+            label: 'Litres logged',
+            value: formatLitres(summary.summary.total_litres_consumed),
+            tone: 'text-ink',
+        },
+        {
+            label: 'Cost',
+            value: formatCurrency(summary.summary.total_spend),
+            tone: 'text-ink',
+        },
+        {
+            label: 'Units fuelled',
+            value: String(summary.by_asset.length),
+            tone: 'text-ink',
+        },
+        {
+            label: 'Anomalies',
+            value: String(summary.summary.anomalies_count),
+            tone:
+                summary.summary.anomalies_count > 0
+                    ? 'text-danger'
+                    : 'text-ink',
+        },
+    ];
+
+    return (
+        <div
+            data-testid="weekly-fuel-summary"
+            className="space-y-4 border-b border-line px-4 py-4 sm:px-5"
+        >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-sm font-semibold text-ink">
+                    Weekly summary
+                </h3>
+                <p className="text-xs text-ink-soft tabular-nums">
+                    {summary.week_starting} – {summary.week_ending}
+                </p>
+            </div>
+
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {kpis.map((kpi) => (
+                    <div
+                        key={kpi.label}
+                        className="rounded-lg border border-line bg-surface-subtle/40 px-3 py-2.5"
+                    >
+                        <dt className="text-xs text-ink-soft">{kpi.label}</dt>
+                        <dd
+                            className={cn(
+                                'mt-0.5 text-base font-semibold tabular-nums',
+                                kpi.tone,
+                            )}
+                        >
+                            {kpi.value}
+                        </dd>
+                    </div>
+                ))}
+            </dl>
+
+            {summary.by_asset.length > 0 ? (
+                <Table density="compact" stack>
+                    <TableCaption className="sr-only">
+                        Weekly burn rate by unit
+                    </TableCaption>
+                    <TableHeader>
+                        <TableRow hoverable={false}>
+                            <TableHead scope="col">Unit</TableHead>
+                            <TableHead scope="col" className="text-right">
+                                Litres
+                            </TableHead>
+                            <TableHead scope="col" className="text-right">
+                                Cost
+                            </TableHead>
+                            <TableHead scope="col">Burn rate</TableHead>
+                            <TableHead scope="col">Baseline</TableHead>
+                            <TableHead scope="col">Variance</TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {summary.by_asset.map((asset) => {
+                            const variance = burnRateVariancePercent(
+                                asset.average_burn_rate,
+                                asset.baseline_burn_rate,
+                            );
+                            const unitSuffix = asset.burn_rate_unit
+                                ? ` ${asset.burn_rate_unit}`
+                                : '';
+
+                            return (
+                                <TableRow
+                                    key={
+                                        asset.asset_id ??
+                                        `unassigned-${asset.asset_code}`
+                                    }
+                                    hoverable={false}
+                                >
+                                    <TableCell
+                                        label="Unit"
+                                        className="text-sm font-medium text-ink"
+                                    >
+                                        <span className="block">
+                                            {asset.asset_code}
+                                        </span>
+                                        {asset.asset_name &&
+                                            asset.asset_name !==
+                                                asset.asset_code && (
+                                                <span className="block text-xs font-normal text-ink-soft">
+                                                    {asset.asset_name}
+                                                </span>
+                                            )}
+                                    </TableCell>
+                                    <TableCell
+                                        label="Litres"
+                                        className="text-sm whitespace-nowrap text-ink tabular-nums lg:text-right"
+                                    >
+                                        {formatLitres(asset.total_litres)}
+                                    </TableCell>
+                                    <TableCell
+                                        label="Cost"
+                                        className="text-sm whitespace-nowrap text-ink tabular-nums lg:text-right"
+                                    >
+                                        {formatCurrency(asset.total_cost)}
+                                    </TableCell>
+                                    <TableCell
+                                        label="Burn rate"
+                                        className="text-sm whitespace-nowrap text-ink tabular-nums"
+                                    >
+                                        {asset.average_burn_rate !== null
+                                            ? `${asset.average_burn_rate}${unitSuffix}`
+                                            : 'Not evaluated'}
+                                    </TableCell>
+                                    <TableCell
+                                        label="Baseline"
+                                        className="text-sm whitespace-nowrap text-ink-soft tabular-nums"
+                                    >
+                                        {asset.baseline_burn_rate !== null
+                                            ? `${asset.baseline_burn_rate}${unitSuffix}`
+                                            : 'Not set'}
+                                    </TableCell>
+                                    <TableCell
+                                        label="Variance"
+                                        className={cn(
+                                            'text-sm whitespace-nowrap tabular-nums',
+                                            asset.anomaly_count > 0
+                                                ? 'font-medium text-danger'
+                                                : 'text-ink',
+                                        )}
+                                    >
+                                        {variance !== null
+                                            ? `${variance > 0 ? '+' : ''}${variance}%`
+                                            : 'Not evaluated'}
+                                        {asset.anomaly_count > 0 &&
+                                            ` · ${asset.anomaly_count} flagged`}
+                                    </TableCell>
+                                </TableRow>
+                            );
+                        })}
+                    </TableBody>
+                </Table>
+            ) : (
+                <p className="text-xs text-ink-soft">
+                    No fuel logged for this week yet.
+                </p>
+            )}
+        </div>
     );
 }

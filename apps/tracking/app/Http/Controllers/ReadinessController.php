@@ -3,15 +3,18 @@
 namespace Tracking\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
+use Tracking\Http\Middleware\ValidateServiceSignature;
 
 final class ReadinessController extends Controller
 {
-    public function __invoke(): JsonResponse
+    public function __invoke(Request $request, ValidateServiceSignature $signatureValidator): JsonResponse
     {
+        $isSigned = $signatureValidator->verify($request) === null;
         $migrationTable = (string) config('database.migrations.table', 'migrations');
         $migrationFiles = glob(database_path('migrations/*.php')) ?: [];
 
@@ -19,7 +22,7 @@ final class ReadinessController extends Controller
             DB::connection()->getPdo();
 
             if (! Schema::hasTable($migrationTable)) {
-                return $this->unready(count($migrationFiles), 0);
+                return $this->unready(count($migrationFiles), 0, $isSigned);
             }
 
             $appliedMigrations = DB::table($migrationTable)->pluck('migration')->map(
@@ -32,28 +35,38 @@ final class ReadinessController extends Controller
             $pendingMigrations = array_diff($expectedMigrations, $appliedMigrations);
 
             if ($pendingMigrations !== []) {
-                return $this->unready(count($expectedMigrations), count($appliedMigrations));
+                return $this->unready(count($expectedMigrations), count($appliedMigrations), $isSigned);
             }
 
-            return response()->json([
+            $payload = [
                 'status' => 'ready',
                 'database' => 'ok',
                 'migrations' => 'ok',
-                'migrations_applied' => count($appliedMigrations),
-            ]);
+            ];
+
+            if ($isSigned) {
+                $payload['migrations_applied'] = count($appliedMigrations);
+            }
+
+            return response()->json($payload);
         } catch (Throwable) {
-            return $this->unready(count($migrationFiles), 0);
+            return $this->unready(count($migrationFiles), 0, $isSigned);
         }
     }
 
-    private function unready(int $expectedMigrations, int $appliedMigrations): JsonResponse
+    private function unready(int $expectedMigrations, int $appliedMigrations, bool $includeCounts): JsonResponse
     {
-        return response()->json([
+        $payload = [
             'status' => 'unready',
             'database' => 'unavailable',
             'migrations' => 'pending',
-            'migrations_expected' => $expectedMigrations,
-            'migrations_applied' => $appliedMigrations,
-        ], 503);
+        ];
+
+        if ($includeCounts) {
+            $payload['migrations_expected'] = $expectedMigrations;
+            $payload['migrations_applied'] = $appliedMigrations;
+        }
+
+        return response()->json($payload, 503);
     }
 }

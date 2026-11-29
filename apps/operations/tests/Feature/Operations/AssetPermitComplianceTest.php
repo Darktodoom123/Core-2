@@ -5,6 +5,7 @@ use App\Modules\Assignment\Queries\AssetCandidateQuery;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Fleet\Enums\AssetDocumentStatus;
 use App\Modules\Fleet\Models\AssetDocument;
 use App\Modules\Fleet\Services\AssetPermitCompliance;
 use App\Platform\Identity\Enums\RoleName;
@@ -189,12 +190,12 @@ test('renewing a permit supersedes the earlier record only for the same asset an
 
     $this->actingAs($manager)->post("/operations/assets/{$asset->id}/documents", $renewal($foreign->id))
         ->assertSessionHasErrors('supersedes_document_id');
-    expect($foreign->fresh()->status)->toBe('active');
+    expect($foreign->fresh()->status)->toBe(AssetDocumentStatus::Active);
 
     $this->actingAs($manager)->post("/operations/assets/{$asset->id}/documents", $renewal($expired->id))
         ->assertSessionHasNoErrors();
 
-    expect($expired->fresh()->status)->toBe('superseded')
+    expect($expired->fresh()->status)->toBe(AssetDocumentStatus::Superseded)
         ->and(collect(app(AssetPermitCompliance::class)->assess($asset))->firstWhere('category', 'load_test_certs')['state'])
         ->toBe('valid');
 });

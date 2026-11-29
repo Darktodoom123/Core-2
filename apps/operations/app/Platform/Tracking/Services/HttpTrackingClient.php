@@ -46,7 +46,7 @@ class HttpTrackingClient implements TrackingClientInterface
         ?bool $allowReadFallback = null,
     ) {
         $this->baseUrl = rtrim($baseUrl ?? (string) config('services.tracking.url', 'http://localhost:8001'), '/');
-        $this->secret = $secret ?? (string) config('services.tracking.secret', 'test-tracking-service-secret');
+        $this->secret = $secret ?? (string) config('services.tracking.secret', '');
         $this->timeout = $timeout ?? (float) config('services.tracking.timeout', 5.0);
         $this->connectTimeout = $connectTimeout ?? (float) config('services.tracking.connect_timeout', 3.0);
         $this->fallbackClient = $fallbackClient ?? new DatabaseTrackingClient;
@@ -78,15 +78,19 @@ class HttpTrackingClient implements TrackingClientInterface
     /**
      * Generate canonical signed headers for outbound requests to the Tracking microservice.
      *
+     * @param  array<array-key, mixed>  $query
      * @return array<string, string>
      */
-    public function buildSignedHeaders(string $method, string $path, string $rawBody = ''): array
+    public function buildSignedHeaders(string $method, string $path, string $rawBody = '', array $query = []): array
     {
         $timestamp = (string) time();
         $digest = hash('sha256', $rawBody);
         $normalizedPath = '/'.trim((string) parse_url($path, PHP_URL_PATH), '/');
+        $rawQuery = (string) (parse_url($path, PHP_URL_QUERY) ?? '');
+        $canonicalQuery = $this->canonicalizeQuery($rawQuery, $query);
+        $signedTarget = $canonicalQuery !== '' ? $normalizedPath.'?'.$canonicalQuery : $normalizedPath;
 
-        $stringToSign = strtoupper($method)."\n".$normalizedPath."\n".$timestamp."\n".$digest;
+        $stringToSign = strtoupper($method)."\n".$signedTarget."\n".$timestamp."\n".$digest;
         $signature = hash_hmac('sha256', $stringToSign, $this->secret);
 
         $headers = [
@@ -278,7 +282,7 @@ class HttpTrackingClient implements TrackingClientInterface
     {
         $path = '/internal/v1/locations';
         $url = $this->baseUrl.$path;
-        $headers = $this->buildSignedHeaders('GET', $path, '');
+        $headers = $this->buildSignedHeaders('GET', $path, '', $filters);
 
         try {
             /** @var Response $response */
@@ -375,7 +379,7 @@ class HttpTrackingClient implements TrackingClientInterface
     private function fetchLatest(string $operation, array $query, array $logContext = []): ?Collection
     {
         $path = '/internal/v1/locations/latest';
-        $headers = $this->buildSignedHeaders('GET', $path, '');
+        $headers = $this->buildSignedHeaders('GET', $path, '', $query);
 
         try {
             /** @var Response $response */
@@ -469,5 +473,59 @@ class HttpTrackingClient implements TrackingClientInterface
             ];
 
         return [...$freshness, 'service_available' => false];
+    }
+
+    /**
+     * Canonicalize query parameters into a sorted RFC-3986 query string.
+     *
+     * @param  array<array-key, mixed>  $params
+     */
+    private function canonicalizeQuery(string $rawQuery, array $params): string
+    {
+        $parsed = [];
+        if ($rawQuery !== '') {
+            parse_str($rawQuery, $parsed);
+        }
+
+        $merged = array_merge($parsed, $params);
+        $normalized = $this->normalizeQueryArray($merged);
+
+        if ($normalized === []) {
+            return '';
+        }
+
+        return http_build_query($normalized, '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $params
+     * @return array<array-key, mixed>
+     */
+    private function normalizeQueryArray(array $params): array
+    {
+        $normalized = [];
+
+        foreach ($params as $key => $value) {
+            if ($value === null) {
+                continue;
+            }
+
+            if (is_array($value)) {
+                $nested = $this->normalizeQueryArray($value);
+                if ($nested !== []) {
+                    $normalized[$key] = $nested;
+                }
+            } elseif (is_bool($value)) {
+                $normalized[$key] = $value ? '1' : '0';
+            } else {
+                $normalized[$key] = (string) $value;
+            }
+        }
+
+        if (! array_is_list($normalized)) {
+            ksort($normalized, SORT_STRING);
+        }
+
+        return $normalized;
     }
 }

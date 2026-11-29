@@ -1,30 +1,32 @@
 import { router } from '@inertiajs/react';
-import {
-    Bell,
-    CheckCheck,
-    CheckCircle2,
-    Filter,
-    Search,
-    ShieldAlert,
-    Truck,
-    X,
-} from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { Button, EmptyState, PageHeading, Panel, Stat } from '@/components/ui';
+import { Bell, Filter } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Button, EmptyState, SegmentedTabs } from '@/components/ui';
+import { SectionCard } from '@/components/ui/surface';
 import {
     categorizeNotification,
     exactTimestamp,
     formatRelativeTime,
     notificationDestination,
+    notificationTarget,
     presentNotification,
     toneClasses,
 } from '@/components/workspace/notification-center-popover';
-import type { NotificationCategory } from '@/components/workspace/notification-center-popover';
-import { cn } from '@/lib/utils';
 import type {
-    NotificationViewModel,
-    WorkspaceSection,
-} from '@/types/workspace';
+    NotificationCategory,
+    NotificationNavigate,
+} from '@/components/workspace/notification-center-popover';
+import { cn } from '@/lib/utils';
+import type { NotificationViewModel } from '@/types/workspace';
+
+/** v3 M13 groups, in board order; safety reads "Safety · Needs you". */
+const GROUP_ORDER = ['safety', 'dispatch', 'fuel', 'system'] as const;
+const GROUP_LABELS: Record<string, string> = {
+    safety: 'Safety · Needs you',
+    dispatch: 'Dispatch',
+    fuel: 'Fuel',
+    system: 'System',
+};
 
 export function NotificationsSurface({
     notifications = [],
@@ -37,12 +39,10 @@ export function NotificationsSurface({
     total?: number;
     hasMore?: boolean;
     unreadCount?: number;
-    onNavigate?: (section: WorkspaceSection) => void;
+    onNavigate?: NotificationNavigate;
 }) {
     const [categoryFilter, setCategoryFilter] =
         useState<NotificationCategory>('all');
-    const [readFilter, setReadFilter] = useState<'all' | 'unread'>('all');
-    const [searchQuery, setSearchQuery] = useState('');
     const [markingAllAsRead, setMarkingAllAsRead] = useState(false);
     const [processingId, setProcessingId] = useState<string | null>(null);
     const [olderNotifications, setOlderNotifications] = useState<
@@ -98,37 +98,27 @@ export function NotificationsSurface({
         };
     }, [allNotifications, totalCount, unreadCount]);
 
-    const filteredNotifications = useMemo(() => {
-        return allNotifications.filter((n) => {
-            if (readFilter === 'unread' && !isUnread(n)) {
-                return false;
-            }
+    const filteredNotifications = useMemo(
+        () =>
+            categoryFilter === 'all'
+                ? allNotifications
+                : allNotifications.filter(
+                      (n) => categorizeNotification(n) === categoryFilter,
+                  ),
+        [allNotifications, categoryFilter],
+    );
 
-            if (categoryFilter !== 'all') {
-                const category = categorizeNotification(n);
-
-                if (category !== categoryFilter) {
-                    return false;
-                }
-            }
-
-            if (searchQuery.trim() !== '') {
-                const query = searchQuery.toLowerCase().trim();
-                const presentation = presentNotification(n);
-                const title = presentation.title.toLowerCase();
-                const message = presentation.message.toLowerCase();
-                const ref = n.dispatch_job?.reference?.toLowerCase() ?? '';
-
-                return (
-                    title.includes(query) ||
-                    message.includes(query) ||
-                    ref.includes(query)
-                );
-            }
-
-            return true;
-        });
-    }, [allNotifications, categoryFilter, readFilter, searchQuery]);
+    const groupedNotifications = useMemo(
+        () =>
+            GROUP_ORDER.map((category) => ({
+                key: category,
+                label: GROUP_LABELS[category],
+                items: filteredNotifications.filter(
+                    (item) => categorizeNotification(item) === category,
+                ),
+            })).filter((group) => group.items.length > 0),
+        [filteredNotifications],
+    );
 
     const loadOlderNotifications = async () => {
         if (!moreAvailable || loadingOlder) {
@@ -255,10 +245,10 @@ export function NotificationsSurface({
             return;
         }
 
-        const destination = notificationDestination(n);
+        const target = notificationTarget(n);
         const navigate = () => {
-            if (destination) {
-                onNavigate?.(destination);
+            if (target) {
+                onNavigate?.(target.section, { params: target.params });
             }
         };
 
@@ -271,336 +261,98 @@ export function NotificationsSurface({
         navigate();
     };
 
+    // The header's "Mark all as read" (v3 M13) asks the surface to act.
+    useEffect(() => {
+        const handler = () => markAllAsRead();
+        window.addEventListener('core2:notifications-mark-all', handler);
+
+        return () =>
+            window.removeEventListener('core2:notifications-mark-all', handler);
+    });
+
     return (
-        <div className="workspace-width-contained">
-            <PageHeading
-                title="System & dispatch notifications"
-                description="Track live operational alerts, schedule updates, dispatch assignments, safety events, and fuel authorization notices."
-            />
-            <div className="space-y-6 p-4 md:p-6">
-                {/* Stats Header Bar */}
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <Stat
-                        size="sm"
-                        title="Total Alerts"
-                        value={stats.total}
-                        icon={Bell}
-                        tone="brand"
-                    />
+        <div className="workspace-width-contained px-4 pb-8 md:pr-6 md:pl-8">
+            {/* v3 M13: category tabs, one grouped list, and a short note on what arrives here. */}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <SegmentedTabs
+                    label="Filter notifications by category"
+                    role="group"
+                    value={categoryFilter}
+                    onChange={setCategoryFilter}
+                    items={[
+                        { id: 'all', label: 'All', count: stats.total },
+                        { id: 'safety', label: 'Safety', count: stats.safety },
+                        {
+                            id: 'dispatch',
+                            label: 'Dispatch',
+                            count: stats.dispatch,
+                        },
+                        { id: 'fuel', label: 'Fuel', count: stats.fuel },
+                        { id: 'system', label: 'System', count: stats.system },
+                    ]}
+                />
+            </div>
 
-                    <Stat
-                        size="sm"
-                        title="Unread"
-                        value={stats.unread}
-                        tone="warning"
-                        indicator={
-                            <span className="h-2 w-2 rounded-full bg-warning-strong" />
-                        }
-                    />
-
-                    <Stat
-                        size="sm"
-                        title="Dispatch Events"
-                        value={stats.dispatch}
-                        icon={Truck}
-                    />
-
-                    <Stat
-                        size="sm"
-                        title="Safety & Maintenance"
-                        value={stats.safety}
-                        icon={ShieldAlert}
-                        tone="warning"
-                    />
-                </div>
-
-                <div className="mt-6 space-y-4">
-                    {/* Search & Filter Toolbar */}
-                    <Panel className="p-4">
-                        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                            {/* Categories */}
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="mr-1 flex items-center text-xs font-medium text-ink-soft">
-                                    <Filter className="mr-1 h-3.5 w-3.5" />
-                                    Category:
-                                </span>
-                                {(
-                                    [
-                                        {
-                                            id: 'all',
-                                            label: 'All Activity',
-                                            count: stats.total,
-                                        },
-                                        {
-                                            id: 'dispatch',
-                                            label: 'Dispatch',
-                                            count: stats.dispatch,
-                                        },
-                                        {
-                                            id: 'safety',
-                                            label: 'Safety',
-                                            count: stats.safety,
-                                        },
-                                        {
-                                            id: 'fuel',
-                                            label: 'Fuel',
-                                            count: stats.fuel,
-                                        },
-                                        {
-                                            id: 'system',
-                                            label: 'System',
-                                            count: stats.system,
-                                        },
-                                    ] as const
-                                ).map((cat) => (
-                                    <button
-                                        key={cat.id}
-                                        type="button"
-                                        onClick={() =>
-                                            setCategoryFilter(cat.id)
-                                        }
-                                        className={cn(
-                                            'inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-                                            categoryFilter === cat.id
-                                                ? 'bg-brand-strong text-white shadow-sm dark:text-brand-contrast'
-                                                : 'bg-surface-subtle text-ink-soft hover:bg-surface-subtle/80 hover:text-ink',
-                                        )}
-                                    >
-                                        <span>{cat.label}</span>
-                                        <span
-                                            className={cn(
-                                                'py-0.2 rounded-full px-1.5 text-[10px] font-semibold',
-                                                categoryFilter === cat.id
-                                                    ? 'bg-white/20 text-white'
-                                                    : 'bg-surface text-ink-soft',
-                                            )}
-                                        >
-                                            {cat.count}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
-
-                            {/* Read status filter and Bulk Read Action */}
-                            <div className="flex flex-wrap items-center gap-2">
-                                <div className="inline-flex flex-wrap rounded-lg border border-line p-0.5">
-                                    <button
-                                        type="button"
-                                        onClick={() => setReadFilter('all')}
-                                        className={cn(
-                                            'min-h-11 min-w-11 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                                            readFilter === 'all'
-                                                ? 'bg-brand-soft text-brand-strong'
-                                                : 'text-ink-soft hover:text-ink',
-                                        )}
-                                    >
-                                        All
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setReadFilter('unread')}
-                                        className={cn(
-                                            'min-h-11 min-w-11 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                                            readFilter === 'unread'
-                                                ? 'bg-brand-soft text-brand-strong'
-                                                : 'text-ink-soft hover:text-ink',
-                                        )}
-                                    >
-                                        Unread ({stats.unread})
-                                    </button>
-                                </div>
-
-                                {stats.unread > 0 && (
-                                    <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        onClick={markAllAsRead}
-                                        disabled={
-                                            markingAllAsRead ||
-                                            processingId !== null
-                                        }
-                                    >
-                                        <CheckCheck className="mr-1.5 h-3.5 w-3.5 text-success-strong" />
-                                        {markingAllAsRead
-                                            ? 'Marking all…'
-                                            : 'Mark all as read'}
-                                    </Button>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Search query */}
-                        <div className="relative mt-3 w-full sm:w-80">
-                            <Search className="absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft" />
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Search notifications by keyword or reference…"
-                                className="h-11 w-full rounded-lg border border-line bg-surface pr-14 pl-8 text-xs text-ink placeholder:text-ink-soft focus:border-brand-strong focus:outline-none"
-                            />
-                            {searchQuery !== '' && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearchQuery('')}
-                                    className="absolute top-1/2 right-2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-ink-soft hover:bg-surface-subtle hover:text-ink"
-                                >
-                                    <X className="h-3.5 w-3.5" />
-                                </button>
-                            )}
-                        </div>
-                    </Panel>
-
-                    {/* Notifications List */}
+            <div className="grid items-start gap-4 xl:grid-cols-[880px_256px]">
+                <div className="min-w-0">
                     {allNotifications.length === 0 ? (
-                        <Panel>
+                        <SectionCard>
                             <EmptyState
                                 icon={Bell}
                                 title="No notifications"
-                                message="Alerts regarding assigned jobs, schedule changes, safety events, and completion updates will appear here."
+                                message="Alerts about assigned jobs, schedule changes, safety events and completion updates will appear here."
                             />
-                        </Panel>
+                        </SectionCard>
                     ) : filteredNotifications.length === 0 ? (
-                        <Panel>
+                        <SectionCard>
                             <EmptyState
                                 icon={Filter}
-                                title="No matching notifications"
-                                message="No notifications match the active category, read status, or search query."
+                                title="No notifications in this category"
+                                message="Choose All to see every notification."
                             />
-                        </Panel>
+                        </SectionCard>
                     ) : (
-                        <Panel className="overflow-hidden">
-                            <ul className="divide-y divide-line">
-                                {filteredNotifications.map((n) => {
-                                    const unread = isUnread(n);
-                                    const presentation = presentNotification(n);
-                                    const Icon = presentation.Icon;
-
-                                    return (
-                                        <li
-                                            key={n.id}
-                                            className={cn(
-                                                'group flex flex-wrap items-start justify-between gap-4 p-4 transition-colors',
-                                                unread
-                                                    ? 'bg-brand-soft/25'
-                                                    : 'hover:bg-surface-subtle/40',
-                                            )}
-                                        >
-                                            {/* basis-60 lets "Mark as read" wrap below on phones instead of crushing the text. */}
-                                            <div className="flex min-w-0 flex-1 basis-60 items-start gap-3.5">
-                                                <span
-                                                    className={cn(
-                                                        'mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg shadow-xs',
-                                                        toneClasses[
-                                                            presentation.tone
-                                                        ],
-                                                    )}
-                                                >
-                                                    <Icon
-                                                        className="h-4 w-4"
-                                                        aria-hidden="true"
-                                                    />
-                                                </span>
-
-                                                <div className="min-w-0 flex-1">
-                                                    <button
-                                                        type="button"
-                                                        disabled={
-                                                            processingId !==
-                                                                null ||
-                                                            markingAllAsRead
-                                                        }
-                                                        onClick={() =>
-                                                            handleNotificationClick(
-                                                                n,
-                                                            )
-                                                        }
-                                                        className="block w-full cursor-pointer rounded text-left focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none disabled:cursor-wait"
-                                                    >
-                                                        <span className="flex flex-wrap items-center gap-2">
-                                                            <span className="font-semibold text-ink group-hover:text-brand-strong">
-                                                                {
-                                                                    presentation.title
-                                                                }
-                                                            </span>
-
-                                                            {/* Category badge */}
-                                                            <span className="inline-flex items-center rounded bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-soft uppercase">
-                                                                {
-                                                                    presentation.category
-                                                                }
-                                                            </span>
-
-                                                            {n.dispatch_job && (
-                                                                <span className="rounded bg-brand-soft/60 px-2 py-0.5 font-mono text-xs font-semibold text-brand-strong">
-                                                                    {
-                                                                        n
-                                                                            .dispatch_job
-                                                                            .reference
-                                                                    }
-                                                                </span>
-                                                            )}
-
-                                                            {unread && (
-                                                                <span className="h-2 w-2 rounded-full bg-brand-strong" />
-                                                            )}
-                                                        </span>
-
-                                                        <span className="mt-1 block text-sm leading-relaxed text-ink">
-                                                            {
-                                                                presentation.message
-                                                            }
-                                                        </span>
-                                                    </button>
-
-                                                    {n.created_at && (
-                                                        <p
-                                                            className="mt-1 text-xs text-ink-soft"
-                                                            title={exactTimestamp(
-                                                                n.created_at,
-                                                            )}
-                                                        >
-                                                            {formatRelativeTime(
-                                                                n.created_at,
-                                                            )}
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            </div>
-
-                                            {unread && (
-                                                <Button
-                                                    size="sm"
-                                                    variant="secondary"
-                                                    onClick={() =>
-                                                        markAsRead(n.id)
-                                                    }
-                                                    disabled={
-                                                        processingId !== null ||
-                                                        markingAllAsRead
-                                                    }
-                                                >
-                                                    <CheckCircle2 className="mr-1.5 h-3.5 w-3.5 text-success-strong" />
-                                                    {processingId === n.id
-                                                        ? 'Marking…'
-                                                        : 'Mark as read'}
-                                                </Button>
-                                            )}
-                                        </li>
-                                    );
-                                })}
-                            </ul>
-                        </Panel>
+                        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-(--shadow-card)">
+                            {groupedNotifications.map((group) => (
+                                <section
+                                    key={group.key}
+                                    aria-labelledby={`notification-group-${group.key}`}
+                                >
+                                    <h2
+                                        id={`notification-group-${group.key}`}
+                                        className="flex h-9 items-center bg-surface-subtle px-6 text-xs font-bold text-ink-soft"
+                                    >
+                                        {group.label}
+                                    </h2>
+                                    <ul>
+                                        {group.items.map((n) => (
+                                            <NotificationRow
+                                                key={n.id}
+                                                notification={n}
+                                                unread={isUnread(n)}
+                                                disabled={
+                                                    processingId !== null ||
+                                                    markingAllAsRead
+                                                }
+                                                onOpen={() =>
+                                                    handleNotificationClick(n)
+                                                }
+                                            />
+                                        ))}
+                                    </ul>
+                                </section>
+                            ))}
+                        </div>
                     )}
 
                     {loadOlderError && (
-                        <p role="alert" className="text-sm text-danger">
+                        <p role="alert" className="mt-3 text-sm text-danger">
                             {loadOlderError}
                         </p>
                     )}
 
                     {moreAvailable && (
-                        <div className="flex justify-center">
+                        <div className="mt-4 flex justify-center">
                             <Button
                                 type="button"
                                 variant="secondary"
@@ -614,7 +366,90 @@ export function NotificationsSurface({
                         </div>
                     )}
                 </div>
+
+                <aside className="rounded-xl border border-line bg-surface-subtle p-4">
+                    <h2 className="text-sm leading-[17px] font-bold text-ink">
+                        What you get
+                    </h2>
+                    <p className="mt-[9px] text-xs leading-[18px] text-ink-soft">
+                        Safety alerts always show here and in the SOS strip.
+                        Dispatch and fuel notices follow your role.
+                    </p>
+                </aside>
             </div>
         </div>
+    );
+}
+
+/** v3 M13 row: unread dot, 36 px tone tile, title and detail, time, one action. */
+function NotificationRow({
+    notification,
+    unread,
+    disabled,
+    onOpen,
+}: {
+    notification: NotificationViewModel;
+    unread: boolean;
+    disabled: boolean;
+    onOpen: () => void;
+}) {
+    const presentation = presentNotification(notification);
+    const Icon = presentation.Icon;
+    const destination = notificationDestination(notification);
+    const actionLabel =
+        destination === 'sos'
+            ? 'View incident'
+            : presentation.category === 'fuel'
+              ? 'Review'
+              : 'Open';
+
+    return (
+        <li className="relative flex min-h-[72px] flex-wrap items-center gap-y-2 border-b border-divider py-3 pr-4 pl-6 sm:h-[72px] sm:flex-nowrap sm:py-0 sm:pr-6 sm:pl-7">
+            {unread && (
+                <span
+                    className="absolute top-8 left-2.5 h-2 w-2 rounded-full bg-info"
+                    aria-hidden="true"
+                />
+            )}
+            <span
+                className={cn(
+                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+                    toneClasses[presentation.tone],
+                )}
+            >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="ml-3 min-w-0 flex-1 sm:ml-4">
+                <p className="truncate text-sm leading-[17px] font-bold text-ink">
+                    {unread && <span className="sr-only">Unread: </span>}
+                    {presentation.title}
+                </p>
+                <p className="mt-[5px] truncate text-[13px] leading-4 text-muted">
+                    {presentation.message}
+                </p>
+            </div>
+            {notification.created_at && (
+                <time
+                    dateTime={notification.created_at}
+                    title={exactTimestamp(notification.created_at)}
+                    className="ml-3 w-[73px] shrink-0 text-xs text-muted tabular-nums sm:ml-4"
+                >
+                    {formatRelativeTime(notification.created_at)}
+                </time>
+            )}
+            {destination && (
+                <div className="ml-auto flex shrink-0 justify-end sm:ml-0 sm:w-[143px]">
+                    <Button
+                        size="md"
+                        variant="secondary"
+                        disabled={disabled}
+                        onClick={onOpen}
+                        aria-label={`${actionLabel}: ${presentation.title}`}
+                    >
+                        {actionLabel}
+                    </Button>
+                </div>
+            )}
+        </li>
     );
 }

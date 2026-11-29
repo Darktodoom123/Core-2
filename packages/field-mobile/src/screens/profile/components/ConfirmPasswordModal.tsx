@@ -116,7 +116,7 @@ export const ConfirmPasswordModal: React.FC<ConfirmPasswordModalProps> = ({
                                 isDarkHud && styles.darkInputLabel,
                             ]}
                         >
-                            Current Password
+                            Current password
                         </Text>
                         <View
                             style={[
@@ -136,7 +136,7 @@ export const ConfirmPasswordModal: React.FC<ConfirmPasswordModalProps> = ({
                                         setError(null);
                                     }
                                 }}
-                                placeholder="Enter password to confirm"
+                                placeholder="Enter your password to confirm"
                                 placeholderTextColor={theme.textMuted}
                                 secureTextEntry={!showPassword}
                                 style={[styles.input]}
@@ -209,7 +209,7 @@ export const ConfirmPasswordModal: React.FC<ConfirmPasswordModalProps> = ({
                                 <ActivityIndicator
                                     color={
                                         isDestructive
-                                            ? theme.textOnDark
+                                            ? theme.textInverse
                                             : theme.surfaceDark
                                     }
                                     size="small"
@@ -381,7 +381,7 @@ const createStyles = (theme: ThemeColors) =>
             backgroundColor: theme.hazardRed,
         },
         destructiveBtnText: {
-            color: theme.textOnDark,
+            color: theme.textInverse,
         },
         disabledBtn: {
             opacity: 0.5,

@@ -28,4 +28,21 @@ enum ReportExportStatus: string
             self::Queued, self::Processing => false,
         };
     }
+
+    /** @return list<self> */
+    public function allowedTransitions(): array
+    {
+        return match ($this) {
+            self::Queued => [self::Processing, self::Expired],
+            self::Processing => [self::Completed, self::Failed, self::Expired],
+            self::Completed => [self::Expired],
+            self::Failed => [self::Queued, self::Expired],
+            self::Expired => [],
+        };
+    }
+
+    public function canTransitionTo(self $target): bool
+    {
+        return in_array($target, $this->allowedTransitions(), true);
+    }
 }

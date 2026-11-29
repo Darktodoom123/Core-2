@@ -3,8 +3,6 @@
 use App\Modules\Assignment\Actions\AssignDispatchResources;
 use App\Modules\Dispatch\Actions\ActivateDispatchJob;
 use App\Modules\Dispatch\Actions\ConvertServiceRequestToDispatch;
-use App\Modules\Dispatch\Actions\DecideApprovalRequest;
-use App\Modules\Dispatch\Enums\ApprovalStatus;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Enums\ServiceRequestStatus;
 use App\Modules\Dispatch\Models\ApprovalRequest;
@@ -66,9 +64,8 @@ it('releases BJ, clears the fleet, and lets the manager dispatch BJ from a Core 
         [['operational_asset_id' => $crane->id, 'assignment_type' => 'crane']],
         $job->version,
     );
-    $approval = ApprovalRequest::query()->where('subject_id', $job->id)->where('status', ApprovalStatus::Pending)->sole();
-    // The same Operations Manager approves their own dispatch.
-    app(DecideApprovalRequest::class)->handle($manager, $approval, ApprovalStatus::Approved, 'Crew credentials and crane readiness verified.');
+    // Linking the crew is enough: the manager activates straight away, with no approval step.
+    expect(ApprovalRequest::query()->where('subject_id', $job->id)->exists())->toBeFalse();
     $job = app(ActivateDispatchJob::class)->handle($manager, $job->refresh(), $job->refresh()->version);
 
     expect($job->status)->toBe(DispatchStatus::Dispatched);

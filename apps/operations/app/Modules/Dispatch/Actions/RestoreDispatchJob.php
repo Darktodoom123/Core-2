@@ -26,6 +26,16 @@ final class RestoreDispatchJob
             $job->update(['version' => $job->version + 1]);
             $job->restore();
 
+            $attempt = $job->currentAttempt()->first() ?? $job->canonicalHandoff?->attempts()->latest('attempt_number')->first();
+            if ($attempt !== null && $attempt->archived_at !== null) {
+                $attempt->update([
+                    'archived_at' => null,
+                    'archived_by' => null,
+                    'archive_reason' => null,
+                    'version' => $attempt->version + 1,
+                ]);
+            }
+
             $this->audit->handle(
                 $actor,
                 $job,

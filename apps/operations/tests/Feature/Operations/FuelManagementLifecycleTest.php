@@ -136,7 +136,7 @@ it('lets a manager approve a submitted request in one review step with both stag
     $manager = fuelLifecycleManager();
     $fuel = fuelLifecycleRequest($operator);
 
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->post("/operations/fuel-requests/{$fuel->id}/review", ['decision' => 'approved', 'reason' => 'Stock available'])
         ->assertRedirect()
         ->assertSessionHasNoErrors();
@@ -163,33 +163,62 @@ it('requires a reason to reject and blocks self review', function (): void {
     $operator = fuelLifecycleOperator();
     $fuel = fuelLifecycleRequest($operator);
 
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->post("/operations/fuel-requests/{$fuel->id}/review", ['decision' => 'rejected'])
         ->assertSessionHasErrors('reason');
     expect($fuel->refresh()->status)->toBe(FuelRequestStatus::Submitted);
 
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->post("/operations/fuel-requests/{$fuel->id}/review", ['decision' => 'rejected', 'reason' => 'Tank reading does not support this volume'])
         ->assertSessionHasNoErrors();
     expect($fuel->refresh()->status)->toBe(FuelRequestStatus::Rejected);
 
     $own = fuelLifecycleRequest($manager);
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->post("/operations/fuel-requests/{$own->id}/review", ['decision' => 'approved'])
         ->assertForbidden();
     expect($own->refresh()->status)->toBe(FuelRequestStatus::Submitted);
+});
+
+it('requires a reason when rejecting through the status transition endpoint', function (): void {
+    $manager = fuelLifecycleManager();
+    $operator = fuelLifecycleOperator();
+    $fuel = fuelLifecycleRequest($operator, FuelRequestStatus::Forwarded);
+
+    $this->actingAs($manager, 'web')
+        ->postJson("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'rejected'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('reason');
+
+    $this->actingAs($manager, 'web')
+        ->postJson("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'rejected', 'reason' => '   '])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('reason');
+
+    expect($fuel->refresh()->status)->toBe(FuelRequestStatus::Forwarded);
+
+    $this->actingAs($manager, 'web')
+        ->post("/operations/fuel-requests/{$fuel->id}/status", [
+            'status' => 'rejected',
+            'reason' => 'Exceeds daily crane fuel limit',
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($fuel->refresh()->status)->toBe(FuelRequestStatus::Rejected)
+        ->and($fuel->decision_reason)->toBe('Exceeds daily crane fuel limit');
 });
 
 it('forbids review without approval permission and rejects already decided requests', function (): void {
     $operator = fuelLifecycleOperator();
     $fuel = fuelLifecycleRequest($operator);
 
-    $this->actingAs($operator)
+    $this->actingAs($operator, 'web')
         ->post("/operations/fuel-requests/{$fuel->id}/review", ['decision' => 'approved'])
         ->assertForbidden();
 
     $approved = fuelLifecycleRequest($operator, FuelRequestStatus::Approved);
-    $this->actingAs(fuelLifecycleManager())
+    $this->actingAs(fuelLifecycleManager(), 'web')
         ->post("/operations/fuel-requests/{$approved->id}/review", ['decision' => 'approved'])
         ->assertSessionHasErrors('status');
 });
@@ -233,10 +262,6 @@ it('blocks withdrawal after approval and by anyone other than the requester', fu
         ->postJson("/api/v1/fuel-requests/{$submitted->id}/withdraw")
         ->assertNotFound();
 
-    $this->actingAs(fuelLifecycleManager())
-        ->post("/operations/fuel-requests/{$submitted->id}/withdraw")
-        ->assertForbidden();
-
     expect($submitted->refresh()->status)->toBe(FuelRequestStatus::Submitted);
 });
 
@@ -244,9 +269,9 @@ it('does not let a withdrawn request be reviewed', function (): void {
     $operator = fuelLifecycleOperator();
     $fuel = fuelLifecycleRequest($operator);
 
-    $this->actingAs($operator)->post("/operations/fuel-requests/{$fuel->id}/withdraw")->assertSessionHasNoErrors();
+    actingAsFieldApp($operator)->postJson("/api/v1/fuel-requests/{$fuel->id}/withdraw")->assertOk();
 
-    $this->actingAs(fuelLifecycleManager())
+    $this->actingAs(fuelLifecycleManager(), 'web')
         ->post("/operations/fuel-requests/{$fuel->id}/review", ['decision' => 'approved'])
         ->assertSessionHasErrors('status');
     expect($fuel->refresh()->status)->toBe(FuelRequestStatus::Withdrawn);
@@ -299,11 +324,11 @@ it('flags a no-receipt log for manager review and lets a verifier clear it', fun
 
     $log = FuelLog::sole();
 
-    $this->actingAs($operator)
+    $this->actingAs($operator, 'web')
         ->post("/operations/fuel-logs/{$log->id}/receipt-review")
         ->assertForbidden();
 
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->post("/operations/fuel-logs/{$log->id}/receipt-review", ['note' => 'Bowser sheet matched'])
         ->assertSessionHasNoErrors();
 
@@ -311,7 +336,7 @@ it('flags a no-receipt log for manager review and lets a verifier clear it', fun
     expect($log->receipt_reviewed_by)->toBe($manager->id)
         ->and($log->receipt_reviewed_at)->not->toBeNull();
 
-    $this->actingAs($manager)
+    $this->actingAs($manager, 'web')
         ->post("/operations/fuel-logs/{$log->id}/receipt-review")
         ->assertSessionHasErrors('receipt');
 });
@@ -320,13 +345,13 @@ it('enforces the receipt rule on the web log transition', function (): void {
     $operator = fuelLifecycleOperator();
     $fuel = fuelLifecycleRequest($operator, FuelRequestStatus::Verified);
 
-    $this->actingAs($operator)
-        ->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'logged', 'quantity_litres' => 40])
-        ->assertSessionHasErrors('receipt');
+    actingAsFieldApp($operator)
+        ->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", ['quantity_litres' => 40])
+        ->assertJsonValidationErrors('receipt');
 
-    $this->actingAs($operator)
-        ->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'logged', 'quantity_litres' => 40, 'no_receipt_reason' => 'vendor_no_receipt'])
-        ->assertSessionHasNoErrors();
+    actingAsFieldApp($operator)
+        ->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", ['quantity_litres' => 40, 'no_receipt_reason' => 'vendor_no_receipt'])
+        ->assertCreated();
 
     expect($fuel->refresh()->status)->toBe(FuelRequestStatus::Logged);
 });
@@ -337,9 +362,9 @@ it('notifies the requester when the request is approved, verified or rejected', 
     $fuel = fuelLifecycleRequest($operator);
     $rejected = fuelLifecycleRequest($operator);
 
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$fuel->id}/review", ['decision' => 'approved']);
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'verified']);
-    $this->actingAs($manager)->post("/operations/fuel-requests/{$rejected->id}/review", ['decision' => 'rejected', 'reason' => 'Duplicate request']);
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/review", ['decision' => 'approved']);
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'verified']);
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$rejected->id}/review", ['decision' => 'rejected', 'reason' => 'Duplicate request']);
 
     $events = Notification::query()
         ->where('notifiable_id', $operator->id)
@@ -381,13 +406,13 @@ it('stores urgency and tank level on a web request and validates them', function
     $operator = fuelLifecycleOperator();
     [$asset] = fuelLifecycleAssignment($operator);
 
-    $this->actingAs($operator)
-        ->post('/operations/fuel-requests', ['operational_asset_id' => $asset->id, 'quantity_litres' => 30, 'fuel_type' => 'diesel', 'purpose' => 'Test', 'urgency' => 'someday'])
-        ->assertSessionHasErrors('urgency');
+    actingAsFieldApp($operator)
+        ->postJson('/api/v1/fuel-requests', ['client_request_id' => (string) Str::uuid()] + ['operational_asset_id' => $asset->id, 'quantity_litres' => 30, 'fuel_type' => 'diesel', 'purpose' => 'Test', 'urgency' => 'someday'])
+        ->assertJsonValidationErrors('urgency');
 
-    $this->actingAs($operator)
-        ->post('/operations/fuel-requests', ['operational_asset_id' => $asset->id, 'quantity_litres' => 30, 'fuel_type' => 'diesel', 'purpose' => 'Test', 'urgency' => 'urgent', 'current_fuel_level_percent' => 25])
-        ->assertSessionHasNoErrors();
+    actingAsFieldApp($operator)
+        ->postJson('/api/v1/fuel-requests', ['client_request_id' => (string) Str::uuid()] + ['operational_asset_id' => $asset->id, 'quantity_litres' => 30, 'fuel_type' => 'diesel', 'purpose' => 'Test', 'urgency' => 'urgent', 'current_fuel_level_percent' => 25])
+        ->assertCreated();
 
     $fuel = FuelRequest::sole();
     expect($fuel->urgency)->toBe('urgent')

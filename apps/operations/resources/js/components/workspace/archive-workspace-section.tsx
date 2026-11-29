@@ -4,9 +4,12 @@ import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
     Button,
+    DetailPanel,
     EmptyState,
-    PageHeading,
-    Panel,
+    FormField,
+    InlineNotice,
+    Input,
+    StandardDialog,
     Table,
     TableBody,
     TableCell,
@@ -14,8 +17,14 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui';
+import {
+    FilterBar,
+    SectionCard,
+    SectionCardHeader,
+} from '@/components/ui/surface';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { formatDateTime } from '@/lib/formatters';
+import { cn } from '@/lib/utils';
 import type {
     ArchivedJobViewModel,
     WorkspaceCapabilities,
@@ -28,10 +37,15 @@ export function ArchiveSurface({
     jobs?: ArchivedJobViewModel[];
     capabilities: WorkspaceCapabilities;
 }) {
-    const [selectedJob, setSelectedJob] = useState<ArchivedJobViewModel | null>(
+    const [inspectedJob, setInspectedJob] =
+        useState<ArchivedJobViewModel | null>(null);
+    const [jobToRestore, setJobToRestore] =
+        useState<ArchivedJobViewModel | null>(null);
+    const [restoreFeedback, setRestoreFeedback] = useState<string | null>(null);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [inspectTrigger, setInspectTrigger] = useState<HTMLElement | null>(
         null,
     );
-    const [searchQuery, setSearchQuery] = useState('');
 
     const filteredJobs = useMemo(() => {
         if (!searchQuery.trim()) {
@@ -55,134 +69,325 @@ export function ArchiveSurface({
         });
     }, [jobs, searchQuery]);
 
+    const activeInspectedJob = inspectedJob
+        ? (jobs.find((job) => job.id === inspectedJob.id) ?? inspectedJob)
+        : null;
+
     return (
         <div className="workspace-width-contained">
-            <PageHeading
-                title="Archived & canceled dispatches"
-                description="View soft-deleted operational dispatches, review archive reasons, and restore dispatches to active state."
-            />
-            <div className="space-y-6 p-4 md:p-6">
-                {/* Search Bar */}
-                {jobs.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="relative w-full sm:w-72">
-                            <Search className="absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft" />
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Search by reference, client, or reason…"
-                                className="h-11 w-full rounded-lg border border-line bg-surface pr-14 pl-8 text-xs text-ink placeholder:text-ink-soft focus:border-brand-strong focus:outline-none"
-                            />
-                            {searchQuery && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearchQuery('')}
-                                    className="absolute top-1/2 right-1 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-ink-soft hover:text-ink"
-                                    aria-label="Clear search"
-                                >
-                                    <X className="h-3.5 w-3.5" />
-                                </button>
-                            )}
-                        </div>
-                        <span className="text-xs text-ink-soft">
-                            {filteredJobs.length} of {jobs.length} archived
-                        </span>
-                    </div>
+            <div className="mx-auto max-w-[1600px] space-y-4 p-4 sm:p-5 lg:p-7">
+                {restoreFeedback && (
+                    <InlineNotice
+                        tone="success"
+                        title="Dispatch restored"
+                        role="status"
+                    >
+                        {restoreFeedback}
+                    </InlineNotice>
                 )}
 
-                {jobs.length === 0 ? (
-                    <Panel>
+                <SectionCard className="min-w-0">
+                    <SectionCardHeader
+                        title="Archived & canceled dispatches"
+                        description="Inspect soft-deleted or canceled operational dispatches, review archive reasons, and restore dispatches from the detail drawer."
+                        actions={
+                            jobs.length > 0 ? (
+                                <span className="font-mono text-xs text-ink-soft">
+                                    {filteredJobs.length} of {jobs.length}{' '}
+                                    archived
+                                </span>
+                            ) : undefined
+                        }
+                    />
+                    {jobs.length > 0 && (
+                        <FilterBar
+                            label="Filter archived dispatches"
+                            className="justify-between bg-surface-subtle/50"
+                        >
+                            <div className="relative w-full sm:w-80">
+                                <Search
+                                    className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft"
+                                    aria-hidden="true"
+                                />
+                                <input
+                                    id="archive-search"
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) =>
+                                        setSearchQuery(e.target.value)
+                                    }
+                                    placeholder="Search by reference, title, client, or reason…"
+                                    aria-label="Search archived dispatches"
+                                    className="h-9 w-full rounded-lg border border-border-control bg-surface pr-10 pl-8 text-xs text-ink placeholder:text-ink-soft focus:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchQuery('')}
+                                        className="absolute top-1/2 right-0 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-r-lg text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-focus-ring"
+                                        aria-label="Clear search"
+                                    >
+                                        <X className="h-3.5 w-3.5" />
+                                    </button>
+                                )}
+                            </div>
+                            <span className="text-xs text-ink-soft">
+                                Searches the loaded 100 only.
+                            </span>
+                        </FilterBar>
+                    )}
+
+                    {jobs.length === 0 ? (
                         <EmptyState
                             icon={Archive}
-                            title="No archived dispatches"
+                            title="Nothing archived yet."
                             message="Dispatches soft-deleted or archived by administrators will appear here for audit and restoration."
                         />
-                    </Panel>
-                ) : filteredJobs.length === 0 ? (
-                    <Panel>
+                    ) : filteredJobs.length === 0 ? (
                         <EmptyState
                             icon={Filter}
                             title="No matching dispatches"
                             message="No archived dispatches match the search term."
+                            primaryAction={
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => setSearchQuery('')}
+                                >
+                                    Clear filter
+                                </Button>
+                            }
                         />
-                    </Panel>
-                ) : (
-                    <Panel className="overflow-hidden">
-                        <Table
-                            containerClassName="border-0 rounded-none"
+                    ) : (
+                        <div
+                            role="region"
                             aria-label="Archived dispatches table"
+                            tabIndex={0}
+                            className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
                         >
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Reference</TableHead>
-                                    <TableHead>Client</TableHead>
-                                    <TableHead>Title</TableHead>
-                                    <TableHead>Status & Reason</TableHead>
-                                    <TableHead>Archived At</TableHead>
-                                    <TableHead className="text-right">
-                                        Actions
-                                    </TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {filteredJobs.map((job) => (
-                                    <TableRow key={job.id}>
-                                        <TableCell className="font-mono font-semibold text-ink">
-                                            {job.reference}
-                                        </TableCell>
-                                        <TableCell className="text-ink">
-                                            {job.client}
-                                        </TableCell>
-                                        <TableCell className="font-medium text-ink">
-                                            {job.title}
-                                        </TableCell>
-                                        <TableCell>
-                                            <div className="space-y-1">
-                                                <CanonicalStatusBadge
-                                                    status={job.status}
-                                                />
-                                                {job.cancellation_reason && (
-                                                    <p className="max-w-xs text-xs text-ink-soft italic">
-                                                        “
-                                                        {
-                                                            job.cancellation_reason
-                                                        }
-                                                        ”
-                                                    </p>
-                                                )}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="text-xs text-ink-soft">
-                                            {job.deleted_at
-                                                ? formatDateTime(job.deleted_at)
-                                                : 'N/A'}
-                                        </TableCell>
-                                        <TableCell className="text-right">
-                                            {capabilities.restore_dispatch && (
-                                                <Button
-                                                    size="sm"
-                                                    variant="secondary"
-                                                    onClick={() =>
-                                                        setSelectedJob(job)
-                                                    }
-                                                >
-                                                    <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                                                    Restore
-                                                </Button>
-                                            )}
-                                        </TableCell>
+                            <Table
+                                density="compact"
+                                stack
+                                stickyHeader
+                                containerClassName="border-0 rounded-none overflow-x-visible"
+                                aria-label="Archived dispatches table"
+                            >
+                                <TableHeader>
+                                    <TableRow hoverable={false}>
+                                        <TableHead scope="col">
+                                            Status
+                                        </TableHead>
+                                        <TableHead scope="col">
+                                            Reference
+                                        </TableHead>
+                                        <TableHead
+                                            scope="col"
+                                            className="min-w-52"
+                                        >
+                                            Title
+                                        </TableHead>
+                                        <TableHead scope="col">
+                                            Client
+                                        </TableHead>
+                                        <TableHead scope="col">
+                                            Archived
+                                        </TableHead>
+                                        <TableHead
+                                            scope="col"
+                                            className="min-w-48"
+                                        >
+                                            Reason
+                                        </TableHead>
                                     </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </Panel>
+                                </TableHeader>
+                                <TableBody>
+                                    {filteredJobs.map((job) => {
+                                        const isSelected =
+                                            activeInspectedJob?.id === job.id;
+
+                                        return (
+                                            <TableRow
+                                                key={job.id}
+                                                selected={isSelected}
+                                                className="cursor-pointer"
+                                                onClick={(event) => {
+                                                    setInspectTrigger(
+                                                        event.currentTarget.querySelector(
+                                                            'button',
+                                                        ),
+                                                    );
+                                                    setInspectedJob(job);
+                                                }}
+                                            >
+                                                <TableCell label="Status">
+                                                    <CanonicalStatusBadge
+                                                        status={job.status}
+                                                    />
+                                                </TableCell>
+                                                <TableCell
+                                                    label="Reference"
+                                                    className="font-mono font-semibold whitespace-nowrap text-ink"
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        aria-pressed={
+                                                            isSelected
+                                                        }
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            setInspectTrigger(
+                                                                event.currentTarget,
+                                                            );
+                                                            setInspectedJob(
+                                                                job,
+                                                            );
+                                                        }}
+                                                        className={cn(
+                                                            'rounded-sm text-left font-mono font-semibold text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring',
+                                                        )}
+                                                    >
+                                                        {job.reference}
+                                                    </button>
+                                                </TableCell>
+                                                <TableCell
+                                                    label="Title"
+                                                    className="max-w-md"
+                                                >
+                                                    <p
+                                                        title={job.title}
+                                                        className="truncate font-medium text-ink"
+                                                    >
+                                                        {job.title}
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell
+                                                    label="Client"
+                                                    className="text-ink"
+                                                >
+                                                    {job.client}
+                                                </TableCell>
+                                                <TableCell
+                                                    label="Archived"
+                                                    className="text-xs whitespace-nowrap text-ink-soft tabular-nums"
+                                                >
+                                                    {job.deleted_at
+                                                        ? formatDateTime(
+                                                              job.deleted_at,
+                                                          )
+                                                        : 'Not recorded'}
+                                                </TableCell>
+                                                <TableCell
+                                                    label="Reason"
+                                                    className="max-w-md text-xs text-ink-soft"
+                                                >
+                                                    {job.cancellation_reason ? (
+                                                        <p
+                                                            title={
+                                                                job.cancellation_reason
+                                                            }
+                                                            className="truncate"
+                                                        >
+                                                            {
+                                                                job.cancellation_reason
+                                                            }
+                                                        </p>
+                                                    ) : (
+                                                        'Not recorded'
+                                                    )}
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })}
+                                </TableBody>
+                            </Table>
+                        </div>
+                    )}
+                </SectionCard>
+
+                {activeInspectedJob && (
+                    <>
+                        <DetailPanel
+                            open
+                            mode="overlay"
+                            returnFocusTo={inspectTrigger}
+                            referenceId={activeInspectedJob.reference}
+                            status={
+                                <CanonicalStatusBadge
+                                    status={activeInspectedJob.status}
+                                />
+                            }
+                            title={activeInspectedJob.title}
+                            subtitle={activeInspectedJob.client}
+                            onClose={() => setInspectedJob(null)}
+                            primaryAction={{
+                                label: 'Restore dispatch',
+                                icon: (
+                                    <RotateCcw
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                    />
+                                ),
+                                onClick: () =>
+                                    setJobToRestore(activeInspectedJob),
+                                locked: !capabilities.restore_dispatch,
+                                lockedReason:
+                                    'You do not have permission to restore archived dispatches.',
+                            }}
+                        >
+                            <dl className="grid grid-cols-1 gap-3 text-sm">
+                                <div>
+                                    <dt className="text-xs text-ink-soft">
+                                        Reference
+                                    </dt>
+                                    <dd className="mt-0.5 font-mono font-semibold text-ink">
+                                        {activeInspectedJob.reference}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-xs text-ink-soft">
+                                        Client
+                                    </dt>
+                                    <dd className="mt-0.5 font-medium text-ink">
+                                        {activeInspectedJob.client}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-xs text-ink-soft">
+                                        Archived on
+                                    </dt>
+                                    <dd className="mt-0.5 text-ink tabular-nums">
+                                        {activeInspectedJob.deleted_at
+                                            ? formatDateTime(
+                                                  activeInspectedJob.deleted_at,
+                                              )
+                                            : 'Not recorded'}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-xs text-ink-soft">
+                                        Archive or cancellation reason
+                                    </dt>
+                                    <dd className="mt-0.5 text-ink">
+                                        {activeInspectedJob.cancellation_reason ||
+                                            'Not recorded'}
+                                    </dd>
+                                </div>
+                            </dl>
+                        </DetailPanel>
+                    </>
                 )}
 
-                {selectedJob && (
+                {jobToRestore && (
                     <RestoreJobModal
-                        job={selectedJob}
-                        onClose={() => setSelectedJob(null)}
+                        job={jobToRestore}
+                        onClose={() => setJobToRestore(null)}
+                        onRestored={(reference) => {
+                            setJobToRestore(null);
+                            setInspectedJob(null);
+                            setRestoreFeedback(
+                                `${reference} restored. Recorded in the audit trail.`,
+                            );
+                        }}
                     />
                 )}
             </div>
@@ -193,9 +398,11 @@ export function ArchiveSurface({
 function RestoreJobModal({
     job,
     onClose,
+    onRestored,
 }: {
     job: ArchivedJobViewModel;
     onClose: () => void;
+    onRestored: (reference: string) => void;
 }) {
     const form = useForm({
         reason: '',
@@ -210,75 +417,52 @@ function RestoreJobModal({
                 preserveScroll: true,
                 onSuccess: () => {
                     form.reset();
-                    onClose();
+                    onRestored(job.reference);
                 },
             },
         );
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-            <Panel className="w-full max-w-lg space-y-4 p-6 shadow-xl">
-                <div className="flex items-center justify-between border-b border-line pb-3">
-                    <h3 className="text-lg font-bold text-ink">
-                        Restore Dispatch {job.reference}
-                    </h3>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="rounded-lg p-1 text-ink-soft hover:bg-surface-subtle hover:text-ink"
-                    >
-                        <X className="h-4 w-4" />
-                    </button>
-                </div>
-                <p className="text-sm text-ink-soft">
-                    Restoring this dispatch will remove its archived soft-delete
-                    flag and return it to active workspace operations.
-                </p>
-                <form onSubmit={submit} className="space-y-4" noValidate>
-                    <div>
-                        <label className="block text-xs font-semibold text-ink uppercase">
-                            Reason for restoration *
-                        </label>
-                        <input
-                            type="text"
-                            value={form.data.reason}
-                            onChange={(e) =>
-                                form.setData('reason', e.target.value)
-                            }
-                            className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm focus:border-brand-strong focus:outline-none"
-                            placeholder="e.g. Accidental archive / Reopened with client approval"
-                            required
-                        />
-                        {form.errors.reason && (
-                            <p className="mt-1 text-xs text-danger">
-                                {form.errors.reason}
-                            </p>
-                        )}
-                    </div>
-
-                    <div className="flex justify-end gap-3 border-t border-line pt-3">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={onClose}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            type="submit"
-                            variant="primary"
-                            disabled={
-                                form.processing || !form.data.reason.trim()
-                            }
-                        >
-                            {form.processing
-                                ? 'Restoring…'
-                                : 'Confirm Restoration'}
-                        </Button>
-                    </div>
-                </form>
-            </Panel>
-        </div>
+        <StandardDialog
+            open
+            onClose={onClose}
+            title={`Restore Dispatch ${job.reference}`}
+            consequence="Restoring this dispatch removes its archived soft-delete flag and returns it to active workspace operations."
+            confirmLabel={form.processing ? 'Restoring…' : 'Restore dispatch'}
+            cancelLabel="Cancel"
+            focusCancel
+            formId="restore-dispatch-form"
+            busy={form.processing}
+            size="md"
+        >
+            <form
+                id="restore-dispatch-form"
+                onSubmit={submit}
+                className="space-y-4"
+                noValidate
+            >
+                <FormField
+                    label="Reason for restoration (optional)"
+                    htmlFor="restore-job-reason"
+                    error={form.errors.reason}
+                    errorId="restore-job-reason-error"
+                >
+                    <Input
+                        id="restore-job-reason"
+                        type="text"
+                        value={form.data.reason}
+                        onChange={(e) => form.setData('reason', e.target.value)}
+                        error={form.errors.reason}
+                        aria-describedby={
+                            form.errors.reason
+                                ? 'restore-job-reason-error'
+                                : undefined
+                        }
+                        placeholder="e.g. Accidental archive / Reopened with client approval"
+                    />
+                </FormField>
+            </form>
+        </StandardDialog>
     );
 }

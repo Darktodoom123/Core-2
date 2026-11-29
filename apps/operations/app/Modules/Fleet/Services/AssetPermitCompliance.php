@@ -3,6 +3,7 @@
 namespace App\Modules\Fleet\Services;
 
 use App\Modules\Fleet\Enums\AssetDocumentCategory;
+use App\Modules\Fleet\Enums\AssetDocumentStatus;
 use App\Modules\Fleet\Models\AssetDocument;
 use App\Shared\Assets\Models\OperationalAsset;
 use Carbon\CarbonImmutable;
@@ -53,7 +54,7 @@ final class AssetPermitCompliance
         $documents = AssetDocument::query()
             ->whereIn('operational_asset_id', array_keys($required))
             ->whereIn('category', array_values(array_unique(array_merge(...array_values($required)))))
-            ->where('status', '!=', 'superseded')
+            ->where('status', '!=', AssetDocumentStatus::Superseded->value)
             ->get(['id', 'operational_asset_id', 'category', 'expires_at', 'status'])
             ->groupBy(fn (AssetDocument $doc): string => $doc->operational_asset_id.':'.$doc->category);
 
@@ -78,7 +79,7 @@ final class AssetPermitCompliance
     {
         $today = CarbonImmutable::now(self::TIMEZONE)->startOfDay();
         $grouped = collect($documents)
-            ->filter(fn (AssetDocument $doc): bool => $doc->status !== 'superseded')
+            ->filter(fn (AssetDocument $doc): bool => $doc->status !== AssetDocumentStatus::Superseded)
             ->groupBy('category');
         $items = array_map(
             fn (string $category): array => $this->item($category, $grouped->get($category, collect()), $today->toDateString(), $today),
@@ -139,13 +140,14 @@ final class AssetPermitCompliance
      */
     private function item(string $category, Collection $candidates, string $through, CarbonImmutable $today): array
     {
-        $active = $candidates->where('status', 'active');
+        $expiresDate = static fn (AssetDocument $doc): ?string => $doc->expires_at?->timezone(self::TIMEZONE)->toDateString();
+        $active = $candidates->where('status', AssetDocumentStatus::Active);
         $valid = $active
-            ->filter(fn (AssetDocument $doc): bool => $doc->expires_at === null || $doc->expires_at->toDateString() >= $through)
-            ->sortByDesc(fn (AssetDocument $doc): string => $doc->expires_at?->toDateString() ?? '9999-12-31')
+            ->filter(fn (AssetDocument $doc): bool => ($date = $expiresDate($doc)) === null || $date >= $through)
+            ->sortByDesc(fn (AssetDocument $doc): string => $expiresDate($doc) ?? '9999-12-31')
             ->first();
-        $latest = $valid ?? $active->sortByDesc(fn (AssetDocument $doc): string => $doc->expires_at?->toDateString() ?? '')->first();
-        $expiresAt = $latest?->expires_at?->toDateString();
+        $latest = $valid ?? $active->sortByDesc(fn (AssetDocument $doc): string => $expiresDate($doc) ?? '')->first();
+        $expiresAt = $latest !== null ? $expiresDate($latest) : null;
 
         return [
             'category' => $category,

@@ -1,1088 +1,534 @@
+import type { RequestPayload } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
-import {
-    AlertTriangle,
-    ArrowLeft,
-    CheckCircle2,
-    Clock,
-    Droplets,
-    Fuel,
-    Gauge,
-    Info,
-    Plus,
-    ReceiptText,
-    Search,
-    SearchX,
-    Smartphone,
-    Truck,
-    User,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { Button, EmptyState, PageHeading, Panel } from '@/components/ui';
-import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
-import { humanize } from '@/lib/formatters';
+import { ChevronLeft, Download, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui';
+import { FilterBar, SegmentedTabs } from '@/components/ui/surface';
+import { ListPager } from '@/components/workspace/list-pager';
+import { useEscapeClose } from '@/hooks/use-escape-close';
 import { cn } from '@/lib/utils';
 import type {
-    AssetViewModel,
     FuelRequestStatsViewModel,
     FuelRequestViewModel,
     PaginationMeta,
     WorkspaceCapabilities,
 } from '@/types/workspace';
-import { CreateFuelRequestModal } from './create-fuel-request-modal';
-import { FuelLogModal } from './fuel-log-modal';
-import { FuelRecordsPanel } from './fuel-records-panel';
-import { FuelRequestCard } from './fuel-request-card';
-import type { FuelReviewDecision } from './fuel-request-card';
-import { FuelVarianceBadge } from './fuel-variance-badge';
+import { FuelExportModal } from './fuel-export-modal';
+import {
+    defaultFilter,
+    FILTER_LABELS,
+    fuelCounts,
+    fuelRecords,
+    TAB_FILTERS,
+} from './fuel-helpers';
+import type { FuelTab, WeeklyFuelSummaryData } from './fuel-helpers';
+import {
+    ConsumptionSummary,
+    FuelConsumptionTable,
+    FuelLogTable,
+    WeeklyFuelSummaryPanel,
+} from './fuel-records-panel';
+import { FuelRequestDetail } from './fuel-request-detail';
+import type { FuelReviewDecision } from './fuel-request-detail';
+import {
+    FuelEmptyState,
+    FuelListSkeleton,
+    FuelRequestTable,
+} from './fuel-request-table';
+import type { FuelEmptyCause } from './fuel-request-table';
+import { useFuelQuery } from './use-fuel-query';
 
-type FuelQueueSort = 'newest' | 'priority';
-type FuelQueueFilter =
-    | 'all'
-    | 'pending'
-    | 'approved'
-    | 'verified'
-    | 'logged'
-    | 'anomalies'
-    | 'receipt_review';
-type FilterTone = 'ink' | 'warning' | 'brand' | 'success' | 'danger';
-
-const urgencyRank = { critical: 0, urgent: 1, normal: 2 } as const;
-const queueNextStep: Record<FuelRequestViewModel['status']['value'], string> = {
-    submitted: 'Awaiting review',
-    forwarded: 'Awaiting decision',
-    approved: 'Awaiting verification',
-    verified: 'Ready to refuel',
-    logged: 'Fuel log unavailable',
-    rejected: 'Request rejected',
-    withdrawn: 'Request withdrawn',
-};
-
-const activeFilterClasses: Record<FilterTone, string> = {
-    ink: 'border-ink bg-ink text-canvas',
-    warning: 'border-warning/50 bg-warning-soft text-warning-strong',
-    brand: 'border-brand-strong/50 bg-brand-soft text-brand-strong',
-    success: 'border-success/50 bg-success-soft text-success-strong',
-    danger: 'border-danger/50 bg-danger-soft text-danger-strong',
-};
-
-// Exception filters stay tinted while they hold items so they read as alerts.
-const alertFilterClasses: Partial<Record<FilterTone, string>> = {
-    warning:
-        'border-warning/30 bg-warning-soft/50 text-warning-strong hover:bg-warning-soft',
-    danger: 'border-danger/30 bg-danger-soft/60 text-danger-strong hover:bg-danger-soft',
-};
-
-function formatNeededBy(value: string): string {
-    return new Date(value).toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
-}
-
-function FilterPill({
-    label,
-    count,
-    tone,
-    active,
-    alert = false,
-    icon: Icon,
-    onClick,
-}: {
-    label: string;
-    count: number;
-    tone: FilterTone;
-    active: boolean;
-    alert?: boolean;
-    icon?: LucideIcon;
-    onClick: () => void;
-}) {
-    return (
-        <button
-            type="button"
-            aria-pressed={active}
-            aria-label={`${label} (${count})`}
-            onClick={onClick}
-            className={cn(
-                'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden',
-                active
-                    ? cn('font-semibold', activeFilterClasses[tone])
-                    : alert && count > 0 && alertFilterClasses[tone]
-                      ? alertFilterClasses[tone]
-                      : 'border-line bg-surface text-ink-soft hover:bg-surface-subtle hover:text-ink',
-            )}
-        >
-            {Icon && <Icon className="h-3.5 w-3.5 shrink-0" />}
-            <span>{label}</span>
-            <span
-                className={cn(
-                    'min-w-5 rounded-md px-1 text-center text-[11px] font-semibold tabular-nums',
-                    active ? 'bg-canvas/20' : 'bg-surface-subtle text-ink-soft',
-                )}
-            >
-                {count}
-            </span>
-        </button>
-    );
-}
-
-function FuelQueueRow({
-    request,
-    selected,
-    onSelect,
-}: {
-    request: FuelRequestViewModel;
-    selected: boolean;
-    onSelect: () => void;
-}) {
-    const primaryLog = request.logs?.[0] ?? null;
-    const hasAnomaly = request.logs?.some((log) => log.is_anomaly);
-    const needsReceiptReview = request.logs?.some(
-        (log) => log.requires_receipt_review,
-    );
-    const urgency = request.urgency?.value ?? 'normal';
-    const hasTankLevel =
-        request.current_fuel_level_percent !== null &&
-        request.current_fuel_level_percent !== undefined;
-    const isOpen = !['logged', 'rejected', 'withdrawn'].includes(
-        request.status.value,
-    );
-
-    return (
-        <li>
-            <button
-                type="button"
-                onClick={onSelect}
-                aria-current={selected ? 'true' : undefined}
-                className={cn(
-                    'relative w-full py-3 pr-3 pl-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden focus-visible:ring-inset',
-                    selected
-                        ? 'bg-brand-soft/40'
-                        : hasAnomaly
-                          ? 'bg-danger-soft/10 hover:bg-danger-soft/20'
-                          : 'bg-surface hover:bg-surface-subtle',
-                )}
-            >
-                {/* Left rail: selection wins, otherwise urgency for open requests. */}
-                <span
-                    aria-hidden="true"
-                    className={cn(
-                        'absolute inset-y-0 left-0 w-1',
-                        selected
-                            ? 'bg-brand-strong'
-                            : isOpen && urgency === 'critical'
-                              ? 'bg-danger'
-                              : isOpen && urgency === 'urgent'
-                                ? 'bg-warning'
-                                : 'bg-transparent',
-                    )}
-                />
-
-                <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-xs font-semibold text-ink-soft tabular-nums">
-                            {request.reference}
-                        </span>
-                        {urgency !== 'normal' && (
-                            <span
-                                className={cn(
-                                    'rounded-md border px-1.5 py-px text-[10px] font-semibold tracking-wide uppercase',
-                                    urgency === 'critical'
-                                        ? 'border-danger/50 bg-danger-soft text-danger-strong'
-                                        : 'border-warning/50 bg-warning-soft text-warning-strong',
-                                )}
-                            >
-                                {urgency}
-                            </span>
-                        )}
-                        {request.submitted_via === 'field_app' && (
-                            <span
-                                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-subtle px-1.5 py-px text-[10px] font-medium text-ink-soft"
-                                title="Submitted from the field app"
-                            >
-                                <Smartphone
-                                    className="h-3 w-3"
-                                    aria-hidden="true"
-                                />
-                                Field app
-                            </span>
-                        )}
-                    </div>
-                    <CanonicalStatusBadge status={request.status} size="sm" />
-                </div>
-
-                <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-sm font-semibold text-ink">
-                    <Truck
-                        className="h-3.5 w-3.5 shrink-0 text-brand-strong"
-                        aria-hidden="true"
-                    />
-                    <span className="truncate">
-                        {request.asset
-                            ? request.asset.name
-                                ? `${request.asset.code} · ${request.asset.name}`
-                                : request.asset.code
-                            : 'No asset linked'}
-                    </span>
-                </p>
-
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-soft">
-                    <span className="inline-flex items-center gap-1">
-                        <User className="h-3 w-3" aria-hidden="true" />
-                        {request.requester.name}
-                    </span>
-                    {request.job && (
-                        <>
-                            <span aria-hidden="true">·</span>
-                            <span>Job {request.job.reference}</span>
-                        </>
-                    )}
-                </p>
-
-                <div className="mt-2.5 flex items-end justify-between gap-3">
-                    <p className="text-ink">
-                        <span className="text-base font-semibold tabular-nums">
-                            {request.quantity_litres} L
-                        </span>{' '}
-                        <span className="text-xs text-ink-soft">
-                            {humanize(request.fuel_type)} requested
-                        </span>
-                    </p>
-                    {primaryLog ? (
-                        <div className="flex shrink-0 flex-col items-end gap-1">
-                            <span className="text-xs font-semibold text-success-strong tabular-nums">
-                                Dispensed {primaryLog.quantity_litres} L
-                            </span>
-                            <FuelVarianceBadge
-                                variancePercentage={
-                                    primaryLog.variance_percentage
-                                }
-                                varianceLitres={primaryLog.variance_litres}
-                                isAnomaly={primaryLog.is_anomaly}
-                                compact
-                            />
-                        </div>
-                    ) : (
-                        <span
-                            className={cn(
-                                'shrink-0 text-xs',
-                                request.status.value === 'verified'
-                                    ? 'font-semibold text-success-strong'
-                                    : 'text-ink-soft',
-                            )}
-                        >
-                            {queueNextStep[request.status.value]}
-                        </span>
-                    )}
-                </div>
-
-                {((request.needed_by && isOpen) ||
-                    hasTankLevel ||
-                    needsReceiptReview) && (
-                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-ink-soft">
-                        {request.needed_by && isOpen && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-surface-subtle px-1.5 py-0.5 tabular-nums">
-                                <Clock className="h-3 w-3" aria-hidden="true" />
-                                Needed by {formatNeededBy(request.needed_by)}
-                            </span>
-                        )}
-                        {hasTankLevel && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-surface-subtle px-1.5 py-0.5 tabular-nums">
-                                <Gauge className="h-3 w-3" aria-hidden="true" />
-                                Tank {request.current_fuel_level_percent}%
-                            </span>
-                        )}
-                        {needsReceiptReview && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 font-medium text-warning-strong">
-                                <ReceiptText
-                                    className="h-3 w-3"
-                                    aria-hidden="true"
-                                />
-                                Receipt review needed
-                            </span>
-                        )}
-                    </div>
-                )}
-            </button>
-        </li>
-    );
-}
+const TABS: Array<{ value: FuelTab; label: string; region: string }> = [
+    { value: 'requests', label: 'Requests', region: 'Fuel requests' },
+    { value: 'logs', label: 'Fuel logs', region: 'Fuel logs' },
+    {
+        value: 'consumption',
+        label: 'Weekly summary',
+        region: 'Fuel consumption',
+    },
+];
 
 interface FuelSurfaceProps {
     requests: FuelRequestViewModel[];
     capabilities: WorkspaceCapabilities;
-    assets?: AssetViewModel[];
     currentUserId?: number | null;
     total?: number;
     stats?: FuelRequestStatsViewModel;
     pagination?: PaginationMeta;
 }
 
+/**
+ * Fuel requests, their logs and consumption: one toolbar, one list, and the
+ * selected request beside it. Stage, search and page are applied by the
+ * server, so the counts and the range cover every request.
+ */
 export function FuelSurface({
     requests,
     capabilities,
-    assets = [],
     currentUserId,
+    stats,
     pagination,
 }: FuelSurfaceProps) {
-    const [section, setSection] = useState<'requests' | 'logs' | 'consumption'>(
-        'requests',
-    );
+    const query = useFuelQuery();
+    const { state } = query;
     const [pendingActionId, setPendingActionId] = useState<string | null>(null);
-    const [logModalRequest, setLogModalRequest] =
-        useState<FuelRequestViewModel | null>(null);
-    const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-    const [filterStatus, setFilterStatus] = useState<FuelQueueFilter>('all');
-    const [searchQuery, setSearchQuery] = useState('');
-    const [sortMode, setSortMode] = useState<FuelQueueSort>('newest');
-    const [selectedRequestId, setSelectedRequestId] = useState<number | null>(
-        null,
-    );
-    const [mobileDetailView, setMobileDetailView] = useState(false);
-    const [returnSection, setReturnSection] = useState<
-        'logs' | 'consumption' | null
-    >(null);
+    const [mobileDetail, setMobileDetail] = useState(state.selectedId !== null);
+    const [exportOpen, setExportOpen] = useState(false);
+    const [exportSession, setExportSession] = useState(0);
+    const [exportNotice, setExportNotice] = useState<string | null>(null);
+    const [weeklySummary, setWeeklySummary] =
+        useState<WeeklyFuelSummaryData | null>(null);
+    const [summaryLoading, setSummaryLoading] = useState(false);
+    const [summaryError, setSummaryError] = useState<string | null>(null);
+    const detailRef = useRef<HTMLDivElement>(null);
 
-    const handleTransition = (
-        requestId: number,
-        status: string,
-        reason?: string,
-    ) => {
-        const actionId = `${requestId}:${status}`;
-        router.post(
-            `/operations/fuel-requests/${requestId}/status`,
-            { status, reason },
-            {
-                preserveScroll: true,
-                onStart: () => setPendingActionId(actionId),
-                onFinish: () => setPendingActionId(null),
-            },
-        );
-    };
+    // Shell header "Export fuel" button opens the fuel export modal (Penpot F31).
+    useEffect(() => {
+        if (!capabilities.export_reports) {
+            return;
+        }
 
-    const handleReview = (
-        requestId: number,
-        decision: FuelReviewDecision,
-        reason?: string,
-    ) => {
-        const actionId = `${requestId}:${decision}`;
-        router.post(
-            `/operations/fuel-requests/${requestId}/review`,
-            { decision, reason },
-            {
-                preserveScroll: true,
-                onStart: () => setPendingActionId(actionId),
-                onFinish: () => setPendingActionId(null),
-            },
-        );
-    };
+        const handleOpenExport = () => {
+            setExportNotice(null);
+            setExportSession((session) => session + 1);
+            setExportOpen(true);
+        };
 
-    const handleWithdraw = (requestId: number, reason?: string) => {
-        router.post(
-            `/operations/fuel-requests/${requestId}/withdraw`,
-            { reason },
-            {
-                preserveScroll: true,
-                onStart: () => setPendingActionId(`${requestId}:withdrawn`),
-                onFinish: () => setPendingActionId(null),
-            },
-        );
-    };
+        window.addEventListener('core2:fuel-export', handleOpenExport);
 
-    const handleReviewReceipt = (logId: number, note?: string) => {
-        router.post(
-            `/operations/fuel-logs/${logId}/receipt-review`,
-            { note },
-            {
-                preserveScroll: true,
-                onStart: () =>
-                    setPendingActionId(`log:${logId}:receipt-review`),
-                onFinish: () => setPendingActionId(null),
-            },
-        );
-    };
+        return () =>
+            window.removeEventListener('core2:fuel-export', handleOpenExport);
+    }, [capabilities.export_reports]);
 
-    const kpis = useMemo(() => {
-        let pending = 0;
-        let approved = 0;
-        let verified = 0;
-        let logged = 0;
-        let totalRequestedLitres = 0;
-        let totalDispensedLitres = 0;
-        let anomalies = 0;
-        let receiptReview = 0;
-        let evaluatedLogsCount = 0;
+    useEffect(() => {
+        if (state.tab !== 'consumption') {
+            return;
+        }
 
-        for (const req of requests) {
-            const v = req.status.value;
-            const requestedLitres = Number(req.quantity_litres) || 0;
-            totalRequestedLitres += requestedLitres;
+        const controller = new AbortController();
 
-            if (v === 'submitted' || v === 'forwarded') {
-                pending += 1;
-            } else if (v === 'approved') {
-                approved += 1;
-            } else if (v === 'verified') {
-                verified += 1;
-            } else if (v === 'logged') {
-                logged += 1;
+        const load = async () => {
+            await Promise.resolve();
+
+            if (controller.signal.aborted) {
+                return;
             }
 
-            if (req.logs?.some((log) => log.requires_receipt_review)) {
-                receiptReview += 1;
-            }
+            setSummaryLoading(true);
+            setSummaryError(null);
 
-            if (req.logs && req.logs.length > 0) {
-                for (const log of req.logs) {
-                    totalDispensedLitres += Number(log.quantity_litres) || 0;
+            try {
+                const response = await fetch(
+                    '/operations/reports/weekly-fuel-summary',
+                    {
+                        signal: controller.signal,
+                        credentials: 'same-origin',
+                        headers: { Accept: 'application/json' },
+                    },
+                );
 
-                    if (log.is_anomaly) {
-                        anomalies += 1;
-                    }
+                if (!response.ok) {
+                    throw new Error('Could not load weekly fuel summary.');
+                }
 
-                    if (
-                        log.effective_burn_rate !== null &&
-                        log.effective_burn_rate !== undefined
-                    ) {
-                        evaluatedLogsCount += 1;
-                    }
+                const payload = (await response.json()) as {
+                    data?: WeeklyFuelSummaryData;
+                };
+
+                if (!controller.signal.aborted && payload.data) {
+                    setWeeklySummary(payload.data);
+                }
+            } catch (error: unknown) {
+                if (!controller.signal.aborted) {
+                    setSummaryError(
+                        error instanceof Error
+                            ? error.message
+                            : 'Could not load weekly fuel summary.',
+                    );
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    setSummaryLoading(false);
                 }
             }
-        }
-
-        return {
-            total: requests.length,
-            pending,
-            approved,
-            verified,
-            logged,
-            anomalies,
-            receiptReview,
-            evaluatedLogsCount,
-            totalRequestedLitres,
-            totalDispensedLitres,
         };
-    }, [requests]);
 
-    const filters: {
-        value: FuelQueueFilter;
-        label: string;
-        count: number;
-        tone: FilterTone;
-        alert?: boolean;
-        icon?: LucideIcon;
-    }[] = [
-        { value: 'all', label: 'All', count: kpis.total, tone: 'ink' },
-        {
-            value: 'pending',
-            label: 'Pending Review',
-            count: kpis.pending,
-            tone: 'warning',
-        },
-        {
-            value: 'approved',
-            label: 'Approved',
-            count: kpis.approved,
-            tone: 'brand',
-        },
-        {
-            value: 'verified',
-            label: 'Verified',
-            count: kpis.verified,
-            tone: 'brand',
-        },
-        {
-            value: 'logged',
-            label: 'Logged',
-            count: kpis.logged,
-            tone: 'success',
-        },
-        {
-            value: 'anomalies',
-            label: 'Anomalies',
-            count: kpis.anomalies,
-            tone: 'danger',
-            alert: true,
-            icon: AlertTriangle,
-        },
-        {
-            value: 'receipt_review',
-            label: 'Receipt review',
-            count: kpis.receiptReview,
-            tone: 'warning',
-            alert: true,
-            icon: ReceiptText,
-        },
-    ];
+        void load();
 
-    const filteredRequests = useMemo(() => {
-        const q = searchQuery.trim().toLowerCase();
+        return () => controller.abort();
+    }, [state.tab]);
 
-        const matches = requests.filter((req) => {
-            const v = req.status.value;
-            const hasAnomaly = req.logs?.some((l) => l.is_anomaly);
+    const counts = fuelCounts(stats, requests);
+    const records = fuelRecords(requests);
+    const selected =
+        requests.find((request) => request.id === state.selectedId) ?? null;
+    const tab = TABS.find((item) => item.value === state.tab) ?? TABS[0];
+    const filtered =
+        state.status !== defaultFilter(state.tab) || state.search.trim() !== '';
+    const rows = state.tab === 'requests' ? requests.length : records.length;
 
-            const matchesStatus =
-                filterStatus === 'all'
-                    ? true
-                    : filterStatus === 'pending'
-                      ? v === 'submitted' || v === 'forwarded'
-                      : filterStatus === 'approved'
-                        ? v === 'approved'
-                        : filterStatus === 'verified'
-                          ? v === 'verified'
-                          : filterStatus === 'logged'
-                            ? v === 'logged'
-                            : filterStatus === 'anomalies'
-                              ? hasAnomaly
-                              : filterStatus === 'receipt_review'
-                                ? Boolean(
-                                      req.logs?.some(
-                                          (l) => l.requires_receipt_review,
-                                      ),
-                                  )
-                                : true;
-
-            const matchesQuery =
-                q === '' ||
-                `${req.reference} ${req.requester.name} ${req.purpose} ${req.fuel_type} ${req.asset?.code ?? ''} ${req.asset?.name ?? ''} ${req.asset?.kind ?? ''} ${req.asset?.subtype ?? ''} ${req.asset?.registration_number ?? ''} ${req.job?.reference ?? ''}`
-                    .toLowerCase()
-                    .includes(q);
-
-            return matchesStatus && matchesQuery;
+    const post = (url: string, data: RequestPayload, id: string) => {
+        router.post(url, data, {
+            preserveScroll: true,
+            onStart: () => setPendingActionId(id),
+            onFinish: () => setPendingActionId(null),
         });
+    };
 
-        if (sortMode === 'priority') {
-            return matches.sort((a, b) => {
-                const aRank = urgencyRank[a.urgency?.value ?? 'normal'];
-                const bRank = urgencyRank[b.urgency?.value ?? 'normal'];
+    const select = (id: number) => {
+        query.selectRequest(id);
+        setMobileDetail(true);
 
-                return aRank - bRank;
-            });
+        // On phones the detail replaces the list, so move focus to it. On
+        // desktop it sits beside the list and focus stays on the row.
+        if (!window.matchMedia?.('(min-width: 1024px)').matches) {
+            window.requestAnimationFrame(() => detailRef.current?.focus());
         }
+    };
 
-        return matches;
-    }, [requests, filterStatus, searchQuery, sortMode]);
+    // Return focus to the row that opened the detail.
+    const focusSelectedRow = () => {
+        const rowId =
+            state.tab === 'requests'
+                ? `fuel-row-${selected?.id}`
+                : `fuel-log-row-${selected?.logs?.[0]?.id}`;
 
-    // Strict Filtered Selection Invariant:
-    // Active request is strictly bound to visible filtered results.
-    // When filters or search exclude the selected request, it falls back to filteredRequests[0] or null.
-    const selectedRequest = useMemo(() => {
-        if (filteredRequests.length === 0) {
-            return null;
-        }
-
-        return (
-            filteredRequests.find((r) => r.id === selectedRequestId) ??
-            filteredRequests[0]
+        window.requestAnimationFrame(() =>
+            document.getElementById(rowId)?.focus(),
         );
-    }, [filteredRequests, selectedRequestId]);
-
-    const handleSelectRequest = (
-        id: number,
-        fromSection: 'logs' | 'consumption' | null = null,
-    ) => {
-        setSelectedRequestId(id);
-        setMobileDetailView(true);
-        setReturnSection(fromSection);
     };
 
-    const handleBackFromRequest = () => {
-        setMobileDetailView(false);
+    const closeDetail = () => {
+        focusSelectedRow();
+        query.selectRequest(null);
+        setMobileDetail(false);
+    };
+    useEscapeClose(selected !== null && !exportOpen, closeDetail);
 
-        if (returnSection) {
-            setSection(returnSection);
-            setReturnSection(null);
-        }
+    const backToResults = () => {
+        focusSelectedRow();
+        setMobileDetail(false);
     };
 
-    const changeFuelPage = (page: number) => {
-        router.get(
-            '/operations',
-            { section: 'fuel', fuel_page: page },
-            { preserveState: true, preserveScroll: true },
+    const emptyCause: FuelEmptyCause = filtered
+        ? 'filters'
+        : state.tab === 'requests'
+          ? 'none'
+          : 'no-logs';
+
+    const activeFilterSummary = [
+        state.status !== 'all' ? FILTER_LABELS[state.status] : null,
+        state.search.trim() ? `search: "${state.search.trim()}"` : null,
+    ]
+        .filter(Boolean)
+        .join(' · ');
+
+    const loggedLitresTotal = records.reduce(
+        (sum, item) => sum + (Number(item.log.quantity_litres) || 0),
+        0,
+    );
+    const anomalyCount = records.filter((item) => item.log.is_anomaly).length;
+    const awaitingReviewCount = counts.pending ?? 0;
+
+    const list =
+        rows === 0 ? (
+            query.pending ? (
+                <FuelListSkeleton />
+            ) : (
+                <>
+                    {state.tab === 'consumption' && (
+                        <WeeklyFuelSummaryPanel
+                            summary={weeklySummary}
+                            loading={summaryLoading}
+                            error={summaryError}
+                        />
+                    )}
+                    <FuelEmptyState
+                        cause={emptyCause}
+                        readyToRefuel={counts.verified}
+                        onClearFilters={query.clearFilters}
+                        onReadyToRefuel={() =>
+                            query.setTab('requests', 'verified')
+                        }
+                    />
+                </>
+            )
+        ) : state.tab === 'requests' ? (
+            <FuelRequestTable
+                requests={requests}
+                selectedId={selected?.id ?? null}
+                onSelect={select}
+            />
+        ) : state.tab === 'logs' ? (
+            <FuelLogTable
+                records={records}
+                selectedId={selected?.id ?? null}
+                onSelect={select}
+            />
+        ) : (
+            <>
+                <WeeklyFuelSummaryPanel
+                    summary={weeklySummary}
+                    loading={summaryLoading}
+                    error={summaryError}
+                />
+                <ConsumptionSummary records={records} />
+                <FuelConsumptionTable
+                    records={records}
+                    selectedId={selected?.id ?? null}
+                    onSelect={select}
+                />
+            </>
         );
-        setMobileDetailView(false);
-    };
 
-    const pageStart = pagination
-        ? Math.max(
-              1,
-              Math.min(pagination.current_page - 2, pagination.last_page - 4),
-          )
-        : 1;
-    const pageNumbers = pagination
-        ? Array.from(
-              { length: Math.min(5, pagination.last_page) },
-              (_, index) => pageStart + index,
-          )
-        : [];
+    const showMobileDetail = selected !== null && mobileDetail;
 
     return (
-        <div>
-            <PageHeading
-                title="Fuel Management"
-                description="Review fuel requests, record refueling, and inspect equipment consumption."
-                actions={
-                    capabilities.request_fuel ? (
-                        <Button
-                            variant="primary"
-                            onClick={() => setIsCreateModalOpen(true)}
-                        >
-                            <Plus className="mr-1.5 h-4 w-4" />
-                            New request
-                        </Button>
-                    ) : undefined
-                }
-            />
+        <div className="space-y-4 p-4 md:px-6 md:pt-4 md:pb-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <SegmentedTabs<FuelTab>
+                    label="Fuel views"
+                    value={state.tab}
+                    onChange={(nextTab) => {
+                        setMobileDetail(false);
+                        query.setTab(nextTab);
+                    }}
+                    options={[
+                        {
+                            value: 'requests',
+                            label: 'Requests',
+                            count: counts.all,
+                        },
+                        {
+                            value: 'logs',
+                            label: 'Fuel logs',
+                            count: counts.logged,
+                        },
+                        {
+                            value: 'consumption',
+                            label: 'Weekly summary',
+                        },
+                    ]}
+                />
 
-            <div className="space-y-4 p-4 md:p-6">
-                <div
-                    role="region"
-                    aria-label="Fuel Management section tabs"
-                    tabIndex={0}
-                    className="workspace-scroll-region border-b border-line"
-                >
-                    <div
-                        role="group"
-                        aria-label="Fuel Management sections"
-                        className="flex w-max gap-5"
-                    >
-                        {(
-                            [
-                                {
-                                    value: 'requests',
-                                    label: 'Requests & Approvals',
-                                },
-                                { value: 'logs', label: 'Fuel Logs' },
-                                { value: 'consumption', label: 'Consumption' },
-                            ] as const
-                        ).map((item) => (
-                            <button
-                                key={item.value}
-                                type="button"
-                                aria-pressed={section === item.value}
-                                onClick={() => {
-                                    setSection(item.value);
-                                    setReturnSection(null);
-                                    setMobileDetailView(false);
-                                }}
-                                className={cn(
-                                    'min-h-11 shrink-0 border-b-2 px-1 text-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden',
-                                    section === item.value
-                                        ? 'border-brand-strong font-semibold text-ink'
-                                        : 'border-transparent font-medium text-ink-soft hover:text-ink',
-                                )}
-                            >
-                                {item.label}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                    <p className="flex items-start gap-1.5 text-xs leading-5 text-ink-soft tabular-nums">
-                        <Info
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                            aria-hidden="true"
-                        />
-                        <span>
-                            Showing {requests.length} of{' '}
-                            {pagination?.total ?? requests.length} requests
-                            {pagination &&
-                                ` · Page ${pagination.current_page} of ${pagination.last_page}`}
-                            {' · '}
-                            <span>
-                                Filters, search, sorting, log records, and
-                                consumption summaries cover this page only.
-                            </span>
-                        </span>
+                {/* Quiet inline Penpot M07 weekly summary ribbon */}
+                {state.tab === 'requests' && (
+                    <p className="rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink-soft tabular-nums">
+                        <span className="font-semibold text-ink">
+                            {loggedLitresTotal.toLocaleString()} L
+                        </span>{' '}
+                        logged ·{' '}
+                        <span
+                            className={cn(
+                                'font-semibold',
+                                anomalyCount > 0
+                                    ? 'text-danger-strong'
+                                    : 'text-ink',
+                            )}
+                        >
+                            {anomalyCount} variance{' '}
+                            {anomalyCount === 1 ? 'flag' : 'flags'}
+                        </span>{' '}
+                        ·{' '}
+                        <span className="font-semibold text-ink">
+                            {awaitingReviewCount}
+                        </span>{' '}
+                        awaiting review
                     </p>
-                    {section === 'requests' && (
-                        <label className="relative block shrink-0 md:w-72">
-                            <span className="sr-only">
-                                Search fuel requests on this page
-                            </span>
-                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft" />
-                            <input
-                                type="search"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Search reference, asset, requester…"
-                                className="h-11 w-full rounded-lg border border-line bg-surface pr-3 pl-9 text-sm text-ink transition-colors placeholder:text-ink-soft focus-visible:border-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/30 focus-visible:outline-hidden"
-                            />
-                        </label>
-                    )}
-                </div>
-                {section !== 'requests' && (
-                    <FuelRecordsPanel
-                        requests={requests}
-                        consumption={section === 'consumption'}
-                        canReviewReceipt={capabilities.verify_fuel}
-                        onOpenRequest={(id) => {
-                            setFilterStatus('all');
-                            setSearchQuery('');
-                            handleSelectRequest(id, section);
-                            setSection('requests');
-                        }}
-                    />
-                )}
-                {section === 'requests' && (
-                    <>
-                        {/* Stage filters stay on one line and scroll when narrow. */}
-                        <div
-                            role="region"
-                            aria-label="Fuel request filters"
-                            tabIndex={0}
-                            className="workspace-scroll-region pb-1"
-                        >
-                            <div
-                                className="flex w-max items-center gap-1.5"
-                                role="group"
-                                aria-label="Filter fuel requests by stage"
-                            >
-                                {filters.map((filter) => (
-                                    <FilterPill
-                                        key={filter.value}
-                                        label={filter.label}
-                                        count={filter.count}
-                                        tone={filter.tone}
-                                        alert={filter.alert}
-                                        icon={filter.icon}
-                                        active={filterStatus === filter.value}
-                                        onClick={() =>
-                                            setFilterStatus(filter.value)
-                                        }
-                                    />
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* Requested vs dispensed litres on this page, plus burn-rate health. */}
-                        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line text-xs sm:grid-cols-3">
-                            <div className="flex items-center gap-2.5 bg-surface px-3 py-3 sm:gap-3 sm:px-4">
-                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-strong">
-                                    <Droplets className="h-4 w-4" />
-                                </span>
-                                <div>
-                                    <p className="text-ink-soft">
-                                        Requested Litres
-                                    </p>
-                                    <p className="text-ink">
-                                        <span className="text-base font-semibold tabular-nums">
-                                            {kpis.totalRequestedLitres.toLocaleString()}
-                                        </span>{' '}
-                                        <span className="text-ink-soft">L</span>
-                                    </p>
-                                </div>
-                            </div>
-                            <div className="flex items-center gap-2.5 bg-surface px-3 py-3 sm:gap-3 sm:px-4">
-                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-success-soft text-success-strong">
-                                    <Fuel className="h-4 w-4" />
-                                </span>
-                                <div>
-                                    <p className="text-ink-soft">
-                                        Dispensed Litres
-                                    </p>
-                                    <p className="text-ink">
-                                        <span className="text-base font-semibold tabular-nums">
-                                            {kpis.totalDispensedLitres.toLocaleString()}
-                                        </span>{' '}
-                                        <span className="text-ink-soft">L</span>
-                                    </p>
-                                </div>
-                            </div>
-                            <div className="col-span-2 flex items-center gap-2.5 bg-surface px-3 py-2.5 sm:col-span-1 sm:gap-3 sm:px-4 sm:py-3">
-                                {kpis.anomalies > 0 ? (
-                                    <>
-                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger-strong">
-                                            <AlertTriangle className="h-4 w-4" />
-                                        </span>
-                                        <p className="font-semibold text-danger-strong tabular-nums">
-                                            {kpis.anomalies} burn-rate{' '}
-                                            {kpis.anomalies === 1
-                                                ? 'anomaly'
-                                                : 'anomalies'}
-                                        </p>
-                                    </>
-                                ) : kpis.evaluatedLogsCount > 0 ? (
-                                    <>
-                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-success-soft text-success-strong">
-                                            <CheckCircle2 className="h-4 w-4" />
-                                        </span>
-                                        <p className="font-medium text-success-strong">
-                                            All evaluated logs within baseline
-                                            burn rate
-                                        </p>
-                                    </>
-                                ) : (
-                                    <>
-                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-subtle text-ink-soft">
-                                            <Gauge className="h-4 w-4" />
-                                        </span>
-                                        <p className="text-ink-soft">
-                                            Not enough data to assess
-                                            consumption
-                                        </p>
-                                    </>
-                                )}
-                            </div>
-                        </div>
-
-                        {requests.length === 0 ? (
-                            <Panel className="p-8 text-center sm:p-12">
-                                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg border border-line bg-surface-subtle text-ink-soft">
-                                    <Fuel className="h-5 w-5 text-ink-soft" />
-                                </div>
-                                <h3 className="mt-3 text-sm font-semibold text-ink">
-                                    No fuel requests yet
-                                </h3>
-                                <p className="mx-auto mt-1 max-w-md text-xs text-ink-soft">
-                                    Requests from the field app and this
-                                    workspace appear here for review. Once
-                                    verified, the operator records the actual
-                                    fuel received and its receipt.
-                                </p>
-                                {capabilities.request_fuel && (
-                                    <div className="mt-4">
-                                        <Button
-                                            variant="primary"
-                                            size="sm"
-                                            onClick={() =>
-                                                setIsCreateModalOpen(true)
-                                            }
-                                        >
-                                            <Plus className="mr-1.5 h-4 w-4" />
-                                            Submit First Fuel Request
-                                        </Button>
-                                    </div>
-                                )}
-                            </Panel>
-                        ) : filteredRequests.length === 0 ? (
-                            <Panel className="p-8 text-center">
-                                <EmptyState
-                                    compact
-                                    icon={SearchX}
-                                    title="No matching fuel requests"
-                                    message="Try adjusting your search or filter on this page, or move to another page."
-                                    primaryAction={
-                                        <Button
-                                            variant="secondary"
-                                            size="sm"
-                                            onClick={() => {
-                                                setSearchQuery('');
-                                                setFilterStatus('all');
-                                            }}
-                                        >
-                                            Clear filters
-                                        </Button>
-                                    }
-                                />
-                            </Panel>
-                        ) : (
-                            /* Queue beside the selected detail on desktop; one at a time on phones. */
-                            <div className="grid gap-6 lg:grid-cols-12">
-                                <div
-                                    className={cn(
-                                        'lg:col-span-5',
-                                        mobileDetailView
-                                            ? 'hidden lg:block'
-                                            : 'block',
-                                    )}
-                                >
-                                    <div className="mb-3 flex flex-wrap items-end justify-between gap-2 px-1">
-                                        <div>
-                                            <h2 className="text-base font-semibold text-ink">
-                                                Fuel requests (
-                                                {filteredRequests.length})
-                                            </h2>
-                                            <p className="text-xs text-ink-soft">
-                                                Matching requests on this page
-                                            </p>
-                                        </div>
-                                        <label className="flex items-center gap-2 text-xs text-ink-soft">
-                                            <span>Sort</span>
-                                            <select
-                                                aria-label="Sort requests on this page"
-                                                value={sortMode}
-                                                onChange={(event) =>
-                                                    setSortMode(
-                                                        event.target
-                                                            .value as FuelQueueSort,
-                                                    )
-                                                }
-                                                className="min-h-9 rounded-lg border border-line bg-surface px-2 text-xs font-medium text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
-                                            >
-                                                <option value="newest">
-                                                    Newest first
-                                                </option>
-                                                <option value="priority">
-                                                    Priority (high to low)
-                                                </option>
-                                            </select>
-                                        </label>
-                                    </div>
-
-                                    <ul
-                                        className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface"
-                                        role="list"
-                                        aria-label="Fuel request queue"
-                                    >
-                                        {filteredRequests.map((req) => (
-                                            <FuelQueueRow
-                                                key={req.id}
-                                                request={req}
-                                                selected={
-                                                    selectedRequest?.id ===
-                                                    req.id
-                                                }
-                                                onSelect={() =>
-                                                    handleSelectRequest(req.id)
-                                                }
-                                            />
-                                        ))}
-                                    </ul>
-                                </div>
-
-                                <div
-                                    className={cn(
-                                        'lg:col-span-7',
-                                        !mobileDetailView
-                                            ? 'hidden lg:block'
-                                            : 'block',
-                                    )}
-                                >
-                                    {/* Return to the list that opened this request. */}
-                                    {(mobileDetailView || returnSection) && (
-                                        <div
-                                            className={cn(
-                                                'mb-3',
-                                                !returnSection && 'lg:hidden',
-                                            )}
-                                        >
-                                            <Button
-                                                variant="quiet"
-                                                size="sm"
-                                                onClick={handleBackFromRequest}
-                                                className="min-h-[44px]"
-                                            >
-                                                <ArrowLeft className="mr-1.5 h-4 w-4" />
-                                                {returnSection === 'logs'
-                                                    ? 'Back to Fuel Logs'
-                                                    : returnSection ===
-                                                        'consumption'
-                                                      ? 'Back to Consumption'
-                                                      : 'Back to fuel queue'}
-                                            </Button>
-                                        </div>
-                                    )}
-
-                                    {selectedRequest ? (
-                                        <ul className="list-none p-0">
-                                            <FuelRequestCard
-                                                key={selectedRequest.id}
-                                                request={selectedRequest}
-                                                capabilities={capabilities}
-                                                onRecordLog={(r) =>
-                                                    setLogModalRequest(r)
-                                                }
-                                                onTransition={handleTransition}
-                                                onReview={handleReview}
-                                                onWithdraw={handleWithdraw}
-                                                onReviewReceipt={
-                                                    handleReviewReceipt
-                                                }
-                                                pendingActionId={
-                                                    pendingActionId
-                                                }
-                                                currentUserId={currentUserId}
-                                                isDetail={true}
-                                                isSelected={true}
-                                            />
-                                        </ul>
-                                    ) : (
-                                        <div className="flex h-64 items-center justify-center rounded-lg border border-dashed border-line bg-surface-subtle p-8 text-center text-xs text-ink-soft">
-                                            Select a fuel request from the queue
-                                            to view audit facts and take action.
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-                    </>
-                )}
-                {pagination && pagination.last_page > 1 && (
-                    <nav
-                        aria-label="Fuel request pages"
-                        className="flex flex-wrap items-center justify-between gap-3"
-                    >
-                        <Button
-                            variant="secondary"
-                            disabled={pagination.current_page <= 1}
-                            onClick={() =>
-                                changeFuelPage(pagination.current_page - 1)
-                            }
-                        >
-                            Previous page
-                        </Button>
-                        <span className="text-xs text-ink-soft tabular-nums sm:hidden">
-                            Page {pagination.current_page} of{' '}
-                            {pagination.last_page}
-                        </span>
-                        <div
-                            className="hidden items-center gap-1 sm:flex"
-                            aria-label="Page numbers"
-                        >
-                            {pageNumbers.map((page) => (
-                                <button
-                                    key={page}
-                                    type="button"
-                                    aria-label={`Page ${page}`}
-                                    aria-current={
-                                        page === pagination.current_page
-                                            ? 'page'
-                                            : undefined
-                                    }
-                                    onClick={() => changeFuelPage(page)}
-                                    className={cn(
-                                        'min-h-9 min-w-9 rounded-lg border px-2 text-xs font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden',
-                                        page === pagination.current_page
-                                            ? 'border-brand-strong bg-brand-soft text-ink'
-                                            : 'border-line bg-surface text-ink-soft hover:bg-surface-subtle hover:text-ink',
-                                    )}
-                                >
-                                    {page}
-                                </button>
-                            ))}
-                        </div>
-                        <Button
-                            variant="secondary"
-                            disabled={
-                                pagination.current_page >= pagination.last_page
-                            }
-                            onClick={() =>
-                                changeFuelPage(pagination.current_page + 1)
-                            }
-                        >
-                            Next page
-                        </Button>
-                    </nav>
                 )}
             </div>
 
-            {/* Focused On-Demand Refuel Request Modal */}
-            <CreateFuelRequestModal
-                isOpen={isCreateModalOpen}
-                onClose={() => setIsCreateModalOpen(false)}
-                assets={assets}
-            />
+            {/* Left filter+table sheet and right 400px DetailPanel sheet separated by 16px canvas gap (Penpot M07). */}
+            <div
+                className={cn(
+                    'grid min-w-0 items-start gap-4',
+                    selected && 'lg:grid-cols-[minmax(0,1fr)_25rem]',
+                )}
+            >
+                <div
+                    data-surface-card=""
+                    data-elevation="1"
+                    className={cn(
+                        'elevation-1 min-w-0 overflow-clip rounded-xl border border-line bg-surface',
+                        showMobileDetail && 'hidden lg:block',
+                    )}
+                >
+                    <FilterBar label="Fuel filters" className="px-4 sm:px-5">
+                        <label className="relative w-full sm:w-64">
+                            <span className="sr-only">
+                                Search fuel requests
+                            </span>
+                            <Search
+                                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-soft"
+                                aria-hidden="true"
+                            />
+                            <input
+                                type="search"
+                                value={query.searchDraft}
+                                onChange={(event) => {
+                                    setMobileDetail(false);
+                                    query.changeSearch(event.target.value);
+                                }}
+                                placeholder="Reference, unit, requester, job"
+                                className="h-11 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
+                            />
+                        </label>
+                        {TAB_FILTERS[state.tab].map((filter) => (
+                            <Button
+                                key={filter}
+                                size="sm"
+                                variant="secondary"
+                                aria-pressed={state.status === filter}
+                                className={cn(
+                                    'text-xs font-medium',
+                                    state.status === filter &&
+                                        'border-ink bg-surface-subtle font-semibold text-ink',
+                                )}
+                                onClick={() => {
+                                    setMobileDetail(false);
+                                    query.setStatus(filter);
+                                }}
+                            >
+                                {`${filter === 'logged' && state.tab !== 'requests' ? 'All logs' : FILTER_LABELS[filter]} (${counts[filter]})`}
+                            </Button>
+                        ))}
+                        {query.pending && (
+                            <span
+                                role="status"
+                                className="text-xs text-ink-soft"
+                            >
+                                Refreshing…
+                            </span>
+                        )}
+                        {capabilities.export_reports && (
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                className="ml-auto text-xs font-medium"
+                                onClick={() => {
+                                    setExportNotice(null);
+                                    setExportSession((session) => session + 1);
+                                    setExportOpen(true);
+                                }}
+                            >
+                                <Download
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                />
+                                Export
+                            </Button>
+                        )}
+                    </FilterBar>
 
-            {/* Modal for recording fuel log with monotonic validation and receipt upload */}
-            <FuelLogModal
-                isOpen={logModalRequest !== null}
-                onClose={() => setLogModalRequest(null)}
-                request={logModalRequest}
-            />
+                    {exportNotice && (
+                        <p
+                            role="status"
+                            className="border-b border-line bg-surface-subtle px-4 py-2 text-xs font-medium text-success-strong sm:px-5 lg:px-7"
+                        >
+                            {exportNotice}
+                        </p>
+                    )}
+
+                    <section
+                        aria-label={tab.region}
+                        aria-busy={query.pending || undefined}
+                        className={cn(
+                            'min-w-0 bg-surface',
+                            showMobileDetail && 'hidden lg:block',
+                        )}
+                    >
+                        {list}
+                        {rows > 0 && (
+                            <ListPager
+                                noun={['request', 'requests']}
+                                label="Fuel request pages"
+                                page={pagination}
+                                shown={requests.length}
+                                pending={query.pending}
+                                onPage={(page) => {
+                                    setMobileDetail(false);
+                                    query.setPage(page);
+                                }}
+                            />
+                        )}
+                    </section>
+                </div>
+
+                {selected && (
+                    <div
+                        ref={detailRef}
+                        tabIndex={-1}
+                        className={cn(
+                            'min-w-0 outline-none lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto',
+                            !showMobileDetail && 'hidden lg:block',
+                        )}
+                    >
+                        <Button
+                            variant="secondary"
+                            className="mb-3 lg:hidden"
+                            onClick={backToResults}
+                        >
+                            <ChevronLeft
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                            />
+                            Back to results
+                        </Button>
+                        <FuelRequestDetail
+                            key={selected.id}
+                            request={selected}
+                            capabilities={capabilities}
+                            currentUserId={currentUserId}
+                            pendingActionId={pendingActionId}
+                            onClose={closeDetail}
+                            onTransition={(id, status, reason) =>
+                                post(
+                                    `/operations/fuel-requests/${id}/status`,
+                                    { status, reason },
+                                    `${id}:${status}`,
+                                )
+                            }
+                            onReview={(
+                                id: number,
+                                decision: FuelReviewDecision,
+                                reason?: string,
+                            ) =>
+                                post(
+                                    `/operations/fuel-requests/${id}/review`,
+                                    { decision, reason },
+                                    `${id}:${decision}`,
+                                )
+                            }
+                            onReviewReceipt={(logId) =>
+                                post(
+                                    `/operations/fuel-logs/${logId}/receipt-review`,
+                                    { note: undefined },
+                                    `log:${logId}:receipt-review`,
+                                )
+                            }
+                        />
+                    </div>
+                )}
+            </div>
+
+            {capabilities.export_reports && (
+                <FuelExportModal
+                    key={exportSession}
+                    open={exportOpen}
+                    initialDataset={
+                        state.tab === 'consumption'
+                            ? 'weekly_fuel_consumption'
+                            : 'fuel_logs'
+                    }
+                    activeFilterSummary={activeFilterSummary || null}
+                    onClose={() => setExportOpen(false)}
+                    onQueued={(dataset, format) =>
+                        setExportNotice(
+                            `${dataset === 'weekly_fuel_consumption' ? 'Weekly fuel summary' : 'Fuel logs'} ${format.toUpperCase()} export queued. Download it from Reports → Exports when ready.`,
+                        )
+                    }
+                />
+            )}
         </div>
     );
 }

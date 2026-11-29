@@ -3,17 +3,30 @@ import { CalendarDays, ChevronDown, ChevronUp, MapPin } from 'lucide-react';
 import React, { useState } from 'react';
 import { LocationLabel } from '@/components/location/location-label';
 import { SiteLocationPicker } from '@/components/maplibre/site-location-picker';
-import { Button, DataPair, Panel } from '@/components/ui';
+import { Button, DataPair, Modal, Panel } from '@/components/ui';
 import { WeatherSafetyTelemetry } from '@/components/weather/weather-safety-telemetry';
 import { formatDateTime, humanize } from '@/lib/formatters';
 import type { DispatchDetailPageProps } from '@/types/workspace';
 
 export function DispatchContext({
     job,
+    pinOpen,
+    onPinOpenChange,
+    modalOnly = false,
 }: {
     job: DispatchDetailPageProps['job'];
+    /** Controls the F19 site-pin modal from outside (v3 M14 action bar). */
+    pinOpen?: boolean;
+    onPinOpenChange?: (open: boolean) => void;
+    /** Render only the site-pin modal; the page shows the facts itself. */
+    modalOnly?: boolean;
 }) {
-    const [isPickerOpen, setIsPickerOpen] = useState<boolean>(false);
+    const [localPickerOpen, setLocalPickerOpen] = useState<boolean>(false);
+    const isPickerOpen = pinOpen ?? localPickerOpen;
+    const setIsPickerOpen = (value: boolean | ((open: boolean) => boolean)) => {
+        const next = typeof value === 'function' ? value(isPickerOpen) : value;
+        (onPinOpenChange ?? setLocalPickerOpen)(next);
+    };
     const [isSaving, setIsSaving] = useState<boolean>(false);
     const [currentLat, setCurrentLat] = useState<number | null | undefined>(
         job.site_latitude,
@@ -117,9 +130,60 @@ export function DispatchContext({
         );
     };
 
+    const pinModal = (
+        <>
+            {/* F19 · Set site pin modal */}
+            <Modal
+                open={isPickerOpen}
+                onClose={() => setIsPickerOpen(false)}
+                title="Set site pin"
+                description={`${job.reference} · Enables scheduled-window weather and site map preview.`}
+                icon={<MapPin className="h-4 w-4" aria-hidden="true" />}
+                iconTone="info"
+                size="lg"
+                contentClassName="p-4 sm:p-5"
+                footer={
+                    <div className="flex w-full flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-xs leading-5 text-ink-soft">
+                            Operators use it for the Directions button. Core 2
+                            does not plan routes.
+                        </p>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setIsPickerOpen(false)}
+                        >
+                            Close
+                        </Button>
+                    </div>
+                }
+            >
+                <SiteLocationPicker
+                    latitude={currentLat}
+                    longitude={currentLon}
+                    siteName={job.site}
+                    assignedCranes={job.asset_assignments}
+                    plannedSlots={job.planned_crane_slots}
+                    onChange={(coords) => {
+                        setCurrentLat(coords.latitude);
+                        setCurrentLon(coords.longitude);
+                    }}
+                    onSave={handleSaveCoordinates}
+                    onSaveSlots={handleSavePlannedSlots}
+                    onSaveCrane={handleSaveCraneCoordinates}
+                    isSaving={isSaving}
+                />
+            </Modal>
+        </>
+    );
+
+    if (modalOnly) {
+        return pinModal;
+    }
+
     return (
         <Panel id="dispatch-context" className="p-4">
-            <div className="flex items-center justify-between border-b border-line pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
                 <h2 className="font-semibold text-ink">Dispatch context</h2>
                 <span className="text-xs text-ink-soft">
                     Last updated: {formatDateTime(job.updated_at)}
@@ -145,7 +209,7 @@ export function DispatchContext({
                     value={
                         <span className="inline-flex items-start gap-2">
                             <CalendarDays
-                                className="mt-0.5 h-4 w-4 shrink-0 text-brand-strong"
+                                className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft"
                                 aria-hidden="true"
                             />
                             <span className="font-medium text-ink">
@@ -158,14 +222,14 @@ export function DispatchContext({
                 <DataPair
                     label="Site"
                     value={
-                        <div className="space-y-1">
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-start gap-2">
+                        <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex min-w-0 items-start gap-2">
                                     <MapPin
-                                        className="mt-0.5 h-4 w-4 shrink-0 text-brand-strong"
+                                        className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft"
                                         aria-hidden="true"
                                     />
-                                    <span className="font-medium text-ink">
+                                    <span className="min-w-0 font-medium break-words text-ink">
                                         {job.site}
                                     </span>
                                 </span>
@@ -173,29 +237,39 @@ export function DispatchContext({
                                     type="button"
                                     variant="secondary"
                                     size="sm"
+                                    aria-expanded={isPickerOpen}
                                     onClick={() =>
                                         setIsPickerOpen((open) => !open)
                                     }
-                                    className="h-7 text-xs"
+                                    className="max-w-full"
                                 >
                                     {isPinned ? (
                                         <>
-                                            <span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />
+                                            <span
+                                                className="mr-1 inline-block h-2 w-2 shrink-0 rounded-full bg-success"
+                                                aria-hidden="true"
+                                            />
                                             {isPickerOpen
-                                                ? 'Hide Map'
-                                                : 'Anchor Coordinates'}
+                                                ? 'Hide map'
+                                                : 'Anchor coordinates'}
                                         </>
                                     ) : (
                                         <>
                                             {isPickerOpen
-                                                ? 'Hide Map'
-                                                : 'Pin Coordinates'}
+                                                ? 'Hide map'
+                                                : 'Pin coordinates'}
                                         </>
                                     )}
                                     {isPickerOpen ? (
-                                        <ChevronUp className="ml-1 h-3 w-3" />
+                                        <ChevronUp
+                                            className="ml-1 h-3 w-3 shrink-0"
+                                            aria-hidden="true"
+                                        />
                                     ) : (
-                                        <ChevronDown className="ml-1 h-3 w-3" />
+                                        <ChevronDown
+                                            className="ml-1 h-3 w-3 shrink-0"
+                                            aria-hidden="true"
+                                        />
                                     )}
                                 </Button>
                             </div>
@@ -212,26 +286,7 @@ export function DispatchContext({
                 />
             </dl>
 
-            {/* Expandable Site Location Picker */}
-            {isPickerOpen && (
-                <div className="mt-3">
-                    <SiteLocationPicker
-                        latitude={currentLat}
-                        longitude={currentLon}
-                        siteName={job.site}
-                        assignedCranes={job.asset_assignments}
-                        plannedSlots={job.planned_crane_slots}
-                        onChange={(coords) => {
-                            setCurrentLat(coords.latitude);
-                            setCurrentLon(coords.longitude);
-                        }}
-                        onSave={handleSaveCoordinates}
-                        onSaveSlots={handleSavePlannedSlots}
-                        onSaveCrane={handleSaveCraneCoordinates}
-                        isSaving={isSaving}
-                    />
-                </div>
-            )}
+            {pinModal}
 
             {/* Hyper-local Site Environmental & Wind Safety Telemetry */}
             <WeatherSafetyTelemetry

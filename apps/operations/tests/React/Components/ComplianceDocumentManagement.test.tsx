@@ -66,19 +66,13 @@ vi.mock('@inertiajs/react', () => {
 
 const defaultCapabilities: WorkspaceCapabilities = {
     create_dispatch: false,
-    create_client: false,
-    create_service_request: false,
     convert_service_request: false,
     create_rental_dispatch: false,
-    share_location: false,
     view_tracking: false,
-    request_fuel: false,
     forward_fuel: false,
     approve_fuel: false,
     verify_fuel: false,
-    record_fuel: false,
     decide_approval: false,
-    update_assigned_dispatch_status: false,
     update_asset_status: false,
     safety_lockdown_asset: false,
     inspect_asset: false,
@@ -86,16 +80,14 @@ const defaultCapabilities: WorkspaceCapabilities = {
     request_gpt_assistance: false,
     decide_gpt_recommendation: false,
     retry_gpt_recommendation: false,
-    create_job_report: false,
     export_reports: false,
-    attachment_upload: false,
     attachment_policy: {
         owner_type: 'job_report',
         max_bytes: 10 * 1024 * 1024,
         max_count: 5,
         accepted_mime_types: ['application/pdf', 'image/jpeg', 'image/png'],
     },
-    review_job_report: false,
+    view_asset_reports: false,
     manage_notifications: false,
     view_archive: false,
     restore_dispatch: false,
@@ -187,6 +179,73 @@ describe('Compliance Document Management & RBAC Gating', () => {
     });
 
     describe('PersonnelWorkspaceSection', () => {
+        it('shows leave status and lets an administrator change availability', () => {
+            render(
+                <PersonnelWorkspaceSection
+                    users={[
+                        {
+                            ...sampleUser,
+                            profile: {
+                                employee_number: 'EMP-7',
+                                availability_status: 'on_leave',
+                                emergency_contact_name: null,
+                                emergency_contact_phone: null,
+                            },
+                        },
+                    ]}
+                    capabilities={{
+                        ...defaultCapabilities,
+                        manage_users: true,
+                    }}
+                />,
+            );
+
+            expect(screen.getAllByText('On leave').length).toBeGreaterThan(0);
+
+            fireEvent.click(
+                screen.getAllByRole('button', {
+                    name: 'Edit personnel profile for Juan Dela Cruz',
+                })[0],
+            );
+            const dialog = screen.getByRole('dialog', {
+                name: /edit personnel profile/i,
+            });
+            expect(
+                within(dialog).getByRole('radio', { name: 'On leave' }),
+            ).toBeChecked();
+
+            fireEvent.click(
+                within(dialog).getByRole('radio', { name: 'Available' }),
+            );
+            fireEvent.click(
+                within(dialog).getByRole('button', { name: 'Save profile' }),
+            );
+
+            expect(mockPatch).toHaveBeenCalledWith(
+                '/operations/users/101/personnel-profile',
+                expect.objectContaining({
+                    data: expect.objectContaining({
+                        availability_status: 'available',
+                        employee_number: 'EMP-7',
+                    }),
+                }),
+            );
+        });
+
+        it('hides the profile editor from users who cannot manage personnel', () => {
+            render(
+                <PersonnelWorkspaceSection
+                    users={[sampleUser]}
+                    capabilities={defaultCapabilities}
+                />,
+            );
+
+            expect(
+                screen.queryByRole('button', {
+                    name: /edit personnel profile/i,
+                }),
+            ).not.toBeInTheDocument();
+        });
         it('restricts mutating management actions for view-only users', () => {
             render(
                 <PersonnelWorkspaceSection
@@ -208,7 +267,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
                 screen.queryByText('Add Credential'),
             ).not.toBeInTheDocument();
             expect(screen.queryByText('Edit')).not.toBeInTheDocument();
-            expect(screen.queryByText('Replace File')).not.toBeInTheDocument();
+            expect(screen.queryByText('Replace file')).not.toBeInTheDocument();
             expect(screen.queryByText('Delete')).not.toBeInTheDocument();
 
             // View-only preview button MUST be present
@@ -231,8 +290,13 @@ describe('Compliance Document Management & RBAC Gating', () => {
             // Mutating management actions MUST be visible
             expect(screen.getByText('Add Credential')).toBeInTheDocument();
             expect(screen.getByText('Edit')).toBeInTheDocument();
-            expect(screen.getByText('Replace File')).toBeInTheDocument();
-            expect(screen.getByText('Delete')).toBeInTheDocument();
+            expect(screen.getByText('Replace file')).toBeInTheDocument();
+            const moreTrigger = screen.getByTestId(
+                'more-credential-actions-10',
+            );
+            expect(moreTrigger).toBeInTheDocument();
+            fireEvent.click(moreTrigger);
+            expect(screen.getByText('Remove credential')).toBeInTheDocument();
         });
 
         it('opens Add Credential modal when clicking Add Credential button', () => {
@@ -260,7 +324,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
             ).toBeInTheDocument();
         });
 
-        it('keeps the selected details aligned with the filtered directory', () => {
+        it('groups expired/missing credentials first and filters by status and search', () => {
             const secondUser: WorkspaceUserViewModel = {
                 id: 102,
                 name: 'Maria Santos',
@@ -270,27 +334,64 @@ describe('Compliance Document Management & RBAC Gating', () => {
                 is_active: true,
                 credentials: [],
             };
+            const validSample: PersonnelCredentialViewModel = {
+                ...sampleCredential,
+                id: 10,
+                validity_status: 'valid',
+            };
 
             render(
                 <PersonnelWorkspaceSection
-                    users={[sampleUser, secondUser]}
-                    capabilities={defaultCapabilities}
+                    users={[
+                        { ...sampleUser, credentials: [validSample] },
+                        secondUser,
+                    ]}
+                    capabilities={{
+                        ...defaultCapabilities,
+                        manage_users: true,
+                    }}
                 />,
             );
 
+            const attentionGroup = screen.getByRole('region', {
+                name: 'Needs attention (Expired or missing)',
+            });
+            const currentGroup = screen.getByRole('region', {
+                name: 'Current & expiring soon',
+            });
+
+            expect(
+                within(attentionGroup).getByText('Maria Santos'),
+            ).toBeInTheDocument();
+            expect(
+                within(currentGroup).getByText('Juan Dela Cruz'),
+            ).toBeInTheDocument();
+
+            fireEvent.click(
+                screen.getByRole('button', { name: /Needs attention/i }),
+            );
+            expect(screen.getByText('Maria Santos')).toBeInTheDocument();
+            expect(
+                screen.queryByText('Juan Dela Cruz'),
+            ).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /^All/i }));
             fireEvent.change(
                 screen.getByRole('textbox', { name: /search personnel/i }),
                 {
-                    target: { value: 'Maria' },
+                    target: { value: 'N01-12-345678' },
                 },
             );
 
+            expect(screen.getByText('Juan Dela Cruz')).toBeInTheDocument();
+            expect(screen.queryByText('Maria Santos')).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByTestId('edit-credential-10'));
             expect(
-                screen.getByRole('heading', { name: 'Maria Santos' }),
+                screen.getByRole('dialog', {
+                    name: 'Edit Credential Metadata',
+                }),
             ).toBeInTheDocument();
-            expect(
-                screen.queryByRole('heading', { name: 'Juan Dela Cruz' }),
-            ).not.toBeInTheDocument();
         });
 
         it('summarizes personnel and credentials across the full directory', () => {
@@ -353,7 +454,7 @@ describe('Compliance Document Management & RBAC Gating', () => {
             ).toBeInTheDocument();
         });
 
-        it('filters user list based on search query', () => {
+        it('filters the compliance matrix by personnel search query and opens row upload directly', () => {
             const secondUser: WorkspaceUserViewModel = {
                 id: 102,
                 name: 'Maria Santos',
@@ -367,17 +468,15 @@ describe('Compliance Document Management & RBAC Gating', () => {
             render(
                 <PersonnelWorkspaceSection
                     users={[sampleUser, secondUser]}
-                    capabilities={defaultCapabilities}
+                    capabilities={{
+                        ...defaultCapabilities,
+                        manage_users: true,
+                    }}
                 />,
             );
 
-            const userList = screen.getByRole('list');
-            expect(
-                within(userList).getByText('Juan Dela Cruz'),
-            ).toBeInTheDocument();
-            expect(
-                within(userList).getByText('Maria Santos'),
-            ).toBeInTheDocument();
+            expect(screen.getByText('Juan Dela Cruz')).toBeInTheDocument();
+            expect(screen.getByText('Maria Santos')).toBeInTheDocument();
 
             const searchInput = screen.getByPlaceholderText(
                 'Search personnel...',
@@ -385,11 +484,58 @@ describe('Compliance Document Management & RBAC Gating', () => {
             fireEvent.change(searchInput, { target: { value: 'Maria' } });
 
             expect(
-                within(userList).queryByText('Juan Dela Cruz'),
+                screen.queryByText('Juan Dela Cruz'),
             ).not.toBeInTheDocument();
+            expect(screen.getByText('Maria Santos')).toBeInTheDocument();
+
+            fireEvent.click(
+                screen.getByRole('button', {
+                    name: 'Add compliance credential for Maria Santos',
+                }),
+            );
             expect(
-                within(userList).getByText('Maria Santos'),
+                screen.getByRole('dialog', {
+                    name: 'Add Credential for Maria Santos',
+                }),
             ).toBeInTheDocument();
+        });
+
+        it('displays the Core 4 ownership note and removes credentials via Class B DestructiveDialog without window.confirm', () => {
+            render(
+                <PersonnelWorkspaceSection
+                    users={[sampleUser]}
+                    capabilities={{
+                        ...defaultCapabilities,
+                        manage_users: true,
+                    }}
+                />,
+            );
+
+            expect(
+                screen.getByText(
+                    'Core 4 is meant to own these records. They are maintained in Core-2 for now.',
+                ),
+            ).toBeInTheDocument();
+
+            fireEvent.click(screen.getByTestId('more-credential-actions-10'));
+            fireEvent.click(screen.getByTestId('delete-credential-10'));
+
+            const dialog = screen.getByRole('dialog', {
+                name: 'Remove credential?',
+            });
+            expect(
+                within(dialog).getByRole('button', { name: 'Keep credential' }),
+            ).toHaveFocus();
+
+            fireEvent.click(
+                within(dialog).getByRole('button', {
+                    name: 'Remove credential',
+                }),
+            );
+            expect(mockRouterDelete).toHaveBeenCalledWith(
+                '/operations/users/101/credentials/10',
+                expect.objectContaining({ preserveScroll: true }),
+            );
         });
     });
 
@@ -515,6 +661,33 @@ describe('Compliance Document Management & RBAC Gating', () => {
 
             expect(noExpiration).not.toBeChecked();
             expect(expiryInput).not.toBeDisabled();
+        });
+
+        it('removes a document via Class B DestructiveDialog without window.confirm', () => {
+            render(
+                <FleetDocumentsSection asset={sampleAsset} canManage={true} />,
+            );
+
+            fireEvent.click(screen.getByTitle('Delete Document'));
+
+            const dialog = screen.getByRole('dialog', {
+                name: 'Remove document?',
+            });
+            expect(
+                within(dialog).getByRole('button', { name: 'Keep document' }),
+            ).toHaveFocus();
+
+            fireEvent.click(
+                within(dialog).getByRole('button', { name: 'Remove document' }),
+            );
+
+            expect(mockRouterDelete).toHaveBeenCalledWith(
+                '/operations/assets/201/documents/301',
+                expect.objectContaining({
+                    preserveScroll: true,
+                    preserveState: true,
+                }),
+            );
         });
     });
 });

@@ -1,9 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Icon } from '../../components/common/Icon';
-import { useTheme, useThemedStyles } from '../../theme';
+import type { IconName } from '../../components/common/Icon';
+import { ListRow, ListSurface } from '../../components/common/list-row';
+import { useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type {
+    DispatchStatus,
     JobHistoryDelay,
     JobHistoryReport,
     JobHistoryStep,
@@ -17,6 +19,15 @@ export const historyTime = (iso: string) =>
         minute: '2-digit',
     });
 
+const STEP_ICONS: Partial<Record<DispatchStatus, IconName>> = {
+    accepted: 'check',
+    en_route: 'route',
+    arrived: 'pin',
+    working: 'crane',
+    completed: 'check-circle',
+    cancelled: 'close',
+};
+
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({
     title,
     children,
@@ -28,136 +39,115 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({
             <Text accessibilityRole="header" style={styles.sectionTitle}>
                 {title}
             </Text>
-            <View style={styles.card}>{children}</View>
+            <ListSurface>{children}</ListSurface>
         </View>
     );
+};
+
+/** Said plainly inside the section when the server recorded nothing. */
+const Empty: React.FC<{ children: string }> = ({ children }) => {
+    const styles = useThemedStyles(createStyles);
+
+    return <Text style={styles.empty}>{children}</Text>;
 };
 
 /** Status steps the server recorded, oldest first. */
 export const HistoryTimeline: React.FC<{ steps: JobHistoryStep[] }> = ({
     steps,
-}) => {
-    const styles = useThemedStyles(createStyles);
-
-    return (
-        <Section title="WHAT HAPPENED">
-            {steps.length === 0 ? (
-                <Text style={styles.muted}>No status steps recorded</Text>
-            ) : (
-                steps.map((step, index) => (
-                    <View
-                        key={`${step.status}-${step.at}`}
-                        style={[
-                            styles.row,
-                            index === steps.length - 1 && styles.rowLast,
-                        ]}
-                    >
-                        <Text style={styles.rowLabel}>{step.label}</Text>
-                        <Text style={styles.rowValue}>
-                            {historyTime(step.at)}
-                        </Text>
-                    </View>
-                ))
-            )}
-        </Section>
-    );
-};
+}) => (
+    <Section title="What happened">
+        {steps.length === 0 ? (
+            <Empty>No status steps recorded</Empty>
+        ) : (
+            steps.map((step) => (
+                <ListRow
+                    icon={STEP_ICONS[step.status] ?? 'clock'}
+                    key={`${step.status}-${step.at}`}
+                    subtitle={historyTime(step.at)}
+                    title={step.label}
+                />
+            ))
+        )}
+    </Section>
+);
 
 export const HistoryDelays: React.FC<{ delays: JobHistoryDelay[] }> = ({
     delays,
-}) => {
-    const styles = useThemedStyles(createStyles);
+}) => (
+    <Section title="Delays">
+        {delays.length === 0 ? (
+            <Empty>No delays reported</Empty>
+        ) : (
+            delays.map((delay) => (
+                <ListRow
+                    icon="clock"
+                    key={delay.id}
+                    subtitle={[
+                        delay.context_label,
+                        delay.estimated_minutes !== null
+                            ? `About ${delay.estimated_minutes} min`
+                            : null,
+                        historyTime(delay.reported_at),
+                        delay.notes,
+                    ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    title={delay.reason_label}
+                />
+            ))
+        )}
+    </Section>
+);
 
-    return (
-        <Section title="DELAYS">
-            {delays.length === 0 ? (
-                <Text style={styles.muted}>No delays reported</Text>
-            ) : (
-                delays.map((delay, index) => (
-                    <View
-                        key={delay.id}
-                        style={[
-                            styles.stack,
-                            index === delays.length - 1 && styles.rowLast,
-                        ]}
-                    >
-                        <Text style={styles.strong}>{delay.reason_label}</Text>
-                        <Text style={styles.muted}>
-                            {[
-                                delay.context_label,
-                                delay.estimated_minutes !== null
-                                    ? `About ${delay.estimated_minutes} min`
-                                    : null,
-                                historyTime(delay.reported_at),
-                            ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                        </Text>
-                        {delay.notes ? (
-                            <Text style={styles.body}>{delay.notes}</Text>
-                        ) : null}
-                    </View>
-                ))
-            )}
-        </Section>
-    );
+const meterValue = (report: JobHistoryReport): string | null => {
+    if (report.ending_meter_value === null) {
+        return null;
+    }
+
+    const hours =
+        report.meter_type === 'engine_hours' ||
+        report.meter_type === 'hour_meter';
+
+    return `${report.ending_meter_value.toLocaleString('en-US')} ${hours ? 'hrs' : 'km'}`;
 };
 
 export const HistoryReport: React.FC<{ report: JobHistoryReport | null }> = ({
     report,
 }) => {
-    const { theme } = useTheme();
-    const styles = useThemedStyles(createStyles);
-
     if (!report) {
         return (
-            <Section title="YOUR JOB REPORT">
-                <Text style={styles.muted}>
-                    You did not submit a job report for this job
-                </Text>
+            <Section title="Your completion record">
+                <Empty>You did not save a completion record for this job</Empty>
             </Section>
         );
     }
 
-    const isRejected = report.status === 'rejected';
+    const meter = meterValue(report);
+    const signer = [report.signer_name, report.signer_role]
+        .filter(Boolean)
+        .join(', ');
 
     return (
-        <Section title="YOUR JOB REPORT">
-            <View style={styles.reportHeader}>
-                <Icon
-                    color={
-                        isRejected
-                            ? theme.warningOrangeText
-                            : theme.textSecondary
-                    }
-                    name={isRejected ? 'alert' : 'file-text'}
-                    size={16}
-                />
-                <Text
-                    style={[
-                        styles.strong,
-                        isRejected && { color: theme.warningOrangeText },
-                    ]}
-                >
-                    {report.status_label}
-                    {report.submitted_at
-                        ? ` · ${historyTime(report.submitted_at)}`
-                        : ''}
-                </Text>
-            </View>
-            <Text selectable style={styles.body}>
-                {report.work_summary}
-            </Text>
-            {report.remarks ? (
-                <Text selectable style={styles.muted}>
-                    {report.remarks}
-                </Text>
+        <Section title="Your completion record">
+            <ListRow
+                icon="file-text"
+                subtitle={[report.work_summary, report.remarks]
+                    .filter(Boolean)
+                    .join('\n')}
+                title={
+                    report.submitted_at
+                        ? `Saved · ${historyTime(report.submitted_at)}`
+                        : 'Saved'
+                }
+            />
+            {meter ? (
+                <ListRow icon="crane" subtitle="Ending meter" title={meter} />
             ) : null}
-            {isRejected && report.rejection_reason ? (
-                <Text style={[styles.body, { color: theme.warningOrangeText }]}>
-                    Returned: {report.rejection_reason}
-                </Text>
-            ) : null}
+            <ListRow
+                icon={signer ? 'check' : 'close'}
+                subtitle="Client sign-off"
+                title={signer || 'No client sign-off'}
+            />
         </Section>
     );
 };
@@ -169,63 +159,13 @@ const createStyles = (theme: ThemeColors) =>
         },
         sectionTitle: {
             color: theme.textSecondary,
-            fontSize: 12,
-            fontWeight: '700',
-            letterSpacing: 0.6,
-        },
-        card: {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 14,
-            borderWidth: 1,
-            gap: 6,
-            paddingHorizontal: 14,
-            paddingVertical: 12,
-        },
-        row: {
-            alignItems: 'center',
-            borderBottomColor: theme.border,
-            borderBottomWidth: 1,
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            minHeight: 40,
-        },
-        rowLast: {
-            borderBottomWidth: 0,
-        },
-        stack: {
-            borderBottomColor: theme.border,
-            borderBottomWidth: 1,
-            gap: 2,
-            paddingVertical: 6,
-        },
-        rowLabel: {
-            color: theme.textPrimary,
-            fontSize: 15,
-            fontWeight: '500',
-        },
-        rowValue: {
-            color: theme.textSecondary,
             fontSize: 14,
-        },
-        reportHeader: {
-            alignItems: 'center',
-            flexDirection: 'row',
-            gap: 6,
-        },
-        strong: {
-            color: theme.textPrimary,
-            fontSize: 15,
             fontWeight: '700',
         },
-        body: {
-            color: theme.textPrimary,
-            fontSize: 14,
-            lineHeight: 20,
-        },
-        muted: {
+        empty: {
             color: theme.textSecondary,
             fontSize: 14,
             lineHeight: 20,
+            padding: 16,
         },
     });

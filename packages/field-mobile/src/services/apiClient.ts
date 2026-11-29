@@ -124,6 +124,11 @@ export function readLocationBatchResults(body: unknown): LocationBatchResult[] {
     });
 }
 
+/** What the server said about the assigned job list. */
+export type AssignedJobsAnswer =
+    | { status: 'not_modified' }
+    | { status: 'ok'; jobs: DispatchJob[]; etag: string | null };
+
 export class ApiClientError extends Error {
     public status: number;
     public errorCode?: string;
@@ -752,6 +757,39 @@ export class FieldApiClient {
         return this.handleResponse<DispatchJob[]>(response);
     }
 
+    /**
+     * The assigned jobs, or "nothing changed" when `etag` still matches. An
+     * unchanged list costs a 304 with no body, which matters on a weak site
+     * connection. Pass the ETag only with the list it came with.
+     */
+    public async fetchAssignedJobsIfChanged(
+        etag: string | null,
+    ): Promise<AssignedJobsAnswer> {
+        const headers = this.getHeaders();
+
+        if (etag) {
+            headers['If-None-Match'] = etag;
+        }
+
+        const response = await this.fetchFn(
+            `${this.baseUrl}/api/v1/dispatch-jobs`,
+            { method: 'GET', headers },
+        );
+
+        // A 304 with no ETag sent is not "unchanged"; let it surface as an error.
+        if (response.status === 304 && etag) {
+            return { status: 'not_modified' };
+        }
+
+        const jobs = await this.handleResponse<DispatchJob[]>(response);
+
+        return {
+            status: 'ok',
+            jobs: jobs || [],
+            etag: response.headers?.get?.('ETag') ?? null,
+        };
+    }
+
     /** The operator's finished jobs from the last `days` days, newest first. */
     public async fetchJobHistory(page = 1, days = 30): Promise<JobHistoryPage> {
         const response = await this.fetchFn(
@@ -1354,6 +1392,22 @@ export class FieldApiClient {
         }
 
         return this.handleResponse<SosIncident | null>(response);
+    }
+
+    /** Calls off the operator's own alert (a false alarm becomes `cancelled`, BR-SOS-003). */
+    public async cancelSosIncident(
+        incidentId: string,
+        reason: string,
+        commandId: string,
+    ): Promise<SosIncident> {
+        const url = `${this.baseUrl}/api/v1/sos-incidents/${encodeURIComponent(incidentId)}/cancel`;
+        const response = await this.fetchFn(url, {
+            method: 'POST',
+            headers: this.getHeaders(commandId),
+            body: JSON.stringify({ cancellation_reason: reason }),
+        });
+
+        return this.handleResponse<SosIncident>(response);
     }
 
     public async classifySosIncident(

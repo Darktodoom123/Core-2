@@ -7,16 +7,19 @@ import { Icon } from '../common/Icon';
 export interface ReliefClaimButtonProps {
     onPress: () => void;
     assetCode?: string;
+    /** Outlined 3:1 secondary button when used as the primary action on NoUnitCard. */
+    outlined?: boolean;
 }
 
 /**
  * Secondary action for a relief operator taking over a unit that is already
- * running under another operator. It is occasional, so it is outlined and
- * never competes with the card's gold primary action.
+ * running under another operator. Plain text or outlined secondary button;
+ * never competes with a gold primary action.
  */
 export const ReliefClaimButton: React.FC<ReliefClaimButtonProps> = ({
     onPress,
     assetCode,
+    outlined = false,
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
@@ -31,10 +34,14 @@ export const ReliefClaimButton: React.FC<ReliefClaimButtonProps> = ({
             }
             accessibilityRole="button"
             onPress={onPress}
-            style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+            style={({ pressed }) => [
+                styles.button,
+                outlined && styles.outlined,
+                pressed && styles.pressed,
+            ]}
             testID="incoming-handover-claim-btn"
         >
-            <Icon color={theme.textPrimary} name="sync" size={16} />
+            <Icon color={theme.textPrimary} name="sync" size={20} />
             <Text style={styles.label}>Relief handover — claim a unit</Text>
         </Pressable>
     );
@@ -44,22 +51,24 @@ const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
         button: {
             alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.borderStrong,
             borderRadius: 12,
-            borderWidth: 1,
             flexDirection: 'row',
             gap: 8,
             justifyContent: 'center',
             minHeight: 48,
             paddingHorizontal: 16,
         },
+        outlined: {
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderWidth: 1,
+        },
         pressed: {
-            transform: [{ scale: 0.985 }],
+            backgroundColor: theme.surfaceHighlight,
         },
         label: {
             color: theme.textPrimary,
-            fontSize: 15,
-            fontWeight: '700',
+            fontSize: 16,
+            fontWeight: '500',
         },
     });

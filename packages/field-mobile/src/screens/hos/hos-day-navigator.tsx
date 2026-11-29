@@ -24,43 +24,31 @@ export const HosDayNavigator: React.FC<HosDayNavigatorProps> = ({
 }) => {
     const styles = useThemedStyles(createStyles);
     const hosSharedStyles = useThemedStyles(createHosSharedStyles);
+    const hasPrev = selectedDayIndex < historyDays.length - 1;
+    const hasNext = selectedDayIndex > 0;
 
     return (
         <View style={[styles.unifiedDateNavContainer]}>
             {/* Stepper Header Row */}
             <View style={styles.stepperHeaderRow}>
-                <Pressable
-                    testID="hos-prev-day-btn"
-                    accessibilityRole="button"
-                    accessibilityLabel="View previous day's shift timeline and logs"
-                    disabled={selectedDayIndex >= historyDays.length - 1}
-                    onPress={handlePrevDay}
-                    style={({ pressed }) => [
-                        styles.stepperNavBtn,
-                        selectedDayIndex >= historyDays.length - 1 &&
-                            styles.stepperNavBtnDisabled,
-                        pressed && hosSharedStyles.pressed,
-                    ]}
-                >
-                    <Text
-                        style={[
-                            styles.stepperNavBtnIcon,
-                            selectedDayIndex >= historyDays.length - 1 &&
-                                styles.stepperNavBtnIconDisabled,
+                {/* A direction with no more days shows nothing, not a faded button. */}
+                {hasPrev ? (
+                    <Pressable
+                        testID="hos-prev-day-btn"
+                        accessibilityRole="button"
+                        accessibilityLabel="View previous day's shift timeline and logs"
+                        onPress={handlePrevDay}
+                        style={({ pressed }) => [
+                            styles.stepperNavBtn,
+                            pressed && hosSharedStyles.pressed,
                         ]}
                     >
-                        ‹
-                    </Text>
-                    <Text
-                        style={[
-                            styles.stepperNavBtnText,
-                            selectedDayIndex >= historyDays.length - 1 &&
-                                styles.stepperNavBtnTextDisabled,
-                        ]}
-                    >
-                        Prev
-                    </Text>
-                </Pressable>
+                        <Text style={styles.stepperNavBtnIcon}>‹</Text>
+                        <Text style={styles.stepperNavBtnText}>Prev</Text>
+                    </Pressable>
+                ) : (
+                    <View style={styles.stepperNavSpacer} />
+                )}
 
                 <View style={[styles.stepperCenterPill]}>
                     <Text numberOfLines={1} style={[styles.stepperDayLabel]}>
@@ -71,37 +59,23 @@ export const HosDayNavigator: React.FC<HosDayNavigatorProps> = ({
                     </Text>
                 </View>
 
-                <Pressable
-                    testID="hos-next-day-btn"
-                    accessibilityRole="button"
-                    accessibilityLabel="View next day's shift timeline and logs"
-                    disabled={selectedDayIndex <= 0}
-                    onPress={handleNextDay}
-                    style={({ pressed }) => [
-                        styles.stepperNavBtn,
-                        selectedDayIndex <= 0 && styles.stepperNavBtnDisabled,
-                        pressed && hosSharedStyles.pressed,
-                    ]}
-                >
-                    <Text
-                        style={[
-                            styles.stepperNavBtnText,
-                            selectedDayIndex <= 0 &&
-                                styles.stepperNavBtnTextDisabled,
+                {hasNext ? (
+                    <Pressable
+                        testID="hos-next-day-btn"
+                        accessibilityRole="button"
+                        accessibilityLabel="View next day's shift timeline and logs"
+                        onPress={handleNextDay}
+                        style={({ pressed }) => [
+                            styles.stepperNavBtn,
+                            pressed && hosSharedStyles.pressed,
                         ]}
                     >
-                        Next
-                    </Text>
-                    <Text
-                        style={[
-                            styles.stepperNavBtnIcon,
-                            selectedDayIndex <= 0 &&
-                                styles.stepperNavBtnIconDisabled,
-                        ]}
-                    >
-                        ›
-                    </Text>
-                </Pressable>
+                        <Text style={styles.stepperNavBtnText}>Next</Text>
+                        <Text style={styles.stepperNavBtnIcon}>›</Text>
+                    </Pressable>
+                ) : (
+                    <View style={styles.stepperNavSpacer} />
+                )}
             </View>
 
             {/* Integrated Horizontal Day Ribbon */}
@@ -120,6 +94,7 @@ export const HosDayNavigator: React.FC<HosDayNavigatorProps> = ({
                             testID={`hos-day-pill-${idx}`}
                             accessibilityRole="button"
                             accessibilityLabel={`Select ${day.dayLabel}`}
+                            accessibilityState={{ selected: isSelected }}
                             onPress={() => setSelectedDayIndex(idx)}
                             style={({ pressed }) => [
                                 styles.dayPill,
@@ -215,25 +190,21 @@ const createStyles = (theme: ThemeColors) =>
             paddingHorizontal: 10,
             paddingVertical: 6,
         },
-        stepperNavBtnDisabled: {
-            opacity: 0.35,
-        },
         stepperNavBtnIcon: {
             color: theme.brandAmberText,
             fontSize: 16,
             fontWeight: '700',
             lineHeight: 18,
         },
-        stepperNavBtnIconDisabled: {
-            color: theme.textMuted,
+        // Same footprint as a nav button so the day label stays centred.
+        stepperNavSpacer: {
+            minHeight: 48,
+            width: 64,
         },
         stepperNavBtnText: {
             color: theme.brandAmberText,
             fontSize: 12,
             fontWeight: '700',
-        },
-        stepperNavBtnTextDisabled: {
-            color: theme.textMuted,
         },
         unifiedDateNavContainer: {
             backgroundColor: theme.surfaceHighlight,

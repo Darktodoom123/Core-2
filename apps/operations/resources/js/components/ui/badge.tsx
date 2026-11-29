@@ -8,18 +8,21 @@ import type {
 } from '@/types/operations';
 
 export const badgeVariants = cva(
-    'inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors select-none',
+    'inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold transition-colors select-none',
     {
         variants: {
             variant: {
-                default: 'bg-surface-subtle text-ink-soft',
-                brand: 'bg-brand-soft text-brand-strong font-semibold',
-                secondary: 'border border-line-strong bg-surface text-ink',
-                outline: 'border border-line bg-transparent text-ink-soft',
-                success: 'bg-success-soft text-success-strong',
-                warning: 'bg-warning-soft text-warning-strong',
-                danger: 'bg-danger-soft text-danger-strong',
-                info: 'bg-info-soft text-info-strong',
+                default: 'bg-pill-neutral text-neutral-fg',
+                brand: 'bg-brand-soft text-brand-strong',
+                secondary: 'border border-border-control bg-surface text-ink-soft',
+                outline: 'border border-border-control bg-surface text-ink-soft',
+                success: 'bg-success-soft text-success',
+                warning: 'bg-warning-soft text-warning',
+                danger: 'bg-danger-soft text-danger',
+                dangerSolid: 'bg-danger-solid text-white',
+                info: 'bg-info-soft text-info',
+                unknown:
+                    'border border-dashed border-border-control bg-pill-neutral text-ink-soft',
                 dark: 'bg-ink text-white',
             },
             size: {
@@ -51,81 +54,96 @@ export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
 Badge.displayName = 'Badge';
 
 export const statusClasses: Record<string, string> = {
-    // Title Case (Prototype simulation compatibility)
-    Draft: 'bg-surface-subtle text-ink-soft',
+    // Title Case (Penpot Pages 2–4 exact calm-light palette)
+    Draft: 'bg-pill-neutral text-neutral-fg',
     Scheduled: 'bg-brand-soft text-brand-strong',
-    Dispatched: 'bg-brand-soft text-brand-strong',
-    'En route': 'bg-brand-soft text-brand-strong',
-    Arrived: 'bg-success-soft text-success-strong',
-    'In progress': 'bg-success-soft text-success-strong',
-    'On hold': 'bg-warning-soft text-warning-strong',
-    Completed: 'bg-success-soft text-success-strong',
-    Cancelled: 'bg-danger-soft text-danger-strong',
-    Live: 'bg-success-soft text-success-strong',
-    Delayed: 'bg-warning-soft text-warning-strong',
-    Stale: 'bg-warning-soft text-warning-strong',
-    Offline: 'bg-surface-subtle text-ink-soft',
-    Available: 'bg-success-soft text-success-strong',
-    Assigned: 'bg-brand-soft text-brand-strong',
-    Working: 'bg-success-soft text-success-strong',
-    Maintenance: 'bg-warning-soft text-warning-strong',
-    Pending: 'bg-warning-soft text-warning-strong',
-    Approved: 'bg-success-soft text-success-strong',
-    Rejected: 'bg-danger-soft text-danger-strong',
-    Dispensed: 'bg-brand-soft text-brand-strong',
-    Priority: 'bg-warning-soft text-warning-strong',
-    Emergency: 'bg-danger-soft text-danger-strong',
-    Routine: 'bg-surface-subtle text-ink-soft',
-    Operational: 'bg-success-soft text-success-strong',
-    Resolved: 'bg-success-soft text-success-strong',
+    Dispatched: 'bg-success-soft text-success',
+    'En route': 'bg-info-soft text-info',
+    Arrived: 'bg-info-soft text-info',
+    'In progress': 'bg-info-soft text-info',
+    'On hold': 'bg-warning-soft text-warning',
+    Completed: 'bg-success-soft text-success',
+    Cancelled: 'bg-pill-neutral text-neutral-fg',
+    Live: 'bg-success-soft text-success',
+    'Late ping': 'bg-warning-soft text-warning',
+    Delayed: 'bg-warning-soft text-warning',
+    Stale: 'bg-warning-soft text-warning',
+    Offline: 'bg-pill-neutral text-neutral-fg',
+    Available: 'bg-success-soft text-success',
+    Eligible: 'bg-success-soft text-success',
+    Ineligible: 'bg-danger-soft text-danger',
+    Blocked: 'bg-danger-soft text-danger',
+    Signed: 'bg-success-soft text-success',
+    Ready: 'bg-success-soft text-success',
+    Current: 'bg-success-soft text-success',
+    Assigned: 'bg-info-soft text-info',
+    Working: 'bg-info-soft text-info',
+    Maintenance: 'bg-warning-soft text-warning',
+    Pending: 'bg-warning-soft text-warning',
+    'Pending review': 'bg-info-soft text-info',
+    Approved: 'bg-info-soft text-info',
+    Rejected: 'bg-pill-neutral text-neutral-fg',
+    Dispensed: 'bg-info-soft text-info',
+    Priority: 'bg-brand-soft text-brand-strong',
+    Emergency: 'border border-danger/35 bg-warning-soft text-warning',
+    SOS: 'bg-danger-soft text-danger',
+    Routine: 'border border-border-control bg-surface text-ink-soft',
+    Operational: 'bg-success-soft text-success',
+    Resolved: 'bg-success-soft text-success',
 
     // Canonical Lowercase Statuses
-    draft: 'bg-surface-subtle text-ink-soft',
-    pending_approval: 'bg-warning-soft text-warning-strong',
+    draft: 'bg-pill-neutral text-neutral-fg',
+    pending_approval: 'bg-info-soft text-info',
     scheduled: 'bg-brand-soft text-brand-strong',
-    dispatched: 'bg-brand-soft text-brand-strong',
-    accepted: 'bg-brand-soft text-brand-strong',
-    en_route: 'bg-brand-soft text-brand-strong',
-    arrived: 'bg-success-soft text-success-strong',
-    working: 'bg-success-soft text-success-strong',
-    completed: 'bg-success-soft text-success-strong',
-    cancelled: 'bg-danger-soft text-danger-strong',
-    routine: 'bg-surface-subtle text-ink-soft',
-    priority: 'bg-warning-soft text-warning-strong',
-    emergency: 'bg-danger-soft text-danger-strong',
-    available: 'bg-success-soft text-success-strong',
-    assigned: 'bg-brand-soft text-brand-strong',
-    in_transit: 'bg-brand-soft text-brand-strong',
-    on_site: 'bg-success-soft text-success-strong',
-    maintenance: 'bg-warning-soft text-warning-strong',
-    out_of_service: 'bg-danger-soft text-danger-strong',
-    under_inspection: 'bg-warning-soft text-warning-strong',
-    under_maintenance: 'bg-warning-soft text-warning-strong',
-    awaiting_parts: 'bg-warning-soft text-warning-strong',
-    ready_for_service: 'bg-success-soft text-success-strong',
-    unavailable: 'bg-danger-soft text-danger-strong',
-    pending: 'bg-warning-soft text-warning-strong',
-    approved: 'bg-success-soft text-success-strong',
-    rejected: 'bg-danger-soft text-danger-strong',
-    submitted: 'bg-surface-subtle text-ink-soft',
-    dispatching: 'bg-brand-soft text-brand-strong',
-    forwarded: 'bg-brand-soft text-brand-strong',
-    verified: 'bg-success-soft text-success-strong',
-    logged: 'bg-success-soft text-success-strong',
-    queued: 'bg-surface-subtle text-ink-soft',
-    processing: 'bg-brand-soft text-brand-strong',
-    failed: 'bg-danger-soft text-danger-strong',
-    expired: 'bg-surface-subtle text-ink-soft',
-    fresh: 'bg-success-soft text-success-strong',
-    delayed: 'bg-warning-soft text-warning-strong',
-    stale: 'bg-warning-soft text-warning-strong',
-    offline: 'bg-surface-subtle text-ink-soft',
+    dispatched: 'bg-success-soft text-success',
+    accepted: 'bg-info-soft text-info',
+    en_route: 'bg-info-soft text-info',
+    arrived: 'bg-info-soft text-info',
+    working: 'bg-info-soft text-info',
+    completed: 'bg-success-soft text-success',
+    cancelled: 'bg-pill-neutral text-neutral-fg',
+    routine: 'border border-border-control bg-surface text-ink-soft',
+    priority: 'bg-brand-soft text-brand-strong',
+    emergency: 'border border-danger/35 bg-warning-soft text-warning',
+    available: 'bg-success-soft text-success',
+    assigned: 'bg-info-soft text-info',
+    in_transit: 'bg-info-soft text-info',
+    on_site: 'bg-success-soft text-success',
+    maintenance: 'bg-warning-soft text-warning',
+    out_of_service: 'bg-danger-soft text-danger',
+    under_inspection: 'bg-warning-soft text-warning',
+    under_maintenance: 'bg-danger-soft text-danger',
+    awaiting_parts: 'bg-warning-soft text-warning',
+    ready_for_service: 'bg-success-soft text-success',
+    unavailable: 'bg-danger-soft text-danger',
+    pending: 'bg-warning-soft text-warning',
+    approved: 'bg-info-soft text-info',
+    rejected: 'bg-pill-neutral text-neutral-fg',
+    submitted: 'bg-warning-soft text-warning',
+    dispatching: 'bg-info-soft text-info',
+    forwarded: 'bg-info-soft text-info',
+    verified: 'bg-info-soft text-info',
+    logged: 'bg-success-soft text-success',
+    queued: 'bg-pill-neutral text-neutral-fg',
+    processing: 'bg-info-soft text-info',
+    failed: 'bg-danger-soft text-danger',
+    expired: 'bg-danger-soft text-danger',
+    fresh: 'bg-success-soft text-success',
+    delayed: 'bg-warning-soft text-warning',
+    stale: 'bg-warning-soft text-warning',
+    offline: 'bg-pill-neutral text-neutral-fg',
     'Location not current':
-        'border border-dashed border-warning-strong/40 bg-warning-soft text-warning-strong',
-    'No GPS report': 'border border-line bg-surface-subtle text-ink-soft',
+        'border border-dashed border-warning/40 bg-warning-soft text-warning',
+    'No GPS report': 'border border-line bg-pill-neutral text-ink-soft',
     location_not_current:
-        'border border-dashed border-warning-strong/40 bg-warning-soft text-warning-strong',
-    no_gps_report: 'border border-line bg-surface-subtle text-ink-soft',
+        'border border-dashed border-warning/40 bg-warning-soft text-warning',
+    no_gps_report: 'border border-line bg-pill-neutral text-ink-soft',
+    unknown:
+        'border border-dashed border-border-control bg-pill-neutral text-ink-soft',
+    not_recorded:
+        'border border-dashed border-border-control bg-pill-neutral text-ink-soft',
+    'Not recorded':
+        'border border-dashed border-border-control bg-pill-neutral text-ink-soft',
 };
 
 export interface StatusBadgeProps extends HTMLAttributes<HTMLSpanElement> {
@@ -135,12 +153,21 @@ export interface StatusBadgeProps extends HTMLAttributes<HTMLSpanElement> {
 
 export const StatusBadge = forwardRef<HTMLSpanElement, StatusBadgeProps>(
     ({ status, className, showDot = true, children, ...props }, ref) => {
+        const isUnknown =
+            status === 'unknown' ||
+            status === 'not_recorded' ||
+            status === 'Not recorded';
+        const resolvedClasses =
+            statusClasses[status] ?? 'bg-pill-neutral text-neutral-fg';
+
         return (
             <span
                 ref={ref}
+                data-status-pill="true"
+                data-status-tone={isUnknown ? 'unknown' : undefined}
                 className={cn(
-                    'inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium',
-                    statusClasses[status] ?? 'bg-surface-subtle text-ink-soft',
+                    'inline-flex h-[22px] items-center gap-[5px] rounded-full px-2.5 text-xs font-semibold whitespace-nowrap',
+                    resolvedClasses,
                     className,
                 )}
                 {...props}
@@ -149,12 +176,18 @@ export const StatusBadge = forwardRef<HTMLSpanElement, StatusBadgeProps>(
                     <span
                         aria-hidden="true"
                         className={cn(
-                            'h-1.5 w-1.5 rounded-full bg-current shrink-0',
+                            'h-1.5 w-1.5 shrink-0 rounded-full',
+                            isUnknown
+                                ? 'border border-current bg-transparent'
+                                : 'bg-current',
                             status === 'Offline' && 'rounded-none',
                         )}
                     />
                 )}
-                {children ?? status}
+                {children ??
+                    (status === 'unknown' || status === 'not_recorded'
+                        ? 'Not recorded'
+                        : status)}
             </span>
         );
     },

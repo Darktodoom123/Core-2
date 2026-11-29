@@ -170,7 +170,7 @@ describe('DocumentsWalletScreen Component & Offline Access Engine', () => {
             />,
         );
 
-        expect(view.getByText('Documents & Permits')).toBeTruthy();
+        expect(view.getByText('Documents & permits')).toBeTruthy();
         expect(
             await view.findByText(
                 'DPWH Special Heavy-Load Road Transit Permit',
@@ -594,15 +594,15 @@ describe('DocumentsWalletScreen Component & Offline Access Engine', () => {
                     selected: true,
                 });
                 expect(flatten(selected.props.style).backgroundColor).toBe(
-                    theme.brandAmberLight,
+                    theme.selectionFill,
                 );
                 expect(flatten(selected.props.style).borderColor).toBe(
-                    theme.brandAmber,
+                    theme.selectionFill,
                 );
                 expect(
                     flatten(within(selected).getByText('Insurance').props.style)
                         .color,
-                ).toBe(theme.textPrimary);
+                ).toBe(theme.selectionText);
                 expect(unselected.props.accessibilityState).toMatchObject({
                     selected: false,
                 });
@@ -611,7 +611,7 @@ describe('DocumentsWalletScreen Component & Offline Access Engine', () => {
                 );
                 expect(
                     flatten(
-                        within(unselected).getByText('All Documents').props
+                        within(unselected).getByText('All documents').props
                             .style,
                     ).color,
                 ).toBe(theme.textSecondary);

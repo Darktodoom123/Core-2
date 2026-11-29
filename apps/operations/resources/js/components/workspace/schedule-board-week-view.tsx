@@ -271,10 +271,10 @@ function jobTone(job: DispatchJobViewModel, hasConflict: boolean) {
             job.status.value,
         )
     ) {
-        return 'border-brand-strong bg-brand-soft text-brand-strong';
+        return 'border-info/40 bg-info-soft text-info-strong';
     }
 
-    return 'border-line bg-surface text-ink hover:border-brand-strong hover:bg-surface-subtle';
+    return 'border-line bg-surface text-ink hover:border-ink hover:bg-surface-subtle';
 }
 
 function getAssetStatusTone(
@@ -487,7 +487,7 @@ export function ScheduleBoardWeekView({
             <Panel className="overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 md:px-5">
                     <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-strong">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-subtle text-ink">
                             <CalendarDays
                                 className="h-5 w-5"
                                 aria-hidden="true"
@@ -515,7 +515,7 @@ export function ScheduleBoardWeekView({
                             onClick={() =>
                                 onSelectDate(shiftLocalDate(weekStart, -7))
                             }
-                            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                             aria-label="Show previous week"
                         >
                             <ChevronLeft
@@ -528,9 +528,9 @@ export function ScheduleBoardWeekView({
                             type="button"
                             onClick={() => onSelectDate(todayKey)}
                             className={cn(
-                                'inline-flex min-h-11 items-center rounded-lg px-3 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
+                                'inline-flex min-h-11 items-center rounded-lg px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                 weekStart === currentWeekStart
-                                    ? 'bg-brand-soft text-brand-strong'
+                                    ? 'border border-ink bg-surface-subtle text-ink'
                                     : 'border border-line-strong bg-surface text-ink hover:bg-surface-subtle',
                             )}
                             aria-label="Show current week"
@@ -543,7 +543,7 @@ export function ScheduleBoardWeekView({
                             onClick={() =>
                                 onSelectDate(shiftLocalDate(weekStart, 7))
                             }
-                            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                             aria-label="Show next week"
                         >
                             Next week
@@ -606,7 +606,7 @@ export function ScheduleBoardWeekView({
                                             key={date}
                                             className={cn(
                                                 'border-r border-line px-2 py-2 last:border-r-0',
-                                                isToday && 'bg-brand-soft/50',
+                                                isToday && 'bg-surface-subtle',
                                             )}
                                             role="columnheader"
                                             aria-current={
@@ -619,9 +619,9 @@ export function ScheduleBoardWeekView({
                                                     onSelectDate(date)
                                                 }
                                                 className={cn(
-                                                    'flex min-h-11 w-full flex-col items-center justify-center rounded-md px-1 text-center focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
+                                                    'flex min-h-11 w-full flex-col items-center justify-center rounded-md px-1 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                                     isSelected
-                                                        ? 'bg-brand text-ink'
+                                                        ? 'border border-ink bg-surface font-semibold text-ink'
                                                         : 'hover:bg-surface',
                                                 )}
                                                 aria-label={`Show ${formatDateLabel(date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}`}
@@ -686,7 +686,7 @@ export function ScheduleBoardWeekView({
                                                         'border border-success/25 bg-success-soft text-success-strong',
                                                     row.statusTone ===
                                                         'brand' &&
-                                                        'border border-brand-strong/25 bg-brand-soft text-brand-strong',
+                                                        'border border-border-control bg-surface-subtle text-ink',
                                                     row.statusTone === 'info' &&
                                                         'border border-info/25 bg-info-soft text-info-strong',
                                                     row.statusTone ===
@@ -722,9 +722,9 @@ export function ScheduleBoardWeekView({
                                                     className={cn(
                                                         'min-h-28 border-r border-line p-1.5 last:border-r-0',
                                                         isToday &&
-                                                            'bg-brand-soft/20',
+                                                            'bg-surface-subtle',
                                                         isSelected &&
-                                                            'ring-1 ring-brand-strong/30 ring-inset',
+                                                            'ring-1 ring-ink/30 ring-inset',
                                                     )}
                                                     role="gridcell"
                                                     aria-label={`${row.name}, ${formatDateLabel(date, { weekday: 'long', month: 'long', day: 'numeric' })}`}
@@ -747,7 +747,7 @@ export function ScheduleBoardWeekView({
                                                                         )
                                                                     }
                                                                     className={cn(
-                                                                        'flex min-h-16 w-full flex-col justify-between rounded-lg border px-2 py-1.5 text-left shadow-xs transition-colors hover:brightness-[0.98] focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
+                                                                        'flex min-h-16 w-full flex-col justify-between rounded-lg border px-2 py-1.5 text-left shadow-xs transition-colors hover:brightness-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                                                         jobTone(
                                                                             job,
                                                                             hasConflict,

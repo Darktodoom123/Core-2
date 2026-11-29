@@ -7,10 +7,10 @@ export type FleetPillTone =
     'success' | 'warning' | 'danger' | 'brand' | 'neutral';
 
 const pillToneClasses: Record<FleetPillTone, string> = {
-    success: 'bg-success-soft text-success-strong',
+    success: 'border border-line bg-surface-subtle text-success-strong',
     warning: 'bg-warning-soft text-warning-strong',
     danger: 'bg-danger-soft text-danger-strong',
-    brand: 'bg-brand-soft text-brand-strong',
+    brand: 'bg-info-soft text-info-strong',
     neutral: 'bg-surface-subtle text-ink-soft',
 };
 

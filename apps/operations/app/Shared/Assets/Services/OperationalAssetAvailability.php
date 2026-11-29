@@ -97,11 +97,14 @@ final class OperationalAssetAvailability
 
         $conflicts = [];
         $statusRecheckCanRestore = $request->usageType === AssetUsageType::AssetStatusChange
-            && in_array($asset->status, [
-                AssetStatus::UnderInspection,
-                AssetStatus::UnderMaintenance,
-                AssetStatus::AwaitingParts,
-            ], true);
+            && (
+                in_array($asset->status, [
+                    AssetStatus::UnderInspection,
+                    AssetStatus::UnderMaintenance,
+                    AssetStatus::AwaitingParts,
+                ], true)
+                || ($request->source?->aggregateType === 'admin_override' && $asset->status === AssetStatus::Working)
+            );
         if (! $asset->status->dispatchable() && ! $statusRecheckCanRestore) {
             $conflicts[] = new AssetUsageConflict('asset.not_dispatchable', 'The asset is not currently dispatchable.');
         }
@@ -183,7 +186,8 @@ final class OperationalAssetAvailability
         $hasPassingInspection = ($hasLegacyPassing || $hasDvirPassing) && ! $latestInspectionFailed;
 
         $hasAnyInspection = $asset->inspections()->exists() || $asset->dvirInspections()->exists();
-        $isManagerOverride = $request->source?->aggregateType === 'managerial_override';
+        $isManagerOverride = $request->source?->aggregateType === 'managerial_override'
+            || ($request->source?->aggregateType === 'admin_override' && ! $latestInspectionFailed);
 
         if (($targetRequiresReadiness || $hasAnyInspection) && ! $hasPassingInspection && ! $isManagerOverride) {
             $conflicts[] = new AssetUsageConflict('asset.inspection_required', 'A completed passing inspection is required before using the asset.');

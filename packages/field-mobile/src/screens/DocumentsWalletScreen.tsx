@@ -1,12 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import {
-    ActivityIndicator,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
-} from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../components/common/Icon';
+import { SkeletonList } from '../components/common/skeleton-list';
 import { TileScreenHeader } from '../components/layout/tile-screen-header';
 import { useTheme, useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
@@ -67,7 +62,7 @@ export const DocumentsWalletScreen: React.FC<DocumentsWalletScreenProps> = ({
                 category="Permits & Certs"
                 onBack={onBack}
                 subtitle={`${activeAssetCode || 'Unit'} · ${operatorName}`}
-                title="Documents & Permits"
+                title="Documents & permits"
             />
 
             {assignedAssets && assignedAssets.length > 1 ? (
@@ -88,9 +83,9 @@ export const DocumentsWalletScreen: React.FC<DocumentsWalletScreenProps> = ({
 
             {wallet.isLoading ? (
                 <View style={styles.loading}>
-                    <ActivityIndicator
-                        color={theme.textSecondary}
-                        size="large"
+                    <SkeletonList
+                        label="Loading documents"
+                        testID="documents-loading"
                     />
                 </View>
             ) : (
@@ -147,9 +142,8 @@ const createStyles = (theme: ThemeColors) =>
             flex: 1,
         },
         loading: {
-            alignItems: 'center',
             flex: 1,
-            justifyContent: 'center',
+            padding: 16,
         },
         scrollView: {
             flex: 1,

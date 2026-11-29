@@ -44,7 +44,7 @@ test.describe('Contract-Driven Crane Slots & Multi-Slot Site Layout Workflow', (
         );
     });
 
-    test('plans multiple crane positions on Step 1, configures jib radiuses, detects slewing overlap, and persists layout', async ({
+    test('plans multiple crane positions in schedule and requirements, configures jib radiuses, detects slewing overlap, and persists layout', async ({
         page,
     }) => {
         const fixtures = browserFixtures();
@@ -57,13 +57,8 @@ test.describe('Contract-Driven Crane Slots & Multi-Slot Site Layout Workflow', (
             `/operations/dispatch-jobs/${fixtures.job_id}#dispatch-context`,
         );
 
-        const step1Button = page
-            .getByRole('button', { name: /(Review context|Step 1|Context)/i })
-            .first();
-
-        if (await step1Button.isVisible()) {
-            await step1Button.click();
-        }
+        // Site and schedule details sit in the collapsed "Schedule and requirements" section.
+        await page.locator('#dispatch-details > summary').click();
 
         await expect(page.locator('#dispatch-context')).toBeVisible({
             timeout: 10_000,

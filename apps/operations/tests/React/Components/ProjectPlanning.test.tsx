@@ -33,6 +33,7 @@ function fixture(): ProjectPlanningViewModel {
         last_page: 1,
         total: 1,
         can_edit: true,
+        can_confirm: true,
         as_of: '2026-09-01T00:00:00Z',
         projects: [
             {
@@ -44,8 +45,7 @@ function fixture(): ProjectPlanningViewModel {
                 status: 'approved',
                 version: 4,
                 approved_version: 3,
-                decision_reason: null,
-                can_decide: false,
+                approved_at: '2026-08-30T00:00:00Z',
                 phases: [
                     {
                         id: 1,
@@ -79,9 +79,6 @@ function fixture(): ProjectPlanningViewModel {
                                 locked: false,
                                 confirmed_plan_version: null,
                                 personnel: [],
-                                pending_roster: null,
-                                reason: null,
-                                can_decide: false,
                             },
                         ],
                     },
@@ -268,7 +265,7 @@ describe('project planning workflow', () => {
             json: async () => ({
                 conflicts: [],
                 affected_shifts: [{ id: 1, reference: 'DSP-1' }],
-                approval: 'Independent approval required.',
+                consequence: 'Confirm it again.',
             }),
         } as Response);
         render(
@@ -307,6 +304,285 @@ describe('project planning workflow', () => {
         expect(post).not.toHaveBeenCalled();
     });
 
+    it('opens a confirmation modal before confirming a draft baseline', () => {
+        const data = fixture();
+        data.projects[0].status = 'draft';
+        data.projects[0].approved_version = null;
+        render(
+            <DispatchWorkspace
+                planning={data}
+                assets={[]}
+                dispatches={<div>Daily jobs</div>}
+            />,
+        );
+        const panel = screen.getByRole('dialog', {
+            name: 'Lifting phase details',
+        });
+
+        expect(within(panel).getByText('Not confirmed')).toBeInTheDocument();
+        expect(within(panel).queryByText(/approv/i)).not.toBeInTheDocument();
+        fireEvent.click(
+            within(panel).getByRole('button', { name: 'Confirm baseline' }),
+        );
+        expect(post).not.toHaveBeenCalled();
+
+        const modal = screen.getByRole('dialog', {
+            name: 'Confirm the baseline?',
+        });
+        expect(
+            within(modal).getByText('Bridge project · 1 phase · 1 reservation'),
+        ).toBeInTheDocument();
+        expect(within(modal).getByText('THIS WILL')).toBeInTheDocument();
+        expect(
+            within(modal).getByText(
+                'Recheck every reservation against current bookings',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(modal).getByText(
+                'Record you as the confirmer, with the time',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(modal).getByText(
+                'Let shifts dispatch once their crews are confirmed',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(modal).getByText('No second approver is needed.'),
+        ).toBeInTheDocument();
+
+        const cancelButton = within(modal).getByRole('button', {
+            name: 'Cancel',
+        });
+        expect(cancelButton).toHaveAttribute('data-autofocus');
+        fireEvent.click(cancelButton);
+        expect(post).not.toHaveBeenCalled();
+        expect(
+            screen.queryByRole('dialog', { name: 'Confirm the baseline?' }),
+        ).not.toBeInTheDocument();
+
+        fireEvent.click(
+            within(panel).getByRole('button', { name: 'Confirm baseline' }),
+        );
+        const reopened = screen.getByRole('dialog', {
+            name: 'Confirm the baseline?',
+        });
+        fireEvent.click(
+            within(reopened).getByRole('button', { name: 'Confirm baseline' }),
+        );
+        expect(post).toHaveBeenCalledWith(
+            '/operations/project-plans/1/confirm',
+            { version: 4 },
+            expect.any(Object),
+        );
+    });
+
+    it('shows live impact preview and requires a change reason when editing an operating phase', async () => {
+        vi.mocked(fetch).mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                affected_dispatches: [
+                    {
+                        id: 1,
+                        reference: 'DSP-1',
+                        title: 'Bridge project · Lifting',
+                        status: 'draft',
+                        scheduled_start: '2026-09-04T07:00:00Z',
+                        scheduled_end: '2026-09-04T15:00:00Z',
+                    },
+                ],
+                affected_count: 1,
+                reservation_conflicts: [
+                    {
+                        allocation_id: 1,
+                        asset_id: 1,
+                        asset_code: 'CR-1',
+                        asset_name: 'Crane',
+                        kind: 'reservation',
+                        starts_at: '2026-09-01T00:00:00Z',
+                        ends_at: '2026-12-01T00:00:00Z',
+                        reason: 'outside_phase_window',
+                        message:
+                            'CR-1 · Crane (reservation) falls outside the proposed phase dates.',
+                    },
+                ],
+                baseline_resets_to_draft: true,
+                consequence:
+                    'This returns the confirmed baseline to Draft until re-confirmed.',
+            }),
+        } as Response);
+
+        render(
+            <DispatchWorkspace
+                planning={fixture()}
+                assets={[]}
+                dispatches={<div>Daily jobs</div>}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Edit operating phase' }),
+        );
+        const dialog = screen.getByRole('dialog', {
+            name: 'Edit operating phase',
+        });
+
+        await waitFor(() =>
+            expect(
+                within(dialog).getByText('1 affected dispatch'),
+            ).toBeInTheDocument(),
+        );
+        expect(within(dialog).getByText('DSP-1 · draft')).toBeInTheDocument();
+        expect(
+            within(dialog).getByText('1 asset reservation conflict'),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(
+                'CR-1 · Crane (reservation) falls outside the proposed phase dates.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(
+                'Baseline returns to Draft until re-confirmed (BR-PLN-001)',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText('Applies directly (no second approver).'),
+        ).toBeInTheDocument();
+
+        const submitButton = within(dialog).getByRole('button', {
+            name: 'Apply phase update',
+        });
+        expect(submitButton).toBeEnabled();
+        fireEvent.click(submitButton);
+
+        expect(post).not.toHaveBeenCalled();
+        const reasonInput = within(dialog).getByLabelText(/Change reason/i);
+        expect(reasonInput).toHaveAttribute('aria-invalid', 'true');
+        expect(reasonInput).toHaveFocus();
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+            'Enter a change reason before applying this update.',
+        );
+
+        fireEvent.change(reasonInput, {
+            target: { value: 'Extend lift window' },
+        });
+        expect(reasonInput).toHaveAttribute('aria-invalid', 'false');
+        expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+
+        fireEvent.change(within(dialog).getByLabelText('Ends (local time)'), {
+            target: { value: '2026-12-05T00:00' },
+        });
+        await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2));
+        expect(vi.mocked(fetch).mock.calls[1][0]).toContain(
+            '/operations/project-plans/1/phases/1/preview?',
+        );
+
+        fireEvent.click(submitButton);
+        expect(post).toHaveBeenCalledWith(
+            '/operations/project-plans/1/phases/1',
+            expect.objectContaining({
+                change_reason: 'Extend lift window',
+                version: 4,
+            }),
+            expect.any(Object),
+        );
+    });
+
+    it('shows a confirmed baseline without a confirm action, and hides it from users who cannot confirm', () => {
+        const confirmed = render(
+            <DispatchWorkspace
+                planning={fixture()}
+                assets={[]}
+                dispatches={<div>Daily jobs</div>}
+            />,
+        );
+        const panel = screen.getByRole('dialog', {
+            name: 'Lifting phase details',
+        });
+        expect(within(panel).getByText('Confirmed')).toBeInTheDocument();
+        expect(
+            within(panel).queryByRole('button', { name: 'Confirm baseline' }),
+        ).not.toBeInTheDocument();
+        confirmed.unmount();
+
+        const data = fixture();
+        data.projects[0].status = 'draft';
+        data.can_confirm = false;
+        render(
+            <DispatchWorkspace
+                planning={data}
+                assets={[]}
+                dispatches={<div>Daily jobs</div>}
+            />,
+        );
+        expect(
+            screen.queryByRole('button', { name: 'Confirm baseline' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('saves a locked-shift crew change straight away with a reason', async () => {
+        const data = fixture();
+        data.projects[0].phases[0].shifts[0].locked = true;
+        render(
+            <DispatchWorkspace
+                planning={data}
+                assets={[]}
+                dispatches={<div>Daily jobs</div>}
+            />,
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Fill crew coverage' }),
+        );
+        const dialog = screen.getByRole('dialog', {
+            name: /Fill crew coverage/,
+        });
+        fireEvent.click(
+            await within(dialog).findByRole('button', { name: 'Assign' }),
+        );
+        fireEvent.change(within(dialog).getByLabelText('Crew change reason'), {
+            target: { value: 'Operator called in sick' },
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', {
+                name: 'Review crew coverage change',
+            }),
+        );
+        expect(
+            within(dialog).getByText(
+                '24-hour lock: this change applies as soon as you save it, and the reason is recorded.',
+            ),
+        ).toBeInTheDocument();
+        expect(within(dialog).queryByText(/approv/i)).not.toBeInTheDocument();
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Save crew change' }),
+        );
+        expect(post).toHaveBeenCalledWith(
+            '/operations/project-plans/1/shifts/1/roster',
+            expect.objectContaining({ reason: 'Operator called in sick' }),
+            expect.any(Object),
+        );
+    });
+
+    it('asks for baseline confirmation and crew reconfirmation without approval wording', () => {
+        const plan = fixture().projects[0],
+            phase = plan.phases[0],
+            shift = phase.shifts[0];
+        expect(shiftIssues(plan, phase, shift)).toContain(
+            'Reconfirm crew against the current baseline',
+        );
+        plan.status = 'draft';
+        expect(shiftIssues(plan, phase, shift)).toContain(
+            'Confirm the baseline',
+        );
+        expect(
+            shiftIssues(plan, phase, shift).some((issue) =>
+                /approv/i.test(issue),
+            ),
+        ).toBe(false);
+    });
+
     it('shows maintenance and rejected personnel as actionable coverage gaps', () => {
         const plan = fixture().projects[0],
             phase = plan.phases[0],
@@ -333,5 +609,60 @@ describe('project planning workflow', () => {
         ).toBe(true);
         shift.status = 'completed';
         expect(shiftIssues(plan, phase, shift)).toEqual([]);
+    });
+});
+
+describe('coverage timeline accessibility', () => {
+    it('groups the scale switch and marks today inside the window', () => {
+        render(
+            <ResourceCoverageWorkspace
+                planning={{ ...fixture(), as_of: '2026-09-15T00:00:00Z' }}
+                assets={[]}
+            />,
+        );
+
+        const scale = screen.getByRole('group', { name: 'Timeline scale' });
+        expect(
+            within(scale).getByRole('button', { name: 'month' }),
+        ).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('Today')).toBeInTheDocument();
+    });
+
+    it('hides the today marker when today is outside the window', () => {
+        render(
+            <ResourceCoverageWorkspace
+                planning={{ ...fixture(), as_of: '2027-06-01T00:00:00Z' }}
+                assets={[]}
+            />,
+        );
+
+        expect(screen.queryByText('Today')).not.toBeInTheDocument();
+    });
+
+    it('gives each timeline row its dates as text, not only a tooltip', () => {
+        render(<ResourceCoverageWorkspace planning={fixture()} assets={[]} />);
+
+        const phaseRow = screen.getAllByRole('button', {
+            name: /Lifting.* to /,
+        })[0];
+        expect(phaseRow).toBeInTheDocument();
+    });
+
+    it('offers a table view that lists phases and allocations with dates', () => {
+        render(<ResourceCoverageWorkspace planning={fixture()} assets={[]} />);
+
+        fireEvent.click(
+            within(
+                screen.getByRole('group', { name: 'Timeline view' }),
+            ).getByRole('button', { name: 'table' }),
+        );
+
+        const table = screen.getByRole('table', {
+            name: 'Coverage phases and allocations',
+        });
+        expect(
+            within(table).getByRole('columnheader', { name: 'From' }),
+        ).toBeInTheDocument();
+        expect(within(table).getAllByRole('row').length).toBeGreaterThan(1);
     });
 });

@@ -12,18 +12,15 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
     $planning = ProjectPlanningController::class;
     Route::post('/project-plans', [$planning, 'store']);
     Route::post('/project-plans/{projectPlan}/phases/{phase?}', [$planning, 'phase']);
+    Route::get('/project-plans/{projectPlan}/phases/{phase}/preview', [$planning, 'phasePreview']);
     Route::post('/project-plans/{projectPlan}/phases/{phase}/allocations/{allocation?}', [$planning, 'allocation']);
     Route::get('/project-plans/{projectPlan}/phases/{phase}/allocation-preview/{allocation?}', [$planning, 'preview']);
-    Route::post('/project-plans/{projectPlan}/submit', [$planning, 'submit']);
-    Route::post('/project-plans/{projectPlan}/decision', [$planning, 'decision']);
+    Route::post('/project-plans/{projectPlan}/confirm', [$planning, 'confirm']);
     Route::post('/project-plans/{projectPlan}/phases/{phase}/shifts', [$planning, 'shifts']);
     Route::post('/project-plans/{projectPlan}/shifts/{shift}/roster', [$planning, 'roster']);
-    Route::post('/project-plans/{projectPlan}/shifts/{shift}/decision', [$planning, 'shiftDecision']);
     Route::get('/project-plans/{projectPlan}/shifts/{shift}/candidates', [$planning, 'candidates']);
     Route::get('/clients', [ClientController::class, 'index']);
-    Route::post('/clients', [ClientController::class, 'store']);
     Route::get('/service-requests', [ServiceRequestController::class, 'index']);
-    Route::post('/service-requests', [ServiceRequestController::class, 'store']);
     Route::get('/dispatch-jobs', [DispatchJobController::class, 'index']);
     Route::post('/dispatch-jobs', [DispatchJobController::class, 'store']);
     Route::get('/dispatch-jobs/{dispatchJob}', [DispatchJobController::class, 'show'])->name('dispatch-jobs.show');
@@ -36,6 +33,5 @@ Route::middleware(['auth', 'active', 'verified', 'throttle:120,1'])->prefix('ope
     Route::post('/dispatch-jobs/{dispatchJob}/reopen', [DispatchWorkflowController::class, 'reopen']);
     Route::post('/dispatch-jobs/{dispatchJob}/archive', [DispatchWorkflowController::class, 'archive']);
     Route::post('/dispatch-jobs/{dispatchJob}/restore', [DispatchWorkflowController::class, 'restore']);
-    Route::post('/dispatch-jobs/{dispatchJob}/status', [DispatchWorkflowController::class, 'transition']);
     Route::post('/approval-requests/{approvalRequest}/decision', [ApprovalRequestController::class, 'decide']);
 });

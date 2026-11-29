@@ -351,6 +351,7 @@ it('accepts offline queued location samples when assignment was active at captur
 });
 
 it('rejects offline queued location samples when assignment was not active at captured_at', function (): void {
+    config(['hours_of_service.shift_early_start_minutes' => 180]);
     /** @var User $driver */
     $driver = User::factory()->create(['is_active' => true]);
     $driver->syncRoles([RoleName::CraneOperator->value]);
@@ -390,8 +391,8 @@ it('rejects offline queued location samples when assignment was not active at ca
         'active_from' => now()->subMinutes(30),
     ]);
 
-    // Attempt to submit sample captured 2 hours ago (before assignment started!)
-    $sampleCapturedAt = now()->subHours(2)->toIso8601String();
+    // Attempt to submit sample captured 4 hours ago (210m before assignment started, outside 180m early window)
+    $sampleCapturedAt = now()->subHours(4)->toIso8601String();
 
     $response = $this->withToken($token)
         ->withHeader('Idempotency-Key', (string) Str::uuid())

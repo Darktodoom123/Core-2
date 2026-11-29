@@ -7,6 +7,7 @@ import {
     Text,
     View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../../components/common/Icon';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
@@ -61,6 +62,7 @@ export const DocumentViewerSheet: React.FC<DocumentViewerSheetProps> = ({
     onRemoveOffline,
 }) => {
     const { theme } = useTheme();
+    const insets = useSafeAreaInsets();
     const styles = useThemedStyles(createStyles);
     const status = documentStatusTone(theme, doc.validityStatus ?? doc.status);
 
@@ -80,7 +82,16 @@ export const DocumentViewerSheet: React.FC<DocumentViewerSheetProps> = ({
                     style={styles.backdropTouchArea}
                 />
 
-                <View style={styles.sheet} testID="doc-viewer-sheet">
+                <View
+                    style={[
+                        styles.sheet,
+                        {
+                            marginTop: insets.top,
+                            paddingBottom: insets.bottom,
+                        },
+                    ]}
+                    testID="doc-viewer-sheet"
+                >
                     <View style={styles.handleBar}>
                         <View style={styles.handle} />
                     </View>
@@ -174,7 +185,7 @@ export const DocumentViewerSheet: React.FC<DocumentViewerSheetProps> = ({
                         {doc.notes ? (
                             <View style={styles.conditions}>
                                 <Text style={styles.conditionsTitle}>
-                                    CONDITIONS & RESTRICTIONS
+                                    Conditions and restrictions
                                 </Text>
                                 <Text style={styles.conditionsBody}>
                                     {doc.notes}

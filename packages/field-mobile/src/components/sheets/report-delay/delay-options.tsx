@@ -4,6 +4,7 @@ import { useTheme, useThemedStyles } from '../../../theme';
 import type { ThemeColors } from '../../../theme';
 import { Icon } from '../../common/Icon';
 import type { IconName } from '../../common/Icon';
+import { createSelectionStyles, SelectionCheck } from '../../common/selection';
 import type { ReasonOption } from './delay-reasons';
 
 export interface DelayChoiceChipProps {
@@ -14,11 +15,15 @@ export interface DelayChoiceChipProps {
     testID: string;
     icon?: IconName;
     grow?: boolean;
+    /** 56dp, for the two-way "Where are you?" choice. */
+    tall?: boolean;
+    /** Three to a row, for the minute estimates. */
+    grid?: boolean;
 }
 
 /**
- * Single-choice chip for the delay sheet's radio groups. Selection is Signal
- * Gold Soft with ink text, the same as every other selected control.
+ * Single-choice segment for the delay sheet's radio groups. The chosen one is
+ * filled with ink and shows a check, the same as every other segment.
  */
 export const DelayChoiceChip: React.FC<DelayChoiceChipProps> = ({
     label,
@@ -28,9 +33,12 @@ export const DelayChoiceChip: React.FC<DelayChoiceChipProps> = ({
     testID,
     icon,
     grow = false,
+    tall = false,
+    grid = false,
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
+    const selection = useThemedStyles(createSelectionStyles);
 
     return (
         <Pressable
@@ -41,19 +49,22 @@ export const DelayChoiceChip: React.FC<DelayChoiceChipProps> = ({
             style={[
                 styles.chip,
                 grow && styles.chipGrow,
-                isSelected && styles.chipSelected,
+                tall && styles.chipTall,
+                grid && styles.chipGrid,
+                isSelected && selection.segmentSelected,
             ]}
             testID={testID}
         >
-            {icon ? (
-                <Icon
-                    color={isSelected ? theme.textPrimary : theme.textSecondary}
-                    name={icon}
-                    size={16}
-                />
+            {isSelected ? (
+                <SelectionCheck />
+            ) : icon ? (
+                <Icon color={theme.textPrimary} name={icon} size={16} />
             ) : null}
             <Text
-                style={[styles.chipText, isSelected && styles.chipTextSelected]}
+                style={[
+                    styles.chipText,
+                    isSelected && selection.segmentTextSelected,
+                ]}
             >
                 {label}
             </Text>
@@ -65,15 +76,18 @@ export interface DelayReasonCardProps {
     option: ReasonOption;
     isSelected: boolean;
     onSelect: () => void;
+    /** Draws the inset hairline above every row but the first. */
+    divided?: boolean;
 }
 
 export const DelayReasonCard: React.FC<DelayReasonCardProps> = ({
     option,
     isSelected,
     onSelect,
+    divided = false,
 }) => {
-    const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
+    const selection = useThemedStyles(createSelectionStyles);
 
     return (
         <Pressable
@@ -81,15 +95,20 @@ export const DelayReasonCard: React.FC<DelayReasonCardProps> = ({
             accessibilityRole="radio"
             accessibilityState={{ selected: isSelected }}
             onPress={onSelect}
-            style={[styles.reasonCard, isSelected && styles.chipSelected]}
+            style={[styles.reasonRow, isSelected && selection.radioRowSelected]}
             testID={`delay-reason-${option.code}`}
         >
-            <View style={styles.reasonCardHeader}>
-                <Icon
-                    color={isSelected ? theme.textPrimary : theme.textSecondary}
-                    name={option.icon}
-                    size={18}
-                />
+            {divided ? <View style={styles.divider} /> : null}
+            <View
+                style={[
+                    selection.radioRing,
+                    isSelected && selection.radioRingSelected,
+                ]}
+                testID={`delay-radio-${option.code}`}
+            >
+                {isSelected ? <View style={selection.radioDot} /> : null}
+            </View>
+            <View style={styles.reasonText}>
                 <Text
                     style={[
                         styles.reasonLabel,
@@ -98,16 +117,8 @@ export const DelayReasonCard: React.FC<DelayReasonCardProps> = ({
                 >
                     {option.label}
                 </Text>
-                <View
-                    style={[
-                        styles.radioCircle,
-                        isSelected && styles.radioCircleSelected,
-                    ]}
-                >
-                    {isSelected ? <View style={styles.radioInner} /> : null}
-                </View>
+                <Text style={styles.reasonDesc}>{option.description}</Text>
             </View>
-            <Text style={styles.reasonDesc}>{option.description}</Text>
         </Pressable>
     );
 };
@@ -118,7 +129,7 @@ const createStyles = (theme: ThemeColors) =>
             alignItems: 'center',
             backgroundColor: theme.surface,
             borderColor: theme.borderStrong,
-            borderRadius: 10,
+            borderRadius: 12,
             borderWidth: 1,
             flexDirection: 'row',
             gap: 8,
@@ -130,63 +141,50 @@ const createStyles = (theme: ThemeColors) =>
         chipGrow: {
             flex: 1,
         },
-        chipSelected: {
-            backgroundColor: theme.brandAmberLight,
-            borderColor: theme.brandAmber,
+        chipTall: {
+            minHeight: 56,
+        },
+        chipGrid: {
+            flexBasis: '30%',
+            flexGrow: 1,
         },
         chipText: {
-            color: theme.textSecondary,
-            fontSize: 14,
+            color: theme.textPrimary,
+            fontSize: 16,
             fontWeight: '500',
         },
-        chipTextSelected: {
-            color: theme.textPrimary,
-            fontWeight: '700',
-        },
-        reasonCard: {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-            borderRadius: 12,
-            borderWidth: 1,
-            minHeight: 56,
-            padding: 12,
-        },
-        reasonCardHeader: {
+        reasonRow: {
             alignItems: 'center',
             flexDirection: 'row',
-            gap: 8,
+            gap: 16,
+            minHeight: 68,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+        },
+        // Inset to the text column, as in the grouped list.
+        divider: {
+            backgroundColor: theme.border,
+            height: 1,
+            left: 56,
+            position: 'absolute',
+            right: 0,
+            top: 0,
+        },
+        reasonText: {
+            flex: 1,
+            gap: 2,
         },
         reasonLabel: {
             color: theme.textPrimary,
-            flex: 1,
-            fontSize: 14,
+            fontSize: 16,
             fontWeight: '500',
         },
         reasonLabelSelected: {
             fontWeight: '700',
         },
-        radioCircle: {
-            alignItems: 'center',
-            borderColor: theme.borderStrong,
-            borderRadius: 10,
-            borderWidth: 2,
-            height: 20,
-            justifyContent: 'center',
-            width: 20,
-        },
-        radioCircleSelected: {
-            borderColor: theme.brandAmberText,
-        },
-        radioInner: {
-            backgroundColor: theme.brandAmberText,
-            borderRadius: 5,
-            height: 10,
-            width: 10,
-        },
         reasonDesc: {
             color: theme.textSecondary,
-            fontSize: 13,
-            marginLeft: 26,
-            marginTop: 4,
+            fontSize: 14,
+            lineHeight: 19,
         },
     });

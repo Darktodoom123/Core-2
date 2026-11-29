@@ -3,27 +3,37 @@ import { forwardRef } from 'react';
 import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
+/**
+ * v3 buttons (Penpot "v3 · All screens"): 8 px radius, 14/600 labels, 1 px borders.
+ * Gold primary #FFBF00 with a #9A7200 edge; white secondary with a #7A8494 edge.
+ * Heights: xs 28, sm 32, md 36, lg 40 (header and dialogs), xl 44 (hero). Coarse pointers keep 44 px.
+ * Disabled is a flat grey control, not a faded one.
+ */
 export const buttonVariants = cva(
-    'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 select-none',
+    'inline-flex items-center justify-center gap-2 rounded-lg border font-semibold whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-bg disabled:text-disabled-fg disabled:shadow-none aria-disabled:cursor-not-allowed aria-disabled:border-disabled-border aria-disabled:bg-disabled-bg aria-disabled:text-disabled-fg aria-disabled:shadow-none select-none max-md:min-h-11 [@media(pointer:coarse)]:min-h-11',
     {
         variants: {
             variant: {
                 primary:
-                    'bg-brand text-brand-contrast font-semibold hover:bg-brand-strong active:bg-brand-strong shadow-xs',
+                    'ui-btn-primary border-brand-edge bg-brand text-brand-contrast hover:bg-brand-hover active:bg-brand-active',
                 secondary:
-                    'border border-line-strong bg-surface text-ink hover:bg-surface-subtle active:bg-surface-subtle shadow-2xs',
-                quiet: 'text-ink-soft hover:bg-surface-subtle hover:text-ink active:bg-surface-subtle',
-                danger: 'bg-danger text-danger-contrast hover:bg-danger-strong active:bg-danger-strong shadow-xs',
-                accent: 'bg-accent text-white hover:bg-accent-strong active:bg-accent-strong shadow-xs',
+                    'ui-btn-secondary border-border-control bg-surface text-ink active:bg-surface-inset',
+                quiet: 'border-transparent text-ink-soft hover:bg-surface-subtle hover:text-ink active:bg-surface-inset',
+                danger: 'border-transparent bg-danger-solid text-danger-contrast hover:bg-sos-final active:bg-sos-final',
+                dangerOutline:
+                    'border-danger-edge bg-surface text-danger hover:bg-danger-row active:bg-danger-soft',
+                accent: 'border-transparent bg-accent text-white hover:bg-accent-strong active:bg-accent-strong',
                 outline:
-                    'border border-line bg-transparent text-ink hover:bg-surface-subtle active:bg-surface-subtle',
+                    'border-border-control bg-transparent text-ink hover:bg-surface-subtle active:bg-surface-inset',
             },
             size: {
-                sm: 'min-h-11 px-3 text-xs rounded-md lg:min-h-9',
-                md: 'min-h-11 px-4 text-sm',
-                lg: 'min-h-12 px-6 text-base rounded-xl',
-                icon: 'h-11 w-11 min-h-11 min-w-11 p-0',
-                iconSm: 'h-11 w-11 min-h-11 min-w-11 p-0 rounded-md lg:h-9 lg:w-9 lg:min-h-9 lg:min-w-9',
+                xs: 'h-7 px-2.5 text-xs',
+                sm: 'h-8 px-3 text-xs',
+                md: 'h-9 px-4 text-sm',
+                lg: 'h-10 px-4 text-sm',
+                xl: 'h-11 px-4 text-sm',
+                icon: 'h-10 w-10 p-0 max-md:min-w-11',
+                iconSm: 'h-8 w-8 p-0 max-md:min-w-11',
             },
         },
         defaultVariants: {
@@ -35,19 +45,45 @@ export const buttonVariants = cva(
 
 export interface ButtonProps
     extends ButtonHTMLAttributes<HTMLButtonElement>,
-        VariantProps<typeof buttonVariants> {}
+        VariantProps<typeof buttonVariants> {
+    /** Keeps the button focusable with `aria-disabled="true"` so keyboard users can reach adjacent reasons. */
+    locked?: boolean;
+}
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     (
-        { className, variant, size, type = 'button', autoFocus, ...props },
+        {
+            className,
+            variant,
+            size,
+            type = 'button',
+            autoFocus,
+            locked = false,
+            onClick,
+            'aria-disabled': ariaDisabledProp,
+            ...props
+        },
         ref,
     ) => {
+        const isAriaDisabled =
+            locked || ariaDisabledProp === true || ariaDisabledProp === 'true';
+
         return (
             <button
                 ref={ref}
                 type={type}
                 autoFocus={autoFocus}
                 data-autofocus={autoFocus ? '' : undefined}
+                aria-disabled={isAriaDisabled ? 'true' : ariaDisabledProp}
+                onClick={(event) => {
+                    if (isAriaDisabled) {
+                        event.preventDefault();
+
+                        return;
+                    }
+
+                    onClick?.(event);
+                }}
                 className={cn(buttonVariants({ variant, size, className }))}
                 {...props}
             />

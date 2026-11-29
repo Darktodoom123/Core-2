@@ -8,7 +8,7 @@
 
 **Deployment status (2026-09-29):** Operations is live on HostForge at `https://core-2.alibaton-ph.com` as a single application with Tracking running in-process (`TRACKING_SERVICE_DRIVER=database`) against the one `core2-postgres` database. See [HostForge application settings](#hostforge-application-settings) for the configuration that works. The separate Tracking service and database described below are not deployed yet.
 
-**Original verification status:** HostForge is the intended first-deployment platform. The topology below describes the containerized 2-service monorepo architecture (Operations + Tracking), not verified hosting capabilities. The [microservice restructuring handoff](../microservice/README.md) defines the authoritative service boundary; local verification (Tasks 1–7) is complete. Platform capacity, backup/restore, and independent-release evidence is required before production deployment. The locally configured Cloudflare R2 storage account was checked during the bucket-isolation work; no HostForge account or production database was accessed.
+**Original verification status:** HostForge is the intended first-deployment platform. The topology below describes the containerized 2-service monorepo architecture (Operations + Tracking), not verified hosting capabilities. The [services architecture](services.md) defines the authoritative service boundary; local verification (Tasks 1–7) is complete. Platform capacity, backup/restore, and independent-release evidence is required before production deployment. The locally configured Cloudflare R2 storage account was checked during the bucket-isolation work; no HostForge account or production database was accessed.
 
 ---
 
@@ -42,7 +42,7 @@ The application is deployed as a two-service containerized architecture orchestr
 ### Compute & Service Topology
 - **Operations Container (`app`)**: Production container running Alpine Linux, Nginx, PHP 8.4 FPM, Laravel Reverb WebSocket server on port 8080, scheduler daemon, and dedicated queue worker pools (`operational`, `ai`, `reports`) supervised via `supervisord`.
 - **Tracking Container (`tracking`)**: Production container running Alpine Linux, Nginx, PHP 8.4 FPM, and coordinate retention scheduler daemon. Serves `/internal/v1/` ingestion and query endpoints protected by HMAC-SHA256 signature validation.
-- **Operations Database (`db`)**: Managed PostgreSQL 16 database (`core2_production`) or Supabase PostgreSQL with Supavisor connection pooler (port 6543).
+- **Operations Database (`db`)**: Managed PostgreSQL 16 database (`core2_production`) on port 5432.
 - **Tracking Database (`tracking-db`)**: Isolated PostgreSQL 16 database (`core2_tracking_production`) with monthly partitioning for append-only location samples.
 - **In-Memory Cache / Key-Value Store (`redis`)**: Redis 7 instance for distributed sessions, atomic rate limiting, and real-time pub/sub brokering for Operations.
 - **Edge Reverse Proxy & SSL/TLS**: HostForge ingress edge terminates TLS with automated Let's Encrypt certificates for `core-2.alibaton-ph.com`, proxying HTTP/HTTPS to Operations port 80. HostForge publishes only that port, so the container's Nginx proxies Reverb's WebSocket path (`/app/`) to Reverb on `127.0.0.1:8080`. Tracking is internal-only and not exposed to the public Internet.
@@ -53,7 +53,7 @@ flowchart TD
     
     subgraph HostForge Platform Environment
         Edge -->|HTTP :80| NginxOps[Nginx - Operations]
-        Edge -->|WebSocket :8080| Reverb[Laravel Reverb Server]
+        NginxOps -->|/app/ WS 127.0.0.1:8080| Reverb[Laravel Reverb Server]
 
         NginxOps -->|FastCGI| FPMOps[PHP-FPM Workers]
         FPMOps --> AppOps[Laravel 13 Operations BFF]
@@ -94,8 +94,11 @@ SESSION_ENCRYPT=true
 SESSION_DOMAIN=.alibaton-ph.com
 SESSION_SECURE_COOKIE=true
 SANCTUM_STATEFUL_DOMAINS=core-2.alibaton-ph.com
+CORS_ALLOWED_ORIGINS=https://core-2.alibaton-ph.com
+# Set explicitly to your ingress/load-balancer IP or CIDR (defaults to empty).
+TRUSTED_PROXIES=<ingress-proxy-ip-or-cidr>
 
-# Operations Database Connection (PostgreSQL / Supabase)
+# Operations Database Connection (PostgreSQL)
 DB_CONNECTION=pgsql
 DB_HOST=<production-db-host>
 DB_PORT=5432

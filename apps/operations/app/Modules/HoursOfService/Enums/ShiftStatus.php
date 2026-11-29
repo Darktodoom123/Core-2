@@ -18,4 +18,24 @@ enum ShiftStatus: string
             self::LOCKED_OUT => 'Rest Lockout Active',
         };
     }
+
+    public static function fromDutyStatus(DutyStatus $dutyStatus): self
+    {
+        return match ($dutyStatus) {
+            DutyStatus::ON_BREAK => self::ON_BREAK,
+            DutyStatus::OFF_DUTY => self::COMPLETED,
+            DutyStatus::OPERATING, DutyStatus::DRIVING, DutyStatus::STANDBY => self::ACTIVE,
+        };
+    }
+
+    /** @return list<self> */
+    public static function openValues(): array
+    {
+        return [self::ACTIVE, self::ON_BREAK, self::LOCKED_OUT];
+    }
+
+    public function isOpen(): bool
+    {
+        return in_array($this, self::openValues(), true);
+    }
 }

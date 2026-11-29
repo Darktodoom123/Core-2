@@ -111,7 +111,7 @@ function PreciseLocationDisplay({
             }
         >
             <MapPin
-                className="h-3.5 w-3.5 shrink-0 text-brand-strong"
+                className="h-3.5 w-3.5 shrink-0 text-ink-soft"
                 aria-hidden="true"
             />
             <span className="min-w-0 truncate font-medium text-ink">
@@ -324,7 +324,7 @@ export function LiveTrackingMap({
 
     const provider = getMapProviderConfiguration(styleVariant);
     const mapHeight = isFullscreen
-        ? 'fixed inset-4 z-[9999] h-[calc(100vh-2rem)] rounded-2xl shadow-2xl ring-1 ring-line/50'
+        ? 'fixed inset-x-4 top-[calc(var(--sos-strip-offset,var(--sos-strip-h,0px))+1rem)] bottom-4 z-[55] h-[calc(100vh-var(--sos-strip-offset,var(--sos-strip-h,0px))-2rem)] rounded-xl shadow-2xl ring-1 ring-line/50'
         : compact
           ? 'h-[560px] md:h-[680px]'
           : 'h-[560px] lg:h-[620px]';
@@ -342,7 +342,7 @@ export function LiveTrackingMap({
                 isFullscreen ? 'Fullscreen live tracking map' : undefined
             }
             className={cn(
-                '@container relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-sm',
+                '@container relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-sm',
                 mapHeight,
                 !isFullscreen && className,
             )}
@@ -540,7 +540,7 @@ export function LiveTrackingMap({
                                         }
                                         placeholder="Search asset code, name, or operator…"
                                         aria-label="Search mapped locations"
-                                        className="min-h-[44px] w-full rounded-lg border border-line bg-surface-subtle py-2 pr-3 pl-10 text-sm text-ink placeholder:text-ink-soft focus:border-brand-strong focus:outline-none"
+                                        className="min-h-[44px] w-full rounded-lg border border-line bg-surface-subtle py-2 pr-3 pl-10 text-sm text-ink placeholder:text-ink-soft focus:border-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                                     />
                                 </div>
                             )}
@@ -586,10 +586,10 @@ export function LiveTrackingMap({
                                             }
                                             aria-pressed={isSelected}
                                             className={cn(
-                                                'group relative w-full border-l px-3.5 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:ring-inset',
+                                                'group relative w-full px-3.5 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset',
                                                 isSelected
-                                                    ? 'border-brand-strong bg-brand-soft/55 text-ink'
-                                                    : 'border-transparent text-ink-soft hover:bg-surface-subtle',
+                                                    ? 'bg-row-selected text-ink shadow-[inset_0_0_0_1px_var(--color-row-selected-border)]'
+                                                    : 'text-ink-soft hover:bg-surface-subtle',
                                                 !isMapped &&
                                                     !isSelected &&
                                                     'bg-surface-subtle/50',
@@ -600,7 +600,7 @@ export function LiveTrackingMap({
                                                     className={cn(
                                                         'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-surface-subtle text-ink-soft',
                                                         isSelected
-                                                            ? 'border-brand-strong/35 bg-brand-soft text-brand-strong'
+                                                            ? 'border-line-strong bg-surface text-ink'
                                                             : 'border-line',
                                                     )}
                                                 >
@@ -1827,9 +1827,9 @@ function LiveMapControls({
                                         setShowStyleMenu(false);
                                     }}
                                     className={cn(
-                                        'min-h-[44px] w-full rounded-lg px-2.5 py-1.5 text-left text-xs font-medium capitalize transition-colors',
+                                        'min-h-[44px] w-full rounded-lg px-2.5 py-1.5 text-left text-xs font-medium capitalize transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none',
                                         styleVariant === variant
-                                            ? 'bg-brand-soft font-semibold text-brand-strong'
+                                            ? 'bg-surface-subtle font-semibold text-ink'
                                             : 'text-ink-soft hover:bg-surface-subtle hover:text-ink',
                                     )}
                                 >
@@ -1980,7 +1980,7 @@ function CompactMapToolbar({
                             onSearchQueryChange(event.target.value)
                         }
                         placeholder="Search asset code, name, or operator…"
-                        className="h-11 w-full rounded-lg border border-line bg-surface-subtle py-2 pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus:border-brand-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/30 md:h-10"
+                        className="h-11 w-full rounded-lg border border-line bg-surface-subtle py-2 pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus:border-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring md:h-10"
                     />
                 </label>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1998,7 +1998,7 @@ function CompactMapToolbar({
                     <Button
                         variant="secondary"
                         size="icon"
-                        className="h-10 w-10"
+                        className="h-11 w-11 md:h-10 md:w-10"
                         aria-label={
                             isFullscreen
                                 ? 'Exit fullscreen'
@@ -2082,7 +2082,7 @@ function CompactMapToolbar({
                             aria-pressed={mobileView === view}
                             onClick={() => onMobileViewChange(view)}
                             className={cn(
-                                'min-h-9 flex-1 rounded-md px-3 text-xs font-semibold capitalize transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none',
+                                'min-h-11 flex-1 rounded-md px-3 text-xs font-semibold capitalize transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none md:min-h-9',
                                 mobileView === view
                                     ? 'bg-surface text-ink shadow-sm'
                                     : 'text-ink-soft hover:text-ink',
@@ -2109,7 +2109,7 @@ function CompactMapToolbar({
                     <button
                         type="button"
                         role="menuitem"
-                        className="flex min-h-11 w-full items-center gap-2 rounded-md border-b border-line px-3 text-left text-sm hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-brand-strong"
+                        className="flex min-h-11 w-full items-center gap-2 rounded-md border-b border-line px-3 text-left text-sm hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-focus-ring"
                         onClick={() => {
                             setIsMenuOpen(false);
                             setIsMapKeyOpen((value) => !value);
@@ -2124,7 +2124,7 @@ function CompactMapToolbar({
                             type="button"
                             role="menuitemradio"
                             aria-checked={variant === styleVariant}
-                            className="flex min-h-11 w-full items-center justify-between rounded-md px-3 text-left text-sm capitalize hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-brand-strong"
+                            className="flex min-h-11 w-full items-center justify-between rounded-md px-3 text-left text-sm capitalize hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-focus-ring"
                             onClick={() => {
                                 setIsMenuOpen(false);
                                 triggerRef.current?.focus();
@@ -2141,7 +2141,7 @@ function CompactMapToolbar({
                         <button
                             type="button"
                             role="menuitem"
-                            className="flex min-h-11 w-full items-center gap-2 rounded-md border-t border-line px-3 text-left text-sm hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-brand-strong"
+                            className="flex min-h-11 w-full items-center gap-2 rounded-md border-t border-line px-3 text-left text-sm hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-focus-ring"
                             onClick={() => {
                                 setIsMenuOpen(false);
                                 triggerRef.current?.focus();
@@ -2163,7 +2163,7 @@ function CompactMapToolbar({
                         <h3 className="font-semibold">Map key</h3>
                         <button
                             type="button"
-                            className="min-h-8 rounded-md px-2 text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-strong"
+                            className="min-h-8 rounded-md px-2 text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-focus-ring"
                             onClick={() => setIsMapKeyOpen(false)}
                         >
                             Close
@@ -2226,7 +2226,7 @@ function MapKeyContent() {
                         className="h-3 w-3 rounded-full border-2 border-warning-strong"
                         aria-hidden="true"
                     />
-                    Delayed
+                    Late ping
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                     <span
@@ -2237,7 +2237,7 @@ function MapKeyContent() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                     <span
-                        className="h-3 w-3 rounded-full border-2 border-brand-strong"
+                        className="h-3 w-3 rounded-full border-2 border-ink"
                         aria-hidden="true"
                     />
                     Selected
@@ -2251,7 +2251,7 @@ function MapKeyContent() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                     <MapPin
-                        className="h-3.5 w-3.5 text-brand-strong"
+                        className="h-3.5 w-3.5 text-ink-soft"
                         aria-hidden="true"
                     />
                     Yard / warehouse

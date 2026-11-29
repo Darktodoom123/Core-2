@@ -23,6 +23,7 @@ const STADIA_STYLE = JSON.stringify({
 });
 
 const trackingOutage = process.env.CORE2_TRACKING_OUTAGE === 'true';
+const trackingRecovered = process.env.CORE2_TRACKING_RECOVERED === 'true';
 
 async function stubMapProvider(page: Page): Promise<void> {
     await page.route('https://tiles.stadiamaps.com/data/**', (route) =>
@@ -43,20 +44,14 @@ async function signInAsBrowserManager(page: Page): Promise<void> {
 async function openTelemetryWorkspace(page: Page): Promise<void> {
     await stubMapProvider(page);
     await signInAsBrowserManager(page);
-    await page.goto('/?view=assets');
+    await page.goto('/?view=assets&asset_view=map');
 
     await expect(
         page.getByRole('heading', {
-            name: 'Fleet & Equipment',
+            name: 'All assets',
             exact: true,
         }),
     ).toBeVisible({ timeout: 30_000 });
-
-    const showMapButton = page.getByRole('button', { name: 'Show Map' });
-
-    if (await showMapButton.isVisible()) {
-        await showMapButton.click();
-    }
 
     await expect(page.getByTestId('live-tracking-map')).toBeVisible({
         timeout: 30_000,
@@ -79,11 +74,15 @@ test('manager sees a clear no-GPS state when Tracking has no location samples', 
     page,
 }) => {
     test.skip(
-        trackingOutage,
+        trackingOutage || trackingRecovered,
         'active service check is run before the outage check',
     );
     await openTelemetryWorkspace(page);
-    const craneCard = page.getByRole('listitem').filter({ hasText: 'CRN-01' });
+    const craneCard = page
+        .getByRole('complementary', {
+            name: 'Synchronized mapped location list',
+        })
+        .getByRole('button', { name: /^CRN-01 / });
 
     // With no sample the fleet card reads "No GPS report" when the tracking
     // layer reports a freshness label, or "Location not recorded" without one.
@@ -103,12 +102,53 @@ test('manager can use the telemetry workspace during a Tracking outage', async (
         'outage service check is run after stopping Tracking',
     );
     await openTelemetryWorkspace(page);
-    const craneCard = page.getByRole('listitem').filter({ hasText: 'CRN-01' });
+    const craneCard = page
+        .getByRole('complementary', {
+            name: 'Synchronized mapped location list',
+        })
+        .getByRole('button', { name: /^CRN-01 / });
 
     await expect(craneCard.getByText('No GPS report')).toBeVisible({
         timeout: 30_000,
     });
     await expect(
-        page.getByRole('heading', { name: 'Fleet & Equipment' }).first(),
+        page.getByRole('heading', { name: 'All assets' }).first(),
     ).toBeVisible({ timeout: 30_000 });
+
+    // One amber line states the consequence and offers Retry.
+    const trackingStrip = page
+        .getByRole('status')
+        .filter({ hasText: 'Live tracking is offline.' });
+    await expect(trackingStrip).toBeVisible();
+    await expect(trackingStrip).toContainText('positions are hidden');
+    await expect(
+        trackingStrip.getByRole('button', { name: 'Retry' }),
+    ).toBeEnabled();
+});
+
+test('manager sees the real GPS location after Tracking recovers', async ({
+    page,
+}) => {
+    test.skip(
+        !trackingRecovered,
+        'recovery check runs after samples are ingested',
+    );
+    const assetCode = process.env.CORE2_TRACKED_ASSET_CODE;
+    expect(assetCode).toBeTruthy();
+    await openTelemetryWorkspace(page);
+    const location = page
+        .getByRole('complementary', {
+            name: 'Synchronized mapped location list',
+        })
+        .getByRole('button')
+        .filter({ has: page.getByText(assetCode!, { exact: true }) });
+    await expect(location.getByText('Fresh location')).toBeVisible({
+        timeout: 30_000,
+    });
+    await expect(location.getByText('No GPS report')).toHaveCount(0);
+    await expect(
+        page
+            .getByRole('status')
+            .filter({ hasText: 'Live tracking is offline.' }),
+    ).toHaveCount(0);
 });

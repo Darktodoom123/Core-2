@@ -41,7 +41,7 @@ it('contains the normalized physical mapping for every supplied ERD entity', fun
     }
 
     expect(Schema::hasColumns('users', ['username', 'phone', 'is_active', 'suspended_at']))->toBeTrue()
-        ->and(Schema::hasColumns('operational_assets', ['registration_number', 'manufacturer', 'model', 'rated_capacity', 'capacity_unit', 'meter_type', 'meter_value']))->toBeTrue()
+        ->and(Schema::hasColumns('operational_assets', ['registration_number', 'serial_number', 'purchase_date', 'manufacturer', 'model', 'rated_capacity', 'capacity_unit', 'meter_type', 'meter_value']))->toBeTrue()
         ->and(Schema::hasColumns('location_updates', ['dispatch_job_id', 'speed', 'remarks']))->toBeTrue()
         ->and(Schema::hasColumns('fuel_logs', ['price_per_litre', 'total_cost', 'fuel_station', 'remarks']))->toBeTrue()
         ->and(Schema::hasColumns('maintenance_work_orders', ['scheduled_at', 'next_due_at', 'release_verified_by', 'release_checklist']))->toBeTrue()
@@ -65,29 +65,34 @@ it('contains the normalized physical mapping for every supplied ERD entity', fun
     }
 });
 
-it('creates a client request and linked dispatch without duplicating ERD identity records', function () {
+it('links a Core 1 client request to a dispatch without duplicating ERD identity records', function () {
     $dispatcher = User::factory()->create();
     $dispatcher->syncRoles([RoleName::OperationsManager->value]);
 
-    $clientId = $this->actingAs($dispatcher)->postJson('/operations/clients', [
+    // Clients and service requests come from Core 1 (seed data stands in), never local entry.
+    $clientId = Client::query()->create([
         'code' => 'CLI-001',
         'company_name' => 'Arcwell Construction',
         'contact_person' => 'Ana Reyes',
         'phone' => '+63 900 000 0000',
         'email' => 'ana@example.com',
         'address' => 'Quezon City',
-    ])->assertCreated()->json('data.id');
+        'status' => 'active',
+    ])->id;
 
-    $requestId = $this->actingAs($dispatcher)->postJson('/operations/service-requests', [
+    $requestId = ServiceRequest::query()->create([
         'reference' => 'SR-1001',
         'client_id' => $clientId,
         'project_name' => 'Plant lift',
         'service_type' => 'crane_and_truck',
         'location' => 'Pasig City',
-        'scheduled_date' => now()->addDay()->toIso8601String(),
+        'scheduled_date' => now()->addDay(),
         'priority' => 'routine',
         'requirements' => ['25t crane', 'flatbed truck'],
-    ])->assertCreated()->json('data.id');
+        'business_line' => 'service',
+        'status' => 'submitted',
+        'created_by' => $dispatcher->id,
+    ])->id;
 
     $this->actingAs($dispatcher)->post('/operations/dispatch-jobs', [
         'service_request_id' => $requestId,
@@ -130,7 +135,7 @@ it('stores personnel availability and verified credentials through administratio
         ->and($driver->personnelCredentials()->validAt(now())->count())->toBe(1);
 });
 
-it('relates final job reports to private attachment metadata', function () {
+it('relates a job completion record to private attachment metadata', function () {
     $dispatcher = User::factory()->create();
     $job = DispatchJob::query()->create([
         'reference' => 'DSP-REPORT-1',
@@ -147,7 +152,6 @@ it('relates final job reports to private attachment metadata', function () {
         'dispatch_job_id' => $job->id,
         'author_id' => $dispatcher->id,
         'work_summary' => 'Lift completed safely.',
-        'status' => 'submitted',
         'submitted_at' => now(),
     ]);
     $report->attachments()->create([
@@ -161,7 +165,7 @@ it('relates final job reports to private attachment metadata', function () {
         'checksum_sha256' => str_repeat('a', 64),
     ]);
 
-    expect($job->reports)->toHaveCount(1)
+    expect($job->report?->is($report))->toBeTrue()
         ->and($report->attachments)->toHaveCount(1)
         ->and($report->attachments->first()?->disk)->toBe('private');
 });

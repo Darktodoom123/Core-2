@@ -70,6 +70,8 @@ final class FuelRequestResource extends JsonResource
                 'price_per_litre' => $log->price_per_litre,
                 'remarks' => $log->remarks,
                 'has_receipt' => $log->receipt_path !== null,
+                'receipt_pruned' => $log->isReceiptPruned(),
+                'receipt_state' => $log->receiptState()->value,
                 'receipt_number' => $log->receipt_number,
                 'no_receipt_reason' => $log->no_receipt_reason,
                 'no_receipt_reason_label' => FuelNoReceiptReason::tryFrom((string) $log->no_receipt_reason)?->label(),

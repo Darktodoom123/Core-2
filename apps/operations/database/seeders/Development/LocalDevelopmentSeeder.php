@@ -59,12 +59,14 @@ final class LocalDevelopmentSeeder extends Seeder
                 [
                     'name' => $account['name'],
                     'username' => $account['username'],
-                    'email_verified_at' => now(),
                     'password' => Hash::make('password'),
-                    'is_active' => true,
-                    'suspended_at' => null,
                 ],
             );
+            $user->forceFill([
+                'email_verified_at' => now(),
+                'is_active' => true,
+                'suspended_at' => null,
+            ])->save();
 
             $user->syncRoles([$account['role']->value]);
             $users[$account['role']->value] = $user;

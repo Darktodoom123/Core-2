@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { LiveTrackingMap } from '@/components/live-tracking-map';
 import type { LocationUpdateViewModel } from '@/types/workspace';
@@ -90,6 +90,17 @@ describe('LiveTrackingMap controlled selection', () => {
         expect(selectedRow).toHaveTextContent(
             'Reported Less than a minute ago',
         );
+    });
+
+    it('labels an asset row with its code, name, Fleet category and operator context', () => {
+        render(<LiveTrackingMap locations={[location]} />);
+
+        const row = screen.getByRole('button', { pressed: true });
+
+        expect(within(row).getByText('CRN-101')).toBeInTheDocument();
+        expect(within(row).getByText('Mobile crane')).toBeInTheDocument();
+        expect(within(row).getByText('Mobile cranes')).toBeInTheDocument();
+        expect(row).toHaveTextContent('Operator: Crane operator');
     });
 
     it('keeps mobile Map/List controls and the shared asset search synchronized', () => {

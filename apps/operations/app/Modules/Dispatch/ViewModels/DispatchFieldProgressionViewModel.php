@@ -10,7 +10,6 @@ final class DispatchFieldProgressionViewModel
     /** @var list<DispatchStatus> */
     private const STEPS = [
         DispatchStatus::Dispatched,
-        DispatchStatus::Accepted,
         DispatchStatus::EnRoute,
         DispatchStatus::Arrived,
         DispatchStatus::Working,
@@ -62,6 +61,8 @@ final class DispatchFieldProgressionViewModel
 
     private static function stepState(DispatchStatus $current, DispatchStatus $step): string
     {
+        // A job left in the retired Accepted status sits at the Dispatched step.
+        $current = $current === DispatchStatus::Accepted ? DispatchStatus::Dispatched : $current;
         $currentIndex = array_search($current, self::STEPS, true);
         $stepIndex = array_search($step, self::STEPS, true);
 
@@ -80,8 +81,7 @@ final class DispatchFieldProgressionViewModel
     {
         if ($workflow === 'tower_crane_site') {
             return match ($current) {
-                DispatchStatus::Dispatched => 'Accept this tower crane shift?',
-                DispatchStatus::Accepted => 'Arrive at site & access crane?',
+                DispatchStatus::Dispatched, DispatchStatus::Accepted => 'Arrive at site & access crane?',
                 DispatchStatus::EnRoute => 'At crane base?',
                 DispatchStatus::Arrived => 'Start hoisting operations?',
                 DispatchStatus::Working => 'Complete shift & free-slew crane?',
@@ -90,8 +90,7 @@ final class DispatchFieldProgressionViewModel
         }
 
         return match ($current) {
-            DispatchStatus::Dispatched => 'Accept this job?',
-            DispatchStatus::Accepted => 'Start the route?',
+            DispatchStatus::Dispatched, DispatchStatus::Accepted => 'Start the route?',
             DispatchStatus::EnRoute => 'Confirm arrival?',
             DispatchStatus::Arrived => 'Start work on site?',
             DispatchStatus::Working => 'Complete this job?',
@@ -103,8 +102,7 @@ final class DispatchFieldProgressionViewModel
     {
         if ($workflow === 'tower_crane_site') {
             return match ($current) {
-                DispatchStatus::Dispatched => "You are accepting tower crane assignment {$job->reference}. Live masthead wind monitoring will be initialized.",
-                DispatchStatus::Accepted => "This marks {$job->reference} as on-site. Perform pre-climb inspection before ascending mast.",
+                DispatchStatus::Dispatched, DispatchStatus::Accepted => "This marks {$job->reference} as on-site. Perform pre-climb inspection before ascending mast.",
                 DispatchStatus::EnRoute => "This marks {$job->reference} at crane foundation. Ensure climb safety harness is inspected.",
                 DispatchStatus::Arrived => "This marks {$job->reference} as working. Masthead wind anemometer will continuously monitor DOLE safety thresholds.",
                 DispatchStatus::Working => "This closes the shift for {$job->reference}. Ensure brake is released to free-slew (weather-vane) mode.",
@@ -113,8 +111,7 @@ final class DispatchFieldProgressionViewModel
         }
 
         return match ($current) {
-            DispatchStatus::Dispatched => "You are accepting responsibility for {$job->reference}. The operations team will see the job as accepted.",
-            DispatchStatus::Accepted => "This marks {$job->reference} as en route. Heavy route corridor guidance and GPS streaming will activate.",
+            DispatchStatus::Dispatched, DispatchStatus::Accepted => "This marks {$job->reference} as en route. Heavy route corridor guidance and GPS streaming will activate.",
             DispatchStatus::EnRoute => "This marks {$job->reference} as arrived. Confirm only when carrier is positioned at the job site.",
             DispatchStatus::Arrived => "This marks {$job->reference} as working. Ensure outrigger pads and level bubble are verified.",
             DispatchStatus::Working => "This closes field progression for {$job->reference}. Confirm only when the assigned work is complete.",

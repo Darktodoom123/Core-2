@@ -1,17 +1,12 @@
 import React from 'react';
-import {
-    ActivityIndicator,
-    Pressable,
-    StyleSheet,
-    Text,
-    View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { splitIntakeJobs } from '../../screens/dispatch/intake-tabs';
 import type { IntakeJobs } from '../../screens/dispatch/intake-tabs';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { DispatchJob } from '../../types/index';
 import { Icon } from '../common/Icon';
+import { SkeletonList } from '../common/skeleton-list';
 
 export interface AssignmentSummaryCardProps {
     jobs: DispatchJob[];
@@ -69,157 +64,155 @@ export const AssignmentSummaryCard: React.FC<AssignmentSummaryCardProps> = ({
     const renderBody = () => {
         if (isLoading && liveCount === 0) {
             return (
-                <View accessibilityLiveRegion="polite" style={styles.inlineRow}>
-                    <ActivityIndicator
-                        color={theme.textSecondary}
-                        size="small"
-                    />
-                    <Text style={styles.body}>Loading assignments…</Text>
-                </View>
+                <SkeletonList
+                    label="Loading assignments"
+                    rows={1}
+                    testID="assignments-loading"
+                />
             );
         }
 
-        return (
-            <>
-                <Text style={styles.body}>{summaryLine(intake)}</Text>
-                {firstJob ? (
-                    <Pressable
-                        accessibilityLabel={`Open dispatch assignment ${firstJob.reference || firstJob.id}`}
-                        accessibilityRole="button"
-                        onPress={() => onOpenJob(firstJob)}
-                        style={({ pressed }) => [
-                            styles.jobRow,
-                            pressed && styles.pressed,
-                        ]}
-                        testID="home-active-job-pill"
-                    >
-                        <View style={styles.jobText}>
-                            <Text style={styles.jobRef}>
-                                {firstJob.reference || `Job #${firstJob.id}`}
-                            </Text>
-                            <Text numberOfLines={1} style={styles.jobTitle}>
-                                {firstJob.title || 'Dispatch Assignment'}
-                            </Text>
-                        </View>
-                        <Icon
-                            color={theme.textSecondary}
-                            name="chevron-right"
-                            size={18}
-                        />
-                    </Pressable>
-                ) : null}
-            </>
-        );
+        return firstJob ? (
+            <Pressable
+                accessibilityLabel={`Open dispatch assignment ${firstJob.reference || firstJob.id}`}
+                accessibilityRole="button"
+                onPress={() => onOpenJob(firstJob)}
+                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                testID="home-active-job-pill"
+            >
+                <View style={styles.iconCircle}>
+                    <Icon
+                        color={theme.textPrimary}
+                        name="clipboard"
+                        size={20}
+                    />
+                </View>
+                <View style={styles.jobText}>
+                    <Text numberOfLines={2} style={styles.jobTitle}>
+                        {firstJob.title || 'Dispatch assignment'}
+                    </Text>
+                    <Text style={styles.meta}>
+                        <Text>
+                            {firstJob.reference || `Job #${firstJob.id}`}
+                        </Text>
+                        {' · '}
+                        <Text>{summaryLine(intake)}</Text>
+                    </Text>
+                </View>
+                <Icon
+                    color={theme.textSecondary}
+                    name="chevron-right"
+                    size={20}
+                />
+            </Pressable>
+        ) : null;
     };
 
     return (
-        <View style={styles.card} testID="home-assignment-summary-card">
-            <View style={styles.header}>
-                <View style={styles.inlineRow}>
-                    <Icon
-                        color={theme.textSecondary}
-                        name="clipboard"
-                        size={18}
-                    />
-                    <Text style={styles.title}>Your assignments</Text>
-                </View>
+        <View style={styles.section} testID="home-assignments-section">
+            <View style={styles.headerRow}>
+                <Text accessibilityRole="header" style={styles.heading}>
+                    Your assignments
+                </Text>
                 {liveCount > 0 ? (
                     <Pressable
                         accessibilityLabel="View dispatch orders"
                         accessibilityRole="button"
+                        hitSlop={{ top: 12, bottom: 12, left: 12, right: 8 }}
                         onPress={onViewOrders}
                         style={({ pressed }) => [
-                            styles.viewOrdersBtn,
+                            styles.viewOrders,
                             pressed && styles.pressed,
                         ]}
                         testID="home-view-orders-btn"
                     >
                         <Text style={styles.viewOrdersText}>
-                            View Orders ({liveCount})
+                            View orders ({liveCount})
                         </Text>
+                        <Icon
+                            color={theme.textSecondary}
+                            name="chevron-right"
+                            size={14}
+                        />
                     </Pressable>
                 ) : null}
             </View>
-            {renderBody()}
+            <View style={styles.surface} testID="home-assignment-summary-card">
+                {renderBody()}
+            </View>
         </View>
     );
 };
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
-        // Resting card: border only, no shadow.
-        card: {
+        section: {
+            marginBottom: 16,
+        },
+        headerRow: {
+            alignItems: 'center',
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            marginBottom: 6,
+            minHeight: 22,
+        },
+        // Same heading as the other Home sections.
+        heading: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            fontWeight: '700',
+        },
+        surface: {
             backgroundColor: theme.surface,
             borderColor: theme.border,
             borderRadius: 16,
             borderWidth: 1,
-            gap: 6,
-            marginBottom: 8,
-            marginHorizontal: 16,
-            marginTop: 12,
-            padding: 16,
+            elevation: 1,
+            overflow: 'hidden',
+            shadowColor: theme.surfaceShadow,
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.06,
+            shadowRadius: 3,
         },
-        header: {
+        row: {
             alignItems: 'center',
             flexDirection: 'row',
-            gap: 8,
-            justifyContent: 'space-between',
-            marginBottom: 2,
+            gap: 12,
+            minHeight: 72,
+            paddingHorizontal: 16,
+            paddingVertical: 10,
         },
-        inlineRow: {
+        iconCircle: {
             alignItems: 'center',
-            flexDirection: 'row',
-            gap: 8,
-        },
-        title: {
-            color: theme.textPrimary,
-            fontSize: 16,
-            fontWeight: '700',
-        },
-        viewOrdersBtn: {
-            alignItems: 'center',
-            backgroundColor: theme.surface,
-            borderColor: theme.borderStrong,
-            borderRadius: 10,
-            borderWidth: 1,
+            backgroundColor: theme.canvas,
+            borderRadius: 20,
+            height: 40,
             justifyContent: 'center',
-            minHeight: 48,
-            paddingHorizontal: 12,
-        },
-        viewOrdersText: {
-            color: theme.textPrimary,
-            fontSize: 14,
-            fontWeight: '700',
-        },
-        body: {
-            color: theme.textSecondary,
-            fontSize: 14,
-            lineHeight: 20,
-        },
-        jobRow: {
-            alignItems: 'center',
-            borderTopColor: theme.border,
-            borderTopWidth: 1,
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            marginTop: 6,
-            minHeight: 48,
-            paddingTop: 10,
+            width: 40,
         },
         jobText: {
             flex: 1,
-            marginRight: 8,
-        },
-        jobRef: {
-            color: theme.textPrimary,
-            fontFamily: 'monospace',
-            fontSize: 13,
-            fontWeight: '700',
+            gap: 3,
         },
         jobTitle: {
+            color: theme.textPrimary,
+            fontSize: 15,
+            fontWeight: '600',
+        },
+        meta: {
             color: theme.textSecondary,
-            fontSize: 14,
-            marginTop: 2,
+            fontSize: 13,
+        },
+        viewOrders: {
+            alignItems: 'center',
+            flexDirection: 'row',
+            gap: 2,
+            minHeight: 24,
+        },
+        viewOrdersText: {
+            color: theme.textPrimary,
+            fontSize: 13,
+            fontWeight: '600',
         },
         pressed: {
             opacity: 0.8,

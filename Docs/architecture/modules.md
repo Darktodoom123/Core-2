@@ -21,23 +21,22 @@ Core Transaction 2 is structured as a two-service monorepo:
   - `ApprovalRequestController`: Supervisory decisioning on priority and exception approval requests.
   - `Planning\ProjectPlanningController`: Multi-phase long-term project planning, phase equipment allocations, and shift rostering (`/operations/project-plans/*`).
   - `Api/V2/DispatchJobV2Controller`: REST API v2 endpoints for dispatch jobs, readiness projection, forward progression, cancel, reopen, and archive.
-  - `Api/V2/DispatchPlanApprovalV2Controller`: REST API v2 endpoints for plan version submission, supervisory approval/rejection, and emergency overrides.
+  - `Api/V2/DispatchPlanApprovalV2Controller`: REST API v2 endpoints for plan version submission (which confirms the plan) and one-call emergency override grants.
   - `Api/V1/FieldDispatchJobController`: REST API v1 endpoints for assigned field mobile job progression.
 - **Actions & Commands**:
   - `DispatchV2Commands`: Unified domain command layer executing all V2 lifecycle mutations.
   - Actions: `ActivateDispatchJob`, `CancelDispatchJob`, `ReopenDispatchJob`, `ArchiveDispatchJob`, `RestoreDispatchJob`, `TransitionDispatchJob`, `ConvertServiceRequestToDispatch`, `CreateDispatchFromSource`, `CreateManualDispatchHandoff`, `DecideApprovalRequest`, `RecordTowerCraneShiftLog`.
 - **Services & Queries**:
   - `DispatchOutboxCommandService`: Transactional outbox message recording and reliable delivery.
-  - `DispatchV2ReconciliationService`: Verifies referential integrity and reconciles legacy state.
   - `DispatchV2RolloutService`: Dual-run rollout verification and shadow metrics.
   - `DispatchScheduleQuery`: Schedule overlap and window conflict lookups.
 - **Models**:
-  - `DispatchJob`, `ServiceRequest`, `Client`, `ApprovalRequest`, `DispatchHandoff`, `DispatchExecutionAttempt`, `DispatchPlanVersion`, `DispatchPlanRequirementSlot`, `DispatchPlanApproval`, `DispatchAssignmentOffer`, `DispatchEmergencyOverride`, `DispatchIdempotencyKey`, `DispatchAuditLineage`, `DispatchReconciliationRun`, `DispatchReconciliationFinding`, `DispatchOutboxMessage`.
+  - `DispatchJob`, `ServiceRequest`, `Client`, `ApprovalRequest`, `DispatchHandoff`, `DispatchExecutionAttempt`, `DispatchPlanVersion`, `DispatchPlanRequirementSlot`, `DispatchPlanApproval`, `DispatchAssignmentOffer`, `DispatchEmergencyOverride`, `DispatchIdempotencyKey`, `DispatchAuditLineage`, `DispatchOutboxMessage`.
   - Planning Models: `ProjectPlan`, `ProjectPlanPhase`, `ProjectPlanAllocation`, `ProjectPlanShift`.
 - **Events & Jobs**:
   - Events: `DispatchExecutionTransitioned`, `DispatchOutboxMessageDelivered`.
   - Jobs: `DeliverDispatchOutboxMessage`.
-  - Console: `php artisan dispatch:v2-rollout-status`, `php artisan dispatch:v2-reconcile`.
+  - Console: `php artisan dispatch:v2:status`.
 
 #### 2. Assign Driver/Operator and Equipment (`apps/operations/app/Modules/Assignment/`)
 - **Controllers**:
@@ -122,7 +121,7 @@ Core Transaction 2 is structured as a two-service monorepo:
     - **SOS Emergency Response System** (`SosResponderController`, `SosConfigurationController`, `Api/V1/SosIncidentController`, Models: `SosIncident`, `SosIncidentRecipient`, `SosEmergencyContact`, `SosDeliveryAttempt`, Event: `SosIncidentChanged`, Jobs: `DeliverSosEscalationJob`, `SweepSosEscalationsJob`).
   - `Tracking/`: `TrackingClientInterface`, `HttpTrackingClient`, `FakeTrackingClient`, `DatabaseTrackingClient`, `LocationController`, `LocationUpdateController`. Serves as BFF proxy and integration adapter to the Tracking microservice.
   - `Weather/`: `LocationWeatherController`, `LocationWeatherService` (`/api/v1/telemetry/weather`). External Tomorrow.io weather & masthead wind telemetry adapter.
-  - `Reporting/` & `Attachments/`: `JobReportController` (with meter/geo telemetry & resubmissions), `ReportExportController`, `AttachmentController`, Models: `JobReport`, `ReportExport`, `Attachment`.
+  - `Reporting/` & `Attachments/`: `JobReportController` (one completion record per job, with meter and sign-off), `ReportExportController`, `AttachmentController`, Models: `JobReport`, `ReportExport`, `Attachment`.
   - `Workspace/`: `OperationsWorkspaceController`, `AdminOverrideController` (break-glass emergency abort, asset safety lockdown), `SystemHealthController`, Event: `WorkspaceUpdated`, ViewModels: `OperationsWorkspaceViewModel`.
   - `Notifications/`: `NotificationController`, Model: `Notification`, Job: `SendQueuedNotificationJob`.
   - `Gpt/`: `GptRecommendationController`, Proactive Dispatch Advisory Drawer, Models: `GptRecommendation`, `GptRecommendationMetric`, Jobs: `GenerateGptRecommendationJob`, `PruneGptRecommendationsJob`.
@@ -163,7 +162,7 @@ Core Transaction 2 is structured as a two-service monorepo:
 - `schedule-board-week-view.tsx` & `schedule-board-month-view.tsx`: Multi-scale schedule calendar boards.
 - `project-planning-workspace.tsx` & `project-planning/`: Resource coverage timeline, phase reservations, weekly shift rostering, and allocation preview.
 - `tracking-workspace-section.tsx`: Real-time MapLibre tracking, weather telemetry, and fleet telemetry view.
-- `reports-workspace-section.tsx`: Job reports, SHA-256 attachment verification, and manager approval.
+- `reports-workspace-section.tsx`: Completion records (read-only list and detail with SHA-256 checksums, PDF/CSV export) and the asset weekly report.
 - `notifications-workspace-section.tsx` & `notification-center-popover.tsx`: Multi-category notification center.
 - `exports-workspace-section.tsx`: Asynchronous CSV/PDF data exports manager.
 - `gpt-workspace-section.tsx` & `dispatch-gpt-advisory.tsx` / `dispatch-advisory-card.tsx`: AI advisory reviews, recommendation confidence, resource commitments, and one-click acceptance.
@@ -186,7 +185,7 @@ Core Transaction 2 is structured as a two-service monorepo:
 ### A. Navigation & Shell (`src/navigation/`, `src/components/layout/`)
 - `AppNavigator.tsx`: Root navigation stack (Auth, Today, Route, Profile, Inspection, DVIR).
 - `field-bottom-nav.tsx`: Floating pill bottom navigation with >=56px touch targets and centered scooped cradle notch for the SOS jewel.
-- `field-header.tsx`: Glanceable shift timer, connection state, outbox sync status, and interactive drawer sheet.
+- `home/home-top-bar.tsx`: Home's "Today" app bar with the notification bell, and the context strip naming the unit and job with an always-visible sync chip (`layout/sync-chip.tsx`) that opens Saved actions.
 - `themeContext.tsx` & `useThemeTokens.ts`: Dynamic Daylight vs Tactical Cockpit HUD Dark Mode styling.
 
 ### B. Core Screens & Workspaces (`packages/field-mobile/src/screens/`)

@@ -20,7 +20,7 @@
             [
                 "expo-location",
                 {
-                    "locationAlwaysAndWhenInUsePermission": "Allow Core 2 Field App to access your location to track job progress and update operational telemetry.",
+                    "locationAlwaysAndWhenInUsePermission": "Allow Alibaton to access your location to track job progress and update operational telemetry.",
                     "isAndroidBackgroundLocationEnabled": true,
                     "isAndroidForegroundServiceEnabled": true
                 }
@@ -28,14 +28,22 @@
             [
                 "expo-image-picker",
                 {
-                    "photosPermission": "Allow Core 2 Field App to access photos to attach evidence to maintenance work orders and fuel receipts.",
-                    "cameraPermission": "Allow Core 2 Field App to access your camera to photograph equipment defects and fuel receipts."
+                    "photosPermission": "Allow Alibaton to access photos to attach evidence to maintenance work orders and fuel receipts.",
+                    "cameraPermission": "Allow Alibaton to access your camera to photograph equipment defects and fuel receipts."
                 }
             ],
             "./plugins/with-gradle-build-memory.cjs",
             "./plugins/with-gradle-problems-report.cjs",
             "./plugins/with-detox-android.cjs",
-            "expo-splash-screen",
+            [
+                "expo-splash-screen",
+                {
+                    "image": "./assets/splash-alibaton.png",
+                    "imageWidth": 198,
+                    "resizeMode": "contain",
+                    "backgroundColor": "#F1F5F9"
+                }
+            ],
             [
                 "expo-notifications",
                 {

@@ -35,7 +35,6 @@ final class DispatchV2RolloutStatusCommand extends Command
                 ['Execution Attempts', (string) $metrics['jobs']['attempts']],
                 ['V2 Coverage', "{$metrics['jobs']['v2_coverage_percent']}%"],
                 ['Outbox Pending / Failed', "{$metrics['outbox']['pending']} / {$metrics['outbox']['failed']}"],
-                ['Unresolved Findings', (string) $metrics['reconciliation']['unresolved_findings']],
             ]
         );
 

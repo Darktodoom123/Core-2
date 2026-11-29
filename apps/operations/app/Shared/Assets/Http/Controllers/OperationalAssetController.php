@@ -26,11 +26,6 @@ final class OperationalAssetController extends Controller
         return response()->json(['data' => OperationalAsset::query()->visibleTo(request()->user())->with(['maintenanceWorkOrders', 'inspections'])->orderBy('code')->paginate(50)]);
     }
 
-    public function store(): never
-    {
-        abort(403, 'Asset registration is managed by Core 3.');
-    }
-
     public function status(Request $request, OperationalAsset $operationalAsset, RecordAuditEvent $audit, OperationalAssetStatusGuard $statusGuard): JsonResponse|RedirectResponse
     {
         $validated = $request->validate([

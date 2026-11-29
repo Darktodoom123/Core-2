@@ -211,6 +211,7 @@ it('locks out OTP challenge after 5 invalid attempts', function (): void {
         'email_verified_at' => now(),
         'is_active' => true,
     ]);
+    $user->syncRoles([RoleName::CraneOperator->value]);
 
     $otp = EmailOneTimeCode::create([
         'user_id' => $user->id,
@@ -306,6 +307,7 @@ it('returns 426 Upgrade Required for legacy mobile clients when device verificat
         'email_verified_at' => now(),
         'is_active' => true,
     ]);
+    $user->syncRoles([RoleName::CraneOperator->value]);
 
     $response = $this->withHeader('X-Legacy-Client', 'true')
         ->postJson('/api/v1/auth/login', [
@@ -328,6 +330,7 @@ it('returns challenge response and no bearer token on API login when verificatio
         'email_verified_at' => now(),
         'is_active' => true,
     ]);
+    $user->syncRoles([RoleName::CraneOperator->value]);
 
     $response = $this->postJson('/api/v1/auth/login', [
         'username' => 'operator.mobile',
@@ -645,7 +648,7 @@ it('does not issue a device trust cookie to system administrators even when trus
     expect($user->trustedDevices()->count())->toBe(0);
 });
 
-it('does not issue an API device trust token to system administrators', function (): void {
+it('rejects API OTP challenge verification for non-operator roles including system administrators', function (): void {
     $user = User::factory()->create([
         'username' => 'system.admin',
         'email' => 'admin@example.com',
@@ -673,7 +676,8 @@ it('does not issue an API device trust token to system administrators', function
         'trust_device' => true,
     ]);
 
-    $response->assertOk()->assertJsonPath('data.device_trust_token', null);
+    $response->assertForbidden()
+        ->assertJson(['message' => 'Field mobile sign-in is restricted to Operator accounts.']);
     expect($user->trustedDevices()->count())->toBe(0);
 });
 

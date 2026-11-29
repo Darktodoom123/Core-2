@@ -43,6 +43,11 @@ export {
     type FleetStatusFormProps,
 } from './fleet-status-form';
 export {
+    FleetDvirSection,
+    type FleetDvirSectionProps,
+} from './fleet-dvir-section';
+export { FleetDvirLog, type FleetDvirLogProps } from './fleet-dvir-log';
+export {
     FleetInspectionsSection,
     type FleetInspectionsSectionProps,
 } from './fleet-inspections-section';

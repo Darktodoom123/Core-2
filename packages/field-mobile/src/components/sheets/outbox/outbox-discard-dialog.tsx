@@ -34,12 +34,12 @@ export const OutboxDiscardDialog: React.FC<OutboxDiscardDialogProps> = ({
             />
             <View style={styles.card}>
                 <Text accessibilityRole="header" style={styles.title}>
-                    Discard Unsynced Action?
+                    Discard this saved action?
                 </Text>
                 <Text style={styles.message}>
                     {item.isUncertainOutcome
                         ? `The server outcome is uncertain: this action was sent, but the connection timed out before a reply. If dispatch already processed it, discarding it here will not undo it.\n\nPermanently discard "${item.title}"?`
-                        : `Permanently discard "${item.title}"? The data saved on this phone will be lost and cannot be recovered.`}
+                        : `“${[item.title, item.reference].filter(Boolean).join(' · ')}” and the data saved with it are deleted from this phone. This cannot be undone.`}
                 </Text>
                 <View style={styles.actions}>
                     <Pressable
@@ -53,7 +53,7 @@ export const OutboxDiscardDialog: React.FC<OutboxDiscardDialogProps> = ({
                         ]}
                         testID="cancel-discard-btn"
                     >
-                        <Text style={styles.cancelText}>Keep Action</Text>
+                        <Text style={styles.cancelText}>Keep action</Text>
                     </Pressable>
                     <Pressable
                         accessibilityLabel="Confirm discard"

@@ -49,46 +49,9 @@ class JobReportPolicy
         return false;
     }
 
-    public function review(User $user, JobReport $report): bool
-    {
-        // Must not be self-review
-        if ($user->id === $report->author_id) {
-            return false;
-        }
-
-        return self::canReviewReports($user);
-    }
-
-    /** Operations reviews field work; administrators only see it for oversight. */
-    public static function canReviewReports(User $user): bool
-    {
-        return $user->can(PermissionName::ReportsViewAll->value)
-            && ! self::isAdministrator($user);
-    }
-
-    /** Administrators hold every permission but do not file, edit, or review field reports. */
+    /** Administrators hold every permission but do not file field reports. */
     public static function isAdministrator(User $user): bool
     {
         return $user->hasRole(RoleName::SystemAdministrator->value);
-    }
-
-    public function resubmit(User $user, JobReport $report): bool
-    {
-        if (self::isAdministrator($user)) {
-            return false;
-        }
-
-        if ($user->id === $report->author_id) {
-            return $user->can(PermissionName::ReportsViewOwn->value)
-                || $user->can(PermissionName::DispatchUpdateOwnStatus->value)
-                || $user->can(PermissionName::ReportsViewAll->value);
-        }
-
-        return $user->can(PermissionName::ReportsViewAll->value);
-    }
-
-    public function update(User $user, JobReport $report): bool
-    {
-        return $this->resubmit($user, $report);
     }
 }

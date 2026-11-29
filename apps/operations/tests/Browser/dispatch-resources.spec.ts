@@ -17,104 +17,26 @@ test('office users inspect people and assets and cannot review stale AI advice',
     await page.goto(
         `/?view=dispatch&dispatch_date=${key}&dispatch_q=R6-BROWSER-006`,
     );
-    const summary = page.getByRole('region', { name: 'Crew & equipment' });
-    await expect(summary).toBeVisible({ timeout: 20_000 });
+    // The detail panel opens only for a selected dispatch.
     await expect(
-        summary.getByRole('link', { name: 'Review assignments' }),
-    ).toBeVisible();
-    await expect(
-        page.getByRole('heading', { name: 'Assigned personnel' }),
-    ).toBeVisible({ timeout: 20_000 });
-    await expect(
-        page.getByRole('heading', { name: 'Assigned equipment' }),
-    ).toBeVisible();
+        page.getByRole('region', { name: 'Dispatch details' }),
+    ).toHaveCount(0);
     await page
-        .getByRole('button', { name: 'People & assets', exact: true })
-        .click();
-    const resources = page.getByRole('region', { name: 'People & assets' });
-    await expect(
-        resources.getByText('Alex Reyes', { exact: true }),
-    ).toBeVisible();
-    await page.screenshot({
-        path: resolve(directory, 'dispatch-people-desktop.png'),
-        fullPage: true,
-        animations: 'disabled',
-    });
-    await resources
-        .getByRole('button', { name: 'Assets', exact: true })
-        .click();
-    await expect(
-        resources.getByText('CRN-01 · 50T Mobile Crane'),
-    ).toBeVisible();
-    await resources.getByRole('searchbox').fill('TRK-01');
-    await expect(
-        resources.getByText(
-            'Inspection clearance required · Recorded status: Available',
-        ),
-    ).toBeVisible();
-    await resources.getByRole('searchbox').fill('CRN-01');
-    await expect(
-        resources.getByText('Recorded status: Available', { exact: true }),
-    ).toBeVisible();
-    await expect(resources.getByText('TRK-01 · Heavy Rig Truck')).toHaveCount(
-        0,
-    );
-    await page.screenshot({
-        path: resolve(directory, 'dispatch-assets-desktop.png'),
-        fullPage: true,
-        animations: 'disabled',
-    });
-    await page.setViewportSize({ width: 390, height: 844 });
-    expect(
-        await resources
-            .getByRole('searchbox')
-            .evaluate((node) => node.clientWidth),
-    ).toBeGreaterThan(300);
-    const sizes = await page
-        .locator('.workspace-width-contained')
-        .evaluate((node) => ({
-            width: node.clientWidth,
-            scroll: node.scrollWidth,
-        }));
-    expect(sizes.scroll).toBeLessThanOrEqual(sizes.width + 1);
-    await page.screenshot({
-        path: resolve(directory, 'dispatch-resources-mobile.png'),
-        fullPage: true,
-        animations: 'disabled',
-    });
-    expect(
-        (
-            await new AxeBuilder({ page })
-                .include('#dispatch-resources')
-                .analyze()
-        ).violations,
-    ).toEqual([]);
-    await page
-        .getByRole('button', { name: 'People & assets', exact: true })
-        .click();
-    await page
-        .getByRole('complementary', { name: 'Dispatch list' })
+        .getByRole('region', { name: 'Dispatch list' })
         .getByRole('button', { name: /R6-BROWSER-006/ })
-        .click();
-    await expect(summary).toBeVisible();
-    const summarySize = await summary.evaluate((element) => ({
-        width: element.clientWidth,
-        scroll: element.scrollWidth,
-    }));
-    expect(summarySize.scroll).toBeLessThanOrEqual(summarySize.width + 1);
-    expect(
-        await summary
-            .getByRole('link', { name: 'Review assignments' })
-            .evaluate((element) => element.getBoundingClientRect().height),
-    ).toBeGreaterThanOrEqual(44);
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    await page
-        .getByRole('button', { name: 'AI assistance', exact: true })
-        .click();
-    const advisory = page.getByRole('region', {
-        name: 'AI assistance',
-        exact: true,
-    });
+        .click({ timeout: 20_000 });
+    const details = page.getByRole('region', { name: 'Dispatch details' });
+    await expect(details).toBeVisible();
+    // This fixture job has nothing saved yet; readiness shows what is missing and
+    // offers Assign crew & equipment.
+    await expect(
+        details.getByText('Needs at least one field worker'),
+    ).toBeVisible();
+    await expect(
+        details.getByRole('button', { name: 'Assign crew & equipment' }),
+    ).toBeVisible();
+    await details.getByRole('button', { name: 'Review →' }).click();
+    const advisory = page.locator('#dispatch-ai-assistance');
     await expect(advisory).toBeVisible();
     await expect(advisory.getByText('Refresh before applying')).toBeVisible();
     await expect(
@@ -135,4 +57,41 @@ test('office users inspect people and assets and cannot review stale AI advice',
                 .analyze()
         ).violations,
     ).toEqual([]);
+
+    // In v3, operators and fleet readiness live in Assign (M15) and Fleet (M05).
+    await page.goto('/?view=assign');
+    const operators = page.getByRole('region', { name: 'Operators' });
+    await expect(
+        operators.getByRole('heading', { name: 'Alex Reyes' }),
+    ).toBeVisible();
+    await page.screenshot({
+        path: resolve(directory, 'dispatch-people-desktop.png'),
+        fullPage: true,
+        animations: 'disabled',
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const sizes = await page.evaluate(() => ({
+        width: window.innerWidth,
+        scroll: document.documentElement.scrollWidth,
+    }));
+    expect(sizes.scroll).toBeLessThanOrEqual(sizes.width + 1);
+    await page.screenshot({
+        path: resolve(directory, 'dispatch-resources-mobile.png'),
+        fullPage: true,
+        animations: 'disabled',
+    });
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto('/?view=assets');
+    const fleetMain = page.locator('main');
+    await expect(fleetMain.getByText('CRN-01').first()).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search assets' }).fill('TRK-01');
+    await expect(fleetMain.getByText('TRK-01').first()).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search assets' }).fill('CRN-01');
+    await expect(fleetMain.getByText('CRN-01').first()).toBeVisible();
+    await page.screenshot({
+        path: resolve(directory, 'dispatch-assets-desktop.png'),
+        fullPage: true,
+        animations: 'disabled',
+    });
 });

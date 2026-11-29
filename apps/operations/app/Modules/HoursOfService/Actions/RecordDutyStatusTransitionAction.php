@@ -8,9 +8,15 @@ use App\Modules\HoursOfService\Enums\StandbyReason;
 use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Modules\HoursOfService\Services\DutyLocationSnapshotService;
+use App\Modules\HoursOfService\Support\AssertShiftAssignment;
 use App\Modules\HoursOfService\Support\DoleOperatingLimit;
 use App\Modules\HoursOfService\Support\DutyEventTime;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Notifications\Actions\NotifyOffice;
+use App\Platform\Notifications\OfficeAlertNotification;
+use App\Shared\Assets\Enums\UnitLinkReleaseReason;
+use App\Shared\Assets\Services\UnitLinkReleaser;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +27,7 @@ class RecordDutyStatusTransitionAction
     public function __construct(
         private readonly StartOperatorShiftAction $startShiftAction,
         private readonly DutyLocationSnapshotService $locationSnapshotService,
+        private readonly ?UnitLinkReleaser $unitLinks = null,
     ) {}
 
     public function execute(
@@ -69,10 +76,12 @@ class RecordDutyStatusTransitionAction
             // Pessimistic lock on user record to serialize concurrent shift operations per operator
             User::query()->whereKey($user->id)->lockForUpdate()->first();
 
+            AssertShiftAssignment::assertAssigned($user, $operationalAssetId, $dispatchJobId);
+
             /** @var OperatorShift|null $shift */
             $shift = OperatorShift::query()
                 ->where('user_id', $user->id)
-                ->whereIn('status', [ShiftStatus::ACTIVE, ShiftStatus::ON_BREAK])
+                ->whereIn('status', ShiftStatus::openValues())
                 ->latest('started_at')
                 ->lockForUpdate()
                 ->first();
@@ -193,15 +202,32 @@ class RecordDutyStatusTransitionAction
                     'status' => ShiftStatus::COMPLETED,
                     'ended_at' => $eventAt,
                 ]);
+
+                ($this->unitLinks ?? app(UnitLinkReleaser::class))
+                    ->forUser($user->id, UnitLinkReleaseReason::ShiftEnded);
             } else {
-                // Update shift status (e.g. on_break vs active)
-                $shiftStatus = $nextStatus === DutyStatus::ON_BREAK
-                    ? ShiftStatus::ON_BREAK
-                    : ShiftStatus::ACTIVE;
+                // Lock out the shift once the 10-hour DOLE cap has been reached; otherwise derive from duty status.
+                $wasLockedOut = $shift->status === ShiftStatus::LOCKED_OUT;
+                $shiftStatus = ($wasLockedOut || DoleOperatingLimit::isReached($shift, null, $eventAt))
+                    ? ShiftStatus::LOCKED_OUT
+                    : ShiftStatus::fromDutyStatus($nextStatus);
 
                 $shift->update([
                     'status' => $shiftStatus,
                 ]);
+
+                if (! $wasLockedOut && $shiftStatus === ShiftStatus::LOCKED_OUT) {
+                    app(NotifyOffice::class)->afterCommit(
+                        [PermissionName::DispatchViewAll],
+                        new OfficeAlertNotification(
+                            event: 'safety.hos_cap_reached',
+                            message: "{$user->name} reached the 10-hour DOLE-OSHC operating limit. Operating and driving are blocked for this shift.",
+                            context: ['operator_id' => (int) $user->id, 'operator_shift_id' => (int) $shift->id],
+                        ),
+                        "safety.hos_cap_reached:{$shift->id}",
+                        exceptUserId: (int) $user->id,
+                    );
+                }
 
                 // Create new duty log
                 $isBillable = $nextStatus === DutyStatus::STANDBY && $standbyReason !== null

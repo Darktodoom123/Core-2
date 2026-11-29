@@ -11,7 +11,6 @@ final readonly class DispatchReadinessProjection
     public function __construct(
         public bool $ready,
         public bool $scheduled,
-        public bool $awaitingApproval,
         public array $labels,
         public array $blockers,
         public int $attemptVersion,
@@ -19,14 +18,13 @@ final readonly class DispatchReadinessProjection
     ) {}
 
     /**
-     * @return array{ready: bool, scheduled: bool, awaiting_approval: bool, labels: list<string>, blockers: list<array<string, mixed>>, attempt_version: int, plan_version: int|null}
+     * @return array{ready: bool, scheduled: bool, labels: list<string>, blockers: list<array<string, mixed>>, attempt_version: int, plan_version: int|null}
      */
     public function toArray(): array
     {
         return [
             'ready' => $this->ready,
             'scheduled' => $this->scheduled,
-            'awaiting_approval' => $this->awaitingApproval,
             'labels' => $this->labels,
             'blockers' => array_map(static fn (DispatchReadinessBlocker $blocker): array => $blocker->toArray(), $this->blockers),
             'attempt_version' => $this->attemptVersion,

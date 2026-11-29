@@ -2,6 +2,7 @@
 
 namespace App\Modules\Fuel\Models;
 
+use App\Modules\Fuel\Enums\FuelReceiptState;
 use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Identity\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -40,6 +41,8 @@ use Illuminate\Support\Carbon;
  */
 class FuelLog extends Model
 {
+    public const PRUNED_RECEIPT_NOTE = 'Receipt attachment pruned after retention period.';
+
     protected $fillable = [
         'fuel_request_id',
         'recorded_by',
@@ -126,6 +129,32 @@ class FuelLog extends Model
     public function requiresReceiptReview(): bool
     {
         return $this->no_receipt_reason !== null && $this->receipt_reviewed_at === null;
+    }
+
+    public function isReceiptPruned(): bool
+    {
+        return $this->receipt_path === null
+            && $this->no_receipt_reason === null
+            && $this->receipt_review_note === self::PRUNED_RECEIPT_NOTE;
+    }
+
+    public function receiptState(): FuelReceiptState
+    {
+        if ($this->receipt_path !== null) {
+            return FuelReceiptState::ReceiptAttached;
+        }
+
+        if ($this->no_receipt_reason !== null) {
+            return $this->receipt_reviewed_at === null
+                ? FuelReceiptState::ExceptionPendingReview
+                : FuelReceiptState::ExceptionReviewed;
+        }
+
+        if ($this->isReceiptPruned()) {
+            return FuelReceiptState::ReceiptPruned;
+        }
+
+        return FuelReceiptState::Missing;
     }
 
     /** @return BelongsTo<User, $this> */

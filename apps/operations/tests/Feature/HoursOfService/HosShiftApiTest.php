@@ -1,9 +1,16 @@
 <?php
 
+use App\Modules\Assignment\Enums\AssignmentResponse;
+use App\Modules\Assignment\Models\DispatchAssetAssignment;
+use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Dispatch\Enums\DispatchPriority;
+use App\Modules\Dispatch\Enums\DispatchStatus;
+use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
+use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -17,9 +24,50 @@ beforeEach(function (): void {
     $this->seed(RolePermissionSeeder::class);
 });
 
-it('returns current shift and calculated ELD clocks for an operator', function (): void {
+function hosOperator(): User
+{
     /** @var User $operator */
     $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    return $operator;
+}
+
+function assignAssetForHosTest(User $operator, OperationalAsset $asset, Carbon $at): void
+{
+    /** @var DispatchJob $job */
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-HOS-'.uniqid(),
+        'client' => 'HOS Test Client',
+        'title' => 'HOS Asset Assignment',
+        'site' => 'Yard 1',
+        'priority' => DispatchPriority::Routine,
+        'status' => DispatchStatus::Working,
+        'version' => 1,
+        'created_by' => $operator->id,
+    ]);
+
+    DispatchPersonnelAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'user_id' => $operator->id,
+        'assignment_type' => 'crane_operator',
+        'assigned_by' => $operator->id,
+        'response_status' => AssignmentResponse::Accepted,
+        'active_from' => $at->copy()->subHour(),
+    ]);
+
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'operational_asset_id' => $asset->id,
+        'assignment_type' => 'crane',
+        'assigned_by' => $operator->id,
+        'active_from' => $at->copy()->subHour(),
+    ]);
+}
+
+it('returns current shift and calculated ELD clocks for an operator', function (): void {
+    /** @var User $operator */
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $response = $this->withToken($token)
@@ -66,7 +114,7 @@ it('includes the pre-midnight duty period for an active overnight shift', functi
     $this->travelTo($now);
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $earlierShift = OperatorShift::create([
@@ -134,7 +182,7 @@ it('includes the pre-midnight duty period for a completed overnight shift', func
     $this->travelTo($now);
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $earlierShift = OperatorShift::create([
@@ -206,7 +254,7 @@ it('includes the pre-midnight duty period for a completed overnight shift', func
 
 it('starts a new operator shift with initial duty status', function (): void {
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $response = $this->withToken($token)
@@ -236,7 +284,7 @@ it('starts a new operator shift with initial duty status', function (): void {
 
 it('transitions duty status and flags billable demurrage for client site delays', function (): void {
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     // Start shift
@@ -281,7 +329,7 @@ it('transitions duty status and flags billable demurrage for client site delays'
 
 it('certifies and completes an operator shift with legal operator signature', function (): void {
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     // Start shift
@@ -315,7 +363,7 @@ it('preserves event occurrence time while exposing server acceptance and active 
     $this->travelTo($now);
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     $shiftStartedAt = $now->copy()->subHours(2);
     $drivingStartedAt = $now->copy()->subHour();
@@ -355,7 +403,7 @@ it('rejects a delayed duty event that would reopen a completed shift', function 
     $this->travelTo($now);
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     $shiftStartedAt = $now->copy()->subHours(4);
     $shiftEndedAt = $now->copy()->subHours(2);
@@ -391,7 +439,7 @@ it('does not reopen a completed shift at the exact completion boundary', functio
     $this->travelTo($now);
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     $shiftStartedAt = $now->copy()->subHours(4);
     $shiftEndedAt = $now->copy()->subHours(2);
@@ -427,7 +475,7 @@ it('uses the canonical nine-hour warning and ten-hour cap boundaries', function 
     $this->travelTo($now);
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     $shift = OperatorShift::query()->create([
         'user_id' => $operator->id,
@@ -460,7 +508,7 @@ it('does not count break time toward the operating limit counter', function (): 
     $this->travelTo($now);
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     $shift = OperatorShift::query()->create([
         'user_id' => $operator->id,
@@ -486,7 +534,7 @@ it('does not count break time toward the operating limit counter', function (): 
 
 it('returns 8-day rolling cycle audit history', function (): void {
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $shift = OperatorShift::create([
@@ -526,7 +574,7 @@ it('records every accepted duty transition as a non-overlapping interval with ev
     $this->travelTo($now);
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $asset = OperationalAsset::query()->create([
         'code' => 'CRN-HOS-01',
         'name' => 'HOS test crane',
@@ -537,6 +585,7 @@ it('records every accepted duty transition as a non-overlapping interval with ev
     ]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     $start = $now->copy()->setTime(8, 0);
+    assignAssetForHosTest($operator, $asset, $start);
     $driving = $start->copy()->addHour();
     $standby = $driving->copy()->addHour();
     $break = $standby->copy()->addHour();
@@ -643,7 +692,7 @@ it('keeps the original delayed event location and rejects invalid location times
     $this->travelTo($now);
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     $eventAt = $now->copy()->subHours(2);
 
@@ -689,7 +738,7 @@ it('returns separate accepted equipment durations without inventing usage hours 
     $this->travelTo($now);
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $asset = OperationalAsset::query()->create([
         'code' => 'TRK-HOS-01',
         'name' => 'HOS test truck',
@@ -700,6 +749,7 @@ it('returns separate accepted equipment durations without inventing usage hours 
     ]);
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     $start = $now->copy()->subHour();
+    assignAssetForHosTest($operator, $asset, $start);
 
     $this->withToken($token)->postJson('/api/v1/hos/shifts/start', [
         'operational_asset_id' => $asset->id,
@@ -722,7 +772,7 @@ it('accepts a duty event from a phone whose clock runs slightly ahead, recording
     Carbon::setTestNow(Carbon::parse('2026-09-27 08:00:00', 'UTC'));
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $this->withToken($token)
@@ -749,7 +799,7 @@ it('accepts a duty event from a phone whose clock runs slightly ahead, recording
 
 it('still rejects a duty event far in the future', function (): void {
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $this->withToken($token)
@@ -765,7 +815,7 @@ it('still rejects a duty event far in the future', function (): void {
 
 it('treats going off duty with no shift to end as already done, not an error', function (): void {
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $this->withToken($token)
@@ -781,7 +831,7 @@ it('treats going off duty with no shift to end as already done, not an error', f
 
 it('includes the server time in clocks when no shift is running', function (): void {
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
 
     $this->withToken($token)
@@ -819,7 +869,7 @@ it('blocks operating and driving once the shift reaches the DOLE 10-hour limit',
     $this->travelTo(Carbon::parse('2026-09-27 18:00:00'));
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     hosShiftOnStandbyAfter($operator, 600);
 
@@ -836,7 +886,7 @@ it('still allows standby, a break or going off duty at the 10-hour limit', funct
     $this->travelTo(Carbon::parse('2026-09-27 18:00:00'));
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     hosShiftOnStandbyAfter($operator, 600);
 
@@ -859,7 +909,7 @@ it('allows operating just under the 10-hour limit', function (): void {
     $this->travelTo(Carbon::parse('2026-09-27 18:00:00'));
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     hosShiftOnStandbyAfter($operator, 599);
 
@@ -872,7 +922,7 @@ it('reports the DOLE limit, not US trucking limits', function (): void {
     $this->travelTo(Carbon::parse('2026-09-27 18:00:00'));
 
     /** @var User $operator */
-    $operator = User::factory()->create(['is_active' => true]);
+    $operator = hosOperator();
     $token = $operator->createToken('Mobile Token')->plainTextToken;
     hosShiftOnStandbyAfter($operator, 420);
 

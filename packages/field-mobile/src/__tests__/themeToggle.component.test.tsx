@@ -5,7 +5,7 @@ import {
     render,
 } from '@testing-library/react-native/pure';
 import React from 'react';
-import { FieldHeader } from '../components/layout/field-header';
+import { HomeTopBar } from '../components/home/home-top-bar';
 import { SettingsSyncTab } from '../screens/profile/components/SettingsSyncTab';
 import { ThemeProvider } from '../theme';
 
@@ -17,13 +17,12 @@ describe('Day / Night HUD theme toggle controls', () => {
     it('keeps the light/dark setting out of the header (it lives in Profile)', async () => {
         const view = await render(
             <ThemeProvider initialMode="light">
-                <FieldHeader
-                    syncStatusLabel="Synced"
-                    syncStatusMessage="Just now"
+                <HomeTopBar
+                    onOpenNotifications={jest.fn()}
+                    contextLabel="CRN-2504 · DSP-2026-0104"
+                    syncLabel="Synced"
+                    syncMessage="Just now"
                     syncTone="online"
-                    userName="Alex Reyes"
-                    userRole="Master Crane Operator"
-                    onOpenProfile={jest.fn()}
                 />
             </ThemeProvider>,
         );

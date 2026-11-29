@@ -8,6 +8,7 @@ use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 uses(RefreshDatabase::class);
 
@@ -162,7 +163,7 @@ it('serves lookups to web sessions and mobile tokens, validating coordinates', f
 
     /** @var User $user */
     $user = User::factory()->create(['is_active' => true]);
-    $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
 
     $this->actingAs($user)
         ->getJson('/operations/places/reverse?latitude=14.762045&longitude=121.07749')
@@ -174,7 +175,10 @@ it('serves lookups to web sessions and mobile tokens, validating coordinates', f
         ->getJson('/operations/places/reverse?latitude=95&longitude=121')
         ->assertStatus(422);
 
-    $token = $user->createToken('Mobile Token')->plainTextToken;
+    /** @var User $operator */
+    $operator = User::factory()->create(['is_active' => true]);
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+    $token = $operator->createToken('Mobile Token')->plainTextToken;
     auth()->forgetGuards();
 
     $this->withToken($token)
@@ -227,10 +231,91 @@ it('returns no pin when no provider finds the address, never a default location'
 
     /** @var User $user */
     $user = User::factory()->create(['is_active' => true]);
-    $user->syncRoles([RoleName::CraneOperator->value]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
 
     $this->actingAs($user)
         ->getJson('/operations/places/search?q='.urlencode('Nowhere Street 99999'))
         ->assertNotFound()
         ->assertJsonMissingPath('data');
+});
+
+it('redacts stadia api_key from logged exception messages and never falls back to VITE_STADIA_MAPS_API_KEY', function (): void {
+    $previousGetEnvKey = getenv('STADIA_MAPS_API_KEY');
+    $previousViteGetEnvKey = getenv('VITE_STADIA_MAPS_API_KEY');
+    $previousServerKey = $_SERVER['STADIA_MAPS_API_KEY'] ?? null;
+    $previousEnvKey = $_ENV['STADIA_MAPS_API_KEY'] ?? null;
+    $previousViteServerKey = $_SERVER['VITE_STADIA_MAPS_API_KEY'] ?? null;
+    $previousViteEnvKey = $_ENV['VITE_STADIA_MAPS_API_KEY'] ?? null;
+
+    putenv('STADIA_MAPS_API_KEY');
+    putenv('VITE_STADIA_MAPS_API_KEY=vite-client-only-key');
+    unset($_SERVER['STADIA_MAPS_API_KEY'], $_ENV['STADIA_MAPS_API_KEY']);
+    $_SERVER['VITE_STADIA_MAPS_API_KEY'] = 'vite-client-only-key';
+    $_ENV['VITE_STADIA_MAPS_API_KEY'] = 'vite-client-only-key';
+
+    try {
+        $servicesConfig = require base_path('config/services.php');
+        expect((string) ($servicesConfig['geocoding']['stadia_key'] ?? ''))->toBe('')
+            ->and(file_get_contents(base_path('config/services.php')))->not->toContain('VITE_STADIA_MAPS_API_KEY');
+    } finally {
+        if ($previousGetEnvKey === false) {
+            putenv('STADIA_MAPS_API_KEY');
+        } else {
+            putenv('STADIA_MAPS_API_KEY='.$previousGetEnvKey);
+        }
+
+        if ($previousViteGetEnvKey === false) {
+            putenv('VITE_STADIA_MAPS_API_KEY');
+        } else {
+            putenv('VITE_STADIA_MAPS_API_KEY='.$previousViteGetEnvKey);
+        }
+
+        if ($previousServerKey === null) {
+            unset($_SERVER['STADIA_MAPS_API_KEY']);
+        } else {
+            $_SERVER['STADIA_MAPS_API_KEY'] = $previousServerKey;
+        }
+
+        if ($previousEnvKey === null) {
+            unset($_ENV['STADIA_MAPS_API_KEY']);
+        } else {
+            $_ENV['STADIA_MAPS_API_KEY'] = $previousEnvKey;
+        }
+
+        if ($previousViteServerKey === null) {
+            unset($_SERVER['VITE_STADIA_MAPS_API_KEY']);
+        } else {
+            $_SERVER['VITE_STADIA_MAPS_API_KEY'] = $previousViteServerKey;
+        }
+
+        if ($previousViteEnvKey === null) {
+            unset($_ENV['VITE_STADIA_MAPS_API_KEY']);
+        } else {
+            $_ENV['VITE_STADIA_MAPS_API_KEY'] = $previousViteEnvKey;
+        }
+    }
+
+    Log::spy();
+    $resolver = enableGeocoding('super-secret-stadia-key-987654');
+
+    Http::fake([
+        STADIA_URL => fn () => throw new RuntimeException('cURL error 28: timeout connecting to https://api.stadiamaps.com/geocoding/v1/reverse?api_key=super-secret-stadia-key-987654&point.lat=14.7'),
+        PHOTON_URL => Http::response(['features' => []]),
+    ]);
+
+    $resolver->resolveNow(14.762045, 121.07749);
+
+    Log::shouldHaveReceived('info')
+        ->withArgs(function (string $message, array $context): bool {
+            if ($message !== 'Stadia geocoding error') {
+                return false;
+            }
+
+            $loggedError = (string) ($context['error'] ?? '');
+
+            return ! str_contains($loggedError, 'super-secret-stadia-key-987654')
+                && str_contains($loggedError, 'api_key=[REDACTED]');
+        })
+        ->atLeast()
+        ->once();
 });

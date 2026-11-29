@@ -53,4 +53,58 @@ describe('dutyTarget', () => {
             { dispatchJobId: null, operationalAssetId: null },
         );
     });
+
+    test('when unlinked with multiple live jobs, prefers a single in-progress or accepted job while staying null when ambiguous', () => {
+        const base = {
+            linkedJob: null,
+            linkedAsset: null,
+            selectedJobId: null,
+            selectedAssetId: null,
+        };
+
+        const enRouteJob = {
+            ...job(10, [assignment(101, 'MOB-CRN-101')]),
+            status: { value: 'en_route', label: 'En Route' },
+            my_assignment: { id: 1, response_status: 'accepted' },
+        } as unknown as DispatchJob;
+        const pendingInvite = {
+            ...job(11, [assignment(102, 'MOB-CRN-102')]),
+            status: { value: 'dispatched', label: 'Dispatched' },
+            my_assignment: { id: 2, response_status: 'pending' },
+        } as unknown as DispatchJob;
+
+        assert.deepEqual(
+            dutyTarget({
+                ...base,
+                liveJobs: [pendingInvite, enRouteJob],
+            }),
+            { dispatchJobId: 10, operationalAssetId: 101 },
+        );
+
+        const acceptedDispatched = {
+            ...job(12, [assignment(103, 'MOB-CRN-103')]),
+            status: { value: 'dispatched', label: 'Dispatched' },
+            my_assignment: { id: 3, response_status: 'accepted' },
+        } as unknown as DispatchJob;
+
+        assert.deepEqual(
+            dutyTarget({
+                ...base,
+                liveJobs: [pendingInvite, acceptedDispatched],
+            }),
+            { dispatchJobId: 12, operationalAssetId: 103 },
+        );
+
+        // Two accepted dispatched jobs remain ambiguous until one is selected or linked.
+        assert.deepEqual(
+            dutyTarget({
+                ...base,
+                liveJobs: [
+                    acceptedDispatched,
+                    { ...acceptedDispatched, id: 13 },
+                ],
+            }),
+            { dispatchJobId: null, operationalAssetId: null },
+        );
+    });
 });

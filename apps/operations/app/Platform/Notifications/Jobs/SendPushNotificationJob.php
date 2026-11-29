@@ -39,7 +39,7 @@ class SendPushNotificationJob implements ShouldQueue
 
     public function handle(PushNotificationService $pushService): void
     {
-        if (! $this->recipient->exists || ! $this->recipient->is_active) {
+        if (! $this->recipient->exists || ! $this->recipient->isAccountActive()) {
             return;
         }
 

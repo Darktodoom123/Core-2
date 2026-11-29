@@ -8,6 +8,7 @@ use App\Modules\Dispatch\Models\Client;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchHandoff;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Dispatch\ViewModels\DispatchExecutionViewModel;
 use App\Modules\Rental\Enums\RentalFulfillmentMode;
 use App\Modules\Rental\Enums\RentalReservationStatus;
 use App\Modules\Rental\Models\RentalHandoverEvidence;
@@ -248,7 +249,7 @@ it('validates required fields on rental handover submission', function (): void 
         ->assertJsonValidationErrors(['hour_meter', 'fuel_percent', 'signee_name']);
 });
 
-it('safely ignores non-image attachment payloads without storing files to disk', function (): void {
+it('fails validation with 422 on non-image attachment payloads without storing files to disk', function (): void {
     ['operatorToken' => $token, 'reservation' => $reservation] = createRentalTestEntities();
 
     $payload = [
@@ -267,13 +268,12 @@ it('safely ignores non-image attachment payloads without storing files to disk',
 
     $this->withToken($token)
         ->postJson("/api/v1/rentals/{$reservation->id}/checkout", $payload)
-        ->assertCreated();
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['signature_base64', 'photos.0.base64']);
 
-    $evidence = RentalHandoverEvidence::query()->where('rental_reservation_id', $reservation->id)->sole();
-    expect($evidence->signature_path)->toBeNull()
-        ->and($evidence->photos)->toBeEmpty();
-
-    expect(Storage::disk('public')->allFiles('rental_evidence'))->toBeEmpty();
+    expect(RentalHandoverEvidence::query()->where('rental_reservation_id', $reservation->id)->count())->toBe(0)
+        ->and(Storage::disk('public')->allFiles('rental_evidence'))->toBeEmpty()
+        ->and(Storage::disk('private')->allFiles('rental_evidence'))->toBeEmpty();
 });
 
 it('compensates and removes staged storage files if database transaction fails', function (): void {
@@ -523,4 +523,164 @@ it('handles multi-asset rental reservation requiring explicit asset identificati
     expect(RentalHandoverEvidence::query()->where('rental_reservation_id', $reservation->id)->count())->toBe(2)
         ->and($job->fresh()->status)->toBe(DispatchStatus::Completed)
         ->and($attempt->fresh()->status)->toBe(DispatchAttemptStatus::Completed);
+});
+
+it('rejects SVG payloads in signature and photos even when masqueraded as PNG', function (): void {
+    ['operatorToken' => $token, 'reservation' => $reservation] = createRentalTestEntities();
+
+    $svgMarkup = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+
+    $this->withToken($token)
+        ->postJson("/api/v1/rentals/{$reservation->id}/handover", [
+            'handover_type' => 'checkout',
+            'hour_meter' => 100.0,
+            'fuel_percent' => 90,
+            'signee_name' => 'SVG Attacker',
+            'signature_base64' => 'data:image/svg+xml;base64,'.base64_encode($svgMarkup),
+            'photos' => [
+                [
+                    'base64' => 'data:application/svg+xml;base64,'.base64_encode($svgMarkup),
+                    'label' => 'SVG App',
+                ],
+                [
+                    'base64' => 'data:image/png;base64,'.base64_encode($svgMarkup),
+                    'label' => 'Spoofed PNG',
+                ],
+            ],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['signature_base64', 'photos.0.base64', 'photos.1.base64']);
+
+    expect(RentalHandoverEvidence::query()->count())->toBe(0)
+        ->and(Storage::disk('private')->allFiles())->toBeEmpty()
+        ->and(Storage::disk('public')->allFiles())->toBeEmpty();
+});
+
+it('rejects oversized decoded base64 payloads and client-supplied file paths', function (): void {
+    ['operatorToken' => $token, 'reservation' => $reservation] = createRentalTestEntities();
+
+    $validPng = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+    expect($validPng)->not->toBeFalse();
+
+    config(['attachments.max_bytes' => 32]);
+
+    $this->withToken($token)
+        ->postJson("/api/v1/rentals/{$reservation->id}/handover", [
+            'handover_type' => 'checkout',
+            'hour_meter' => 100.0,
+            'fuel_percent' => 90,
+            'signee_name' => 'Oversized Tester',
+            'signature_base64' => 'data:image/png;base64,'.base64_encode($validPng),
+            'photos' => [
+                [
+                    'base64' => 'data:image/png;base64,'.base64_encode($validPng),
+                    'file_path' => '/etc/passwd',
+                    'label' => 'Client Path',
+                ],
+            ],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['signature_base64', 'photos.0.base64', 'photos.0.file_path']);
+
+    // Client-supplied file_path alone without base64 must also fail validation
+    $this->withToken($token)
+        ->postJson("/api/v1/rentals/{$reservation->id}/handover", [
+            'handover_type' => 'checkout',
+            'hour_meter' => 100.0,
+            'fuel_percent' => 90,
+            'signee_name' => 'Path Only Tester',
+            'photos' => [
+                [
+                    'file_path' => 'rental_evidence/existing/secret.png',
+                ],
+            ],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['photos.0.base64', 'photos.0.file_path']);
+});
+
+it('stores handover evidence privately and serves files only to authorized users with nosniff', function (): void {
+    ['manager' => $manager, 'operator' => $operator, 'operatorToken' => $token, 'reservation' => $reservation, 'job' => $job] = createRentalTestEntities();
+
+    $pngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    $submitResponse = $this->withToken($token)
+        ->postJson("/api/v1/rentals/{$reservation->id}/handover", [
+            'handover_type' => 'checkout',
+            'hour_meter' => 510.5,
+            'fuel_percent' => 88,
+            'signee_name' => 'Authorized Inspector',
+            'signature_base64' => $pngBase64,
+            'photos' => [
+                [
+                    'base64' => $pngBase64,
+                    'label' => 'Front Bumper',
+                ],
+            ],
+        ])
+        ->assertCreated();
+
+    $evidence = RentalHandoverEvidence::query()->where('rental_reservation_id', $reservation->id)->sole();
+
+    expect(Storage::disk('public')->allFiles())->toBeEmpty()
+        ->and(Storage::disk('private')->exists((string) $evidence->signature_path))->toBeTrue()
+        ->and(Storage::disk('private')->exists((string) $evidence->photos[0]['file_path']))->toBeTrue()
+        ->and($evidence->photos[0])->not->toHaveKey('url')
+        ->and($submitResponse->json('data.signature_url'))->toBe("/api/v1/rentals/handover-evidences/{$evidence->id}/signature")
+        ->and($submitResponse->json('data.photos.0.url'))->toBe("/api/v1/rentals/handover-evidences/{$evidence->id}/photos/0");
+
+    // BFF view model exposes web authorized routes instead of public storage URLs
+    $bffData = DispatchExecutionViewModel::make($job->fresh(), $manager);
+    expect($bffData['handoff_evidence']['signature_url'])->toBe("/operations/rental-handover-evidences/{$evidence->id}/signature")
+        ->and($bffData['handoff_evidence']['photos'][0]['url'])->toBe("/operations/rental-handover-evidences/{$evidence->id}/photos/0");
+
+    // Unauthenticated request blocked
+    $this->flushHeaders();
+    $this->app['auth']->forgetGuards();
+    $this->getJson("/api/v1/rentals/handover-evidences/{$evidence->id}/signature")->assertUnauthorized();
+    $this->get("/operations/rental-handover-evidences/{$evidence->id}/signature")->assertRedirect();
+
+    // Unassigned operator blocked
+    $unassignedOperator = User::factory()->create(['is_active' => true]);
+    $unassignedOperator->syncRoles([RoleName::CraneOperator->value]);
+    $unassignedToken = $unassignedOperator->createToken('Unassigned Token')->plainTextToken;
+
+    $this->app['auth']->forgetGuards();
+    $this->withToken($unassignedToken)
+        ->getJson("/api/v1/rentals/handover-evidences/{$evidence->id}/signature")
+        ->assertForbidden();
+    $this->withToken($unassignedToken)
+        ->getJson("/api/v1/rentals/handover-evidences/{$evidence->id}/photos/0")
+        ->assertForbidden();
+
+    // Assigned operator succeeds with X-Content-Type-Options: nosniff
+    $this->app['auth']->forgetGuards();
+    $sigResponse = $this->withToken($token)
+        ->get("/api/v1/rentals/handover-evidences/{$evidence->id}/signature")
+        ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff')
+        ->assertHeader('Content-Type', 'image/png');
+
+    expect($sigResponse->headers->get('Content-Disposition'))->toContain('inline');
+
+    // Manager succeeds on web route too
+    $this->flushHeaders();
+    $this->app['auth']->forgetGuards();
+    $this->actingAs($manager)
+        ->get("/operations/rental-handover-evidences/{$evidence->id}/photos/0")
+        ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff')
+        ->assertHeader('Content-Type', 'image/png');
+
+    // If a non-image (e.g. legacy SVG) exists on private disk, serve with Content-Disposition: attachment + nosniff
+    $legacySvgPath = 'rental_evidence/legacy/legacy_sig.svg';
+    Storage::disk('private')->put($legacySvgPath, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+    $evidence->forceFill(['signature_path' => $legacySvgPath])->save();
+
+    $legacyResponse = $this->actingAs($manager)
+        ->get("/operations/rental-handover-evidences/{$evidence->id}/signature")
+        ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    expect($legacyResponse->headers->get('Content-Disposition'))->toContain('attachment');
 });

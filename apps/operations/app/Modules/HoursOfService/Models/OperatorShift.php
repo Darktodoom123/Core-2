@@ -42,7 +42,23 @@ class OperatorShift extends Model
 {
     protected $table = 'operator_shifts';
 
-    protected $guarded = ['id'];
+    /** @var list<string> */
+    protected $fillable = [
+        'user_id',
+        'operational_asset_id',
+        'dispatch_job_id',
+        'status',
+        'started_at',
+        'ended_at',
+        'operating_minutes',
+        'driving_minutes',
+        'standby_minutes',
+        'break_minutes',
+        'is_certified',
+        'certified_at',
+        'certification_statement',
+        'remarks',
+    ];
 
     protected function casts(): array
     {
@@ -107,7 +123,7 @@ class OperatorShift extends Model
      */
     public function scopeActive(Builder $query): Builder
     {
-        return $query->whereIn('status', [ShiftStatus::ACTIVE, ShiftStatus::ON_BREAK]);
+        return $query->whereIn('status', ShiftStatus::openValues());
     }
 
     /**

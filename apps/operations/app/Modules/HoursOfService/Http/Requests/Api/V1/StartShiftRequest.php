@@ -4,6 +4,7 @@ namespace App\Modules\HoursOfService\Http\Requests\Api\V1;
 
 use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Modules\HoursOfService\Support\DutyEventTime;
+use App\Platform\Identity\Enums\PermissionName;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Enum;
 
@@ -11,7 +12,11 @@ class StartShiftRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() !== null && $this->user()->is_active;
+        $user = $this->user();
+
+        return $user !== null
+            && $user->is_active
+            && $user->can(PermissionName::TrackingShareOwn->value);
     }
 
     /**

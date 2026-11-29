@@ -15,7 +15,13 @@ import {
 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import React, { useState } from 'react';
-import { Button, InlineNotice, Modal, buttonVariants } from '@/components/ui';
+import {
+    Button,
+    DestructiveDialog,
+    InlineNotice,
+    Modal,
+    buttonVariants,
+} from '@/components/ui';
 import {
     FleetEmptyState,
     FleetPill,
@@ -49,13 +55,13 @@ const CATEGORIES = [
 ];
 
 const fieldClass =
-    'mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ink-soft';
+    'mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ink-soft';
 const textareaClass =
-    'mt-1 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden';
+    'mt-1 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden';
 const fileInputClass =
-    'mt-1 block min-h-11 w-full cursor-pointer rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink file:mr-3 file:rounded-md file:border-0 file:bg-brand file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-brand-contrast hover:file:bg-brand-strong hover:file:text-white dark:hover:file:text-brand-contrast';
+    'mt-1 block min-h-11 w-full cursor-pointer rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink file:mr-3 file:rounded-md file:border file:border-line-strong file:bg-surface-subtle file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-ink hover:file:bg-surface';
 const iconButtonClass =
-    'inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden';
+    'inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden';
 
 function formatFileSize(bytes: number): string {
     if (bytes < 1024 * 1024) {
@@ -82,6 +88,9 @@ export function FleetDocumentsSection({
     );
     const [replacingDoc, setReplacingDoc] =
         useState<AssetDocumentViewModel | null>(null);
+    const [deletingDoc, setDeletingDoc] =
+        useState<AssetDocumentViewModel | null>(null);
+    const [deletingBusy, setDeletingBusy] = useState(false);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
     const [renewing, setRenewing] = useState<AssetPermitItemViewModel | null>(
         null,
@@ -194,6 +203,7 @@ export function FleetDocumentsSection({
     };
 
     const openEdit = (doc: AssetDocumentViewModel) => {
+        editForm.clearErrors();
         setEditingDoc(doc);
         editForm.setData({
             category: doc.category,
@@ -229,6 +239,7 @@ export function FleetDocumentsSection({
     };
 
     const openReplace = (doc: AssetDocumentViewModel) => {
+        replaceForm.clearErrors();
         setReplacingDoc(doc);
         replaceForm.setData({
             file: null,
@@ -259,20 +270,24 @@ export function FleetDocumentsSection({
         );
     };
 
-    const handleDelete = (docId: number) => {
-        if (
-            !confirm(
-                'Are you sure you want to remove this document? This action is recorded in audit logs.',
-            )
-        ) {
+    const confirmDelete = () => {
+        if (!deletingDoc || deletingBusy) {
             return;
         }
 
-        router.delete(`/operations/assets/${asset.id}/documents/${docId}`, {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => setSuccessMessage('Document removed.'),
-        });
+        setDeletingBusy(true);
+        router.delete(
+            `/operations/assets/${asset.id}/documents/${deletingDoc.id}`,
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => {
+                    setSuccessMessage('Document removed.');
+                    setDeletingDoc(null);
+                },
+                onFinish: () => setDeletingBusy(false),
+            },
+        );
     };
 
     const openUploadDialog = () => {
@@ -283,22 +298,28 @@ export function FleetDocumentsSection({
 
     const closeUploadDialog = () => {
         setShowUploadForm(false);
+        setRenewing(null);
+        form.reset();
+        form.clearErrors();
     };
 
     const openBlankUpload = () => {
         setRenewing(null);
-        form.setData('supersedes_document_id', null);
+        form.reset();
+        form.clearErrors();
         openUploadDialog();
     };
 
     const openPermitUpload = (item: AssetPermitItemViewModel) => {
         setRenewing(null);
-        form.setData({
-            ...form.data,
+        form.reset();
+        form.clearErrors();
+        form.setData((current) => ({
+            ...current,
             category: item.category,
             title: item.label,
             supersedes_document_id: null,
-        });
+        }));
         openUploadDialog();
     };
 
@@ -371,7 +392,7 @@ export function FleetDocumentsSection({
                 action={
                     canManage && (
                         <Button
-                            variant="primary"
+                            variant="secondary"
                             size="sm"
                             onClick={openBlankUpload}
                         >
@@ -437,7 +458,7 @@ export function FleetDocumentsSection({
                         : 'Add compliance document'
                 }
                 description={`${asset.code} · ${asset.name ?? 'Fleet asset'}`}
-                size="lg"
+                size="md"
                 closeOnBackdrop={false}
                 contentClassName="p-5 sm:p-6"
                 footer={
@@ -465,7 +486,7 @@ export function FleetDocumentsSection({
                                 <Upload className="h-3.5 w-3.5" />
                                 {form.processing
                                     ? 'Uploading…'
-                                    : 'Upload Document'}
+                                    : 'Upload document'}
                             </Button>
                         </div>
                     </div>
@@ -527,7 +548,7 @@ export function FleetDocumentsSection({
                                     onChange={(e) =>
                                         form.setData('category', e.target.value)
                                     }
-                                    className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                    className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 >
                                     {CATEGORIES.map((c) => (
                                         <option key={c.value} value={c.value}>
@@ -627,7 +648,7 @@ export function FleetDocumentsSection({
                                             e.target.value,
                                         )
                                     }
-                                    className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                    className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                 />
                                 {form.errors.issued_at && (
                                     <p className="mt-1 text-xs text-danger">
@@ -654,7 +675,7 @@ export function FleetDocumentsSection({
                                             e.target.value,
                                         )
                                     }
-                                    className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ink-soft"
+                                    className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ink-soft"
                                 />
                                 {form.errors.expires_at && (
                                     <p className="mt-1 text-xs text-danger">
@@ -678,7 +699,7 @@ export function FleetDocumentsSection({
                                                 );
                                             }
                                         }}
-                                        className="h-4 w-4 rounded border-line-strong text-brand-strong focus:ring-brand-strong"
+                                        className="h-4 w-4 rounded border-line-strong text-ink focus-visible:ring-2 focus-visible:ring-focus-ring"
                                     />
                                     No expiration date
                                 </label>
@@ -710,7 +731,7 @@ export function FleetDocumentsSection({
                                 form.setData('notes', e.target.value)
                             }
                             placeholder="e.g. Permits off-peak transit along C-5 and EDSA (10 PM to 4 AM)."
-                            className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                            className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                         />
                         {form.errors.notes && (
                             <p className="text-xs text-danger">
@@ -811,7 +832,7 @@ export function FleetDocumentsSection({
                                                     ? 'bg-danger-soft text-danger-strong'
                                                     : doc.expires_soon
                                                       ? 'bg-warning-soft text-warning-strong'
-                                                      : 'bg-brand-soft text-brand-strong',
+                                                      : 'bg-surface-subtle text-ink',
                                             )}
                                             aria-hidden="true"
                                         >
@@ -853,7 +874,7 @@ export function FleetDocumentsSection({
                                             <button
                                                 type="button"
                                                 onClick={() =>
-                                                    handleDelete(doc.id)
+                                                    setDeletingDoc(doc)
                                                 }
                                                 className={cn(
                                                     iconButtonClass,
@@ -950,7 +971,7 @@ export function FleetDocumentsSection({
                                                 onClick={() =>
                                                     setPreviewDoc(doc)
                                                 }
-                                                className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                                className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                             >
                                                 <Eye className="h-3.5 w-3.5" />{' '}
                                                 Preview
@@ -963,7 +984,7 @@ export function FleetDocumentsSection({
                                                     doc.attachment
                                                         .original_filename
                                                 }
-                                                className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold text-brand-strong transition-colors hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-hidden"
+                                                className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold text-ink transition-colors hover:bg-surface focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                                             >
                                                 <Download className="h-3.5 w-3.5" />{' '}
                                                 Download
@@ -1079,7 +1100,7 @@ export function FleetDocumentsSection({
                             form={`document-edit-form-${asset.id}`}
                             disabled={editForm.processing}
                         >
-                            {editForm.processing ? 'Saving…' : 'Save Changes'}
+                            {editForm.processing ? 'Saving…' : 'Save changes'}
                         </Button>
                     </>
                 }
@@ -1213,7 +1234,7 @@ export function FleetDocumentsSection({
                                                     : todayIsoDate(),
                                             )
                                         }
-                                        className="h-4 w-4 rounded border-line-strong text-brand-strong focus:ring-brand-strong"
+                                        className="h-4 w-4 rounded border-line-strong text-ink focus-visible:ring-2 focus-visible:ring-focus-ring"
                                     />
                                     No expiration date
                                 </label>
@@ -1309,7 +1330,7 @@ export function FleetDocumentsSection({
                             <Upload className="h-3.5 w-3.5" />
                             {replaceForm.processing
                                 ? 'Uploading…'
-                                : 'Upload Replacement'}
+                                : 'Upload replacement'}
                         </Button>
                     </>
                 }
@@ -1401,7 +1422,7 @@ export function FleetDocumentsSection({
                                                 : todayIsoDate(),
                                         )
                                     }
-                                    className="h-4 w-4 rounded border-line-strong text-brand-strong focus:ring-brand-strong"
+                                    className="h-4 w-4 rounded border-line-strong text-ink focus-visible:ring-2 focus-visible:ring-focus-ring"
                                 />
                                 No expiration date
                             </label>
@@ -1438,6 +1459,25 @@ export function FleetDocumentsSection({
                     </form>
                 )}
             </Modal>
+
+            <DestructiveDialog
+                open={Boolean(deletingDoc)}
+                onClose={() => {
+                    if (!deletingBusy) {
+                        setDeletingDoc(null);
+                    }
+                }}
+                title="Remove document?"
+                consequence={
+                    deletingDoc
+                        ? `${deletingDoc.title} will be removed from ${asset.code}'s compliance records. This action is recorded in audit logs.`
+                        : 'This document will be removed from compliance records. This action is recorded in audit logs.'
+                }
+                safeLabel="Keep document"
+                confirmLabel={deletingBusy ? 'Removing…' : 'Remove document'}
+                busy={deletingBusy}
+                onConfirm={confirmDelete}
+            />
         </div>
     );
 }

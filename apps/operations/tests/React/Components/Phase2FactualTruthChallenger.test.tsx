@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetDetailPane } from '@/components/workspace/fleet/fleet-detail-pane';
 import { FleetQueue } from '@/components/workspace/fleet/fleet-queue';
-import { FuelRequestCard } from '@/components/workspace/fuel/fuel-request-card';
+import { FuelRequestDetail } from '@/components/workspace/fuel/fuel-request-detail';
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
 import { ReportsSurface } from '@/components/workspace/reports-workspace-section';
 import type {
@@ -86,19 +86,13 @@ function createCapabilities(
 ): WorkspaceCapabilities {
     return {
         create_dispatch: true,
-        create_client: true,
-        create_service_request: true,
         convert_service_request: true,
         create_rental_dispatch: true,
-        share_location: true,
         view_tracking: true,
-        request_fuel: true,
         forward_fuel: true,
         approve_fuel: true,
         verify_fuel: true,
-        record_fuel: true,
         decide_approval: true,
-        update_assigned_dispatch_status: true,
         update_asset_status: true,
         safety_lockdown_asset: true,
         inspect_asset: true,
@@ -106,15 +100,13 @@ function createCapabilities(
         request_gpt_assistance: false,
         decide_gpt_recommendation: false,
         retry_gpt_recommendation: false,
-        create_job_report: true,
-        attachment_upload: true,
         attachment_policy: {
             owner_type: 'job_report',
             max_bytes: 10485760,
             max_count: 5,
             accepted_mime_types: ['image/jpeg', 'application/pdf'],
         },
-        review_job_report: true,
+        view_asset_reports: true,
         export_reports: true,
         manage_notifications: true,
         view_archive: true,
@@ -252,25 +244,15 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
             logs: [],
         };
 
-        const verifiedRequest: FuelRequestViewModel = {
-            ...approvedRequest,
-            id: 202,
-            reference: 'FUEL-REQ-202',
-            status: { value: 'verified', label: 'Verified' },
-        };
-
         it('strictly blocks "Record Fuel Log" on approved request, showing only "Verify Allocation"', () => {
-            const onRecordLog = vi.fn();
             const onTransition = vi.fn();
 
             render(
-                <FuelRequestCard
+                <FuelRequestDetail
                     request={approvedRequest}
                     capabilities={createCapabilities({
                         verify_fuel: true,
-                        record_fuel: true,
                     })}
-                    onRecordLog={onRecordLog}
                     onTransition={onTransition}
                 />,
             );
@@ -289,27 +271,6 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
             fireEvent.click(verifyBtn);
             expect(onTransition).toHaveBeenCalledWith(201, 'verified');
         });
-
-        it('enables "Record Fuel Log" ONLY when request transitions to verified', () => {
-            const onRecordLog = vi.fn();
-
-            render(
-                <FuelRequestCard
-                    request={verifiedRequest}
-                    capabilities={createCapabilities({ record_fuel: true })}
-                    onRecordLog={onRecordLog}
-                    onTransition={vi.fn()}
-                />,
-            );
-
-            const recordBtn = screen.getByRole('button', {
-                name: /record fuel log/i,
-            });
-            expect(recordBtn).toBeInTheDocument();
-
-            fireEvent.click(recordBtn);
-            expect(onRecordLog).toHaveBeenCalledWith(verifiedRequest);
-        });
     });
 
     describe('Claim 3: Self-review is strictly blocked when actor is requester', () => {
@@ -326,41 +287,28 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
             logs: [],
         };
 
-        it('disables approve and reject buttons and displays self-review forbidden warning when currentUserId === requester.id', () => {
+        it('hides approve and reject and explains the self-review block when currentUserId === requester.id', () => {
             mockAuthUser = { id: 42, name: 'Self Operator' };
 
             render(
-                <FuelRequestCard
+                <FuelRequestDetail
                     request={forwardedRequest}
                     capabilities={createCapabilities({ approve_fuel: true })}
-                    onRecordLog={vi.fn()}
                     onTransition={vi.fn()}
                     currentUserId={42}
                 />,
             );
 
-            // Open decision box
-            fireEvent.click(
-                screen.getByRole('button', { name: /review decision/i }),
+            // The requester sees why they cannot decide, and no decision buttons.
+            expect(screen.getByTestId('self-review-guard')).toHaveTextContent(
+                /another manager has to approve or reject it/i,
             );
-
-            // Self review forbidden banner
             expect(
-                screen.getByText('Self-Review Forbidden'),
-            ).toBeInTheDocument();
+                screen.queryByRole('button', { name: /approve request/i }),
+            ).not.toBeInTheDocument();
             expect(
-                screen.getByText(
-                    /requester cannot approve or reject their own request/i,
-                ),
-            ).toBeInTheDocument();
-
-            // Both action buttons disabled
-            expect(
-                screen.getByRole('button', { name: /approve request/i }),
-            ).toBeDisabled();
-            expect(
-                screen.getByRole('button', { name: /reject request/i }),
-            ).toBeDisabled();
+                screen.queryByRole('button', { name: /reject request/i }),
+            ).not.toBeInTheDocument();
         });
     });
 
@@ -409,29 +357,31 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 },
             ];
 
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_status=logged',
+            );
             render(
                 <FuelSurface
                     requests={requests}
                     capabilities={createCapabilities()}
-                    assets={[]}
                 />,
             );
 
-            // Total requested: 500 + 300 = 800
-            expect(screen.getByText('Requested Litres')).toBeInTheDocument();
-            expect(screen.getByText('800')).toBeInTheDocument();
+            // Dispensed litres come from the log, never from the request.
+            const consumption = screen.getByRole('region', {
+                name: 'Fuel consumption',
+            });
+            expect(consumption).toHaveTextContent('290 L');
+            expect(consumption).not.toHaveTextContent('800');
 
-            // Total dispensed: 290
-            expect(screen.getByText('Dispensed Litres')).toBeInTheDocument();
-            expect(screen.getByText('290')).toBeInTheDocument();
-
-            // Missing consumption baseline -> "Not enough data to assess consumption"
+            // Missing consumption baseline -> "Not enough data yet"
+            expect(screen.getByText(/Not enough data yet/)).toBeInTheDocument();
             expect(
-                screen.getByText('Not enough data to assess consumption'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText(/All within baseline burn rate/i),
+                screen.queryByText(/within the baseline/i),
             ).not.toBeInTheDocument();
+            window.history.replaceState({}, '', '/');
         });
     });
 
@@ -445,7 +395,6 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 title: 'Adversarial Report Test',
             },
             author: { id: 88, name: 'Operator Jack' },
-            status: { value: 'submitted', label: 'SUBMITTED' },
             work_summary: 'Erected crane section',
             remarks: null,
             started_at: '2026-09-01T08:00:00Z',
@@ -478,43 +427,39 @@ describe('Phase 2 Factual Truth & 5-Stage Machine Challenger', () => {
                 <ReportsSurface
                     reports={[report]}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
 
-            // Attachment count
-            expect(screen.getByText('1 attachments')).toBeInTheDocument();
-            expect(
-                screen.queryByText(/verified attachments/i),
-            ).not.toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: /JOB-501/ }));
+            const detail = screen.getByRole('region', {
+                name: 'Completion record details',
+            });
 
-            // Checksum status
-            expect(
-                screen.getByText('SHA-256 Checksums Recorded'),
-            ).toBeInTheDocument();
-            expect(
-                screen.queryByText(/SHA-256 Checksums Validated/i),
-            ).not.toBeInTheDocument();
+            // Files are listed with their recorded checksum, never "verified"
+            expect(detail).toHaveTextContent('Files (1)');
+            expect(detail).toHaveTextContent('SHA-256');
+            expect(detail).not.toHaveTextContent(/verified|validated/i);
 
-            // Client sign-off missing -> "Client Sign-Off: Not recorded"
-            expect(
-                screen.getByText('Client Sign-Off: Not recorded'),
-            ).toBeInTheDocument();
+            // Client sign-off missing -> the warning is shown
+            expect(detail).toHaveTextContent('No client sign-off recorded.');
         });
 
-        it('strictly labels duration as "Elapsed Time", not billable or productive hours', () => {
+        it('strictly labels duration as elapsed time, not billable or productive hours', () => {
             render(
                 <ReportsSurface
                     reports={[report]}
                     exports={[]}
-                    jobs={[]}
                     capabilities={createCapabilities()}
                 />,
             );
 
-            expect(screen.getByText('Elapsed Time:')).toBeInTheDocument();
-            expect(screen.getByText('6h 15m')).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: /JOB-501/ }));
+            const detail = screen.getByRole('region', {
+                name: 'Completion record details',
+            });
+
+            expect(detail).toHaveTextContent('Elapsed6h 15m');
             expect(
                 screen.queryByText(/billable hours/i),
             ).not.toBeInTheDocument();

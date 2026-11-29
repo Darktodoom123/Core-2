@@ -19,7 +19,9 @@ use App\Modules\Fuel\ViewModels\FuelWorkspaceViewModel;
 use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Modules\HoursOfService\Enums\StandbyReason;
 use App\Modules\HoursOfService\Models\OperatorDutyLog;
+use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Modules\HoursOfService\Queries\CalculateHosClocksQuery;
+use App\Modules\HoursOfService\Support\DoleOperatingLimit;
 use App\Modules\Rental\Models\RentalReservation;
 use App\Modules\Rental\ViewModels\RentalHandoffViewModel;
 use App\Platform\Attachments\Models\Attachment;
@@ -32,9 +34,10 @@ use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\PersonnelCredential;
 use App\Platform\Identity\Models\User;
 use App\Platform\Notifications\Models\Notification;
+use App\Platform\Reporting\AssetWeekly\AssetWeeklyReportBuilder;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Reporting\Models\ReportExport;
-use App\Platform\Reporting\Policies\JobReportPolicy;
+use App\Platform\Safety\Enums\SosResolutionCode;
 use App\Platform\Tracking\Data\LatestLocationDto;
 use App\Platform\Tracking\Models\LocationUpdate;
 use App\Shared\Assets\Enums\AssetCategory;
@@ -441,7 +444,11 @@ final class OperationsWorkspaceViewModel
                     ->groupBy('subject_id')
                     ->map(static fn (Collection $events): ?AuditEvent => $events->first()));
 
-        return $assets->map(static function (OperationalAsset $asset) use ($latestStatusChanges): array {
+        $inspectionReadiness = app(AssetInspectionReadiness::class);
+        $permitComplianceService = app(AssetPermitCompliance::class);
+        $hosClocksQuery = app(CalculateHosClocksQuery::class);
+
+        return $assets->map(static function (OperationalAsset $asset) use ($latestStatusChanges, $inspectionReadiness, $permitComplianceService, $hosClocksQuery): array {
             $blockingCount = (int) $asset->getAttribute('blocking_work_orders_count');
             $inspectionsCount = $asset->getAttribute('inspections_count');
             $dvirInspectionsCount = $asset->getAttribute('dvir_inspections_count');
@@ -453,10 +460,16 @@ final class OperationsWorkspaceViewModel
             $documentsCount = is_numeric($documentsCount) ? (int) $documentsCount : null;
             $inspections = $asset->relationLoaded('inspections') ? $asset->inspections : collect();
             $maintenanceOrders = $asset->relationLoaded('maintenanceWorkOrders') ? $asset->maintenanceWorkOrders : collect();
-            $latestDvir = $asset->relationLoaded('latestDvirInspection') ? $asset->latestDvirInspection : null;
-            $inspectionBlocked = app(AssetInspectionReadiness::class)->lacksPassingClearance($inspections, $latestDvir);
+            $latestDvir = $asset->relationLoaded('latestDvirInspection')
+                ? $asset->latestDvirInspection
+                : ($asset->relationLoaded('dvirInspections')
+                    ? $asset->dvirInspections
+                        ->sortByDesc(static fn (DvirInspection $dvir): array => [$dvir->completed_at->getTimestamp(), (int) $dvir->id])
+                        ->first()
+                    : null);
+            $inspectionBlocked = $inspectionReadiness->lacksPassingClearance($inspections, $latestDvir);
             $permitCompliance = $asset->relationLoaded('documents')
-                ? app(AssetPermitCompliance::class)->summary($asset, $asset->documents)
+                ? $permitComplianceService->summary($asset, $asset->documents)
                 : null;
             $permitBlocked = $permitCompliance['blocks_dispatch'] ?? false;
             $isDispatchable = $asset->status->dispatchable() && $blockingCount === 0 && ! $inspectionBlocked && ! $permitBlocked;
@@ -503,7 +516,7 @@ final class OperationsWorkspaceViewModel
             $activeOperator = null;
             $hosData = null;
             if ($activeShift !== null) {
-                $hosData = app(CalculateHosClocksQuery::class)->activeShiftSummary($activeShift);
+                $hosData = $hosClocksQuery->activeShiftSummary($activeShift);
 
                 $activeOperator = [
                     'id' => (int) $activeShift->user->id,
@@ -632,6 +645,8 @@ final class OperationsWorkspaceViewModel
                 'category' => $assetCategory->value,
                 'category_label' => $assetCategory->label(),
                 'registration_number' => $asset->registration_number,
+                'serial_number' => $asset->serial_number,
+                'purchase_date' => $asset->purchase_date?->toDateString(),
                 'manufacturer' => $asset->manufacturer,
                 'model' => $asset->model,
                 'rated_capacity' => $asset->rated_capacity,
@@ -678,6 +693,7 @@ final class OperationsWorkspaceViewModel
                     'checklist' => $inspection->checklist ?? [],
                     'findings' => $inspection->findings,
                     'completed_at' => $inspection->completed_at?->toIso8601String(),
+                    'technician_name' => $inspection->relationLoaded('technician') ? $inspection->technician?->name : null,
                 ])->values()->all(),
                 'maintenance_work_orders' => $maintenanceOrders->map(static fn ($order): array => [
                     'id' => (int) $order->getKey(),
@@ -692,6 +708,9 @@ final class OperationsWorkspaceViewModel
                     'parts' => $order->parts ?? [],
                     'released_at' => $order->released_at?->toIso8601String(),
                     'remarks' => $order->remarks,
+                    'technician_name' => $order->relationLoaded('technician') ? $order->technician?->name : null,
+                    'release_verified_by_name' => $order->relationLoaded('releaseVerifier') ? $order->releaseVerifier?->name : null,
+                    'release_override_reason' => $order->release_override_reason,
                 ])->values()->all(),
                 'documents' => ($asset->relationLoaded('documents') ? $asset->documents : collect())->map(static fn (AssetDocument $doc): array => [
                     'id' => (int) $doc->getKey(),
@@ -865,9 +884,74 @@ final class OperationsWorkspaceViewModel
      */
     public static function dispatchResourceUsers(Collection $users): array
     {
-        return $users->map(static function (User $user): array {
+        $userIds = $users->pluck('id')->filter()->map(static fn (mixed $id): int => (int) $id)->values()->all();
+        $now = Carbon::now();
+        $activeShiftsByUser = $userIds === []
+            ? collect()
+            : OperatorShift::query()
+                ->active()
+                ->whereIn('user_id', $userIds)
+                ->with(['activeDutyLog'])
+                ->latest('started_at')
+                ->get()
+                ->groupBy('user_id')
+                ->map(static fn (Collection $shifts): ?OperatorShift => $shifts->first());
+
+        return $users->map(static function (User $user) use ($activeShiftsByUser, $now): array {
             $profile = $user->relationLoaded('personnelProfile') ? $user->personnelProfile : null;
             $credentials = $user->relationLoaded('personnelCredentials') ? $user->personnelCredentials : collect();
+            /** @var OperatorShift|null $activeShift */
+            $activeShift = $activeShiftsByUser->get((int) $user->getKey());
+
+            // Non-PII qualification summaries only: never expose credential_number,
+            // issuing_authority, notes, attachments, email, phone, or employee_number.
+            $credentialSummaries = $credentials
+                ->filter(static fn (PersonnelCredential $cred): bool => ! in_array($cred->validityStatus($now), ['superseded', 'revoked'], true))
+                ->map(static function (PersonnelCredential $cred) use ($now): array {
+                    $label = trim((string) ($cred->credential_type ?? ''));
+                    if ($label === '') {
+                        $label = match ((string) $cred->kind) {
+                            'driver_license' => 'Driver license',
+                            'operator_certification' => 'Operator certification',
+                            default => ucfirst(str_replace('_', ' ', (string) $cred->kind)),
+                        };
+                    }
+
+                    return [
+                        'kind' => (string) $cred->kind,
+                        'label' => $label,
+                        'validity_status' => $cred->validityStatus($now),
+                        'expires_at' => $cred->expires_at?->toDateString(),
+                        'verified' => $cred->verified_at !== null,
+                    ];
+                })
+                ->values()
+                ->all();
+
+            $hosSummary = null;
+            if ($activeShift instanceof OperatorShift) {
+                $activeDutyLog = $activeShift->activeDutyLog;
+                $minutesUsed = DoleOperatingLimit::minutesUsed($activeShift, $activeDutyLog, $now);
+                $hoursUsed = round($minutesUsed / 60, 1);
+                $currentDuty = $activeDutyLog !== null ? $activeDutyLog->duty_status : DutyStatus::OFF_DUTY;
+                $fatigueStatus = match (true) {
+                    $minutesUsed > DoleOperatingLimit::CAP_MINUTES => 'violation',
+                    $minutesUsed >= DoleOperatingLimit::CAP_MINUTES => 'critical',
+                    $minutesUsed >= DoleOperatingLimit::WARNING_MINUTES => 'warning',
+                    default => 'normal',
+                };
+
+                $hosSummary = [
+                    'shift_active' => true,
+                    'hours_elapsed' => $hoursUsed,
+                    'limit_cap_hours' => (int) (DoleOperatingLimit::CAP_MINUTES / 60),
+                    'limit_warning_hours' => (int) (DoleOperatingLimit::WARNING_MINUTES / 60),
+                    'dole_warning' => $minutesUsed >= DoleOperatingLimit::WARNING_MINUTES,
+                    'dole_limit_reached' => $minutesUsed >= DoleOperatingLimit::CAP_MINUTES,
+                    'fatigue_status' => $fatigueStatus,
+                    'current_duty_status' => $currentDuty->label(),
+                ];
+            }
 
             return [
                 'id' => (int) $user->getKey(),
@@ -878,6 +962,8 @@ final class OperationsWorkspaceViewModel
                 'role_label' => $user->operationalRole()?->label(),
                 'availability_status' => $profile?->availability_status,
                 'has_credentials' => $credentials->isNotEmpty(),
+                'credential_summaries' => $credentialSummaries,
+                'hos_summary' => $hosSummary,
             ];
         })->values()->all();
     }
@@ -997,27 +1083,30 @@ final class OperationsWorkspaceViewModel
         })->values()->all();
     }
 
-    /** @return array<int, array{id: string, label: string}> */
+    /**
+     * Unified Penpot Pages 2–4 sidebar navigation.
+     *
+     * `id` is the workspace section the item opens, so every existing
+     * "can this user open section X" check keeps working. `Fleet` unifies
+     * vehicles and cranes/equipment under one section with scope tabs;
+     * `Reports` unifies Job reports, Asset weekly, Fuel summary, and Exports;
+     * `SOS incidents` stays under Records beside Reports for both managers and admins.
+     *
+     * @return list<array{id: string, key: string, label: string, group: string|null, params: array<string, string>}>
+     */
     public static function navigation(User $user): array
     {
-        $fieldRole = $user->operationalRole() === RoleName::CraneOperator;
-
         $items = [
             [
                 'id' => 'overview',
-                'label' => 'Operation Dashboard',
+                'key' => 'overview',
+                'label' => 'Today',
                 'permissions' => [
                     PermissionName::DispatchViewAll,
-                    PermissionName::DispatchViewAssigned,
                     PermissionName::FleetViewAll,
-                    PermissionName::FleetViewAssigned,
                     PermissionName::EquipmentViewAll,
-                    PermissionName::EquipmentViewAssigned,
                     PermissionName::FuelViewAll,
-                    PermissionName::FuelViewOwn,
-                    PermissionName::FuelRequest,
                     PermissionName::TrackingViewAll,
-                    PermissionName::TrackingShareOwn,
                     PermissionName::AssignmentsApprove,
                     PermissionName::DispatchApprovePriority,
                     PermissionName::UsersManage,
@@ -1025,74 +1114,101 @@ final class OperationsWorkspaceViewModel
                 ],
             ],
             [
-                'id' => 'users',
-                'label' => 'Users & access',
-                'permissions' => [PermissionName::UsersManage],
-            ],
-            [
                 'id' => 'dispatch',
-                'label' => $fieldRole ? "Today's work" : 'Dispatch workspace',
-                'permissions' => [
-                    PermissionName::DispatchViewAll,
-                    PermissionName::DispatchViewAssigned,
-                ],
+                'key' => 'dispatch',
+                'label' => 'Dispatch',
+                'group' => 'operations',
+                'permissions' => [PermissionName::DispatchViewAll],
             ],
             [
+                // People & assets for a day and the coverage plans (FR-DSP-051, FR-PLN-001).
+                'id' => 'assign',
+                'key' => 'assign',
+                'label' => 'Assign',
+                'group' => 'operations',
+                'permissions' => [PermissionName::AssignmentsCreate],
+                'requires' => [PermissionName::DispatchViewAll],
+                // Day-to-day assigning is the manager's work; administrators assign from a dispatch.
+                'hidden_for' => [RoleName::SystemAdministrator],
+            ],
+            [
+                // Unified Fleet: vehicles, trucks, cranes, and lifting equipment (M3/M4 / BR-AST-001).
                 'id' => 'assets',
-                'label' => $fieldRole ? self::fieldAssetLabel($user) : 'Fleet & Equipment',
+                'key' => 'fleet',
+                'label' => 'Fleet',
+                'group' => 'operations',
                 'permissions' => [
                     PermissionName::FleetViewAll,
-                    PermissionName::FleetViewAssigned,
                     PermissionName::EquipmentViewAll,
-                    PermissionName::EquipmentViewAssigned,
-                    PermissionName::TrackingViewAll,
-                    PermissionName::TrackingShareOwn,
                 ],
             ],
             [
                 'id' => 'fuel',
-                'label' => 'Fuel Management',
-                'permissions' => [
-                    PermissionName::FuelViewAll,
-                    PermissionName::FuelViewOwn,
-                    PermissionName::FuelRequest,
-                ],
+                'key' => 'fuel',
+                'label' => 'Fuel',
+                'group' => 'operations',
+                'permissions' => [PermissionName::FuelViewAll],
             ],
             [
+                // Unified Reports hub: Job reports, Asset weekly, Fuel summary, and 7-dataset Exports.
                 'id' => 'reports',
-                'label' => 'Job reports',
+                'key' => 'reports',
+                'label' => 'Reports',
+                'group' => 'records',
                 'permissions' => [
                     PermissionName::ReportsViewAll,
                     PermissionName::ReportsViewDispatch,
-                    PermissionName::ReportsViewOwn,
+                    PermissionName::FleetViewAll,
+                    PermissionName::EquipmentViewAll,
                 ],
-                // Managers review field reports; administrators stay out of that workflow.
+                // Field completion and operational reports are for operations; administrators stay out of them.
                 'hidden_for' => [RoleName::SystemAdministrator],
             ],
             [
                 'id' => 'archive',
+                'key' => 'archive',
                 'label' => 'Archived dispatches',
-                'permissions' => [
-                    PermissionName::ArchiveManage,
-                ],
+                'group' => 'records',
+                'permissions' => [PermissionName::ArchiveManage],
+            ],
+            [
+                // Live SOS triage and web-only resolved/cancelled incident history (FR-SOS-002, BR-SOS-006).
+                'id' => 'sos',
+                'key' => 'sos',
+                'label' => 'SOS incidents',
+                'group' => 'records',
+                'permissions' => [PermissionName::SosView],
+            ],
+            [
+                'id' => 'users',
+                'key' => 'users',
+                'label' => 'Users & access',
+                'group' => 'administration',
+                'permissions' => [PermissionName::UsersManage],
             ],
             [
                 'id' => 'gpt-recommendations',
-                'label' => 'GPT AI Advisory',
-                'permissions' => [
-                    PermissionName::GptConfigure,
-                ],
+                'key' => 'gpt-recommendations',
+                'label' => 'AI advice',
+                'group' => 'administration',
+                'permissions' => [PermissionName::GptConfigure],
             ],
             [
                 'id' => 'audit',
+                'key' => 'audit',
                 'label' => 'Audit trail',
+                'group' => 'administration',
                 'permissions' => [PermissionName::AuditView],
             ],
         ];
 
-        return collect($items)
+        return array_values(collect($items)
             ->filter(static function (array $item) use ($user): bool {
                 if (collect($item['hidden_for'] ?? [])->contains(static fn (RoleName $role): bool => $user->hasRole($role->value))) {
+                    return false;
+                }
+
+                if (collect($item['requires'] ?? [])->contains(static fn (PermissionName $permission): bool => ! $user->can($permission->value))) {
                     return false;
                 }
 
@@ -1101,8 +1217,11 @@ final class OperationsWorkspaceViewModel
             })
             ->map(static fn (array $item): array => [
                 'id' => $item['id'],
+                'key' => $item['key'],
                 'label' => $item['label'],
-            ])->values()->all();
+                'group' => $item['group'] ?? null,
+                'params' => [],
+            ])->all());
     }
 
     /** @return array<string, mixed> */
@@ -1110,21 +1229,15 @@ final class OperationsWorkspaceViewModel
     {
         return [
             'create_dispatch' => $user->can(PermissionName::DispatchCreate->value),
-            'create_client' => $user->can(PermissionName::DispatchCreate->value),
-            'create_service_request' => $user->can(PermissionName::DispatchCreate->value),
             'convert_service_request' => $user->can(PermissionName::DispatchCreate->value),
             'create_rental_dispatch' => $user->can(PermissionName::DispatchCreate->value)
                 && $user->can(PermissionName::RentalView->value),
-            'share_location' => $user->can(PermissionName::TrackingShareOwn->value),
-            'view_tracking' => $user->can(PermissionName::TrackingViewAll->value) || $user->can(PermissionName::TrackingShareOwn->value),
-            'request_fuel' => $user->can(PermissionName::FuelRequest->value),
+            'view_tracking' => $user->can(PermissionName::TrackingViewAll->value),
             'forward_fuel' => $user->can(PermissionName::FuelForward->value),
             'approve_fuel' => $user->can(PermissionName::FuelApprove->value),
             'verify_fuel' => $user->can(PermissionName::FuelVerify->value),
-            'record_fuel' => $user->can(PermissionName::FuelRecord->value),
             'decide_approval' => $user->can(PermissionName::AssignmentsApprove->value)
                 || $user->can(PermissionName::DispatchApprovePriority->value),
-            'update_assigned_dispatch_status' => $user->can(PermissionName::DispatchUpdateOwnStatus->value),
             'update_asset_status' => $user->can(PermissionName::FleetUpdateStatus->value) || $user->can(PermissionName::EquipmentUpdateStatus->value),
             'safety_lockdown_asset' => $user->hasRole(RoleName::SystemAdministrator->value)
                 || $user->hasRole(RoleName::OperationsManager->value)
@@ -1138,22 +1251,20 @@ final class OperationsWorkspaceViewModel
             'edit_project_plan' => PlanningAccess::edit($user),
             'decide_gpt_recommendation' => $user->can(PermissionName::GptUseDispatch->value) || $user->can(PermissionName::GptUseOperations->value),
             'retry_gpt_recommendation' => $user->can(PermissionName::GptUseDispatch->value) || $user->can(PermissionName::GptUseOperations->value),
-            'create_job_report' => ! JobReportPolicy::isAdministrator($user)
-                && ($user->can(PermissionName::DispatchUpdateOwnStatus->value) || $user->can(PermissionName::ReportsViewOwn->value)),
-            'attachment_upload' => $user->can(PermissionName::DispatchUpdateOwnStatus->value) || $user->can(PermissionName::ReportsViewOwn->value),
             'attachment_policy' => [
                 'owner_type' => 'job_report',
                 'max_bytes' => (int) config('attachments.max_bytes'),
                 'max_count' => (int) config('attachments.max_count_per_owner'),
                 'accepted_mime_types' => array_keys(config('attachments.mime_extensions', [])),
             ],
-            'review_job_report' => JobReportPolicy::canReviewReports($user),
+            'view_asset_reports' => AssetWeeklyReportBuilder::canView($user),
             'export_reports' => $user->can(PermissionName::ReportsExport->value),
             'manage_notifications' => true,
             'view_archive' => $user->can(PermissionName::ArchiveManage->value),
             'restore_dispatch' => $user->can(PermissionName::ArchiveManage->value),
             'view_sos' => $user->can('sos.view'),
             'respond_sos' => $user->can('sos.respond'),
+            'configure_sos' => $user->operationalRole() === RoleName::SystemAdministrator && $user->can(PermissionName::SosConfigure->value),
             'manage_users' => $user->can(PermissionName::UsersManage->value),
             'view_audit' => $user->can(PermissionName::AuditView->value),
         ];
@@ -1169,12 +1280,14 @@ final class OperationsWorkspaceViewModel
             $reporter = self::sosRelation($incident, 'reporter');
             $acknowledgedBy = self::sosRelation($incident, 'acknowledgedBy');
             $resolvedBy = self::sosRelation($incident, 'resolvedBy');
+            $cancelledBy = self::sosRelation($incident, 'cancelledBy');
             $dispatch = self::sosRelation($incident, 'dispatchJob');
             $asset = self::sosRelation($incident, 'operationalAsset');
             $location = self::sosRelation($incident, 'location');
 
             $status = self::sosEnumValue($incident, 'status');
             $category = self::sosEnumValue($incident, 'category');
+            $resolutionCode = $incident->getAttribute('resolution_code');
 
             return [
                 'id' => (string) $incident->getKey(),
@@ -1196,9 +1309,13 @@ final class OperationsWorkspaceViewModel
                 'acknowledged_by' => $acknowledgedBy === null ? null : self::sosPerson($acknowledgedBy),
                 'resolved_at' => self::sosDate($incident, 'resolved_at'),
                 'resolved_by' => $resolvedBy === null ? null : self::sosPerson($resolvedBy),
-                'resolution_code' => $incident->getAttribute('resolution_code'),
+                'resolution_code' => $resolutionCode,
+                'resolution_code_label' => is_string($resolutionCode) && $resolutionCode !== ''
+                    ? (SosResolutionCode::tryFrom($resolutionCode)?->label() ?? str_replace('_', ' ', ucfirst($resolutionCode)))
+                    : null,
                 'resolution_notes' => $incident->getAttribute('resolution_notes'),
                 'cancelled_at' => self::sosDate($incident, 'cancelled_at'),
+                'cancelled_by' => $cancelledBy === null ? null : self::sosPerson($cancelledBy),
                 'cancellation_reason' => $incident->getAttribute('cancellation_reason'),
                 'dispatch' => $dispatch === null ? null : [
                     'id' => (int) $dispatch->getKey(),
@@ -1212,6 +1329,7 @@ final class OperationsWorkspaceViewModel
                     'name' => (string) $asset->getAttribute('name'),
                 ],
                 'location' => $location === null ? self::sosLocation($incident) : self::sosLocation($location),
+                'location_pruned_at' => self::sosDate($incident, 'location_pruned_at'),
                 'delivery_attempts' => self::sosDeliveryAttempts($incident),
                 'can_acknowledge' => $canRespond && in_array($status, ['active', 'escalated'], true),
                 'can_resolve' => $canRespond && in_array($status, ['acknowledged', 'escalated'], true),
@@ -1695,20 +1813,13 @@ final class OperationsWorkspaceViewModel
                     'id' => (int) $report->author->getKey(),
                     'name' => $report->author->name,
                 ] : null,
-                'status' => [
-                    'value' => $report->status->value,
-                    'label' => $report->status->label(),
-                ],
                 'work_summary' => $report->work_summary,
                 'remarks' => $report->remarks,
-                'rejection_reason' => $report->rejection_reason,
                 'ending_meter_value' => $report->ending_meter_value !== null ? (float) $report->ending_meter_value : null,
                 'meter_type' => $report->meter_type,
                 'latitude' => $report->latitude !== null ? (float) $report->latitude : null,
                 'longitude' => $report->longitude !== null ? (float) $report->longitude : null,
                 'place' => self::placeFrom($places, $report->latitude, $report->longitude),
-                'resubmitted_count' => (int) $report->resubmitted_count,
-                'can_be_resubmitted' => $report->canBeResubmitted(),
                 'started_at' => $report->started_at?->toIso8601String(),
                 'ended_at' => $report->ended_at?->toIso8601String(),
                 'submitted_at' => $report->submitted_at?->toIso8601String(),
@@ -1780,14 +1891,6 @@ final class OperationsWorkspaceViewModel
             'version' => $job->version,
             'deleted_at' => $job->deleted_at?->toIso8601String(),
         ])->values()->all();
-    }
-
-    private static function fieldAssetLabel(User $user): string
-    {
-        return match ($user->operationalRole()) {
-            RoleName::CraneOperator => 'Assigned equipment',
-            default => 'Assigned vehicle',
-        };
     }
 
     /**
@@ -1910,5 +2013,184 @@ final class OperationsWorkspaceViewModel
                     'assignment_type' => $assignment === null ? 'asset' : $assignment->assignment_type,
                 ];
             })->all());
+    }
+
+    /** Sign-in and session audit actions that "Handled today" leaves out. */
+    private const HANDLED_TODAY_SESSION_ACTIONS = [
+        'user.login',
+        'user.logout',
+        'user.session_revoked',
+        'user.other_sessions_revoked',
+        'user.trusted_device_revoked',
+        'user.all_trusted_devices_revoked',
+    ];
+
+    /**
+     * Build the signed-in user's own "Handled today" list (IF-UI-005).
+     * Strictly self-scoped to `actor_id = $user->id` and today's operational
+     * day; omits raw audit payloads, IP addresses, request IDs, and PII.
+     *
+     * @return list<array{
+     *     id: int,
+     *     action: string,
+     *     label: string,
+     *     subject_type: string|null,
+     *     subject_id: int|string|null,
+     *     summary: string,
+     *     occurred_at: string|null
+     * }>
+     */
+    public static function handledToday(User $user): array
+    {
+        return array_values(AuditEvent::query()
+            ->where('actor_id', $user->id)
+            ->where('occurred_at', '>=', now()->startOfDay())
+            // Signing in and session housekeeping are not operations work.
+            ->whereNotIn('action', self::HANDLED_TODAY_SESSION_ACTIONS)
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->limit(12)
+            ->get(['id', 'action', 'subject_type', 'subject_id', 'after', 'reason', 'occurred_at'])
+            ->map(static function (AuditEvent $event): array {
+                $subjectType = is_string($event->subject_type) && $event->subject_type !== ''
+                    ? $event->subject_type
+                    : null;
+                $rawSubjectId = $event->getAttribute('subject_id');
+                $subjectId = is_int($rawSubjectId)
+                    ? $rawSubjectId
+                    : (is_string($rawSubjectId) && $rawSubjectId !== ''
+                        ? (ctype_digit($rawSubjectId) ? (int) $rawSubjectId : $rawSubjectId)
+                        : null);
+                $action = (string) $event->action;
+
+                return [
+                    'id' => (int) $event->getKey(),
+                    'action' => $action,
+                    'label' => self::handledTodayActionLabel($action),
+                    'subject_type' => $subjectType,
+                    'subject_id' => $subjectId,
+                    'summary' => self::handledTodaySummary($event, $subjectType, $subjectId),
+                    'occurred_at' => $event->occurred_at?->toIso8601String(),
+                ];
+            })
+            ->all());
+    }
+
+    private static function handledTodayActionLabel(string $action): string
+    {
+        $known = [
+            'dispatch.created' => 'Dispatch created',
+            'dispatch.activated' => 'Dispatch activated',
+            'dispatch.status_updated' => 'Dispatch status changed',
+            'dispatch.resources_assigned' => 'Crew and equipment assigned',
+            'dispatch.resource_requirements_updated' => 'Resource needs changed',
+            'dispatch.cancelled' => 'Dispatch cancelled',
+            'dispatch.reopened' => 'Dispatch reopened',
+            'dispatch.archived' => 'Dispatch archived',
+            'dispatch.restored' => 'Dispatch restored',
+            'dispatch.emergency_abort' => 'Dispatch emergency abort',
+            'approval.decided' => 'Approval decided',
+            'fuel.forwarded' => 'Fuel request forwarded',
+            'fuel.approved' => 'Fuel request approved',
+            'fuel.rejected' => 'Fuel request rejected',
+            'fuel.verified' => 'Fuel request verified',
+            'safety.sos_triggered' => 'SOS raised',
+            'safety.sos_acknowledged' => 'SOS acknowledged',
+            'safety.sos_resolved' => 'SOS resolved',
+            'safety.sos_cancelled' => 'SOS cancelled',
+            'asset.safety_lockdown' => 'Unit safety lockdown',
+            'asset.status_updated' => 'Unit status changed',
+            'asset.registered' => 'Unit registered',
+            'asset.inspected' => 'Unit inspected',
+            'maintenance.opened' => 'Maintenance opened',
+            'maintenance.completed' => 'Maintenance completed',
+            'maintenance.released' => 'Maintenance released',
+            'gpt.recommendation_accepted' => 'AI advice accepted',
+            'gpt.recommendation_rejected' => 'AI advice rejected',
+            'rental_reservation.approved' => 'Rental approved',
+            'rental_reservation.checked_out' => 'Rental checked out',
+            'rental_reservation.returned' => 'Rental returned',
+        ];
+
+        if (isset($known[$action])) {
+            return $known[$action];
+        }
+
+        $parts = explode('.', $action, 2);
+        $domain = $parts[0];
+        $verb = isset($parts[1]) ? trim(str_replace(['.', '_'], ' ', $parts[1])) : '';
+        $domainLabels = [
+            'user' => 'Account',
+            'personnel' => 'Personnel',
+            'dispatch' => 'Dispatch',
+            'dispatch_job' => 'Dispatch',
+            'project_plan' => 'Project plan',
+            'project_shift' => 'Project shift',
+            'project_phase' => 'Project phase',
+            'project_allocation' => 'Project allocation',
+            'asset' => 'Unit',
+            'operational_asset' => 'Unit',
+            'maintenance' => 'Maintenance',
+            'fuel' => 'Fuel',
+            'fuel_request' => 'Fuel',
+            'safety' => 'Safety',
+            'sos_incident' => 'SOS',
+            'gpt' => 'AI advice',
+            'job_report' => 'Job report',
+            'rental_reservation' => 'Rental',
+            'service_request' => 'Service request',
+            'approval' => 'Approval',
+        ];
+        $domainLabel = $domainLabels[$domain] ?? ucfirst(str_replace('_', ' ', $domain));
+
+        return $verb !== '' ? "{$domainLabel} · {$verb}" : $domainLabel;
+    }
+
+    private static function handledTodaySummary(
+        AuditEvent $event,
+        ?string $subjectType,
+        int|string|null $subjectId,
+    ): string {
+        $parts = [];
+
+        $subjectLabel = self::handledTodaySubjectLabel($subjectType, $subjectId);
+        if ($subjectLabel !== null) {
+            $parts[] = $subjectLabel;
+        }
+
+        $after = is_array($event->after) ? $event->after : [];
+        foreach (['reference', 'code'] as $identifierKey) {
+            $val = $after[$identifierKey] ?? null;
+            if (is_string($val) && trim($val) !== '') {
+                $parts[] = trim($val);
+                break;
+            }
+        }
+
+        $outcome = $after['decision'] ?? $after['status'] ?? null;
+        if (is_string($outcome) && trim($outcome) !== '') {
+            $parts[] = ucfirst(str_replace('_', ' ', trim($outcome)));
+        }
+
+        $reason = is_string($event->reason) ? trim($event->reason) : '';
+        if ($reason !== '') {
+            $parts[] = mb_strimwidth($reason, 0, 80, '…');
+        }
+
+        return $parts !== [] ? implode(' · ', $parts) : 'Recorded action';
+    }
+
+    private static function handledTodaySubjectLabel(?string $subjectType, int|string|null $subjectId): ?string
+    {
+        if ($subjectType === null) {
+            return null;
+        }
+
+        $segments = explode('\\', $subjectType);
+        $base = (string) end($segments);
+        $words = strtolower(trim((string) preg_replace('/([a-z])([A-Z])/', '$1 $2', str_replace('_', ' ', $base))));
+        $label = ucfirst($words);
+
+        return $subjectId === null ? $label : "{$label} #{$subjectId}";
     }
 }

@@ -50,7 +50,7 @@ final class EquipmentHandoverController extends Controller
         }
 
         $handoverToken = (string) Str::uuid();
-        $pin = sprintf('%04d', mt_rand(1000, 9999));
+        $pin = sprintf('%04d', random_int(0, 9999));
         $expiresAt = now()->addMinutes(15);
 
         $payload = [

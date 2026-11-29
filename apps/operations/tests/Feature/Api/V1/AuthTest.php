@@ -24,7 +24,7 @@ it('allows active verified users with trusted device to authenticate and receive
         'is_active' => true,
         'email_verified_at' => now(),
     ]);
-    $user->syncRoles([RoleName::OperationsManager->value]);
+    $user->syncRoles([RoleName::CraneOperator->value]);
 
     $plainToken = 'test-plain-trust-token-1234567890abcdef';
     $user->trustedDevices()->create([
@@ -67,7 +67,7 @@ it('allows active verified users with trusted device to authenticate and receive
     expect($data['token'])->toBeString()
         ->and($data['user']['username'])->toBe('dispatcher')
         ->and($data['user']['email'])->toBe('dispatcher@example.com')
-        ->and($data['user']['role'])->toBe(RoleName::OperationsManager->value);
+        ->and($data['user']['role'])->toBe(RoleName::CraneOperator->value);
 
     // Verify token does not expose password or remember_token
     $response->assertJsonMissingPath('data.user.password')
@@ -82,7 +82,7 @@ it('requires verification challenge on unrecognized mobile device without device
         'is_active' => true,
         'email_verified_at' => now(),
     ]);
-    $user->syncRoles([RoleName::OperationsManager->value]);
+    $user->syncRoles([RoleName::CraneOperator->value]);
 
     $response = $this->postJson('/api/v1/auth/login', [
         'username' => 'dispatcher',
@@ -148,6 +148,8 @@ it('rejects login with invalid credentials', function (): void {
 });
 
 it('accepts legacy email login during the mobile compatibility window', function (): void {
+    $this->travelTo('2026-11-01 12:00:00');
+
     /** @var User $user */
     $user = User::factory()->create([
         'email' => 'legacy@example.com',
@@ -155,6 +157,7 @@ it('accepts legacy email login during the mobile compatibility window', function
         'is_active' => true,
         'email_verified_at' => now(),
     ]);
+    $user->syncRoles([RoleName::CraneOperator->value]);
 
     $plainToken = 'test-plain-trust-token-legacy-user-123456';
     $user->trustedDevices()->create([
@@ -317,7 +320,7 @@ it('blocks token access if user is suspended after token issuance', function ():
     $this->withToken($token)->getJson('/api/v1/auth/me')->assertOk();
 
     // Suspend the user
-    $user->update(['is_active' => false, 'suspended_at' => now()]);
+    $user->forceFill(['is_active' => false, 'suspended_at' => now()])->save();
 
     // Forget cached auth state in test runner so user state is reloaded from DB
     $this->app['auth']->forgetGuards();

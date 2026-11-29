@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { Button, Input, Select, Textarea } from '@/components/ui';
+import { AlertCircle, AlertTriangle } from 'lucide-react';
+import { useEffect, useId, useReducer, useRef, useState } from 'react';
+import { Button, Input, Label, Select, Textarea } from '@/components/ui';
 import type {
     AssetViewModel,
     ProjectPhaseViewModel,
@@ -72,8 +73,10 @@ export function ProjectForm({ onClose }: { onClose: () => void }) {
                     intake. These fields describe the local coverage record.
                 </p>
                 <Errors errors={command.errors} />
-                <div className="mt-5 flex justify-end gap-2">
-                    <Button onClick={onClose}>Cancel</Button>
+                <div className="mt-5 flex justify-end gap-2 border-t border-line pt-4">
+                    <Button type="button" variant="secondary" onClick={onClose}>
+                        Cancel
+                    </Button>
                     <Button
                         type="submit"
                         variant="primary"
@@ -87,6 +90,60 @@ export function ProjectForm({ onClose }: { onClose: () => void }) {
     );
 }
 
+type PhaseDispatchImpact = {
+    id: number;
+    reference: string;
+    title: string;
+    status: string;
+    scheduled_start: string | null;
+    scheduled_end: string | null;
+};
+
+type PhaseReservationConflict = {
+    allocation_id: number;
+    asset_id: number;
+    asset_code: string | null;
+    asset_name: string | null;
+    kind: string;
+    starts_at: string;
+    ends_at: string;
+    reason: string;
+    message: string;
+};
+
+type PhasePreview = {
+    affected_dispatches: PhaseDispatchImpact[];
+    affected_count: number;
+    reservation_conflicts: PhaseReservationConflict[];
+    baseline_resets_to_draft: boolean;
+    consequence: string;
+};
+
+interface PhasePreviewState {
+    preview: PhasePreview | null;
+    loading: boolean;
+    error: string;
+}
+
+type PhasePreviewAction =
+    | { type: 'PREVIEW_START' }
+    | { type: 'PREVIEW_SUCCESS'; preview: PhasePreview }
+    | { type: 'PREVIEW_ERROR'; message: string };
+
+function phasePreviewReducer(
+    state: PhasePreviewState,
+    action: PhasePreviewAction,
+): PhasePreviewState {
+    switch (action.type) {
+        case 'PREVIEW_START':
+            return { preview: state.preview, loading: true, error: '' };
+        case 'PREVIEW_SUCCESS':
+            return { preview: action.preview, loading: false, error: '' };
+        case 'PREVIEW_ERROR':
+            return { preview: null, loading: false, error: action.message };
+    }
+}
+
 export function PhaseForm({
     plan,
     phase,
@@ -96,6 +153,7 @@ export function PhaseForm({
     phase?: ProjectPhaseViewModel;
     onClose: () => void;
 }) {
+    const isEditing = phase !== undefined;
     const start = plan.phases.at(-1)?.ends_at ?? new Date().toISOString();
     const [data, setData] = useState({
         version: plan.version,
@@ -112,7 +170,101 @@ export function PhaseForm({
         },
     });
     const [review, setReview] = useState(false);
+    const [changeReason, setChangeReason] = useState('');
+    const [reasonError, setReasonError] = useState('');
+    const [reasonEdited, setReasonEdited] = useState(false);
+    const reasonId = useId();
+    const reasonNoteId = useId();
+    const reasonErrorId = useId();
+    const reasonRef = useRef<HTMLTextAreaElement>(null);
+    const hasFetchedPreviewRef = useRef(false);
+    const [previewState, dispatchPreview] = useReducer(phasePreviewReducer, {
+        preview: null,
+        loading: false,
+        error: '',
+    });
     const command = usePlanningMutation();
+
+    useEffect(() => {
+        if (!phase) {
+            return;
+        }
+
+        const startMs = new Date(data.starts_at).getTime();
+        const endMs = new Date(data.ends_at).getTime();
+
+        if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+            dispatchPreview({
+                type: 'PREVIEW_ERROR',
+                message: 'End time must be after start time to preview impact.',
+            });
+
+            return;
+        }
+
+        const controller = new AbortController();
+        const delay = hasFetchedPreviewRef.current ? 150 : 0;
+        const timer = window.setTimeout(async () => {
+            hasFetchedPreviewRef.current = true;
+            dispatchPreview({ type: 'PREVIEW_START' });
+
+            try {
+                const payload = datePayload({
+                    starts_at: data.starts_at,
+                    ends_at: data.ends_at,
+                });
+                const query = new URLSearchParams({
+                    version: String(data.version),
+                    starts_at: payload.starts_at,
+                    ends_at: payload.ends_at,
+                    name: data.name,
+                    kind: data.kind,
+                    'coverage[driver]': String(data.coverage.driver),
+                    'coverage[crane_operator]': String(
+                        data.coverage.crane_operator,
+                    ),
+                });
+                const result = await planningGet<PhasePreview>(
+                    `/operations/project-plans/${plan.id}/phases/${phase.id}/preview?${query}`,
+                    controller.signal,
+                );
+
+                if (!controller.signal.aborted) {
+                    dispatchPreview({
+                        type: 'PREVIEW_SUCCESS',
+                        preview: result,
+                    });
+                }
+            } catch (caught) {
+                if (controller.signal.aborted) {
+                    return;
+                }
+
+                dispatchPreview({
+                    type: 'PREVIEW_ERROR',
+                    message:
+                        caught instanceof Error
+                            ? caught.message
+                            : 'Unable to preview phase impact.',
+                });
+            }
+        }, delay);
+
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [
+        phase,
+        plan.id,
+        data.version,
+        data.starts_at,
+        data.ends_at,
+        data.name,
+        data.kind,
+        data.coverage.driver,
+        data.coverage.crane_operator,
+    ]);
 
     return (
         <Dialog
@@ -121,20 +273,53 @@ export function PhaseForm({
             onClose={onClose}
         >
             <form
+                noValidate={isEditing}
                 onSubmit={(event) => {
                     event.preventDefault();
+
+                    if (isEditing) {
+                        if (!data.name.trim()) {
+                            event.currentTarget.reportValidity();
+
+                            return;
+                        }
+
+                        if (!changeReason.trim()) {
+                            setReasonError(
+                                'Enter a change reason before applying this update.',
+                            );
+                            reasonRef.current?.focus();
+
+                            return;
+                        }
+
+                        command.send(
+                            `/operations/project-plans/${plan.id}/phases/${phase.id}`,
+                            {
+                                ...datePayload(data),
+                                change_reason: changeReason.trim(),
+                            },
+                            onClose,
+                        );
+
+                        return;
+                    }
 
                     if (!review) {
                         setReview(true);
                     } else {
                         command.send(
-                            `/operations/project-plans/${plan.id}/phases${phase ? `/${phase.id}` : ''}`,
+                            `/operations/project-plans/${plan.id}/phases`,
                             datePayload(data),
                             onClose,
                         );
                     }
                 }}
-                onChange={() => setReview(false)}
+                onChange={() => {
+                    if (!isEditing) {
+                        setReview(false);
+                    }
+                }}
             >
                 <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Phase name">
@@ -210,7 +395,184 @@ export function PhaseForm({
                         </Field>
                     ))}
                 </div>
-                {review && (
+                {isEditing && (
+                    <section
+                        aria-label="Impact preview"
+                        className="mt-4 space-y-3 rounded-lg border border-line bg-surface-subtle p-4 text-sm"
+                    >
+                        <div className="flex items-center justify-between gap-2">
+                            <h3 className="font-semibold text-ink">
+                                Impact preview
+                            </h3>
+                            {previewState.loading && (
+                                <span className="text-xs text-ink-soft">
+                                    Checking impact…
+                                </span>
+                            )}
+                        </div>
+                        <Errors
+                            errors={
+                                previewState.error ? [previewState.error] : []
+                            }
+                        />
+                        {previewState.preview && (
+                            <div className="space-y-2">
+                                {previewState.preview
+                                    .baseline_resets_to_draft && (
+                                    <p className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs font-medium text-warning-strong">
+                                        <AlertTriangle
+                                            className="mt-0.5 size-3.5 shrink-0"
+                                            aria-hidden="true"
+                                        />
+                                        <span>
+                                            Baseline returns to Draft until
+                                            re-confirmed (BR-PLN-001)
+                                        </span>
+                                    </p>
+                                )}
+                                <p className="text-xs text-ink-soft">
+                                    {previewState.preview.consequence}
+                                </p>
+                                <div>
+                                    <p className="text-xs font-medium text-ink">
+                                        {previewState.preview.affected_count}{' '}
+                                        affected{' '}
+                                        {previewState.preview.affected_count ===
+                                        1
+                                            ? 'dispatch'
+                                            : 'dispatches'}
+                                    </p>
+                                    {(
+                                        previewState.preview
+                                            .affected_dispatches ?? []
+                                    ).length > 0 && (
+                                        <ul className="mt-1 max-h-24 list-disc overflow-y-auto pl-5 text-xs text-ink-soft">
+                                            {(
+                                                previewState.preview
+                                                    .affected_dispatches ?? []
+                                            ).map((dispatch) => (
+                                                <li key={dispatch.id}>
+                                                    {dispatch.reference} ·{' '}
+                                                    {dispatch.status}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </div>
+                                <div>
+                                    <p className="text-xs font-medium text-ink">
+                                        {
+                                            (
+                                                previewState.preview
+                                                    .reservation_conflicts ?? []
+                                            ).length
+                                        }{' '}
+                                        asset reservation{' '}
+                                        {(
+                                            previewState.preview
+                                                .reservation_conflicts ?? []
+                                        ).length === 1
+                                            ? 'conflict'
+                                            : 'conflicts'}
+                                    </p>
+                                    {(
+                                        previewState.preview
+                                            .reservation_conflicts ?? []
+                                    ).length > 0 ? (
+                                        <ul className="mt-1 max-h-24 list-disc overflow-y-auto pl-5 text-xs text-danger-strong">
+                                            {(
+                                                previewState.preview
+                                                    .reservation_conflicts ?? []
+                                            ).map((conflict, index) => (
+                                                <li
+                                                    key={`${conflict.allocation_id}-${conflict.reason}-${index}`}
+                                                >
+                                                    {conflict.message}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    ) : (
+                                        <p className="mt-1 text-xs text-success-strong">
+                                            No asset reservation conflicts.
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </section>
+                )}
+                {isEditing && (
+                    <div className="mt-4">
+                        <Label htmlFor={reasonId} required>
+                            Change reason
+                        </Label>
+                        <Textarea
+                            ref={reasonRef}
+                            id={reasonId}
+                            name="change_reason"
+                            required
+                            maxLength={2000}
+                            rows={3}
+                            className="mt-2"
+                            value={changeReason}
+                            error={Boolean(reasonError)}
+                            aria-invalid={reasonError ? 'true' : 'false'}
+                            aria-describedby={
+                                reasonError
+                                    ? `${reasonNoteId} ${reasonErrorId}`
+                                    : reasonNoteId
+                            }
+                            onChange={(e) => {
+                                const next = e.target.value;
+                                setChangeReason(next);
+                                setReasonEdited(true);
+
+                                if (reasonError && next.trim()) {
+                                    setReasonError('');
+                                }
+                            }}
+                            onBlur={() => {
+                                if (reasonEdited && !changeReason.trim()) {
+                                    setReasonError(
+                                        'Enter a change reason before applying this update.',
+                                    );
+                                }
+                            }}
+                        />
+                        {reasonError && (
+                            <p
+                                id={reasonErrorId}
+                                role="alert"
+                                className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-danger-strong"
+                            >
+                                <AlertCircle
+                                    className="size-3.5 shrink-0"
+                                    aria-hidden="true"
+                                />
+                                <span>{reasonError}</span>
+                            </p>
+                        )}
+                        <p
+                            id={reasonNoteId}
+                            className="mt-1.5 text-xs text-ink-soft"
+                        >
+                            Applies directly (no second approver).
+                        </p>
+                    </div>
+                )}
+                {!isEditing && !review && (
+                    <div className="mt-4 rounded-lg border border-line bg-surface-subtle p-3.5 text-xs leading-5 text-ink-soft">
+                        <p className="text-[11px] font-bold tracking-[0.06em] text-ink uppercase">
+                            Saving will
+                        </p>
+                        <p className="mt-1">
+                            Add this operating phase to the coverage timeline so
+                            you can reserve equipment and generate daily shift
+                            dispatches.
+                        </p>
+                    </div>
+                )}
+                {!isEditing && review && (
                     <div className="mt-4 rounded-lg border border-warning/40 bg-warning-soft p-4 text-sm text-warning-strong">
                         <strong>Baseline change</strong>
                         <p className="mt-1">
@@ -218,23 +580,30 @@ export function PhaseForm({
                                 (sum, item) => sum + item.shifts.length,
                                 0,
                             )}{' '}
-                            linked shifts will require crew reconfirmation after
-                            independent baseline approval. Existing allocations
-                            and shifts must fit within the phase dates.
+                            linked shifts will need their crews reconfirmed
+                            after you confirm the baseline again. Existing
+                            allocations and shifts must fit within the phase
+                            dates.
                         </p>
                     </div>
                 )}
                 <Errors errors={command.errors} />
-                <div className="mt-5 flex justify-end gap-2">
-                    <Button onClick={onClose}>Cancel</Button>
+                <div className="mt-5 flex justify-end gap-2 border-t border-line pt-4">
+                    <Button type="button" variant="secondary" onClick={onClose}>
+                        Cancel
+                    </Button>
                     <Button
                         type="submit"
                         variant="primary"
                         disabled={command.busy}
                     >
-                        {review
-                            ? 'Confirm phase change'
-                            : 'Review phase change'}
+                        {isEditing
+                            ? command.busy
+                                ? 'Applying…'
+                                : 'Apply phase update'
+                            : review
+                              ? 'Confirm phase change'
+                              : 'Review phase change'}
                     </Button>
                 </div>
             </form>
@@ -245,8 +614,36 @@ export function PhaseForm({
 type AllocationPreview = {
     conflicts: string[];
     affected_shifts: Array<{ id: number; reference: string }>;
-    approval: string;
+    consequence: string;
 };
+interface AllocationPreviewState {
+    preview: AllocationPreview | null;
+    loading: boolean;
+    error: string;
+}
+
+type AllocationPreviewAction =
+    | { type: 'PREVIEW_START' }
+    | { type: 'PREVIEW_SUCCESS'; preview: AllocationPreview }
+    | { type: 'PREVIEW_ERROR'; message: string }
+    | { type: 'INVALIDATE_PREVIEW' };
+
+function allocationPreviewReducer(
+    state: AllocationPreviewState,
+    action: AllocationPreviewAction,
+): AllocationPreviewState {
+    switch (action.type) {
+        case 'PREVIEW_START':
+            return { preview: null, loading: true, error: '' };
+        case 'PREVIEW_SUCCESS':
+            return { preview: action.preview, loading: false, error: '' };
+        case 'PREVIEW_ERROR':
+            return { preview: null, loading: false, error: action.message };
+        case 'INVALIDATE_PREVIEW':
+            return { preview: null, loading: false, error: state.error };
+    }
+}
+
 export function AllocationForm({
     plan,
     phase,
@@ -280,17 +677,25 @@ export function AllocationForm({
         ),
         notes: allocation?.notes ?? '',
     });
-    const [preview, setPreview] = useState<AllocationPreview | null>(null);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
+    const [previewState, dispatchPreview] = useReducer(
+        allocationPreviewReducer,
+        {
+            preview: null,
+            loading: false,
+            error: '',
+        },
+    );
+    const { preview, loading, error } = previewState;
     const generation = useRef(0);
     const command = usePlanningMutation();
     const base = `/operations/project-plans/${plan.id}/phases/${phase.id}`;
+    const invalidatePreview = () => {
+        generation.current++;
+        dispatchPreview({ type: 'INVALIDATE_PREVIEW' });
+    };
     const review = async () => {
         const revision = ++generation.current;
-        setLoading(true);
-        setError('');
-        setPreview(null);
+        dispatchPreview({ type: 'PREVIEW_START' });
 
         try {
             const query = new URLSearchParams(
@@ -304,19 +709,17 @@ export function AllocationForm({
             );
 
             if (generation.current === revision) {
-                setPreview(result);
+                dispatchPreview({ type: 'PREVIEW_SUCCESS', preview: result });
             }
         } catch (caught) {
             if (generation.current === revision) {
-                setError(
-                    caught instanceof Error
-                        ? caught.message
-                        : 'Unable to preview the change.',
-                );
-            }
-        } finally {
-            if (generation.current === revision) {
-                setLoading(false);
+                dispatchPreview({
+                    type: 'PREVIEW_ERROR',
+                    message:
+                        caught instanceof Error
+                            ? caught.message
+                            : 'Unable to preview the change.',
+                });
             }
         }
     };
@@ -328,15 +731,11 @@ export function AllocationForm({
                     ? `Edit ${allocation.code} resource coverage`
                     : 'Reserve an asset for this phase'
             }
-            description="Record an asset reservation or maintenance window. Review affected shifts, conflicts, and approval consequences before saving."
+            description="Record an asset reservation or maintenance window. Review affected shifts, conflicts, and the effect on the baseline before saving."
             onClose={onClose}
         >
             <form
-                onChange={() => {
-                    generation.current++;
-                    setPreview(null);
-                    setLoading(false);
-                }}
+                onChange={invalidatePreview}
                 onSubmit={(event) => {
                     event.preventDefault();
 
@@ -356,14 +755,15 @@ export function AllocationForm({
                         <Select
                             required
                             value={data.operational_asset_id || ''}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                                invalidatePreview();
                                 setData({
                                     ...data,
                                     operational_asset_id: Number(
                                         e.target.value,
                                     ),
-                                })
-                            }
+                                });
+                            }}
                         >
                             <option value="">Select an asset</option>
                             {allocation &&
@@ -389,12 +789,13 @@ export function AllocationForm({
                     <Field label="Allocation">
                         <Select
                             value={data.kind}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                                invalidatePreview();
                                 setData({
                                     ...data,
                                     kind: e.target.value as Allocation['kind'],
-                                })
-                            }
+                                });
+                            }}
                         >
                             <option value="reservation">
                                 On-site reservation
@@ -449,7 +850,7 @@ export function AllocationForm({
                                 No conflicting bookings found.
                             </p>
                         )}
-                        <p className="mt-2">{preview.approval}</p>
+                        <p className="mt-2">{preview.consequence}</p>
                         <details className="mt-2">
                             <summary className="cursor-pointer font-medium">
                                 {preview.affected_shifts.length} affected
@@ -560,7 +961,10 @@ export function ShiftForm({
                     </Field>
                 </div>
                 <Errors errors={command.errors} />
-                <div className="mt-5 flex justify-end">
+                <div className="mt-5 flex justify-end gap-2 border-t border-line pt-4">
+                    <Button type="button" variant="secondary" onClick={onClose}>
+                        Cancel
+                    </Button>
                     <Button
                         type="submit"
                         variant="primary"

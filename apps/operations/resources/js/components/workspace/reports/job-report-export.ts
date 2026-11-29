@@ -3,7 +3,7 @@ import type { JobReportViewModel } from '@/types/workspace';
 /**
  * Job report exports. CSVs are built client-side from the reports already
  * loaded in the workspace (column choices mirror the server export policy:
- * no raw coordinates, remarks, or rejection reasons); PDFs are rendered by the server.
+ * no raw coordinates or remarks); PDFs are rendered by the server.
  */
 
 export function reportDurationMinutes(
@@ -35,11 +35,11 @@ export function formatDurationMinutes(minutes: number | null): string {
 }
 
 export function meterUnit(meterType: string | null | undefined): string {
-    if (meterType === 'engine_hours') {
+    if (meterType === 'engine_hours' || meterType === 'hour_meter') {
         return 'hrs';
     }
 
-    if (meterType === 'odometer_km') {
+    if (meterType === 'odometer_km' || meterType === 'odometer') {
         return 'km';
     }
 
@@ -51,7 +51,6 @@ export const JOB_REPORT_CSV_HEADERS = [
     'Dispatch Reference',
     'Job Title',
     'Author',
-    'Status',
     'Started At',
     'Ended At',
     'Duration (Minutes)',
@@ -60,7 +59,6 @@ export const JOB_REPORT_CSV_HEADERS = [
     'Client Sign-Off',
     'Signed At',
     'Attachments',
-    'Resubmissions',
     'Submitted At',
     'Work Summary',
 ] as const;
@@ -71,7 +69,6 @@ function jobReportCsvRow(report: JobReportViewModel): Array<string | number> {
         report.job?.reference ?? `Job #${report.dispatch_job_id}`,
         report.job?.title ?? '',
         report.author?.name ?? '',
-        report.status.label,
         report.started_at ?? '',
         report.ended_at ?? '',
         reportDurationMinutes(report) ?? '',
@@ -80,7 +77,6 @@ function jobReportCsvRow(report: JobReportViewModel): Array<string | number> {
         report.signer_name ?? '',
         report.signed_at ?? '',
         report.attachments?.length ?? 0,
-        report.resubmitted_count ?? 0,
         report.submitted_at ?? '',
         report.work_summary ?? '',
     ];

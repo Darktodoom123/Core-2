@@ -5,7 +5,7 @@ import {
     render,
 } from '@testing-library/react-native/pure';
 import React from 'react';
-import { FieldHeader } from '../components/layout/field-header';
+import { HomeTopBar } from '../components/home/home-top-bar';
 import { OutboxStatusSheet } from '../components/sheets/OutboxStatusSheet';
 import { ThemeProvider } from '../theme';
 import type { OutboxCommand } from '../types/index';
@@ -110,32 +110,29 @@ const sampleCommands: OutboxCommand[] = [
     },
 ];
 
-describe('OutboxStatusSheet & FieldHeader Integration Component Tests', () => {
+describe('OutboxStatusSheet & Home top bar Integration Component Tests', () => {
     afterEach(() => {
         cleanup();
     });
 
-    it('opens outbox sheet when sync pill is pressed on FieldHeader', async () => {
+    it('opens outbox sheet when the sync chip is pressed in the Home top bar', async () => {
         const onOpenSyncSheet = jest.fn();
 
         const view = await render(
             <ThemeProvider initialMode="light">
-                <FieldHeader
-                    isOnline={true}
+                <HomeTopBar
+                    contextLabel="CRN-2504 · DSP-2026-0104"
                     notificationCount={0}
                     onOpenNotifications={jest.fn()}
-                    onOpenProfile={jest.fn()}
                     onOpenSyncSheet={onOpenSyncSheet}
-                    syncStatusLabel="4 need attention"
-                    syncStatusMessage="Tap to review outbox"
+                    syncLabel="4 need attention"
+                    syncMessage="Tap to review outbox"
                     syncTone="attention"
-                    userName="Jane Operator"
-                    userRole="Crane Specialist"
                 />
             </ThemeProvider>,
         );
 
-        const pill = view.getByTestId('sync-pill-pressable');
+        const pill = view.getByTestId('sync-chip');
         expect(pill).toBeTruthy();
 
         await act(async () => {
@@ -170,6 +167,40 @@ describe('OutboxStatusSheet & FieldHeader Integration Component Tests', () => {
 
         // Check telemetry summary card
         expect(view.getByTestId('outbox-telemetry-card')).toBeTruthy();
+    });
+
+    it('says why the background GPS pings are waiting', async () => {
+        const retrying: OutboxCommand = {
+            id: 'cmd-gps-retry',
+            actorId: 101,
+            payloadHash: 'hash-gps-retry',
+            type: 'share_location',
+            payload: { latitude: 14.5995, longitude: 120.9842 },
+            createdAt: '2026-09-20T08:16:00Z',
+            updatedAt: '2026-09-20T08:16:00Z',
+            attempts: 3,
+            state: 'queued',
+            nextAttemptAt: new Date(Date.now() + 120_000).toISOString(),
+            error: {
+                code: 'NETWORK_RETRY_SCHEDULED',
+                message: 'Connection unavailable. This command will retry.',
+                retryable: true,
+            },
+        };
+        const view = await render(
+            <ThemeProvider initialMode="light">
+                <OutboxStatusSheet
+                    commands={[retrying]}
+                    isOnline={true}
+                    onClose={jest.fn()}
+                    visible={true}
+                />
+            </ThemeProvider>,
+        );
+
+        expect(view.getByTestId('outbox-telemetry-card')).toBeTruthy();
+        expect(view.getByText(/1 location ping/)).toBeTruthy();
+        expect(view.getByText(/server could not be reached/i)).toBeTruthy();
     });
 
     it('filters commands via category tabs (Attention, Queued, Synced)', async () => {
@@ -349,7 +380,9 @@ describe('OutboxStatusSheet & FieldHeader Integration Component Tests', () => {
         });
 
         expect(await view.findByTestId('discard-confirm-dialog')).toBeTruthy();
-        expect(await view.findByText('Discard Unsynced Action?')).toBeTruthy();
+        expect(
+            await view.findByText('Discard this saved action?'),
+        ).toBeTruthy();
 
         // Press cancel -> should close dialog without discarding
         const cancelBtn = view.getByTestId('cancel-discard-btn');

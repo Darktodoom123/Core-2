@@ -3,7 +3,7 @@
 ## Mobile-First Field Asset Tracking & Operator Shift Lifecycle
 
 **Version:** 1.1 (2026-09-26, revised 2026-09-27)
-**Supersedes:** [mobile-lifecycle.md](mobile-lifecycle.md) (v1.0 baseline, retained unchanged)
+**Supersedes:** the v1.0 baseline (removed; see git history)
 
 ## Change log
 
@@ -60,6 +60,14 @@ Changes from the v1.0 baseline:
    rejected change is shown with its reason and can be discarded. The
    4.5-hour prompt is a fatigue suggestion, not a legal limit. The +10%
    night-shift differential is out of scope for the field client.
+10. **Shift start and step order follow the app and server (2026-10-23).**
+    There is no `Start Shift / Clock In` button: the shift starts with the
+    first duty status the operator chooses in Hours of Service. The unit link,
+    labelled `I'm at [unit] — start unit` (formerly `I'm On Site — Start
+    Unit`), is done at the machine, which may still be at the depot; it is not
+    the jobsite arrival, which is the job's `Arrived On Site` step. The
+    server refuses `Start Transit` until a passing pre-trip DVIR is on record
+    (BR-DVR-001), so the pre-trip comes before transit.
 
 All other requirements are unchanged from v1.0.
 
@@ -102,22 +110,22 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
 ### Step 2: Order Acceptance or Rejection
 
 - **Description:** Operator reviews job scope from home or depot.
-- **Option A — Accept:** Operator taps `Accept Dispatch`. Dispatch dashboard updates to _Confirmed/Accepted_. Telemetry remains **OFF** (protects personal privacy). The button updates to `I'm On Site — Start Unit`.
+- **Option A — Accept:** Operator taps `Accept`. Dispatch dashboard updates to _Confirmed/Accepted_. Telemetry remains **OFF** (protects personal privacy). The button updates to `I'm at CRN-101 — start unit`.
 - **Option B — Reject / Decline:** Operator taps `Decline` and selects a mandatory reason (e.g., _Sick Leave_, _Hours Conflict_). The assignment clears from the operator's app and alerts dispatch to reassign the unit.
 
 ### Step 3: Start Shift (HoS)
 
 - **Description:** Workday labor clock begins.
 - **Location:** `Hours of Service` tile or top duty status banner.
-- **Action:** Operator taps `Start Shift / Clock In`.
+- **Action:** Operator opens Hours of Service, chooses the duty status they start in (for example _Standby_ or _Driving_), certifies it and taps `Change to …` (change log item 10).
 - **System State:** Duty status switches from _Off Duty_ to _On Duty_. Shift timer and daily driving/operating limit counters begin.
 - **Telemetry Status:** **OFF**. The operator is clocked in for payroll (meetings, commute, briefings), but no asset is bound yet.
 
 ### Step 4: Link Asset & Begin Telemetry
 
-- **Description:** Operator is physically standing at the machine.
+- **Description:** Operator is physically standing at the machine, which may still be at the depot. This is not the jobsite arrival.
 - **Location:** **Your assignments** card.
-- **Action:** Operator taps `I'm On Site — Start Unit`.
+- **Action:** Operator taps `I'm at CRN-101 — start unit`.
 - **System State:**
     - Top metadata dynamically switches from `None` (or placeholder) to `Vehicle: CRN-101`.
     - Mobile client launches a persistent background foreground service (`GPS SHARING: Live Sharing` shows the active state in the success role).
@@ -128,7 +136,7 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
 - **Description:** Mandatory pre-operation walk-around safety check.
 - **Location:** `Vehicle Inspection (DVIR)` tile.
 - **Action:** Operator selects _Pre-Trip Inspection_, completes safety checklists (hydraulics, tires, fluids, outriggers), attaches photos of defects if present, and signs digitally.
-- **System State:** Work order updates to _Active / Inspected_; equipment is cleared for operation.
+- **System State:** Work order updates to _Active / Inspected_; equipment is cleared for operation. The job's `Start Transit` is refused until this pre-trip has passed (BR-DVR-001).
 
 ### Step 6: In-Service Operations & Break Handling
 
@@ -151,7 +159,7 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
 
 - **Description:** Workday closed for labor and payroll tracking.
 - **Location:** `Hours of Service` tile or top status banner.
-- **Action:** Operator taps `End Shift / Clock Out`.
+- **Action:** In Hours of Service, the operator taps `End shift & go off duty` (or `Release [unit] & end shift` while still linked).
 - **Safeguard Intercept:** If the operator forgot to release the machine in Step 7, an intercept modal displays: _"You are still linked to CRN-101. Release unit and turn off tracking?"_ Tapping **Confirm** unbinds the unit automatically.
 - **System State:** Duty status reverts to _Off Duty_. Daily shift hours are submitted to payroll.
 
@@ -164,7 +172,7 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
     - `GET /api/v1/dispatch-jobs` returns live jobs only; `?scope=history` returns the operator's finished jobs from the last 30 days (`?days=` up to 90), newest first, paginated.
     - A job is in an operator's history only if they were still assigned when it finished. Declined jobs and jobs they were reassigned off are excluded.
     - Dispatch shows **Needs Response · Active · History**. Home, the Dispatch badge and location sharing use live jobs only; the unit's position is never sent against a finished job.
-    - Opening a finished job (`GET /api/v1/dispatch-jobs/{id}/history`) shows the status steps the server recorded with their times, the job's delays, and the operator's own job report. Steps the server never recorded are left out, not inferred.
+    - Opening a finished job (`GET /api/v1/dispatch-jobs/{id}/history`) shows the status steps the server recorded with their times, the job's delays, and the operator's own completion record (summary, ending meter and sign-off; there is no review status). Steps the server never recorded are left out, not inferred.
     - A finish time is shown only when the server recorded one; otherwise the card shows the scheduled date, labelled as such.
 - **DVIR:** History lists server inspections from the last 30 days. It starts empty, never shows sample records, and marks an inspection saved on the phone as _Saved on this phone_ until the server returns it.
 - **Fuel:** Requests read **Ready to refuel · In progress · Finished**, where finished means `logged`, `rejected` or `withdrawn`.
@@ -190,8 +198,8 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
 ### 4.2. Linking & Equipment Operations
 
 - **Operator Taps "Start Unit" Too Early (Commute Leaks):**
-    - _Scenario:_ Operator accidentally taps `I'm On Site — Start Unit` while still commuting in a personal vehicle.
-    - _System Rule:_ Display a confirmation modal prior to telemetry activation: _"Are you physically at Unit CRN-101? Live GPS broadcasting will begin immediately."_ with `[ Confirm On-Site ]` and `[ Cancel ]`.
+    - _Scenario:_ Operator accidentally taps `I'm at CRN-101 — start unit` while still commuting in a personal vehicle.
+    - _System Rule:_ Display a confirmation modal prior to telemetry activation: _"Start CRN-101? Confirm you're at CRN-101. Location sharing turns on for this unit."_ with `[ Start unit ]` and `[ Cancel ]`. The modal never says "on site", which means the jobsite only.
 - **Conflicting Unit Claims (Double-Booking):**
     - _Scenario:_ Operator A runs late; dispatch reassigns `CRN-101` to Operator B. Operator A arrives and attempts to link to `CRN-101`.
     - _System Rule:_ Check machine lock status via API. If already bound by Operator B, reject Operator A's request with an alert: _"Unit CRN-101 is actively bound to Operator B. Contact dispatch."_
@@ -235,7 +243,7 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
 - **Standard Workday Baseline:** 8 hours regular working time + 1 mandatory unpaid meal break (minimum 60 minutes).
 - **Duty Cap (The 10-Hour Banner Limit):**
     - Crane operators and heavy rigging specialists operate under a strict **10-hour maximum duty cycle** (8 regular hours + max 2 hours allowable overtime).
-    - **System Alert:** At **9.0 hours elapsed**, trigger a high-priority warning: _"Approaching 10h Operating Limit — Prepare for Handover or Shift Closure."_
+    - **System Alert:** At **9.0 hours elapsed**, trigger a high-priority warning: _"You're close to the 10-hour limit. Plan a handover or end your shift."_ with a full-width **Relief handover** button under it.
 - **Night Shift Differential (NSD):**
     - For night infrastructure shifts (e.g., Metro Manila Subway, continuous foundation pours), the system must flag operating hours performed between **10:00 PM and 06:00 AM** to calculate the mandatory +10% NSD payroll differential.
 

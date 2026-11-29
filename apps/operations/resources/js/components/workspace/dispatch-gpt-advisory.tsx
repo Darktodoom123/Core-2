@@ -1,5 +1,5 @@
 import { router, usePage } from '@inertiajs/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import { DispatchAdvisoryCard } from '@/components/workspace/dispatch-advisory-card';
 import { DispatchBlockerAdvisory } from '@/components/workspace/dispatch-blocker-advisory';
 import {
@@ -23,6 +23,47 @@ function assignmentWorkspaceUrl(jobId: number, returnTo: string): string {
     const query = new URLSearchParams({ return_to: returnTo }).toString();
 
     return `/operations/dispatch-jobs/${jobId}?${query}`;
+}
+
+interface AdvisoryPollingState {
+    requesting: boolean;
+    requestError: string | null;
+    pollingCycle: number;
+    pollingStoppedFor: string | null;
+}
+
+type AdvisoryPollingAction =
+    | { type: 'REQUEST_START' }
+    | { type: 'REQUEST_ERROR'; message: string }
+    | { type: 'REQUEST_FINISH' }
+    | { type: 'POLLING_STOPPED'; key: string }
+    | { type: 'REFRESH_STATUS' };
+
+function advisoryPollingReducer(
+    state: AdvisoryPollingState,
+    action: AdvisoryPollingAction,
+): AdvisoryPollingState {
+    switch (action.type) {
+        case 'REQUEST_START':
+            return {
+                ...state,
+                requesting: true,
+                requestError: null,
+                pollingStoppedFor: null,
+            };
+        case 'REQUEST_ERROR':
+            return { ...state, requestError: action.message };
+        case 'REQUEST_FINISH':
+            return { ...state, requesting: false };
+        case 'POLLING_STOPPED':
+            return { ...state, pollingStoppedFor: action.key };
+        case 'REFRESH_STATUS':
+            return {
+                ...state,
+                pollingStoppedFor: null,
+                pollingCycle: state.pollingCycle + 1,
+            };
+    }
 }
 
 function LegacyDispatchGptAdvisory({
@@ -50,12 +91,17 @@ function LegacyDispatchGptAdvisory({
         number[] | undefined
     >();
     const [modalAssetIds, setModalAssetIds] = useState<number[] | undefined>();
-    const [requesting, setRequesting] = useState(false);
-    const [requestError, setRequestError] = useState<string | null>(null);
-    const [pollingCycle, setPollingCycle] = useState(0);
-    const [pollingStoppedFor, setPollingStoppedFor] = useState<string | null>(
-        null,
+    const [advisoryState, dispatchAdvisory] = useReducer(
+        advisoryPollingReducer,
+        {
+            requesting: false,
+            requestError: null,
+            pollingCycle: 0,
+            pollingStoppedFor: null,
+        },
     );
+    const { requesting, requestError, pollingCycle, pollingStoppedFor } =
+        advisoryState;
     const recommendation = useMemo(
         () =>
             recommendations
@@ -99,17 +145,20 @@ function LegacyDispatchGptAdvisory({
             ? { ...recommendation, is_stale: true }
             : recommendation;
 
-    const isPending =
-        requesting ||
+    const isPendingRecommendation =
         recommendation?.status === 'draft' ||
         recommendation?.status === 'processing';
-    const pendingKey = recommendation
-        ? `${job.id}:${recommendation.id}`
-        : `${job.id}:requesting`;
-    const pollingStopped = pollingStoppedFor === pendingKey;
+    const pendingKey = recommendation ? `${job.id}:${recommendation.id}` : null;
+    const pollingStopped =
+        pendingKey !== null && pollingStoppedFor === pendingKey;
+    const shouldPoll =
+        !requesting &&
+        isPendingRecommendation &&
+        pendingKey !== null &&
+        !pollingStopped;
 
     useEffect(() => {
-        if (!isPending) {
+        if (!shouldPoll || pendingKey === null) {
             return;
         }
 
@@ -118,7 +167,7 @@ function LegacyDispatchGptAdvisory({
         const interval = window.setInterval(() => {
             if (attempts >= maxAttempts) {
                 window.clearInterval(interval);
-                setPollingStoppedFor(pendingKey);
+                dispatchAdvisory({ type: 'POLLING_STOPPED', key: pendingKey });
 
                 return;
             }
@@ -130,12 +179,10 @@ function LegacyDispatchGptAdvisory({
         }, 3500);
 
         return () => window.clearInterval(interval);
-    }, [isPending, pendingKey, pollingCycle]);
+    }, [pendingKey, pollingCycle, shouldPoll]);
 
     const requestRecommendation = (retry = false) => {
-        setRequestError(null);
-        setRequesting(true);
-        setPollingStoppedFor(null);
+        dispatchAdvisory({ type: 'REQUEST_START' });
         router.post(
             retry && recommendation
                 ? recommendation.retry_url
@@ -152,15 +199,17 @@ function LegacyDispatchGptAdvisory({
                 errorBag,
                 only: ['gptRecommendations', 'errors', 'flash'],
                 onError: (errors) =>
-                    setRequestError(Object.values(errors).join(' ')),
-                onFinish: () => setRequesting(false),
+                    dispatchAdvisory({
+                        type: 'REQUEST_ERROR',
+                        message: Object.values(errors).join(' '),
+                    }),
+                onFinish: () => dispatchAdvisory({ type: 'REQUEST_FINISH' }),
             },
         );
     };
 
     const refreshPendingStatus = () => {
-        setPollingStoppedFor(null);
-        setPollingCycle((cycle) => cycle + 1);
+        dispatchAdvisory({ type: 'REFRESH_STATUS' });
         router.reload({ only: ['gptRecommendations'] });
     };
 

@@ -5,6 +5,7 @@ import type { DefectItem } from '../../components/inspection/defects/defect-type
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { EquipmentPresentation } from '../../utils/equipmentClassification';
+import { DvirSectionHeading } from './dvir-section-heading';
 import { createDvirSharedStyles } from './dvir-shared-styles';
 
 export interface DvirDefectsSectionProps {
@@ -26,158 +27,191 @@ export const DvirDefectsSection: React.FC<DvirDefectsSectionProps> = ({
     const styles = useThemedStyles(createStyles);
     const dvirSharedStyles = useThemedStyles(createDvirSharedStyles);
 
+    const count = selectedDefects.length;
+
     return (
         <View style={dvirSharedStyles.formSection}>
-            <Text
-                style={[dvirSharedStyles.formSectionTitle]}
+            <DvirSectionHeading
+                note={count === 0 ? 'None added' : undefined}
                 testID="dvir-defects-section-title"
-            >
-                {presentation.defectsSectionTitle.replace('Add ', 'Add new ')}
-            </Text>
-            <Text style={[styles.helperNotice]}>
-                {presentation.safetyDisclaimer}
-            </Text>
+                title={count > 0 ? `Defects · ${count}` : 'Defects'}
+            />
+            {/* Kept from the code: unreported items are recorded as OK. */}
+            <Text style={styles.helper}>{presentation.safetyDisclaimer}</Text>
 
-            <Pressable
-                accessibilityLabel={`Add ${presentation.shortLabel.toLowerCase()} defects`}
-                accessibilityRole="button"
-                onPress={() => setIsDefectsModalOpen(true)}
-                style={({ pressed }) => [
-                    styles.addDefectsBtn,
-                    selectedDefectIds.length > 0 && styles.addDefectsBtnActive,
-                    pressed && dvirSharedStyles.pressed,
-                ]}
-                testID="add-defects-button"
-            >
-                <Text
-                    style={[
-                        styles.addDefectsBtnText,
-                        selectedDefectIds.length > 0 &&
-                            styles.addDefectsBtnTextActive,
-                    ]}
-                >
-                    {selectedDefectIds.length > 0
-                        ? `Edit defects (${selectedDefectIds.length} added)`
-                        : 'Add defects'}
-                </Text>
-            </Pressable>
+            <View style={styles.surface}>
+                {selectedDefects.map((defect) => {
+                    const toneText = defect.critical
+                        ? theme.hazardRedText
+                        : theme.warningOrangeText;
 
-            {/* Selected Defect Tags / Chips */}
-            {selectedDefects.length > 0 ? (
-                <View style={styles.defectChipsContainer}>
-                    {selectedDefects.map((defect) => (
+                    return (
                         <View
                             key={defect.id}
-                            style={[
-                                styles.defectChip,
-                                defect.critical
-                                    ? styles.defectChipCritical
-                                    : styles.defectChipNormal,
-                            ]}
-                            testID={`defect-chip-${defect.id}`}
+                            style={styles.defectRow}
+                            testID={`defect-row-${defect.id}`}
                         >
-                            <Icon
-                                color={
-                                    defect.critical
-                                        ? theme.hazardRedText
-                                        : theme.warningOrangeText
-                                }
-                                name="alert"
-                                size={14}
-                            />
-                            <Text
-                                numberOfLines={1}
-                                style={[styles.defectChipText]}
-                            >
-                                {defect.label}
-                            </Text>
+                            <View style={styles.defectCopy}>
+                                <Text style={styles.defectLabel}>
+                                    {defect.label}
+                                </Text>
+                                <View
+                                    style={[
+                                        styles.tag,
+                                        defect.critical
+                                            ? styles.tagCritical
+                                            : styles.tagAttention,
+                                    ]}
+                                    testID={`defect-chip-${defect.id}`}
+                                >
+                                    <Icon
+                                        color={toneText}
+                                        name={
+                                            defect.critical
+                                                ? 'alert-circle'
+                                                : 'alert'
+                                        }
+                                        size={16}
+                                    />
+                                    <Text
+                                        style={[
+                                            styles.tagText,
+                                            { color: toneText },
+                                        ]}
+                                    >
+                                        {defect.critical
+                                            ? 'Critical'
+                                            : 'Attention'}
+                                    </Text>
+                                </View>
+                            </View>
                             <Pressable
                                 accessibilityLabel={`Remove defect ${defect.label}`}
                                 accessibilityRole="button"
-                                hitSlop={8}
                                 onPress={() => handleRemoveDefect(defect.id)}
-                                style={styles.removeChipBtn}
+                                style={({ pressed }) => [
+                                    styles.removeBtn,
+                                    pressed && dvirSharedStyles.pressed,
+                                ]}
                             >
                                 <Icon
-                                    color={theme.textPrimary}
+                                    color={theme.textSecondary}
                                     name="close"
-                                    size={14}
+                                    size={20}
                                 />
                             </Pressable>
                         </View>
-                    ))}
-                </View>
-            ) : null}
+                    );
+                })}
+
+                <Pressable
+                    accessibilityLabel={
+                        count > 0
+                            ? `Edit defects, ${count} added`
+                            : presentation.defectsSectionTitle
+                    }
+                    accessibilityRole="button"
+                    onPress={() => setIsDefectsModalOpen(true)}
+                    style={({ pressed }) => [
+                        styles.addRow,
+                        pressed && dvirSharedStyles.pressed,
+                    ]}
+                    testID="add-defects-button"
+                >
+                    <Icon
+                        color={theme.textPrimary}
+                        name={count > 0 ? 'settings' : 'plus'}
+                        size={24}
+                    />
+                    <Text style={styles.addRowText}>
+                        {count > 0
+                            ? `Edit defects (${selectedDefectIds.length} added)`
+                            : 'Add defects'}
+                    </Text>
+                    <Icon
+                        color={theme.textSecondary}
+                        name="chevron-right"
+                        size={20}
+                    />
+                </Pressable>
+            </View>
         </View>
     );
 };
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
-        addDefectsBtn: {
-            alignItems: 'center',
+        helper: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            lineHeight: 19,
+            marginTop: 4,
+        },
+        surface: {
             backgroundColor: theme.surface,
-            borderColor: theme.brandAmber,
+            borderColor: theme.border,
             borderRadius: 12,
-            borderWidth: 1.5,
-            justifyContent: 'center',
-            minHeight: 48,
-            paddingHorizontal: 16,
-            width: '100%',
+            borderWidth: 1,
+            marginTop: 8,
+            overflow: 'hidden',
         },
-        addDefectsBtnActive: {
-            backgroundColor: theme.brandAmberLight,
-            borderColor: theme.brandAmber,
+        defectRow: {
+            alignItems: 'flex-start',
+            borderBottomColor: theme.border,
+            borderBottomWidth: 1,
+            flexDirection: 'row',
+            gap: 12,
+            paddingLeft: 16,
+            paddingRight: 4,
+            paddingVertical: 12,
         },
-        addDefectsBtnText: {
-            color: theme.brandAmberText,
-            fontSize: 15,
-            fontWeight: '700',
+        defectCopy: {
+            alignItems: 'flex-start',
+            flex: 1,
+            gap: 8,
         },
-        addDefectsBtnTextActive: {
+        defectLabel: {
             color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
         },
-        defectChip: {
+        tag: {
             alignItems: 'center',
-            borderRadius: 8,
+            borderRadius: 999,
             flexDirection: 'row',
             gap: 6,
-            paddingLeft: 10,
-            paddingVertical: 4,
+            height: 28,
+            paddingHorizontal: 10,
         },
-        defectChipCritical: {
+        tagCritical: {
             backgroundColor: theme.hazardRedLight,
-            borderColor: theme.hazardRed,
-            borderWidth: 1,
         },
-        defectChipNormal: {
+        tagAttention: {
             backgroundColor: theme.warningOrangeLight,
-            borderColor: theme.warningOrange,
-            borderWidth: 1,
         },
-        defectChipText: {
-            color: theme.textPrimary,
+        tagText: {
             fontSize: 12,
             fontWeight: '700',
         },
-        defectChipsContainer: {
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: 8,
-            marginTop: 12,
-        },
-        helperNotice: {
-            color: theme.textSecondary,
-            fontSize: 13,
-            lineHeight: 18,
-            marginBottom: 12,
-            marginTop: 2,
-        },
-        // 32dp plus the 8dp hitSlop on each side gives a 48dp target.
-        removeChipBtn: {
+        removeBtn: {
             alignItems: 'center',
-            height: 32,
+            height: 48,
             justifyContent: 'center',
-            width: 32,
+            width: 48,
+        },
+        // Frame 6: "+ Add defects" with a chevron.
+        addRow: {
+            alignItems: 'center',
+            flexDirection: 'row',
+            gap: 24,
+            minHeight: 56,
+            paddingLeft: 24,
+            paddingRight: 16,
+        },
+        addRowText: {
+            color: theme.textPrimary,
+            flex: 1,
+            fontSize: 16,
+            fontWeight: '500',
         },
     });

@@ -1,4 +1,10 @@
-import type { Feature, FeatureCollection, Point, Polygon } from 'geojson';
+import type {
+    Feature,
+    FeatureCollection,
+    LineString,
+    Point,
+    Polygon,
+} from 'geojson';
 
 export type LngLat = [number, number];
 
@@ -44,5 +50,16 @@ export function circleFeature(
         type: 'Feature',
         properties,
         geometry: { type: 'Polygon', coordinates: [coordinates] },
+    };
+}
+
+export function lineStringFeature(
+    coordinates: LngLat[],
+    properties: Record<string, unknown> = {},
+): Feature<LineString> {
+    return {
+        type: 'Feature',
+        properties,
+        geometry: { type: 'LineString', coordinates },
     };
 }

@@ -58,7 +58,7 @@ describe('schedule-aware resource status', () => {
                 job('scheduled'),
                 job('en_route'),
             ]),
-        ).toEqual({ label: 'On Job', tone: 'info' });
+        ).toEqual({ label: 'On job', tone: 'info' });
     });
 
     it('never masks a blocking fleet status', () => {

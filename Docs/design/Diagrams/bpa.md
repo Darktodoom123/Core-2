@@ -3,7 +3,7 @@
 > **Capstone Project Title:**  
 > **DESIGN AND IMPLEMENTATION OF A GPT MINI POWERED DISPATCH AND RESOURCE MANAGEMENT PLATFORM WITH MOBILE APPLICATION FOR REAL TIME TRACKING FOR FIELD SERVICE MONITORING**
 
-**Last updated:** 2026-09-05  
+**Last updated:** 2026-10-07  
 **Status:** Visual and architectural reference for business process taxonomy, value streams, swimlane workflows, and RACI governance.
 
 This document defines the **Business Process Architecture (BPA)** for **Core Transaction 2**. It structures the business capabilities into end-to-end value chains across the **5 Main Operational Business Modules** for the **3 System Users** (`System Administrator`, `Operations Manager`, `Operator`).
@@ -27,7 +27,7 @@ flowchart LR
     end
 
     subgraph VS3["3. Governance & Activation"]
-        C1[Dispatch Readiness & Manager Approval] --> C2[Asset Safety Lock & Activation]
+        C1[Dispatch Readiness Check] --> C2[Asset Safety Lock & Activation]
     end
 
     subgraph VS4["4. Field Execution & Safety"]
@@ -49,7 +49,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | **1. Dispatch Job and Scheduling (Real-Time Activation)** | `BP-1.1` | Client Intake & Handoff Conversion | Service demand / Core 1 handoff | Validated Service Request |
 | | `BP-1.2` | Job Creation & Draft Conversion | Service Request or Direct Order | Uniquely referenced Dispatch Draft |
-| | `BP-1.3` | Priority / Emergency Approval Protocol | High-priority flag on draft job | Manager Approval / Rejection Decision |
+| | `BP-1.3` | Priority / Emergency Approval Protocol (retired 2026-10-07) | — | Priority and emergency jobs now activate through BP-1.4 |
 | | `BP-1.4` | Server-Authoritative Dispatch Activation | Complete resource assignment | Dispatched / Active Job |
 | | `BP-1.5` | Project Planning & Multi-Crane Sequencing | Complex multi-day project demand | Sequenced Milestones & Conflict Check |
 | **2. Assign Driver/Operator and Equipment** | `BP-2.1` | Personnel Eligibility & Credentials Check | Draft Job staffing request | Qualified Operator Selection |
@@ -91,12 +91,6 @@ sequenceDiagram
 
     OpsManager->>Server: Assign Operator & Assets (BP-2.3)
     Server->>DB: Validate Eligibility, Credentials, HoS Rest, Maintenance & Overlaps
-
-    alt Emergency / Priority Job Requiring Manager Governance (BP-1.3)
-        OpsManager->>Server: Submit Approval Request
-        Server->>OpsManager: Independent Manager Decision (Approve or Reject with Reason)
-        Server->>DB: Record Approval Decision
-    end
 
     OpsManager->>Server: Command: Activate Dispatch Job (BP-1.4)
     Server->>DB: Lock Resources, Check Optimistic Version & Asset Safety
@@ -162,9 +156,8 @@ The RACI matrix defines role accountability across Core Transaction 2 business p
 | --- | --- | --- | :---: | :---: | :---: |
 | Service Intake & Handoff Conversion | `BP-1.1 / 1.2` | **C** | **R / A** | **I** | - |
 | Project Planning & Milestones | `BP-1.5` | **C** | **R / A** | **I** | - |
-| Emergency / Priority Dispatch Approval | `BP-1.3` | **I** | **R / A** | **I** | - |
 | Personnel & Equipment Assignment | `BP-2.1 / 2.3` | - | **R / A** | **C** | - |
-| Routine Dispatch Activation | `BP-1.4` | **I** | **R / A** | **I** | - |
+| Dispatch Activation (all priorities) | `BP-1.4` | **I** | **R / A** | **I** | - |
 | Hours of Service (HoS) Duty Logging | `BP-2.4 / 2.5` | - | **A** | **R** | - |
 | Pre/Post-Trip DVIR Walkaround | `BP-3.3 / 3.4` | - | **A** | **R** | - |
 | Asset Inspection & Defect Reporting | `BP-3.1` | - | **A** | **R** | - |
@@ -179,14 +172,14 @@ The RACI matrix defines role accountability across Core Transaction 2 business p
 
 ## 5. Key Business Invariants & Policy Controls
 
-1. **Two-Person Emergency Governance Rule**:
-   An operations coordinator requesting an emergency job activation *cannot approve their own request*. An independent Operations Manager must evaluate and approve/reject the request.
+1. **No Dispatch Approval Step** (since 2026-10-07):
+   The Operations Manager activates routine, priority and emergency jobs directly. The server still rechecks crew and equipment, personnel eligibility, asset safety and the job version at activation.
 
 2. **Asset Safety Release Gate**:
    An operational asset with an active, unreleased blocking maintenance work order or critical DVIR defect *cannot be assigned or activated* on any dispatch job. The server enforces this at atomic lock time.
 
 3. **Strict Field State Progression Invariant**:
-   Operators must advance work in strict linear sequence (`dispatched` $\rightarrow$ `accepted` $\rightarrow$ `en_route` $\rightarrow$ `arrived` $\rightarrow$ `working` $\rightarrow$ `completed`). Out-of-order, skipped, or backward state jumps strictly fail.
+   Operators must advance work in strict linear sequence (`dispatched` $\rightarrow$ `en_route` $\rightarrow$ `arrived` $\rightarrow$ `working` $\rightarrow$ `completed`). Out-of-order, skipped, or backward state jumps strictly fail.
 
 4. **Human-in-the-Loop GPT Control**:
    GPT assistance generates advisory suggestions only. AI models cannot directly mutate persistence states or trigger activations without explicit human review and authorization.

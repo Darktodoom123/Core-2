@@ -126,11 +126,17 @@ export function Dialog({
     title,
     description,
     onClose,
+    size = 'sm',
+    icon,
+    iconTone = 'info',
     children,
 }: {
     title: string;
     description: string;
     onClose: () => void;
+    size?: 'sm' | 'md' | 'lg' | 'xl';
+    icon?: ReactNode;
+    iconTone?: 'info' | 'warning' | 'danger' | 'neutral';
     children: ReactNode;
 }) {
     const ref = useRef<HTMLDialogElement>(null);
@@ -142,22 +148,52 @@ export function Dialog({
         return () => dialog?.close();
     }, []);
 
+    const widthClass =
+        size === 'xl'
+            ? 'max-w-5xl'
+            : size === 'lg'
+              ? 'max-w-2xl'
+              : size === 'md'
+                ? 'max-w-[560px]'
+                : 'max-w-[520px]';
+
+    const iconToneClass =
+        iconTone === 'danger'
+            ? 'bg-danger-soft text-danger'
+            : iconTone === 'warning'
+              ? 'bg-warning-soft text-warning-strong'
+              : iconTone === 'neutral'
+                ? 'bg-pill-neutral text-ink-soft'
+                : 'bg-info-soft text-info';
+
     return (
         <dialog
             ref={ref}
             onCancel={onClose}
-            className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-3xl overflow-y-auto rounded-xl border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-black/55"
+            className={`m-auto max-h-[calc(100dvh-var(--sos-strip-h,0px)-2rem)] w-[calc(100%_-_2rem)] ${widthClass} overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-0 text-ink shadow-(--shadow-modal) backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[rgb(15_23_42/0.45)]`}
             aria-labelledby="planning-dialog-title"
         >
-            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line bg-surface p-5">
-                <div>
-                    <h2
-                        id="planning-dialog-title"
-                        className="text-lg font-semibold"
-                    >
-                        {title}
-                    </h2>
-                    <p className="mt-1 text-sm text-ink-soft">{description}</p>
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-divider bg-surface px-6 py-5">
+                <div className="flex min-w-0 items-start gap-3">
+                    {icon && (
+                        <div
+                            aria-hidden="true"
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${iconToneClass}`}
+                        >
+                            {icon}
+                        </div>
+                    )}
+                    <div className="min-w-0">
+                        <h2
+                            id="planning-dialog-title"
+                            className="text-lg font-bold tracking-tight text-ink"
+                        >
+                            {title}
+                        </h2>
+                        <p className="mt-1 text-sm text-ink-soft">
+                            {description}
+                        </p>
+                    </div>
                 </div>
                 <Button
                     variant="quiet"
@@ -168,7 +204,7 @@ export function Dialog({
                     <X className="size-4" />
                 </Button>
             </div>
-            <div className="p-5">
+            <div className="p-6">
                 <Errors errors={Object.values(errors ?? {}) as string[]} />
                 {children}
             </div>
@@ -192,11 +228,7 @@ export function shiftIssues(
     const issues: string[] = [];
 
     if (plan.status !== 'approved') {
-        issues.push('Baseline approval required');
-    }
-
-    if (shift.pending_roster) {
-        issues.push('Crew exception awaiting approval');
+        issues.push('Confirm the baseline');
     }
 
     for (const role of roles) {
@@ -238,7 +270,7 @@ export function shiftIssues(
         plan.status === 'approved' &&
         shift.confirmed_plan_version !== plan.approved_version
     ) {
-        issues.push('Reconfirm crew against the approved baseline');
+        issues.push('Reconfirm crew against the current baseline');
     }
 
     return issues;

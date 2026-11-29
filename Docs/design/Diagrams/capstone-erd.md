@@ -17,8 +17,6 @@ This is the core operational ERD. The printable sheet shows selected business fi
 
 The revision describes the current repository, including local migration additions. It does not certify which migrations have been applied to a live database.
 
-The legacy lift-plan and site-safety tables remain in migrations for historical data preservation. They are no longer active product workflows.
-
 | Mark | Meaning |
 | --- | --- |
 | PK | Primary key |
@@ -38,7 +36,7 @@ A nullable foreign key permits a child record without that parent. A parent may 
 | 1. Dispatch Job and Scheduling | `clients`, `service_requests`, `dispatch_jobs`, `job_reports` |
 | 2. Assign Driver/Operator and Equipment | `personnel_profiles`, `personnel_credentials`, `dispatch_personnel_assignments`, `dispatch_asset_assignments`, `operator_shifts`, `operator_duty_logs` |
 | 3. Fleet Management | `dvir_inspections`, `dvir_inspection_checks`, `dvir_inspection_photos` |
-| 4. Crane and Equipment Management | `inspections`, `maintenance_work_orders`, `critical_lift_plans`, `tower_crane_shift_logs` |
+| 4. Crane and Equipment Management | `inspections`, `maintenance_work_orders`, `tower_crane_shift_logs` |
 | 5. Fuel Management | `fuel_requests`, `fuel_logs` |
 | Shared records | `users`, `operational_assets` |
 
@@ -64,8 +62,6 @@ The three software roles are held through the permission model. Separate adminis
 | `dvir_inspections.dispatch_job_id` | `dispatch_jobs.id` |
 | `inspections.technician_id` | `users.id` |
 | `maintenance_work_orders.technician_id` | `users.id` |
-| `critical_lift_plans.dispatch_job_id` | `dispatch_jobs.id` |
-| `critical_lift_plans.crane_operator_id` | `users.id` |
 | `tower_crane_shift_logs.operator_id` | `users.id` |
 | `tower_crane_shift_logs.dispatch_job_id` | `dispatch_jobs.id` |
 | `fuel_requests.requester_id` | `users.id` |
@@ -78,7 +74,7 @@ The three software roles are held through the permission model. Separate adminis
 erDiagram
     clients ||--o{ service_requests : client_id
     service_requests o|--o{ dispatch_jobs : service_request_id
-    dispatch_jobs ||--o{ job_reports : dispatch_job_id
+    dispatch_jobs ||--o| job_reports : dispatch_job_id
     users ||--o{ job_reports : author_id
     users ||--o| personnel_profiles : user_id
     users ||--o{ personnel_credentials : user_id
@@ -100,9 +96,6 @@ erDiagram
     users ||--o{ inspections : technician_id
     operational_assets ||--o{ maintenance_work_orders : operational_asset_id
     users o|--o{ maintenance_work_orders : technician_id
-    dispatch_jobs o|--o{ critical_lift_plans : dispatch_job_id
-    operational_assets o|--o{ critical_lift_plans : operational_asset_id
-    users o|--o{ critical_lift_plans : crane_operator_id
     operational_assets ||--o{ tower_crane_shift_logs : operational_asset_id
     users ||--o{ tower_crane_shift_logs : operator_id
     dispatch_jobs o|--o{ tower_crane_shift_logs : dispatch_job_id
@@ -141,7 +134,7 @@ erDiagram
     }
     job_reports {
         bigint id PK
-        bigint dispatch_job_id FK
+        bigint dispatch_job_id FK,UK
         bigint author_id FK
         string work_summary
         string status
@@ -244,14 +237,6 @@ erDiagram
         string status
         boolean dispatch_blocking
     }
-    critical_lift_plans {
-        bigint id PK
-        bigint dispatch_job_id FK "nullable"
-        bigint operational_asset_id FK "nullable"
-        bigint crane_operator_id FK "nullable"
-        string lift_reference UK
-        string status
-    }
     tower_crane_shift_logs {
         bigint id PK
         bigint operational_asset_id FK
@@ -310,7 +295,7 @@ erDiagram
     dispatch_plan_versions ||--o{ dispatch_emergency_overrides : plan_version_id
 ```
 
-Related persistence includes `dispatch_idempotency_keys`, `dispatch_outbox_messages`, `dispatch_audit_lineage`, `dispatch_reconciliation_runs`, and `dispatch_reconciliation_findings`.
+Related persistence includes `dispatch_idempotency_keys`, `dispatch_outbox_messages`, and `dispatch_audit_lineage`. The former reconciliation tables were dropped by `2026_10_16_100000_drop_dispatch_reconciliation_tables`.
 
 ## Rental operational records
 
@@ -344,6 +329,8 @@ erDiagram
 `rental_handover_evidences` is defined by the 17 September migration. Each evidence row has a required parent reservation, a required submitting user, and an optional dispatch job.
 
 Core 2 no longer performs sales fulfillment. The former sales tables (`sales_catalog_items`, `sales_quotes`, `sales_quote_items`, `sales_orders`, `sales_order_items`, `sales_inventory_ledger`, `ownership_transfers`, and `sales_delivery_evidences`) were dropped by `2026_09_25_130000_remove_sales_module.php` and are not part of this ERD.
+
+Lift load data is out of scope (FR-CEQ-010, retired), so the unused `critical_lift_plans` table was dropped by `2026_11_02_100000_drop_critical_lift_plans_table.php`.
 
 ## Shared platform and Tracking database
 
@@ -389,7 +376,6 @@ Sources for the main sheet:
 - [2026_08_28_140000_add_site_coordinates_to_dispatch_jobs.php](../../../apps/operations/database/migrations/2026_08_28_140000_add_site_coordinates_to_dispatch_jobs.php)
 - [2026_08_28_150000_add_site_coordinates_to_dispatch_asset_assignments.php](../../../apps/operations/database/migrations/2026_08_28_150000_add_site_coordinates_to_dispatch_asset_assignments.php)
 - [2026_08_28_160000_add_planned_crane_slots_to_dispatch_jobs.php](../../../apps/operations/database/migrations/2026_08_28_160000_add_planned_crane_slots_to_dispatch_jobs.php)
-- [2026_08_29_170000_create_safety_governance_tables.php](../../../apps/operations/database/migrations/2026_08_29_170000_create_safety_governance_tables.php)
 - [2026_08_30_140000_create_lifting_and_tower_crane_shift_tables.php](../../../apps/operations/database/migrations/2026_08_30_140000_create_lifting_and_tower_crane_shift_tables.php)
 - [2026_08_31_150000_create_hours_of_service_tables.php](../../../apps/operations/database/migrations/2026_08_31_150000_create_hours_of_service_tables.php)
 - [2026_08_31_160000_create_dvir_tables.php](../../../apps/operations/database/migrations/2026_08_31_160000_create_dvir_tables.php)
@@ -399,6 +385,15 @@ Sources for the main sheet:
 - [2026_09_07_020000_add_operator_shift_id_to_fuel_requests_table.php](../../../apps/operations/database/migrations/2026_09_07_020000_add_operator_shift_id_to_fuel_requests_table.php)
 - [2026_09_07_120000_add_mobile_idempotency_to_fuel_requests.php](../../../apps/operations/database/migrations/2026_09_07_120000_add_mobile_idempotency_to_fuel_requests.php)
 - [2026_09_13_120000_add_email_otp_to_users_table.php](../../../apps/operations/database/migrations/2026_09_13_120000_add_email_otp_to_users_table.php)
+- [2026_09_17_110000_add_completed_at_to_maintenance_work_orders_table.php](../../../apps/operations/database/migrations/2026_09_17_110000_add_completed_at_to_maintenance_work_orders_table.php)
+- [2026_09_18_120000_add_fields_to_personnel_credentials_table.php](../../../apps/operations/database/migrations/2026_09_18_120000_add_fields_to_personnel_credentials_table.php)
+- [2026_09_22_100000_extend_operator_duty_logs_with_event_snapshots.php](../../../apps/operations/database/migrations/2026_09_22_100000_extend_operator_duty_logs_with_event_snapshots.php)
+- [2026_09_25_120000_add_request_context_and_receipt_controls_to_fuel.php](../../../apps/operations/database/migrations/2026_09_25_120000_add_request_context_and_receipt_controls_to_fuel.php)
+- [2026_09_27_120000_add_finish_timestamps_to_dispatch_jobs.php](../../../apps/operations/database/migrations/2026_09_27_120000_add_finish_timestamps_to_dispatch_jobs.php)
+- [2026_09_27_130000_add_resource_requirements_to_dispatch_jobs.php](../../../apps/operations/database/migrations/2026_09_27_130000_add_resource_requirements_to_dispatch_jobs.php)
+- [2026_09_28_110000_add_activation_timestamp_to_dispatch_jobs.php](../../../apps/operations/database/migrations/2026_09_28_110000_add_activation_timestamp_to_dispatch_jobs.php)
+- [2026_10_07_100000_add_soft_deletes_to_compliance_records.php](../../../apps/operations/database/migrations/2026_10_07_100000_add_soft_deletes_to_compliance_records.php)
+- [2026_10_10_100000_make_job_reports_one_record_per_job.php](../../../apps/operations/database/migrations/2026_10_10_100000_make_job_reports_one_record_per_job.php)
 
 Supplemental relationships come from the [Operations migrations](../../../apps/operations/database/migrations/) and [Tracking migrations](../../../apps/tracking/database/migrations/).
 

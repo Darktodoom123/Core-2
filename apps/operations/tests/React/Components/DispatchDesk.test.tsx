@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import { DispatchDesk } from '@/components/workspace/dispatch-desk';
 import {
     deriveDispatchDeskConflicts,
@@ -7,7 +7,6 @@ import {
     jobOverlapsPeriod,
     nextActionForJob,
 } from '@/components/workspace/dispatch-desk/dispatch-desk-helpers';
-import { DispatchResourceSummary } from '@/components/workspace/dispatch-desk/dispatch-resource-summary';
 import {
     DispatchResources,
     hasResourceOverlap,
@@ -25,19 +24,13 @@ function capabilities(
 ): WorkspaceCapabilities {
     return {
         create_dispatch: false,
-        create_client: false,
-        create_service_request: false,
         convert_service_request: false,
         create_rental_dispatch: false,
-        share_location: false,
         view_tracking: false,
-        request_fuel: false,
         forward_fuel: false,
         approve_fuel: false,
         verify_fuel: false,
-        record_fuel: false,
         decide_approval: false,
-        update_assigned_dispatch_status: false,
         update_asset_status: false,
         safety_lockdown_asset: false,
         inspect_asset: false,
@@ -45,15 +38,13 @@ function capabilities(
         request_gpt_assistance: false,
         decide_gpt_recommendation: false,
         retry_gpt_recommendation: false,
-        create_job_report: false,
-        attachment_upload: false,
         attachment_policy: {
             owner_type: 'job_report',
             max_bytes: 1,
             max_count: 1,
             accepted_mime_types: [],
         },
-        review_job_report: false,
+        view_asset_reports: false,
         export_reports: false,
         manage_notifications: false,
         view_archive: false,
@@ -98,43 +89,6 @@ function job(
 }
 
 describe('dispatch resources', () => {
-    it('does not infer equipment operators or coverage from assigned counts', () => {
-        const dispatch = job(1);
-        dispatch.requirements = [];
-        dispatch.asset_assignments = [
-            {
-                id: 1,
-                operational_asset_id: 10,
-                code: 'CRN-10',
-                name: 'Tandem crane',
-                type: 'crane',
-            },
-        ];
-        render(
-            <DispatchResourceSummary
-                job={dispatch}
-                assets={[]}
-                assignmentHref="/operations/dispatch-jobs/1#assignment-summary"
-            />,
-        );
-        expect(
-            screen.getByText('Staffing & equipment needs unconfirmed'),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByText(
-                /Required crew and equipment quantities are not recorded/,
-            ),
-        ).toBeInTheDocument();
-        expect(screen.getByText(/Not confirmed/)).toBeInTheDocument();
-        expect(screen.getByText('No personnel assigned.')).toBeInTheDocument();
-        expect(
-            screen.getByRole('link', { name: 'Review assignments' }),
-        ).toHaveAttribute(
-            'href',
-            '/operations/dispatch-jobs/1#assignment-summary',
-        );
-    });
-
     const assignment = {
         id: 1,
         user_id: 21,
@@ -213,7 +167,7 @@ describe('dispatch resources', () => {
             />,
         );
         expect(screen.getByText('Casey Operator')).toBeInTheDocument();
-        expect(screen.getByText('Availability: on leave')).toBeInTheDocument();
+        expect(screen.getByText('On leave')).toBeInTheDocument();
         fireEvent.change(
             screen.getByRole('searchbox', { name: 'Search people and assets' }),
             { target: { value: 'missing' } },
@@ -272,7 +226,7 @@ describe('dispatch resources', () => {
         expect(date).toHaveValue('2026-09-08');
     });
 
-    it('exposes resources independently of job selection and separates assigned crew and equipment', () => {
+    it('keeps resource coverage on Assign (v3 M02 has no People & assets button) and lists crew and equipment checks in the panel', () => {
         window.history.replaceState({}, '', '/?dispatch_view=schedule');
         const assigned = {
             ...job(1),
@@ -298,38 +252,29 @@ describe('dispatch resources', () => {
                 refreshing={false}
             />,
         );
-        fireEvent.click(
-            screen.getByRole('button', { name: 'People & assets' }),
-        );
         expect(
-            screen.getByRole('heading', { name: 'People & assets' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('region', { name: 'Crew & equipment' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('region', { name: 'People & assets' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('heading', { name: 'Assigned personnel' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('heading', { name: 'Assigned equipment' }),
-        ).toBeInTheDocument();
-        expect(screen.getByText('CR-21 · Mobile crane')).toBeInTheDocument();
-        const aiAssistanceTarget = document.getElementById(
-            'dispatch-ai-assistance',
-        );
-        const scrollIntoView = vi.fn();
-        aiAssistanceTarget!.scrollIntoView = scrollIntoView;
+            screen.queryByRole('button', { name: 'People & assets' }),
+        ).not.toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: 'AI assistance' }));
+        fireEvent.click(screen.getByRole('button', { name: /DSP-1/ }));
 
-        expect(scrollIntoView).toHaveBeenCalledWith({
-            behavior: 'smooth',
-            block: 'start',
+        const panel = screen.getByRole('region', { name: 'Dispatch details' });
+        const checks = within(panel).getByRole('region', {
+            name: 'Ready to activate?',
         });
-        expect(document.activeElement).toBe(aiAssistanceTarget);
+        expect(within(checks).getByText('Crew')).toBeInTheDocument();
+        expect(within(checks).getByText('Equipment')).toBeInTheDocument();
+        expect(document.getElementById('dispatch-ai-assistance')).toBeNull();
+
+        const assistance = within(
+            within(panel).getByRole('region', { name: 'AI suggestion' }),
+        ).getByRole('button', { name: 'Review →' });
+        fireEvent.click(assistance);
+
+        expect(assistance).toHaveAttribute('aria-expanded', 'true');
+        expect(
+            document.getElementById('dispatch-ai-assistance'),
+        ).not.toBeNull();
     });
 });
 
@@ -492,8 +437,11 @@ describe('dispatch desk derived behavior', () => {
         expect(
             nextActionForJob(job(4, 'draft'), [approvalConflict]).label,
         ).toBe('Review approval');
+    });
+
+    it('treats a legacy pending-approval job without a pending approval as ready for activation review', () => {
         expect(nextActionForJob(job(5, 'pending_approval'), []).label).toBe(
-            'Review approval',
+            'Review readiness before activation',
         );
     });
 });
@@ -580,7 +528,7 @@ describe('DispatchDesk', () => {
             screen.getByRole('heading', { name: 'Dispatch desk' }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('button', { name: /Incoming work/ }),
+            screen.getByRole('button', { name: /^Incoming/ }),
         ).toBeInTheDocument();
         expect(
             screen.getByRole('button', { name: /Schedule/ }),
@@ -592,13 +540,33 @@ describe('DispatchDesk', () => {
             screen.getByRole('button', { name: /History/ }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('link', {
-                name: /Review readiness before activation/,
-            }),
-        ).toHaveAttribute(
-            'href',
-            expect.stringContaining('/operations/dispatch-jobs/7'),
+            screen.queryByRole('region', { name: 'Dispatch details' }),
+        ).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /DSP-7/ }));
+
+        // v3 M02 action bar: one gold action, Activate locked with its reason, More.
+        const panel = screen.getByRole('region', { name: 'Dispatch details' });
+        const gold = within(panel).getByRole('button', {
+            name: 'Assign crew & equipment',
+        });
+        expect(gold.className).toContain('bg-brand');
+        const activate = within(panel).getByRole('button', {
+            name: 'Activate',
+        });
+        expect(activate).toHaveAttribute('aria-disabled', 'true');
+        expect(panel).toHaveTextContent(
+            'Activate locked until crew + crane are saved',
         );
+
+        fireEvent.click(
+            within(panel).getByRole('button', {
+                name: 'More actions for DSP-7',
+            }),
+        );
+        expect(
+            screen.getByRole('menuitem', { name: 'Open dispatch' }),
+        ).toBeInTheDocument();
     });
 
     it('links draft dispatches with pending approvals to the activation review', () => {
@@ -645,11 +613,17 @@ describe('DispatchDesk', () => {
         );
 
         expect(
-            screen.getByRole('link', { name: 'Review approval' }),
-        ).toHaveAttribute(
-            'href',
-            expect.stringContaining('#dispatch-activation'),
-        );
+            within(
+                screen.getByRole('region', { name: 'Dispatch list' }),
+            ).getByText('Review approval'),
+        ).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /DSP-10/ }));
+        const panel = screen.getByRole('region', { name: 'Dispatch details' });
+        expect(
+            within(panel).getByRole('button', {
+                name: 'Assign crew & equipment',
+            }),
+        ).toBeInTheDocument();
     });
 
     it('composes search and attention filters in the URL', () => {
@@ -698,7 +672,7 @@ describe('DispatchDesk', () => {
 
         expect(
             screen.getByRole('button', { name: /In progress/ }),
-        ).toHaveAttribute('aria-current', 'page');
+        ).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getAllByText('Crane delivery').length).toBeGreaterThan(0);
     });
 
@@ -764,5 +738,253 @@ describe('DispatchDesk', () => {
             }),
         ).not.toBeInTheDocument();
         expect(screen.queryByRole('form')).not.toBeInTheDocument();
+    });
+
+    it('opens the detail panel only for a selection and keeps status beside each reference', () => {
+        window.history.replaceState({}, '', '/?dispatch_view=schedule');
+        render(
+            <DispatchDesk
+                jobs={[job(7), job(8, 'draft')]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        // v3 M02: Status · Dispatch · When; "Needs crew" is a tag beside the status.
+        const list = screen.getByRole('region', { name: 'Dispatch list' });
+        expect(
+            within(list)
+                .getAllByRole('columnheader')
+                .map((header) => header.textContent),
+        ).toEqual(['Status', 'Dispatch', 'When']);
+        expect(within(list).getAllByText('09:00–11:00')).toHaveLength(2);
+        expect(within(list).getAllByText('Needs crew')).toHaveLength(2);
+        expect(within(list).getAllByText(/^draft$/i)).toHaveLength(1);
+
+        fireEvent.click(screen.getByRole('button', { name: /DSP-8/ }));
+
+        expect(window.location.search).toContain('dispatch_job=8');
+        const panel = screen.getByRole('region', { name: 'Dispatch details' });
+        const checks = within(panel).getByRole('region', {
+            name: 'Ready to activate?',
+        });
+        expect(within(checks).getAllByRole('listitem')).toHaveLength(2);
+        expect(within(checks).getByText('Crew')).toBeInTheDocument();
+        expect(within(checks).getByText('Equipment')).toBeInTheDocument();
+        expect(
+            within(panel).getByRole('region', { name: 'Lifecycle' }),
+        ).toHaveTextContent(/step \d of 7/);
+    });
+
+    it('closes the detail panel and clears the selection from the URL', () => {
+        window.history.replaceState({}, '', '/?dispatch_job=7');
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Close dispatch details' }),
+        );
+
+        expect(
+            screen.queryByRole('region', { name: 'Dispatch details' }),
+        ).not.toBeInTheDocument();
+        expect(window.location.search).not.toContain('dispatch_job');
+    });
+
+    it('explains filtered-out results and clears the filters', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?dispatch_view=schedule&dispatch_q=nothing-matches',
+        );
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                incomingTotal={2}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        expect(
+            screen.getByText('No dispatches match these filters'),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/Nothing scheduled/)).not.toBeInTheDocument();
+        fireEvent.click(
+            within(
+                screen.getByRole('region', { name: 'Dispatch list' }),
+            ).getByRole('button', { name: 'Clear filters' }),
+        );
+
+        expect(window.location.search).not.toContain('dispatch_q');
+        expect(
+            screen.getByRole('button', { name: /DSP-7/ }),
+        ).toBeInTheDocument();
+    });
+
+    it('offers incoming work and today when the selected day is empty', () => {
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const key = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+        window.history.replaceState(
+            {},
+            '',
+            `/?dispatch_view=schedule&dispatch_date=${key}`,
+        );
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                incomingTotal={2}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        const list = screen.getByRole('region', { name: 'Dispatch list' });
+        expect(
+            within(list).getByText(/^Nothing scheduled for Tomorrow, /),
+        ).toBeInTheDocument();
+        fireEvent.click(
+            within(list).getByRole('button', { name: 'Go to today' }),
+        );
+        expect(screen.getByText(/^Today, /)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: /DSP-7/ }),
+        ).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Next day' }));
+        fireEvent.click(
+            within(
+                screen.getByRole('region', { name: 'Dispatch list' }),
+            ).getByRole('button', { name: 'Review incoming work (2)' }),
+        );
+        expect(window.location.search).toContain('dispatch_view=incoming');
+    });
+
+    it('never renders a date in numeric day and month form', () => {
+        window.history.replaceState({}, '', '/?dispatch_job=7');
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        expect(screen.getByText(/^Today, /)).toBeInTheDocument();
+        expect(document.body.textContent).not.toMatch(
+            /\b\d{1,2}[/.-]\d{1,2}([/.-]\d{2,4})?\b/,
+        );
+    });
+
+    it('closes an open dispatch review panel on Escape', () => {
+        window.history.replaceState({}, '', '/');
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('region', { name: 'Dispatch details' }),
+        ).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /DSP-7/ }));
+        expect(
+            screen.getByRole('region', { name: 'Dispatch details' }),
+        ).toBeInTheDocument();
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(
+            screen.queryByRole('region', { name: 'Dispatch details' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('sorts attention items first and applies full-page roster layout when fullPage is true', () => {
+        render(
+            <DispatchResources
+                users={[
+                    {
+                        id: 10,
+                        name: 'Clear Operator',
+                        role: 'crane_operator',
+                        role_label: 'Operator',
+                        is_active: true,
+                        suspended_at: null,
+                        availability_status: 'available',
+                        has_credentials: true,
+                    },
+                    {
+                        id: 21,
+                        name: 'Leave Operator',
+                        role: 'crane_operator',
+                        role_label: 'Operator',
+                        is_active: true,
+                        suspended_at: null,
+                        availability_status: 'on_leave',
+                        has_credentials: false,
+                    },
+                    {
+                        id: 35,
+                        name: 'Unrecorded Operator',
+                        role: 'crane_operator',
+                        role_label: 'Operator',
+                        is_active: true,
+                        suspended_at: null,
+                        availability_status: null,
+                        has_credentials: true,
+                    },
+                ]}
+                assets={[]}
+                jobs={[]}
+                initialDate="2026-09-05"
+                returnTo="/?view=assign"
+                refreshing={false}
+                fullPage
+            />,
+        );
+
+        const region = screen.getByRole('region', { name: 'Resource results' });
+        const rows = within(region).getAllByRole('row').slice(1);
+        expect(rows[0]).toHaveTextContent('Ready to assign');
+        expect(rows[1]).toHaveTextContent('Clear Operator');
+        expect(rows[1]).toHaveTextContent('Ready');
+        expect(rows[2]).toHaveTextContent('Unrecorded Operator');
+        expect(rows[2]).toHaveTextContent('Not recorded');
+        expect(rows[2]).not.toHaveTextContent('Ready');
+        expect(rows[3]).toHaveTextContent('On leave / vacation');
+        expect(rows[4]).toHaveTextContent('Leave Operator');
+        expect(rows[4]).toHaveTextContent('On leave');
     });
 });

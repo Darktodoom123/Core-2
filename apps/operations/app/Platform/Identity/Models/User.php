@@ -9,6 +9,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -34,7 +35,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'username', 'email', 'phone', 'password', 'is_active', 'suspended_at', 'email_otp_enabled', 'email_verified_at'])]
+#[Fillable(['name', 'username', 'email', 'phone', 'password'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
@@ -46,6 +47,21 @@ class User extends Authenticatable implements MustVerifyEmail
     protected static function newFactory(): UserFactory
     {
         return UserFactory::new();
+    }
+
+    /**
+     * Two-step sign-in is on by default: it turns on when an email address is
+     * verified, unless the same save sets the switch explicitly.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (User $user): void {
+            if ($user->isDirty('email_verified_at')
+                && $user->email_verified_at !== null
+                && ! $user->isDirty('email_otp_enabled')) {
+                $user->email_otp_enabled = true;
+            }
+        });
     }
 
     /**
@@ -81,6 +97,12 @@ class User extends Authenticatable implements MustVerifyEmail
         return is_string($name) ? RoleName::tryFrom($name) : null;
     }
 
+    /** Operators use only the field app; the web workspace is closed to them. */
+    public function isFieldOnly(): bool
+    {
+        return $this->operationalRole() === RoleName::CraneOperator;
+    }
+
     /** @return HasOne<PersonnelProfile, $this> */
     public function personnelProfile(): HasOne
     {
@@ -111,13 +133,17 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(UserDeviceToken::class);
     }
 
+    /**
+     * Two-step sign-in follows the user's own switch. System Administrators
+     * cannot turn it off, so they always verify once their email is verified.
+     */
     public function requiresDeviceVerification(): bool
     {
         if ($this->email_otp_enabled) {
             return true;
         }
 
-        return $this->hasVerifiedEmail();
+        return ! $this->canTrustDevice() && $this->hasVerifiedEmail();
     }
 
     /**
@@ -126,5 +152,19 @@ class User extends Authenticatable implements MustVerifyEmail
     public function canTrustDevice(): bool
     {
         return ! $this->hasRole(RoleName::SystemAdministrator->value);
+    }
+
+    public function isAccountActive(): bool
+    {
+        return (bool) $this->is_active && $this->suspended_at === null;
+    }
+
+    /**
+     * @param  Builder<$this>  $query
+     * @return Builder<$this>
+     */
+    public function scopeActiveAccount(Builder $query): Builder
+    {
+        return $query->where('is_active', true)->whereNull('suspended_at');
     }
 }

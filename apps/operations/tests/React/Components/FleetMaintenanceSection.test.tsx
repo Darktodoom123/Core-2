@@ -59,7 +59,7 @@ function createMockAsset(
         kind: 'crane',
         status: {
             value: 'under_maintenance',
-            label: 'Under Maintenance',
+            label: 'Under maintenance',
             badge_color: 'amber',
             allows_dispatch: false,
         },
@@ -92,6 +92,44 @@ describe('FleetMaintenanceSection UI', () => {
         vi.clearAllMocks();
     });
 
+    it('shows who opened and released a work order and an override reason', () => {
+        const asset = createMockAsset({
+            maintenance_work_orders: [
+                {
+                    id: 102,
+                    defect: 'Beacon wire loose',
+                    status: 'ready_for_service',
+                    dispatch_blocking: false,
+                    scheduled_at: null,
+                    next_due_at: null,
+                    completed_at: '2026-11-20T08:00:00Z',
+                    work_performed: ['Tied down harness'],
+                    parts: [],
+                    released_at: '2026-11-20T09:00:00Z',
+                    remarks: null,
+                    technician_name: 'Shop Technician',
+                    release_verified_by_name: 'Office Manager',
+                    release_override_reason: 'Emergency mobilization approved.',
+                },
+            ],
+        });
+
+        render(<FleetMaintenanceSection asset={asset} canMaintain={true} />);
+
+        expect(
+            screen.getByText(
+                'Opened by Shop Technician · Released by Office Manager',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('Released by managerial override'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('Emergency mobilization approved.', {
+                exact: false,
+            }),
+        ).toBeInTheDocument();
+    });
     it.each([
         'safety',
         'maintenance',
@@ -368,5 +406,24 @@ describe('FleetMaintenanceSection UI', () => {
         expect(
             screen.queryByText('Post-Repair: Awaiting Verification'),
         ).not.toBeInTheDocument();
+
+        // F38 · Release to service opens as a modal overlay with the BEFORE RELEASE checklist
+        fireEvent.click(
+            screen.getByRole('button', { name: /release work order/i }),
+        );
+        const releaseDialog = screen.getByRole('dialog', {
+            name: /Release CRN-001 to service/i,
+        });
+        expect(releaseDialog).toBeInTheDocument();
+        expect(releaseDialog).toHaveTextContent(
+            /Passing post-repair verification inspection recorded/i,
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: /confirm release/i }),
+        );
+        expect(mockPost).toHaveBeenCalledWith(
+            '/operations/maintenance/102/release',
+            expect.any(Object),
+        );
     });
 });

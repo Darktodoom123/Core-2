@@ -3,6 +3,7 @@
 namespace App\Modules\Dispatch\Services;
 
 use App\Modules\Dispatch\Contracts\DispatchOutboxRecorder;
+use App\Modules\Dispatch\Enums\DispatchOutboxStatus;
 use App\Modules\Dispatch\Jobs\DeliverDispatchOutboxMessage;
 use App\Modules\Dispatch\Models\DispatchExecutionAttempt;
 use App\Modules\Dispatch\Models\DispatchOutboxMessage;
@@ -44,7 +45,7 @@ final class DispatchOutboxIntentRecorder implements DispatchOutboxRecorder
                     'after' => $after,
                     'audit_event_id' => $audit->id,
                 ],
-                'status' => 'pending',
+                'status' => DispatchOutboxStatus::Pending->value,
                 'available_at' => now(),
             ],
         );

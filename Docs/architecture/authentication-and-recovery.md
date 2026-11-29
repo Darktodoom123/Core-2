@@ -186,3 +186,12 @@ php artisan user:recover-admin [identifier] --password='<new-temporary-password>
 - Purges all existing trusted devices, active database sessions, personal access tokens, and pending verification challenges.
 - Outputs confirmation to stdout without printing plaintext passwords to logs.
 - Enables the administrator to immediately sign in via browser, receive direct CLI output verification, and restore system access.
+
+---
+
+## 7. Sanctum Bearer Token Lifetime, Scoping, and Mobile Role Boundary
+
+- **Bounded 30-Day Lifetime**: Field mobile Sanctum personal access tokens expire after 30 days (`config/sanctum.php`, `SANCTUM_TOKEN_EXPIRATION=43200`), matching extended field shifts and the 30-day trusted-device window while bounding credential exposure. Tokens receive an explicit `expires_at` timestamp when issued in `AuthController`. Expired tokens fail with `401 Unauthorized`, triggering re-authentication in the mobile client while preserving any staged offline outbox.
+- **Scoped Token Ability (`api-token`)**: Issued mobile bearer tokens are scoped to `['api-token']` rather than wildcard `['*']`. All mobile `/api/v1/*` endpoints and `/api/user` require both a Sanctum `PersonalAccessToken` and the `api-token` ability (`EnsurePersonalAccessToken`).
+- **Operator-Only Mobile Bearer Login**: In alignment with SRS §1.4 and IF-UI-002, mobile bearer authentication (`/api/v1/auth/login`, `/api/v1/auth/challenge/verify`, `/api/v1/auth/challenge/resend`) is restricted to `crane_operator` (`User::isFieldOnly()`) accounts; office roles authenticate on the web platform.
+- **Password Change Revocation**: Changing a password via the web account settings revokes all Sanctum personal access tokens alongside other web sessions and trusted devices. Changing a password via the mobile API revokes all *other* Sanctum tokens while keeping the caller's active bearer token valid.

@@ -9,6 +9,7 @@ import {
 import type { FieldApiClient } from '../../../services/apiClient';
 import { useTheme, useThemedStyles } from '../../../theme';
 import type { EquipmentHandoverClaimResponse } from '../../../types/index';
+import { PinBoxes } from './pin-boxes';
 import { createReliefStyles } from './relief-handover-styles';
 import { useClaimHandover } from './use-relief-handover';
 
@@ -49,7 +50,10 @@ export const IncomingClaim: React.FC<IncomingClaimProps> = ({
                 then enter the unit code and the PIN they show you.
             </Text>
 
-            <Text style={styles.label}>Unit code</Text>
+            <View style={styles.labelRow}>
+                <Text style={styles.label}>Unit code</Text>
+                <Text style={styles.muted}>Required</Text>
+            </View>
             <TextInput
                 accessibilityLabel="Unit code"
                 autoCapitalize="characters"
@@ -63,17 +67,12 @@ export const IncomingClaim: React.FC<IncomingClaimProps> = ({
             />
 
             <Text style={styles.label}>Handover PIN</Text>
-            <TextInput
+            <PinBoxes
                 accessibilityLabel="Four-digit handover PIN"
-                keyboardType="number-pad"
-                maxLength={4}
-                onChangeText={(text) => setPin(text.replace(/\D/g, ''))}
-                placeholder="0000"
-                placeholderTextColor={theme.textSecondary}
-                style={[styles.input, styles.pinInput]}
-                testID="handover-pin-input"
+                onChange={setPin}
                 value={pin}
             />
+            <Text style={styles.muted}>4 digits</Text>
 
             {isOffline ? (
                 <View accessibilityRole="alert" style={styles.notice}>

@@ -1,5 +1,9 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import { resolveApiBaseUrl } from '../auth/config';
+import { defaultTokenStorage } from '../auth/tokenStorage';
+import { defaultNetworkMonitor } from '../connectivity/networkMonitor';
+import { FieldApiClient } from '../services/apiClient';
 import { CommandOutboxManager } from '../services/commandOutbox';
 import {
     createDefaultOutboxRepository,
@@ -13,6 +17,7 @@ import {
 import type { BackgroundLocationContext } from './backgroundLocationContext';
 import { createBackgroundLocationTaskExecutor } from './backgroundLocationExecutor';
 import type { BackgroundLocationTaskData } from './backgroundLocationExecutor';
+import { createBackgroundOutboxDrain } from './backgroundOutboxDrain';
 
 export const FIELD_BACKGROUND_LOCATION_TASK = 'core2-field-background-location';
 
@@ -21,9 +26,30 @@ const backgroundOutbox = new CommandOutboxManager({
     hasher: new ExpoPayloadHasher(),
 });
 
+const drainBackgroundOutbox = createBackgroundOutboxDrain({
+    getToken: () => defaultTokenStorage.getToken(),
+    isOnline: () => defaultNetworkMonitor.fetchIsOnline(),
+    // Built per run: a missing API address then fails one send, not startup.
+    createClient: (token) =>
+        new FieldApiClient({
+            baseUrl: resolveApiBaseUrl(),
+            getToken: () => token,
+        }),
+    outbox: backgroundOutbox,
+});
+
 const executeBackgroundLocationTask = createBackgroundLocationTaskExecutor({
     loadContext: loadBackgroundLocationContext,
     outbox: backgroundOutbox,
+    drain: async () => {
+        const outcome = await drainBackgroundOutbox();
+
+        if (outcome.status === 'failed') {
+            console.warn('Background outbox send failed:', outcome.error);
+        }
+
+        return outcome;
+    },
 });
 
 let registrationOperation = Promise.resolve();
@@ -76,7 +102,8 @@ export async function registerBackgroundLocationUpdates(
                         deferredUpdatesInterval: 15_000,
                         pausesUpdatesAutomatically: false,
                         foregroundService: {
-                            notificationTitle: 'Core 2 location sharing active',
+                            notificationTitle:
+                                'Alibaton location sharing active',
                             notificationBody:
                                 'Location updates are queued securely for the active assignment.',
                             killServiceOnDestroy: true,

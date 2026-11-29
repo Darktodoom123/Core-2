@@ -164,13 +164,18 @@ export function useUnitLink(
             }
 
             const next = { assetCode, linkedAt: new Date().toISOString() };
+            const isLocalOnly = !(outbox && assetId);
             setLocal({
                 actorId,
-                value: { link: next, changedAt: Date.now() },
+                value: {
+                    link: next,
+                    changedAt: Date.now(),
+                    localOnly: isLocalOnly,
+                },
             });
             void store.write(actorId, next).catch(() => undefined);
 
-            if (outbox && assetId) {
+            if (!isLocalOnly) {
                 void outbox
                     .enqueueLinkUnit({
                         operational_asset_id: assetId,

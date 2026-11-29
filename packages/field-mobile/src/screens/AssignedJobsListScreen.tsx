@@ -7,24 +7,27 @@ import {
     Text,
     View,
 } from 'react-native';
-import { AssetVehicleCard } from '../components/cards/AssetVehicleCard';
-import type { DvirReadinessStatus } from '../components/cards/AssetVehicleCard';
 import { FailedCommandsList } from '../components/cards/FailedCommandsList';
 import { activeJobs } from '../components/cards/job-card/job-lifecycle';
-import { LocationWeatherCard } from '../components/cards/LocationWeatherCard';
 import { Icon } from '../components/common/Icon';
 import { AssignmentSummaryCard } from '../components/home/assignment-summary-card';
+import { DoleLimitBanner } from '../components/home/dole-limit-banner';
+import { HomeSection } from '../components/home/home-section';
+import { HomeTopBar } from '../components/home/home-top-bar';
 import { LastSentNote } from '../components/home/last-sent-note';
 import { NoUnitCard } from '../components/home/no-unit-card';
-import { ReliefClaimButton } from '../components/home/relief-claim-button';
-import { TelemetryToggleButton } from '../components/home/telemetry-toggle-button';
+import { ShiftCard } from '../components/home/shift-card';
+import { TapNoticeBanner } from '../components/home/tap-notice-banner';
+import { UnitActions } from '../components/home/unit-actions';
+import type { DvirReadinessStatus } from '../components/home/unit-card';
+import { UnitCard } from '../components/home/unit-card';
+import { WeatherRow } from '../components/home/weather-row';
 import { FieldBottomNav } from '../components/layout/field-bottom-nav';
 import type { FieldNavItem } from '../components/layout/field-bottom-nav';
 import type { FieldScreen } from '../components/layout/field-bottom-nav';
-import { FieldHeader } from '../components/layout/field-header';
-import type { SyncTone } from '../components/layout/field-header';
 import type { HomeTile } from '../components/layout/home-tile-grid';
 import { HomeTileGrid } from '../components/layout/home-tile-grid';
+import type { SyncTone } from '../components/layout/sync-chip';
 import { colors, shadows } from '../components/nativeStyles';
 import { SyncStatusPanel } from '../components/panels/sync-status-panel';
 import { DeclineReasonSheet } from '../components/sheets/DeclineReasonSheet';
@@ -39,6 +42,7 @@ import { ReportDelayModal } from '../components/sheets/ReportDelayModal';
 import { isFetchError } from '../connectivity/networkMonitor';
 import { useHosCompliance } from '../hooks/useHosCompliance';
 import type { FieldApiClient } from '../services/apiClient';
+import type { TapNotice } from '../services/notification-tap-notice';
 import { projectOutbox } from '../services/outboxProjection';
 import { useTheme } from '../theme';
 import type {
@@ -67,6 +71,9 @@ export interface AssignedJobsListScreenProps {
     lastServerViewAt?: string | null;
     locationTrackingError?: string | null;
     error?: string | null;
+    /** Why a tapped notification could not open its job. */
+    tapNotice?: TapNotice | null;
+    onDismissTapNotice?: () => void;
     onSosHoldComplete: () => void;
     sosDisabled?: boolean;
     onRefresh: () => void;
@@ -153,6 +160,8 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
     lastServerViewAt = null,
     locationTrackingError = null,
     error,
+    tapNotice = null,
+    onDismissTapNotice,
     onSosHoldComplete,
     sosDisabled = false,
     onRefresh,
@@ -214,40 +223,8 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
     const [isLinkedLocal, setIsLinkedLocal] = useState<boolean>(
         isUnitLinked ?? false,
     );
-    const [localDvirStatus, setLocalDvirStatus] = useState<
-        DvirReadinessStatus | 'passed' | undefined
-    >(dvirStatus);
-    const [localDefectLockout, setLocalDefectLockout] = useState<
-        boolean | null
-    >(null);
     const [activeNavItem, setActiveNavItem] = useState<FieldScreen>('today');
     const scrollViewRef = useRef<ScrollView>(null);
-
-    const [prevProps, setPrevProps] = useState({
-        isUnitLinked,
-        dvirStatus,
-        preTripDefectLockout,
-    });
-
-    if (
-        isUnitLinked !== prevProps.isUnitLinked ||
-        dvirStatus !== prevProps.dvirStatus ||
-        preTripDefectLockout !== prevProps.preTripDefectLockout
-    ) {
-        setPrevProps({ isUnitLinked, dvirStatus, preTripDefectLockout });
-
-        if (isUnitLinked !== undefined) {
-            setIsLinkedLocal(isUnitLinked);
-        }
-
-        if (dvirStatus !== undefined) {
-            setLocalDvirStatus(dvirStatus);
-        }
-
-        if (preTripDefectLockout !== undefined) {
-            setLocalDefectLockout(preTripDefectLockout);
-        }
-    }
 
     const projection = useMemo(
         () =>
@@ -326,15 +303,15 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
     const getDutyLabel = (duty: DutyStatus): string => {
         switch (duty) {
             case 'operating':
-                return 'On Duty — Crane Operating';
+                return 'On duty · Crane operating';
             case 'driving':
-                return 'On Duty — Driving / Transit';
+                return 'On duty · Driving / transit';
             case 'standby':
-                return 'On Duty — Standby / Delay';
+                return 'On duty · Standby / delay';
             case 'on_break':
-                return 'On Break — Rest Period';
+                return 'On break · Rest period';
             case 'off_duty':
-                return 'Off Duty — Shift Complete';
+                return 'Off duty · Shift complete';
             default:
                 return 'On Duty';
         }
@@ -372,23 +349,19 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
         setReliefHandoverMode('incoming_claim');
         setReliefHandoverOpen(true);
     };
-    const currentDvirStatus =
-        dvirStatus !== undefined ? dvirStatus : localDvirStatus;
+    const currentDvirStatus = dvirStatus;
     const isDefectLockout =
-        localDefectLockout !== null
-            ? localDefectLockout
-            : preTripDefectLockout || currentDvirStatus === 'defect';
+        preTripDefectLockout ?? currentDvirStatus === 'defect';
     const hosCompliance = useHosCompliance(shiftInfo);
     const isDoleWarning = hosCompliance.isDoleWarning;
     const isDoleCapExceeded = hosCompliance.isDoleCapExceeded;
-    // One honest line under the duty status: no shift, the DOLE counter,
-    // or that the server hasn't sent totals yet.
-    const dutySummary =
+    // No shift, or no server totals yet, replace the hours on the Shift card.
+    const shiftStatusNote =
         currentDuty === 'off_duty'
             ? 'No shift running'
             : hosCompliance.limitCounterHours === null
               ? 'Waiting for server totals'
-              : `${formatHoursMinutes(hosCompliance.limitCounterHours)} of ${DOLE_CAP_HOURS}h operating + driving`;
+              : null;
 
     // Only a claim the server accepted links the unit on this phone.
     const handleHandoverClaimed = (claim: EquipmentHandoverClaimResponse) => {
@@ -516,6 +489,36 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
 
     return (
         <View style={[styles.screenRoot, isDarkHud && styles.darkScreenRoot]}>
+            <HomeTopBar
+                contextLabel={`${effectiveAssetCode || 'No unit'} · ${activeJob?.reference ?? 'No job'}`}
+                notificationCount={totalNotificationCount}
+                onOpenNotifications={handleOpenNotifications}
+                onOpenSyncSheet={() => setOutboxSheetOpen(true)}
+                syncLabel={syncStatusLabel}
+                syncMessage={syncStatusMessage}
+                syncTone={syncTone}
+            />
+            {tapNotice ? (
+                <TapNoticeBanner
+                    apiClient={apiClient}
+                    notice={tapNotice}
+                    onDismiss={() => onDismissTapNotice?.()}
+                    onOpenDispatch={() => {
+                        onDismissTapNotice?.();
+                        setDispatchIntakeOpen(true);
+                    }}
+                />
+            ) : null}
+            {/* DOLE 10-Hour Shift Limit Compliance Warning / Hard Stop Banner */}
+            {isDoleWarning || isDoleCapExceeded ? (
+                <DoleLimitBanner
+                    isCapReached={Boolean(isDoleCapExceeded)}
+                    onPressHandover={() => {
+                        setReliefHandoverMode('outgoing_offer');
+                        setReliefHandoverOpen(true);
+                    }}
+                />
+            ) : null}
             <ScrollView
                 ref={scrollViewRef}
                 contentInsetAdjustmentBehavior="automatic"
@@ -531,20 +534,6 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
                 style={styles.scrollView}
                 testID="refresh-control"
             >
-                <FieldHeader
-                    isOnline={isOnline}
-                    notificationCount={totalNotificationCount}
-                    onOpenNotifications={handleOpenNotifications}
-                    onOpenProfile={handleOpenProfile}
-                    onOpenSyncSheet={() => setOutboxSheetOpen(true)}
-                    showSyncStatus={projection.headerPill.showOnHome}
-                    syncStatusLabel={syncStatusLabel}
-                    syncStatusMessage={syncStatusMessage}
-                    syncTone={syncTone}
-                    userName={userName}
-                    userRole={userRole}
-                />
-
                 {lastServerViewAt ? (
                     <LastSentNote savedAt={lastServerViewAt} />
                 ) : null}
@@ -670,499 +659,268 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
                     </View>
                 ) : null}
 
-                {/* DOLE 10-Hour Shift Limit Compliance Warning / Hard Stop Banner */}
-                {isDoleWarning || isDoleCapExceeded ? (
-                    <View
-                        accessibilityRole="alert"
-                        style={[
-                            styles.doleWarningBanner,
-                            isDoleCapExceeded && styles.doleCapBanner,
-                            isDarkHud && styles.darkDoleWarningBanner,
-                        ]}
-                        testID="dole-shift-limit-banner"
-                    >
-                        <View style={styles.doleWarningContent}>
-                            <Icon
-                                color={
-                                    isDoleCapExceeded
-                                        ? '#EF4444'
-                                        : colors.warning
-                                }
-                                name="alert"
-                                size={18}
-                            />
-                            <Text
-                                style={[
-                                    styles.doleWarningText,
-                                    isDoleCapExceeded && styles.doleCapText,
-                                    isDarkHud && styles.darkDoleWarningText,
-                                ]}
-                            >
-                                {isDoleCapExceeded
-                                    ? '10h Maximum Operating Cap Exceeded — Mandatory Rest Period.'
-                                    : 'Approaching 10h Operating Limit — Prepare for Handover or Shift Closure.'}
-                            </Text>
-                        </View>
-                        <Pressable
-                            accessibilityLabel="Initiate handover to relief crew"
-                            accessibilityRole="button"
-                            onPress={() => setReliefHandoverOpen(true)}
-                            style={({ pressed }) => [
-                                styles.doleHandoverBtn,
-                                pressed && styles.pressed,
-                            ]}
-                            testID="dole-handover-trigger-btn"
-                        >
-                            <Text style={styles.doleHandoverBtnText}>
-                                Relief Handover
-                            </Text>
-                        </Pressable>
-                    </View>
-                ) : null}
-
-                {/* Real-time Location Weather Telemetry Card */}
-                <LocationWeatherCard
-                    canUseCurrentLocation={Boolean(isUnitLinked)}
-                    error={weatherError}
-                    isLoading={isLoadingWeather}
-                    onRefresh={onRefreshWeather}
-                    weather={weather}
-                />
-
-                {/* Samsara-Style Persistent Duty Status Bar */}
-                <Pressable
-                    accessibilityHint="Opens Hours of Service"
-                    accessibilityLabel={`Duty status: ${getDutyLabel(currentDuty)}, ${dutySummary}`}
-                    accessibilityRole="button"
-                    onPress={() => onOpenHos?.()}
-                    style={({ pressed }) => [
-                        styles.dutyStatusBar,
-                        isDarkHud && styles.darkDutyStatusBar,
-                        pressed && styles.pressed,
-                    ]}
-                    testID="hero-duty-status-bar"
+                <HomeSection
+                    actionAccessibilityHint={
+                        !hasNoUnit && !isDefectLockout && !isLinked
+                            ? 'Opens the relief handover to take over a running unit'
+                            : undefined
+                    }
+                    actionAccessibilityLabel={
+                        !hasNoUnit && !isDefectLockout && !isLinked
+                            ? effectiveAssetCode
+                                ? `Claim equipment handover for ${effectiveAssetCode}`
+                                : 'Claim equipment handover for relief'
+                            : undefined
+                    }
+                    actionLabel={
+                        !hasNoUnit && !isDefectLockout && !isLinked
+                            ? 'Relief handover'
+                            : undefined
+                    }
+                    actionTestID={
+                        !hasNoUnit && !isDefectLockout && !isLinked
+                            ? 'incoming-handover-claim-btn'
+                            : undefined
+                    }
+                    onPressAction={
+                        !hasNoUnit && !isDefectLockout && !isLinked
+                            ? openReliefClaim
+                            : undefined
+                    }
+                    testID="home-unit-section"
+                    title="Your unit"
                 >
-                    <View style={styles.dutyLeftRow}>
+                    {/* Assigned Vehicle & Rigging Hero Card */}
+                    {hasNoUnit && !isDefectLockout ? (
+                        <NoUnitCard onClaimRelief={openReliefClaim} />
+                    ) : (
+                        <UnitCard
+                            assetCode={effectiveAssetCode || unitLabel}
+                            assetName={
+                                primaryAsset?.asset_name ||
+                                (activeJob
+                                    ? 'Assigned unit'
+                                    : 'No unit assigned')
+                            }
+                            dvirStatus={
+                                isDefectLockout
+                                    ? 'defect'
+                                    : currentDvirStatus === 'cleared' ||
+                                        currentDvirStatus === 'passed'
+                                      ? 'cleared'
+                                      : 'pending'
+                            }
+                            engineHours={primaryAsset?.engine_hours ?? null}
+                            onPress={onOpenVehicle}
+                            ratedCapacity={
+                                primaryAsset?.rated_capacity || undefined
+                            }
+                        >
+                            {isDefectLockout ? null : (
+                                <UnitActions
+                                    assetCode={effectiveAssetCode}
+                                    hasWork={jobs.length > 0}
+                                    hideReliefAction={!isLinked}
+                                    locationSharing={Boolean(
+                                        locationSharingActive,
+                                    )}
+                                    onClaimRelief={openReliefClaim}
+                                    onPostTrip={() => onOpenDvir?.('post_trip')}
+                                    onReleaseUnit={() => {
+                                        setIsLinkedLocal(false);
+                                        onReleaseUnit?.(effectiveAssetCode);
+                                    }}
+                                    onStartPreTrip={() =>
+                                        onOpenDvir?.('pre_trip')
+                                    }
+                                    onStartUnit={() =>
+                                        setOnSiteConfirmationOpen(true)
+                                    }
+                                    onToggleLocationSharing={
+                                        onToggleLocationSharing
+                                    }
+                                    stage={
+                                        !isLinked
+                                            ? 'not_started'
+                                            : currentDvirStatus === 'cleared' ||
+                                                currentDvirStatus === 'passed'
+                                              ? 'in_service'
+                                              : 'pre_trip_due'
+                                    }
+                                    unitLabel={unitLabel}
+                                />
+                            )}
+                        </UnitCard>
+                    )}
+
+                    {/* Safety lockout: the defect fallback stays under the card. */}
+                    {isDefectLockout ? (
                         <View
                             style={[
-                                styles.dutyBadge,
-                                { backgroundColor: getDutyColor(currentDuty) },
+                                styles.defectLockoutBanner,
+                                isDarkHud && styles.darkDefectLockoutBanner,
                             ]}
+                            testID="pre-trip-defect-lockout-banner"
                         >
+                            <Pressable
+                                accessibilityLabel="View safety lockout fallback details"
+                                accessibilityRole="button"
+                                onPress={() => setDefectFallbackModalOpen(true)}
+                                style={styles.defectLockoutHeaderRow}
+                                testID="view-defect-lockout-details-btn"
+                            >
+                                <View style={styles.defectLockoutBadge}>
+                                    <Icon
+                                        color="#FFFFFF"
+                                        name="alert"
+                                        size={14}
+                                    />
+                                    <Text style={styles.defectLockoutBadgeText}>
+                                        SAFETY LOCKOUT
+                                    </Text>
+                                </View>
+                                <Text
+                                    style={[
+                                        styles.defectUnitCode,
+                                        isDarkHud && styles.darkDefectUnitCode,
+                                    ]}
+                                >
+                                    {unitLabel}
+                                </Text>
+                            </Pressable>
                             <Text
                                 style={[
-                                    styles.dutyBadgeText,
-                                    { color: theme.textInverse },
+                                    styles.defectLockoutNotice,
+                                    isDarkHud && styles.darkDefectLockoutNotice,
                                 ]}
                             >
-                                {getDutyBadge(currentDuty)}
+                                {replacementRequested
+                                    ? 'Replacement requested. You stay on this unit until dispatch reassigns your job.'
+                                    : 'Your pre-trip inspection reported a defect. You remain On Duty.'}
                             </Text>
+                            <View style={styles.fallbackActionsRow}>
+                                <Pressable
+                                    accessibilityLabel="Ask dispatch for a replacement unit"
+                                    accessibilityRole="button"
+                                    onPress={() => setReplacementOpen(true)}
+                                    style={({ pressed }) => [
+                                        styles.fallbackSwapBtn,
+                                        isDarkHud && styles.darkFallbackSwapBtn,
+                                        pressed && styles.pressed,
+                                    ]}
+                                    testID="home-request-replacement-btn"
+                                >
+                                    <Icon
+                                        color="#FFFFFF"
+                                        name="message"
+                                        size={14}
+                                    />
+                                    <Text style={styles.fallbackSwapBtnText}>
+                                        Ask for replacement
+                                    </Text>
+                                </Pressable>
+                                <Pressable
+                                    accessibilityLabel="Switch to standby and await dispatch"
+                                    accessibilityRole="button"
+                                    onPress={() => {
+                                        setOverriddenDutyStatus({
+                                            propStatus: shiftInfo.dutyStatus,
+                                            localStatus: 'standby',
+                                        });
+                                        onChangeDutyStatus?.(
+                                            'standby',
+                                            'inspection_hold',
+                                            'Pre-trip DVIR defect lockout',
+                                        );
+                                    }}
+                                    style={({ pressed }) => [
+                                        styles.fallbackStandbyBtn,
+                                        isDarkHud &&
+                                            styles.darkFallbackStandbyBtn,
+                                        pressed && styles.pressed,
+                                    ]}
+                                    testID="fallback-standby-btn"
+                                >
+                                    <Icon
+                                        color={
+                                            isDarkHud ? '#FFBF00' : '#806000'
+                                        }
+                                        name="clock"
+                                        size={14}
+                                    />
+                                    <Text
+                                        style={[
+                                            styles.fallbackStandbyBtnText,
+                                            isDarkHud &&
+                                                styles.darkFallbackStandbyBtnText,
+                                        ]}
+                                    >
+                                        Standby / Await Dispatch
+                                    </Text>
+                                </Pressable>
+                            </View>
                         </View>
-                        <View style={styles.dutyStatusCopy}>
-                            <Text
-                                style={[
-                                    styles.dutyStatusTitle,
-                                    isDarkHud && styles.darkDutyStatusTitle,
-                                ]}
-                            >
-                                {getDutyLabel(currentDuty)}
-                            </Text>
-                            <Text
-                                style={[
-                                    styles.dutyStatusElapsed,
-                                    isDarkHud && styles.darkDutyStatusElapsed,
-                                ]}
-                            >
-                                {dutySummary}
-                            </Text>
-                        </View>
-                    </View>
-                    <Icon
-                        name="chevron-right"
-                        size={18}
-                        color={isDarkHud ? '#64748B' : colors.muted}
-                    />
-                </Pressable>
+                    ) : null}
+                </HomeSection>
 
-                {/* Assigned Vehicle & Rigging Hero Card */}
-                {hasNoUnit && !isDefectLockout ? (
-                    <NoUnitCard onClaimRelief={openReliefClaim} />
-                ) : (
-                    <AssetVehicleCard
-                        activeJob={activeJob}
-                        assetCode={effectiveAssetCode}
-                        assetKind={primaryAsset?.asset_kind || 'mobile_crane'}
-                        assetName={
-                            primaryAsset?.asset_name ||
-                            (activeJob
-                                ? 'Assigned Unit'
-                                : 'No Vehicle Assigned')
+                <HomeSection testID="home-shift-section" title="Shift">
+                    <ShiftCard
+                        capHours={DOLE_CAP_HOURS}
+                        dutyBadge={getDutyBadge(currentDuty)}
+                        dutyColor={getDutyColor(currentDuty)}
+                        dutyLabel={getDutyLabel(currentDuty)}
+                        hoursLabel={formatHoursMinutes(
+                            hosCompliance.limitCounterHours ?? 0,
+                        )}
+                        onOpenHos={() => onOpenHos?.()}
+                        progress={
+                            (hosCompliance.limitCounterHours ?? 0) /
+                            DOLE_CAP_HOURS
                         }
-                        attachments={
-                            primaryAsset?.attachments &&
-                            primaryAsset.attachments.length > 0
-                                ? primaryAsset.attachments
-                                : []
+                        startedAt={shiftInfo?.startedAt ?? null}
+                        statusNote={shiftStatusNote}
+                        tone={
+                            isDoleCapExceeded
+                                ? 'cap'
+                                : isDoleWarning
+                                  ? 'warning'
+                                  : 'normal'
                         }
-                        dispatchPrefix="Ref: "
-                        dvirStatus={
-                            isDefectLockout
-                                ? 'defect'
-                                : currentDvirStatus === 'cleared' ||
-                                    currentDvirStatus === 'passed'
-                                  ? 'cleared'
-                                  : 'pending'
-                        }
-                        engineHours={
-                            primaryAsset?.engine_hours
-                                ? `${primaryAsset.engine_hours.toLocaleString()} hrs`
-                                : '-- hrs'
-                        }
-                        onPress={onOpenVehicle}
-                        ratedCapacity={primaryAsset?.rated_capacity || '--'}
-                        variant="hero"
-                        latestDelay={primaryAsset?.latest_delay}
-                    />
-                )}
-
-                {/* Dynamic Button Transition on Link / DVIR Lifecycle */}
-                {isDefectLockout ? (
-                    /* State 4: Defect Malfunction Fallback */
-                    <View
-                        style={[
-                            styles.defectLockoutBanner,
-                            isDarkHud && styles.darkDefectLockoutBanner,
-                        ]}
-                        testID="pre-trip-defect-lockout-banner"
                     >
-                        <Pressable
-                            accessibilityLabel="View safety lockout fallback details"
-                            accessibilityRole="button"
-                            onPress={() => setDefectFallbackModalOpen(true)}
-                            style={styles.defectLockoutHeaderRow}
-                            testID="view-defect-lockout-details-btn"
-                        >
-                            <View style={styles.defectLockoutBadge}>
-                                <Icon color="#FFFFFF" name="alert" size={14} />
-                                <Text style={styles.defectLockoutBadgeText}>
-                                    SAFETY LOCKOUT
-                                </Text>
-                            </View>
-                            <Text
-                                style={[
-                                    styles.defectUnitCode,
-                                    isDarkHud && styles.darkDefectUnitCode,
-                                ]}
-                            >
-                                {unitLabel}
-                            </Text>
-                        </Pressable>
-                        <Text
-                            style={[
-                                styles.defectLockoutNotice,
-                                isDarkHud && styles.darkDefectLockoutNotice,
-                            ]}
-                        >
-                            {replacementRequested
-                                ? 'Replacement requested. You stay on this unit until dispatch reassigns your job.'
-                                : 'Your pre-trip inspection reported a defect. You remain On Duty.'}
-                        </Text>
-                        <View style={styles.fallbackActionsRow}>
-                            <Pressable
-                                accessibilityLabel="Ask dispatch for a replacement unit"
-                                accessibilityRole="button"
-                                onPress={() => setReplacementOpen(true)}
-                                style={({ pressed }) => [
-                                    styles.fallbackSwapBtn,
-                                    isDarkHud && styles.darkFallbackSwapBtn,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="home-request-replacement-btn"
-                            >
-                                <Icon
-                                    color="#FFFFFF"
-                                    name="message"
-                                    size={14}
-                                />
-                                <Text style={styles.fallbackSwapBtnText}>
-                                    Ask for replacement
-                                </Text>
-                            </Pressable>
-                            <Pressable
-                                accessibilityLabel="Switch to standby and await dispatch"
-                                accessibilityRole="button"
-                                onPress={() => {
-                                    setOverriddenDutyStatus({
-                                        propStatus: shiftInfo.dutyStatus,
-                                        localStatus: 'standby',
-                                    });
-                                    onChangeDutyStatus?.(
-                                        'standby',
-                                        'inspection_hold',
-                                        'Pre-trip DVIR defect lockout',
-                                    );
-                                }}
-                                style={({ pressed }) => [
-                                    styles.fallbackStandbyBtn,
-                                    isDarkHud && styles.darkFallbackStandbyBtn,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="fallback-standby-btn"
-                            >
-                                <Icon
-                                    color={isDarkHud ? '#FFBF00' : '#806000'}
-                                    name="clock"
-                                    size={14}
-                                />
-                                <Text
-                                    style={[
-                                        styles.fallbackStandbyBtnText,
-                                        isDarkHud &&
-                                            styles.darkFallbackStandbyBtnText,
-                                    ]}
-                                >
-                                    Standby / Await Dispatch
-                                </Text>
-                            </Pressable>
-                        </View>
-                    </View>
-                ) : !isLinked ? (
-                    /* State 1: When Unlinked */
-                    jobs.length === 0 ? (
-                        // With no unit the NoUnitCard above already offers the
-                        // relief claim; a swapped-in unit still needs it here.
-                        hasNoUnit ? null : (
-                            <View style={styles.unlinkedUnitBlock}>
-                                <ReliefClaimButton
-                                    assetCode={effectiveAssetCode}
-                                    onPress={openReliefClaim}
-                                />
-                            </View>
-                        )
-                    ) : (
-                        <View style={styles.unlinkedUnitBlock}>
-                            <Pressable
-                                accessibilityLabel={`I'm On Site — Start Unit for ${unitLabel}`}
-                                accessibilityRole="button"
-                                onPress={() => setOnSiteConfirmationOpen(true)}
-                                style={({ pressed }) => [
-                                    styles.startUnitBtn,
-                                    isDarkHud && styles.darkStartUnitBtn,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="start-unit-on-site-btn"
-                            >
-                                <Text
-                                    style={[
-                                        styles.startUnitBtnText,
-                                        isDarkHud &&
-                                            styles.darkStartUnitBtnText,
-                                    ]}
-                                >
-                                    I'm On Site — Start Unit ({unitLabel})
-                                </Text>
-                            </Pressable>
-
-                            <ReliefClaimButton
-                                assetCode={effectiveAssetCode}
-                                onPress={openReliefClaim}
-                            />
-                        </View>
-                    )
-                ) : currentDvirStatus === 'cleared' ||
-                  currentDvirStatus === 'passed' ? (
-                    /* State 3: When Linked & Pre-Trip DVIR is Passed */
-                    <View
-                        style={[
-                            styles.operatingModeContainer,
-                            isDarkHud && styles.darkOperatingModeContainer,
-                        ]}
-                        testID="operating-mode-container"
-                    >
-                        <View style={styles.operatingStatusRow}>
-                            <View style={styles.operatingBadge}>
-                                <View style={styles.pulseDot} />
-                                <Text style={styles.operatingBadgeText}>
-                                    UNIT IN SERVICE · ACTIVE
-                                </Text>
-                            </View>
-                            <Text
-                                style={[
-                                    styles.operatingUnitCode,
-                                    isDarkHud && styles.darkOperatingUnitCode,
-                                ]}
-                            >
-                                {unitLabel}
-                            </Text>
-                        </View>
-                        <View style={styles.quickActionsRow}>
-                            <TelemetryToggleButton
-                                onPress={onToggleLocationSharing}
-                                sharing={Boolean(locationSharingActive)}
-                            />
-                            <Pressable
-                                accessibilityLabel="Post-Trip DVIR"
-                                accessibilityRole="button"
-                                onPress={() =>
-                                    onOpenDvir
-                                        ? onOpenDvir('post_trip')
-                                        : undefined
-                                }
-                                style={({ pressed }) => [
-                                    styles.quickActionBtn,
-                                    isDarkHud && styles.darkQuickActionBtn,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="quick-action-post-trip-dvir-btn"
-                            >
-                                <Icon
-                                    color={isDarkHud ? '#A78BFA' : '#7C3AED'}
-                                    name="clipboard"
-                                    size={14}
-                                />
-                                <Text
-                                    style={[
-                                        styles.quickActionBtnText,
-                                        isDarkHud &&
-                                            styles.darkQuickActionBtnText,
-                                        {
-                                            color: isDarkHud
-                                                ? '#C4B5FD'
-                                                : '#6D28D9',
-                                        },
-                                    ]}
-                                >
-                                    Post-Trip DVIR
-                                </Text>
-                            </Pressable>
-                            <Pressable
-                                accessibilityLabel={`Release Unit ${unitLabel}`}
-                                accessibilityRole="button"
-                                onPress={() => {
-                                    setIsLinkedLocal(false);
-                                    onReleaseUnit?.(effectiveAssetCode);
-                                }}
-                                style={({ pressed }) => [
-                                    styles.quickActionBtn,
-                                    isDarkHud && styles.darkQuickActionBtn,
-                                    pressed && styles.pressed,
-                                ]}
-                                testID="quick-action-release-unit-btn"
-                            >
-                                <Icon
-                                    color={isDarkHud ? '#EF4444' : '#DC2626'}
-                                    name="shield-check"
-                                    size={14}
-                                />
-                                <Text
-                                    style={[
-                                        styles.quickActionBtnText,
-                                        isDarkHud &&
-                                            styles.darkQuickActionBtnText,
-                                        {
-                                            color: isDarkHud
-                                                ? '#EF4444'
-                                                : '#DC2626',
-                                        },
-                                    ]}
-                                >
-                                    Release Unit
-                                </Text>
-                            </Pressable>
-                        </View>
-                    </View>
-                ) : (
-                    /* State 2: When Linked & Pre-Trip DVIR is Pending */
-                    <View
-                        style={[
-                            styles.dvirPendingBanner,
-                            isDarkHud && styles.darkDvirPendingBanner,
-                        ]}
-                        testID="dvir-pending-banner"
-                    >
-                        <View style={styles.dvirPendingHeaderRow}>
-                            <View
-                                style={[
-                                    styles.dvirPendingBadge,
-                                    isDarkHud && styles.darkDvirPendingBadge,
-                                ]}
-                            >
-                                <Icon
-                                    color={isDarkHud ? '#FFBF00' : '#806000'}
-                                    name="alert-circle"
-                                    size={14}
-                                />
-                                <Text
-                                    style={[
-                                        styles.dvirPendingBadgeText,
-                                        isDarkHud &&
-                                            styles.darkDvirPendingBadgeText,
-                                    ]}
-                                >
-                                    PRE-TRIP PENDING
-                                </Text>
-                            </View>
-                            <Text
-                                style={[
-                                    styles.dvirPendingUnitCode,
-                                    isDarkHud && styles.darkDvirPendingUnitCode,
-                                ]}
-                            >
-                                {unitLabel}
-                            </Text>
-                        </View>
-                        <Text
-                            style={[
-                                styles.dvirPendingNotice,
-                                isDarkHud && styles.darkDvirPendingNotice,
-                            ]}
-                        >
-                            Pre-trip walkaround inspection is required before
-                            operation.
-                        </Text>
-                        <Pressable
-                            accessibilityLabel={`Start Pre-Trip DVIR Inspection for ${unitLabel}`}
-                            accessibilityRole="button"
-                            onPress={() => onOpenDvir?.('pre_trip')}
-                            style={({ pressed }) => [
-                                styles.startPreTripBtn,
-                                isDarkHud && styles.darkStartPreTripBtn,
-                                pressed && styles.pressed,
-                            ]}
-                            testID="start-pre-trip-dvir-btn"
-                        >
-                            <Icon color="#FFFFFF" name="file-text" size={16} />
-                            <Text style={styles.startPreTripBtnText}>
-                                Start Pre-Trip DVIR Inspection
-                            </Text>
-                        </Pressable>
-                        {/* Sharing starts at link, before the pre-trip. */}
-                        <TelemetryToggleButton
-                            onPress={onToggleLocationSharing}
-                            sharing={Boolean(locationSharingActive)}
-                            wide
+                        <WeatherRow
+                            canUseCurrentLocation={Boolean(isUnitLinked)}
+                            hasNoUnit={hasNoUnit}
+                            error={weatherError}
+                            isLoading={isLoadingWeather}
+                            onRefresh={onRefreshWeather}
+                            weather={weather}
                         />
-                    </View>
-                )}
+                    </ShiftCard>
+                </HomeSection>
 
-                <HomeTileGrid
-                    onPressTile={handleTilePress}
-                    tiles={gridTiles}
-                    wideTile={fuelTile}
-                />
+                {/* The next job comes before the tiles: it is used more than any tile. */}
+                {activeNavItem === 'today' || activeNavItem === 'profile' ? (
+                    <AssignmentSummaryCard
+                        isLoading={isLoading}
+                        jobs={jobs}
+                        onOpenJob={(job) => {
+                            onSelectJob?.(job.id);
+                            setDispatchIntakeOpen(true);
+                        }}
+                        onViewOrders={() => setDispatchIntakeOpen(true)}
+                    />
+                ) : null}
+
+                <HomeSection testID="home-tools-section" title="Tools">
+                    <HomeTileGrid
+                        onPressTile={handleTilePress}
+                        tiles={gridTiles}
+                        wideTile={fuelTile}
+                    />
+                </HomeSection>
 
                 {activeNavItem === 'today' || activeNavItem === 'profile' ? (
                     <>
-                        <AssignmentSummaryCard
-                            isLoading={isLoading}
-                            jobs={jobs}
-                            onOpenJob={(job) => {
-                                onSelectJob?.(job.id);
-                                setDispatchIntakeOpen(true);
-                            }}
-                            onViewOrders={() => setDispatchIntakeOpen(true)}
-                        />
-
                         {/* Hidden/accessible outbox container to keep the main Today dashboard clean */}
                         <View style={styles.accessibleOutbox}>
                             <SyncStatusPanel
@@ -1218,6 +976,7 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
                 conflictedCommands={outboxCommands.filter(
                     (command) => command.state === 'conflict',
                 )}
+                isLoading={isLoading}
                 jobs={allJobs}
                 onAcceptAssignment={onAcceptAssignment}
                 onAcceptServerState={onAcceptServerState}
@@ -1339,6 +1098,7 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
                 assetCode={effectiveAssetCode}
                 isOnline={isOnline}
                 jobId={activeJob?.id ?? null}
+                jobReference={activeJob?.reference}
                 mode={reliefHandoverMode}
                 onClaimed={handleHandoverClaimed}
                 onClose={() => setReliefHandoverOpen(false)}
@@ -1348,6 +1108,7 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
             <ReplacementRequestSheet
                 assetCode={effectiveAssetCode}
                 canSend={canRequestReplacement}
+                jobReference={activeJob?.reference}
                 onClose={() => setReplacementOpen(false)}
                 onSend={(note) => {
                     setDefectFallbackModalOpen(false);
@@ -1414,83 +1175,6 @@ const styles = StyleSheet.create({
         padding: 16,
         paddingBottom: 20,
         width: '100%',
-    },
-    dutyStatusBar: {
-        alignItems: 'center',
-        backgroundColor: colors.surface,
-        borderColor: colors.borderStrong,
-        borderRadius: 14,
-        borderWidth: 1.5,
-        flexDirection: 'row',
-        justifyContent: 'flex-start',
-        marginBottom: 12,
-        minHeight: 52,
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        ...shadows.sm,
-    },
-    darkDutyStatusBar: {
-        backgroundColor: '#1E293B',
-        borderColor: '#334155',
-    },
-    dutyLeftRow: {
-        alignItems: 'center',
-        flex: 1,
-        flexDirection: 'row',
-        gap: 12,
-    },
-    dutyBadge: {
-        alignItems: 'center',
-        borderRadius: 6,
-        height: 26,
-        justifyContent: 'center',
-        paddingHorizontal: 8,
-    },
-    lightDutyBadge: {
-        backgroundColor: '#22C55E',
-    },
-    darkDutyBadge: {
-        backgroundColor: '#22C55E',
-    },
-    dutyBadgeText: {
-        color: '#0F172A',
-        fontSize: 12,
-        fontWeight: '900',
-        letterSpacing: 0.5,
-    },
-    lightDutyBadgeText: {
-        color: '#0F172A',
-        fontWeight: '900',
-    },
-    darkDutyBadgeText: {
-        color: '#0F172A',
-        fontWeight: '900',
-    },
-    dutyStatusCopy: {
-        flex: 1,
-    },
-    dutyStatusTitle: {
-        color: colors.text,
-        fontSize: 14,
-        fontWeight: '800',
-    },
-    darkDutyStatusTitle: {
-        color: '#F8FAFC',
-    },
-    dutyStatusElapsed: {
-        color: colors.secondary,
-        fontSize: 12,
-        fontWeight: '600',
-    },
-    darkDutyStatusElapsed: {
-        color: '#94A3B8',
-    },
-    gridContainer: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 8,
-        justifyContent: 'space-between',
-        marginBottom: 14,
     },
     errorBox: {
         alignItems: 'center',
@@ -1594,8 +1278,11 @@ const styles = StyleSheet.create({
     doleContinuousRestBtn: {
         backgroundColor: '#D97706',
         borderRadius: 8,
-        paddingHorizontal: 10,
+        minHeight: 48,
+        paddingHorizontal: 12,
         paddingVertical: 6,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     darkDoleContinuousRestBtn: {
         backgroundColor: '#F59E0B',
@@ -1608,249 +1295,8 @@ const styles = StyleSheet.create({
     darkDoleContinuousRestBtnText: {
         color: '#0F172A',
     },
-    doleWarningBanner: {
-        backgroundColor: colors.warningSoft,
-        borderColor: colors.warningBorder,
-        borderRadius: 12,
-        borderWidth: 1.5,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        marginBottom: 12,
-        gap: 10,
-        ...shadows.sm,
-    },
-    doleCapBanner: {
-        backgroundColor: '#FEE2E2',
-        borderColor: '#EF4444',
-    },
-    darkDoleWarningBanner: {
-        backgroundColor: '#1E293B',
-        borderColor: '#FDBA74',
-    },
-    doleWarningContent: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        flex: 1,
-    },
-    doleWarningText: {
-        color: colors.warningDark,
-        fontSize: 12,
-        fontWeight: '700',
-        flex: 1,
-        lineHeight: 16,
-    },
-    darkDoleWarningText: {
-        color: '#FDBA74',
-    },
-    doleCapText: {
-        color: '#991B1B',
-    },
-    doleHandoverBtn: {
-        backgroundColor: '#FFBF00',
-        borderRadius: 8,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-    },
-    doleHandoverBtnText: {
-        color: '#0F172A',
-        fontSize: 12,
-        fontWeight: '800',
-    },
-    startUnitBtn: {
-        alignItems: 'center',
-        backgroundColor: '#FFBF00',
-        borderRadius: 12,
-        elevation: 4,
-        justifyContent: 'center',
-        marginBottom: 14,
-        marginTop: 6,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        shadowColor: '#FFBF00',
-        shadowOffset: { height: 3, width: 0 },
-        shadowOpacity: 0.25,
-        shadowRadius: 6,
-    },
-    darkStartUnitBtn: {
-        backgroundColor: '#FFBF00',
-        elevation: 6,
-        shadowColor: '#FFBF00',
-        shadowOffset: { height: 4, width: 0 },
-        shadowOpacity: 0.35,
-        shadowRadius: 8,
-    },
-    startUnitBtnText: {
-        color: '#0F172A',
-        fontSize: 15,
-        fontWeight: '900',
-        letterSpacing: 0.2,
-        textAlign: 'center',
-    },
-    darkStartUnitBtnText: {
-        color: '#0F172A',
-        fontWeight: '900',
-    },
     // State 2: DVIR Pending Banner
-    dvirPendingBanner: {
-        backgroundColor: colors.warningSoft,
-        borderColor: colors.warningBorder,
-        borderWidth: 1.5,
-        borderRadius: 14,
-        padding: 16,
-        marginBottom: 14,
-        marginTop: 6,
-        ...shadows.sm,
-    },
-    darkDvirPendingBanner: {
-        backgroundColor: 'rgba(234, 88, 12, 0.14)',
-        borderColor: '#FDBA74',
-    },
-    dvirPendingHeaderRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 8,
-    },
-    dvirPendingBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        backgroundColor: colors.warningSoft,
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: 8,
-    },
-    darkDvirPendingBadge: {
-        backgroundColor: 'rgba(234, 88, 12, 0.2)',
-    },
-    dvirPendingBadgeText: {
-        fontSize: 12,
-        fontWeight: '800',
-        color: colors.warningDark,
-        letterSpacing: 0.5,
-    },
-    darkDvirPendingBadgeText: {
-        color: '#FDBA74',
-    },
-    dvirPendingUnitCode: {
-        fontSize: 13,
-        fontWeight: '800',
-        color: colors.warningDark,
-    },
-    darkDvirPendingUnitCode: {
-        color: '#FDBA74',
-    },
-    dvirPendingNotice: {
-        fontSize: 13,
-        lineHeight: 18,
-        color: colors.warningDark,
-        marginBottom: 12,
-    },
-    darkDvirPendingNotice: {
-        color: '#FDBA74',
-    },
-    startPreTripBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        backgroundColor: '#FFBF00',
-        paddingVertical: 14,
-        paddingHorizontal: 16,
-        borderRadius: 10,
-        ...shadows.sm,
-    },
-    darkStartPreTripBtn: {
-        backgroundColor: '#FFBF00',
-    },
-    startPreTripBtnText: {
-        color: '#0F172A',
-        fontSize: 15,
-        fontWeight: '800',
-    },
     // State 3: Operating Mode Container
-    operatingModeContainer: {
-        backgroundColor: '#F0FDF4',
-        borderColor: '#10B981',
-        borderWidth: 1.5,
-        borderRadius: 14,
-        padding: 16,
-        marginBottom: 14,
-        marginTop: 6,
-        ...shadows.sm,
-    },
-    darkOperatingModeContainer: {
-        backgroundColor: '#064E3B25',
-        borderColor: '#059669',
-    },
-    operatingStatusRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 10,
-    },
-    operatingBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        backgroundColor: '#DCFCE7',
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: 8,
-    },
-    pulseDot: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        backgroundColor: '#10B981',
-    },
-    operatingBadgeText: {
-        fontSize: 12,
-        fontWeight: '800',
-        color: '#065F46',
-        letterSpacing: 0.5,
-    },
-    operatingUnitCode: {
-        fontSize: 13,
-        fontWeight: '800',
-        color: '#065F46',
-    },
-    darkOperatingUnitCode: {
-        color: '#6EE7B7',
-    },
-    quickActionsRow: {
-        flexDirection: 'row',
-        gap: 10,
-    },
-    quickActionBtn: {
-        flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-        backgroundColor: '#FFFFFF',
-        borderColor: '#E2E8F0',
-        borderWidth: 1,
-        paddingVertical: 10,
-        paddingHorizontal: 12,
-        borderRadius: 8,
-    },
-    darkQuickActionBtn: {
-        backgroundColor: '#1E293B',
-        borderColor: '#334155',
-    },
-    quickActionBtnText: {
-        fontSize: 12,
-        fontWeight: '700',
-        color: '#334155',
-    },
-    darkQuickActionBtnText: {
-        color: '#94A3B8',
-    },
     // State 4: Defect Lockout Banner
     defectLockoutBanner: {
         backgroundColor: '#FEF2F2',
@@ -1915,6 +1361,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         gap: 6,
         backgroundColor: '#2563EB',
+        minHeight: 48,
         paddingVertical: 12,
         paddingHorizontal: 10,
         borderRadius: 8,
@@ -1937,6 +1384,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#FFF3C4',
         borderColor: '#FFBF00',
         borderWidth: 1,
+        minHeight: 48,
         paddingVertical: 12,
         paddingHorizontal: 10,
         borderRadius: 8,
@@ -1953,18 +1401,9 @@ const styles = StyleSheet.create({
     darkFallbackStandbyBtnText: {
         color: '#FFBF00',
     },
-    unlinkedUnitBlock: {
-        gap: 10,
-        marginBottom: 12,
-        width: '100%',
-    },
     accessibleOutbox: {
         height: 1,
         opacity: 0.01,
         overflow: 'hidden',
-    },
-    srText: {
-        color: 'transparent',
-        fontSize: 12,
     },
 });

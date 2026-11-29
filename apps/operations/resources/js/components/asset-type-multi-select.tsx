@@ -106,7 +106,7 @@ export function AssetTypeMultiSelect({
     return (
         <div ref={menuRef} className="relative flex items-center gap-2">
             {label && (
-                <span className="mr-1 text-xs font-semibold tracking-wider text-ink-soft uppercase">
+                <span className="mr-1 text-xs font-semibold text-ink-soft">
                     {label}
                 </span>
             )}
@@ -115,7 +115,7 @@ export function AssetTypeMultiSelect({
                 type="button"
                 onClick={() => setIsOpen((open) => !open)}
                 className={cn(
-                    'inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+                    'inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                     appearance === 'neutral'
                         ? 'rounded-lg border border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-subtle'
                         : allTypesSelected
@@ -147,7 +147,7 @@ export function AssetTypeMultiSelect({
                     role="menu"
                     aria-label="Asset type filters"
                     className={cn(
-                        'absolute top-full z-[1000] mt-2 w-56 rounded-xl border border-line bg-surface p-1.5 shadow-lg ring-1 ring-black/5',
+                        'absolute top-full z-50 mt-2 w-56 rounded-xl border border-line bg-surface p-1.5 shadow-lg ring-1 ring-black/5',
                         appearance === 'neutral' ? 'left-0' : 'right-0',
                     )}
                 >
@@ -156,7 +156,7 @@ export function AssetTypeMultiSelect({
                         role="menuitemcheckbox"
                         aria-checked={allTypesSelected}
                         onClick={() => onChange(new Set())}
-                        className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-ink transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
+                        className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-ink transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                     >
                         <FilterCheck checked={allTypesSelected} />
                         <span className="min-w-0 flex-1">All Types</span>
@@ -186,7 +186,7 @@ export function AssetTypeMultiSelect({
                                 role="menuitemcheckbox"
                                 aria-checked={isSelected}
                                 onClick={() => toggleType(item.id)}
-                                className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong/40 focus-visible:outline-none"
+                                className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
                             >
                                 <FilterCheck checked={isSelected} />
                                 <AssetTypeIcon type={item.id} />

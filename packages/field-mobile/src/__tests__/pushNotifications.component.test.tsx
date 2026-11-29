@@ -762,10 +762,13 @@ describe('Push Notifications Component & Integration Suite', () => {
             });
 
             // Error banner should display explaining that the user is not assigned to this job
+            // Frame 97: a titled banner, not a bare error line.
             const errorElement = await screen.findByText(
-                /no longer assigned to this dispatch job/i,
+                "You're no longer on this job",
             );
             expect(errorElement).toBeTruthy();
+            expect(screen.getByTestId('tap-notice-banner')).toBeTruthy();
+            expect(screen.getByText('Open Dispatch')).toBeTruthy();
         });
 
         it('displays authorized responder alert banner without opening operator emergency sheet when tapping safety.sos_received notification', async () => {
@@ -1012,10 +1015,15 @@ describe('Push Notifications Component & Integration Suite', () => {
                 }
             });
 
-            const cancelBanner = await screen.findByText(
-                'Dispatch job JOB-0042 was cancelled.',
-            );
+            // Frame 94: the cancelled job, with its record one tap away.
+            const cancelBanner = await screen.findByText('Job cancelled');
             expect(cancelBanner).toBeTruthy();
+            expect(
+                screen.getByText(
+                    "Dispatch cancelled JOB-0042. It's no longer on your schedule.",
+                ),
+            ).toBeTruthy();
+            expect(screen.getByText('View record')).toBeTruthy();
         });
 
         it('records push opened ticket ID when tapping notification', async () => {

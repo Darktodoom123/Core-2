@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { getEcho, reconnectEcho } from '@/echo';
 
 afterEach(() => {
@@ -55,4 +55,29 @@ it('does not start Reverb when the server disables broadcasting', () => {
     expect(getEcho()).toBeNull();
     expect(() => reconnectEcho()).not.toThrow();
     expect(window.Echo).toBeUndefined();
+});
+
+it('forces disconnect and reconnect on channel error even when socket is connected', () => {
+    addMeta('reverb-key', 'server-key');
+    addMeta('reverb-host', 'ws.example.test');
+
+    const echo = getEcho();
+    expect(echo).not.toBeNull();
+
+    const pusher = echo!.connector.pusher;
+    pusher.connection.state = 'connected';
+    const disconnectSpy = vi
+        .spyOn(pusher, 'disconnect')
+        .mockImplementation(() => undefined);
+    const connectSpy = vi
+        .spyOn(pusher, 'connect')
+        .mockImplementation(() => undefined);
+
+    reconnectEcho();
+    expect(disconnectSpy).not.toHaveBeenCalled();
+    expect(connectSpy).not.toHaveBeenCalled();
+
+    reconnectEcho(true);
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
+    expect(connectSpy).toHaveBeenCalledTimes(1);
 });

@@ -8,7 +8,6 @@ use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
-use App\Platform\Reporting\Enums\JobReportStatus;
 use App\Platform\Reporting\Models\JobReport;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -28,47 +27,6 @@ function createSecUser(RoleName $role): User
 
     return $user;
 }
-
-it('synchronizes dispatch job to completed upon manager report approval', function (): void {
-    $manager = createSecUser(RoleName::OperationsManager);
-    $driver = createSecUser(RoleName::CraneOperator);
-
-    $job = DispatchJob::query()->create([
-        'reference' => 'DSP-SYNC-'.rand(100, 999),
-        'client' => 'Sync Client',
-        'title' => 'Dispatch Sync Test',
-        'site' => 'Site S',
-        'status' => DispatchStatus::Working,
-        'priority' => DispatchPriority::Routine,
-        'scheduled_start' => now()->subHours(2),
-        'scheduled_end' => now()->addHours(2),
-        'created_by' => $manager->id,
-        'version' => 1,
-    ]);
-
-    $report = JobReport::query()->create([
-        'dispatch_job_id' => $job->id,
-        'author_id' => $driver->id,
-        'started_at' => now()->subHours(2),
-        'ended_at' => now(),
-        'work_summary' => 'All delivery and hauling steps completed on site.',
-        'status' => JobReportStatus::Submitted,
-        'submitted_at' => now(),
-    ]);
-
-    // Manager approves
-    $this->actingAs($manager)
-        ->post("/operations/job-reports/{$report->id}/review", [
-            'status' => 'approved',
-        ])
-        ->assertRedirect('/');
-
-    $job->refresh();
-    expect($job->status)->toBe(DispatchStatus::Completed)
-        ->and($job->version)->toBe(2);
-
-    expect(AuditEvent::query()->where('action', 'dispatch_job.completed_via_report_approval')->exists())->toBeTrue();
-});
 
 it('atomically updates assigned asset meter reading from report submission', function (): void {
     $driver = createSecUser(RoleName::CraneOperator);
@@ -113,8 +71,8 @@ it('atomically updates assigned asset meter reading from report submission', fun
     ]);
 
     // Driver submits report with updated odometer (50125.5 km)
-    $this->actingAs($driver)
-        ->post('/operations/job-reports', [
+    actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', [
             'dispatch_job_id' => $job->id,
             'started_at' => now()->subHours(3)->toIso8601String(),
             'ended_at' => now()->toIso8601String(),
@@ -122,10 +80,68 @@ it('atomically updates assigned asset meter reading from report submission', fun
             'meter_type' => 'odometer_km',
             'work_summary' => 'Finished inter-facility hauling trip.',
         ])
-        ->assertRedirect('/');
+        ->assertCreated();
 
     $asset->refresh();
     expect((float) $asset->meter_value)->toBe(50125.5);
 
     expect(AuditEvent::query()->where('action', 'asset.meter_updated_from_report')->exists())->toBeTrue();
+});
+
+it('keeps a meter reading below the asset meter on the record and flags it', function (): void {
+    $driver = createSecUser(RoleName::CraneOperator);
+    $dispatcher = createSecUser(RoleName::OperationsManager);
+
+    $asset = OperationalAsset::query()->create([
+        'code' => 'CRN-'.uniqid(),
+        'name' => 'Mobile crane',
+        'kind' => 'crane',
+        'status' => AssetStatus::Available,
+        'meter_type' => 'engine_hours',
+        'meter_value' => 1200.0,
+    ]);
+
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-LOW-'.uniqid(),
+        'client' => 'Telemetry Client',
+        'title' => 'Backwards meter',
+        'site' => 'Yard',
+        'status' => DispatchStatus::Working,
+        'priority' => DispatchPriority::Routine,
+        'scheduled_start' => now()->subHours(3),
+        'scheduled_end' => now()->addHour(),
+        'created_by' => $dispatcher->id,
+        'version' => 1,
+    ]);
+
+    DispatchPersonnelAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'user_id' => $driver->id,
+        'assignment_type' => 'crane_operator',
+        'assigned_by' => $dispatcher->id,
+        'active_from' => now()->subHours(3),
+    ]);
+    DispatchAssetAssignment::query()->create([
+        'dispatch_job_id' => $job->id,
+        'operational_asset_id' => $asset->id,
+        'assignment_type' => 'primary',
+        'assigned_by' => $dispatcher->id,
+        'active_from' => now()->subHours(3),
+    ]);
+
+    actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', [
+            'dispatch_job_id' => $job->id,
+            'ending_meter_value' => 1150,
+            'meter_type' => 'engine_hours',
+            'work_summary' => 'Lift done; meter read from the cab.',
+        ])
+        ->assertCreated();
+
+    $flag = AuditEvent::query()->where('action', 'job_report.meter_below_current')->sole();
+
+    expect((float) $asset->refresh()->meter_value)->toBe(1200.0)
+        ->and(JobReport::query()->sole()->ending_meter_value)->toBe(1150.0)
+        ->and($flag->after)->toMatchArray(['asset_id' => $asset->id, 'reported_meter_value' => 1150])
+        ->and(AuditEvent::query()->where('action', 'asset.meter_updated_from_report')->exists())->toBeFalse();
 });

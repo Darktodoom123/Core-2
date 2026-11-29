@@ -3,6 +3,8 @@
 namespace App\Modules\Dvir\Models;
 
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Dvir\Enums\DvirCheckStatus;
+use App\Modules\Dvir\Enums\DvirInspectionOutcome;
 use App\Modules\Dvir\Enums\DvirInspectionType;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Models\OperationalAsset;
@@ -43,7 +45,23 @@ class DvirInspection extends Model
 {
     protected $table = 'dvir_inspections';
 
-    protected $guarded = ['id'];
+    protected $fillable = [
+        'user_id',
+        'operational_asset_id',
+        'dispatch_job_id',
+        'inspection_type',
+        'asset_code',
+        'asset_name',
+        'inspector_name',
+        'starting_odometer_km',
+        'ending_odometer_km',
+        'engine_hours',
+        'has_defects',
+        'critical_defects_count',
+        'signature_captured',
+        'remarks',
+        'completed_at',
+    ];
 
     protected function casts(): array
     {
@@ -65,6 +83,40 @@ class DvirInspection extends Model
     public function getReferenceAttribute(): string
     {
         return sprintf('DVIR-%06d', $this->getKey());
+    }
+
+    public function isComplete(): bool
+    {
+        if (! $this->signature_captured) {
+            return false;
+        }
+
+        if ($this->relationLoaded('checks')) {
+            return ! $this->checks->contains(
+                fn (DvirInspectionCheck $check): bool => $check->status === DvirCheckStatus::PENDING,
+            );
+        }
+
+        return $this->checks()
+            ->where('status', DvirCheckStatus::PENDING->value)
+            ->doesntExist();
+    }
+
+    public function outcome(): DvirInspectionOutcome
+    {
+        if ((int) $this->critical_defects_count > 0) {
+            return DvirInspectionOutcome::CRITICAL_DEFECT;
+        }
+
+        if ((bool) $this->has_defects) {
+            return DvirInspectionOutcome::DEFECT_FLAGGED;
+        }
+
+        if (! $this->isComplete()) {
+            return DvirInspectionOutcome::INCOMPLETE;
+        }
+
+        return DvirInspectionOutcome::PASSED;
     }
 
     /**

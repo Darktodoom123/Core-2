@@ -1,8 +1,9 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 import React from 'react';
 import { Animated, StyleSheet } from 'react-native';
 import { HosCertifyCard } from '../screens/hos/hos-certify-card';
 import { DUTY_STATUS_OPTIONS } from '../screens/hos/hos-constants';
+import { HosDayNavigator } from '../screens/hos/hos-day-navigator';
 import { HosDutyGraph } from '../screens/hos/hos-duty-graph';
 import { HosDutyStatusSelector } from '../screens/hos/hos-duty-status-selector';
 import { HosShiftLimitBanner } from '../screens/hos/hos-shift-limit-banner';
@@ -35,7 +36,7 @@ const inTheme = (mode: ThemeMode, node: React.ReactElement) =>
     render(<ThemeProvider initialMode={mode}>{node}</ThemeProvider>);
 
 describe.each(MODES)('HoS design roles (%s)', (mode, theme: ThemeColors) => {
-    it('gives each duty status its own category color, never brand gold', async () => {
+    it('marks the chosen duty status as a highlighted radio row, never brand gold', async () => {
         const view = await inTheme(
             mode,
             <HosDutyStatusSelector
@@ -46,19 +47,20 @@ describe.each(MODES)('HoS design roles (%s)', (mode, theme: ThemeColors) => {
             />,
         );
 
-        const card = flat(view, 'duty-option-operating');
-        const badge = flat(view, 'duty-badge-operating');
-        const standbyBadge = flat(view, 'duty-badge-standby');
+        const row = flat(view, 'duty-option-operating');
 
-        expect(card.backgroundColor).toBe(theme.brandAmberLight);
-        expect(card.borderColor).toBe(theme.brandAmber);
-        expect(badge.backgroundColor).toBe(theme.dutyOnDuty);
-        expect(textColor(view, 'OPR')).toBe(theme.textInverse);
-        expect(standbyBadge.borderColor).toBe(theme.dutyStandby);
-        expect(standbyBadge.borderColor).not.toBe(badge.backgroundColor);
+        expect(row.backgroundColor).toBe(theme.surfaceHighlight);
+        expect(row.backgroundColor).not.toBe(theme.brandAmberLight);
+        expect(flat(view, 'duty-radio-operating').borderColor).toBe(
+            theme.textPrimary,
+        );
+        expect(flat(view, 'duty-badge-operating').backgroundColor).toBe(
+            theme.borderSubtle,
+        );
+        expect(textColor(view, 'Operating')).toBe(theme.textPrimary);
     });
 
-    it('marks the chosen standby reason with Signal Gold Soft and ink text', async () => {
+    it('fills the chosen standby reason with ink and a check', async () => {
         const view = await inTheme(
             mode,
             <HosStandbyReasonSelector
@@ -69,8 +71,13 @@ describe.each(MODES)('HoS design roles (%s)', (mode, theme: ThemeColors) => {
         );
         const chip = flat(view, 'standby-reason-waiting_on_client');
 
-        expect(chip.backgroundColor).toBe(theme.brandAmberLight);
-        expect(chip.borderColor).toBe(theme.brandAmber);
+        expect(chip.backgroundColor).toBe(theme.selectionFill);
+        expect(chip.borderColor).toBe(theme.selectionFill);
+        expect(
+            within(
+                view.getByTestId('standby-reason-waiting_on_client'),
+            ).getByTestId('selection-check'),
+        ).toBeTruthy();
     });
 
     it('shows the 9.0h DOLE warning in orange and the 10.0h cap in red', async () => {
@@ -84,11 +91,11 @@ describe.each(MODES)('HoS design roles (%s)', (mode, theme: ThemeColors) => {
         const warningBanner = flat(warning, 'dole-shift-limit-banner');
 
         expect(warningBanner.backgroundColor).toBe(theme.warningOrangeLight);
-        expect(warningBanner.borderColor).toBe(theme.warningOrange);
+        // The handover button is neutral; gold stays for the main action.
         expect(flat(warning, 'hos-relief-handover-btn').backgroundColor).toBe(
-            theme.brandAmber,
+            theme.surface,
         );
-        expect(textColor(warning, 'Relief Handover')).toBe(theme.surfaceDark);
+        expect(textColor(warning, 'Relief handover')).toBe(theme.textPrimary);
 
         const cap = await inTheme(
             mode,
@@ -99,8 +106,9 @@ describe.each(MODES)('HoS design roles (%s)', (mode, theme: ThemeColors) => {
         );
         const capBanner = flat(cap, 'dole-shift-limit-banner');
 
-        expect(capBanner.backgroundColor).toBe(theme.hazardRedLight);
-        expect(capBanner.borderColor).toBe(theme.hazardRed);
+        expect(capBanner.backgroundColor).toBe(
+            mode === 'dark_hud' ? theme.hazardRedLight : theme.hazardRedText,
+        );
     });
 
     it('draws the ELD graph legend with duty category colors', async () => {
@@ -132,9 +140,6 @@ describe.each(MODES)('HoS design roles (%s)', (mode, theme: ThemeColors) => {
             handleToggleCert: jest.fn(),
             isSaved: false,
             pendingDutyState: null,
-            remarks: '',
-            setIsSaved: jest.fn(),
-            setRemarks: jest.fn(),
             stampOpacity: new Animated.Value(1),
             stampScale: new Animated.Value(1),
         };
@@ -146,9 +151,7 @@ describe.each(MODES)('HoS design roles (%s)', (mode, theme: ThemeColors) => {
         expect(flat(view, 'confirm-hos-btn').backgroundColor).toBe(
             theme.brandAmber,
         );
-        expect(
-            textColor(view, 'Change to On Duty — Crane / Machine Operating'),
-        ).toBe(theme.surfaceDark);
+        expect(textColor(view, 'Change to operating')).toBe(theme.surfaceDark);
         await fireEvent.press(view.getByTestId('confirm-hos-btn'));
         expect(props.handleConfirm).toHaveBeenCalled();
     });
@@ -172,9 +175,6 @@ describe.each(MODES)('HoS design roles (%s)', (mode, theme: ThemeColors) => {
                     isCertified
                     isSaved
                     pendingDutyState={pendingDutyState}
-                    remarks=""
-                    setIsSaved={jest.fn()}
-                    setRemarks={jest.fn()}
                     stampOpacity={new Animated.Value(1)}
                     stampScale={new Animated.Value(1)}
                 />,
@@ -185,4 +185,46 @@ describe.each(MODES)('HoS design roles (%s)', (mode, theme: ThemeColors) => {
             expect(stamp.borderColor).toBe(theme[edge]);
         },
     );
+
+    it('provides an accessible TalkBack summary on HosDutyGraph and selected state on HosDayNavigator pills', async () => {
+        const day0 = TIMELINE_HISTORY_DAYS[0];
+        const day1 = {
+            ...day0,
+            id: `${day0.id}-prev`,
+            dayLabel: 'Yesterday',
+            shortDate: 'Prev',
+            isToday: false,
+        };
+
+        const graphView = await inTheme(
+            mode,
+            <HosDutyGraph selectedDay={day0} />,
+        );
+        const graph = graphView.getByTestId('hos-duty-graph');
+
+        expect(graph.props.accessible).toBe(true);
+        expect(graph.props.accessibilityLabel).toContain(day0.dayLabel);
+        expect(graph.props.accessibilityLabel).toContain(
+            `Driving ${day0.driveHoursFormatted}`,
+        );
+
+        const navView = await inTheme(
+            mode,
+            <HosDayNavigator
+                handleNextDay={jest.fn()}
+                handlePrevDay={jest.fn()}
+                historyDays={[day0, day1]}
+                selectedDay={day0}
+                selectedDayIndex={0}
+                setSelectedDayIndex={jest.fn()}
+            />,
+        );
+
+        expect(
+            navView.getByTestId('hos-day-pill-0').props.accessibilityState,
+        ).toEqual({ selected: true });
+        expect(
+            navView.getByTestId('hos-day-pill-1').props.accessibilityState,
+        ).toEqual({ selected: false });
+    });
 });

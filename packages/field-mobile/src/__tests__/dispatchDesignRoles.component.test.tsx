@@ -63,50 +63,56 @@ describe.each(MODES)(
                 <TileScreenHeader
                     category="Central Dispatch"
                     onBack={jest.fn()}
-                    title="Dispatch Intake & Orders"
+                    title="Dispatch orders"
                 />,
             );
             const back = flat(view, 'tile-header-back-btn');
 
-            expect(textColor(view, 'Central Dispatch')).toBe(
-                theme.textSecondary,
-            );
-            expect(textColor(view, 'Dispatch Intake & Orders')).toBe(
-                theme.textPrimary,
-            );
-            expect(back.backgroundColor).toBe(theme.surface);
-            expect(back.borderColor).toBe(theme.border);
+            expect(view.queryByText('Central Dispatch')).toBeNull();
+            expect(textColor(view, 'Dispatch orders')).toBe(theme.textPrimary);
+            // A plain 48dp icon target: no box, no shadow.
+            expect(back.borderWidth ?? 0).toBe(0);
             expect(back.elevation).toBeUndefined();
             expect(back.minHeight ?? back.height).toBeGreaterThanOrEqual(48);
         });
 
-        it('shows pending orders as an orange attention badge and an empty queue as green', async () => {
+        it('leaves the counts to the tab pills: no header badge', async () => {
             const pending = await inTheme(
                 mode,
                 <DispatchOrdersScreen jobs={[pendingJob]} />,
             );
-            const pendingBadge = flat(pending, 'dispatch-header-badge');
 
-            expect(pendingBadge.backgroundColor).toBe(theme.warningOrangeLight);
-            expect(pendingBadge.borderColor).toBe(theme.warningOrange);
-            expect(textColor(pending, '1 PENDING')).toBe(
-                theme.warningOrangeText,
+            expect(pending.queryByTestId('dispatch-header-badge')).toBeNull();
+            expect(pending.queryByText('1 PENDING')).toBeNull();
+        });
+
+        it('puts non-zero tab counts in pills (orange on Respond) and hides zero-count pills', async () => {
+            const waiting = await inTheme(
+                mode,
+                <DispatchOrdersScreen jobs={[pendingJob]} />,
             );
+
+            // Frame 19: an orange ring around the non-zero Respond count; 0-count tabs omit the pill.
+            expect(flat(waiting, 'intake-tab-count-pending').borderColor).toBe(
+                theme.warningOrange,
+            );
+            expect(
+                waiting.queryByTestId('intake-tab-count-scheduled'),
+            ).toBeNull();
+            expect(waiting.queryByTestId('intake-tab-count-active')).toBeNull();
 
             const clear = await inTheme(
                 mode,
                 <DispatchOrdersScreen jobs={[]} />,
             );
-            const clearBadge = flat(clear, 'dispatch-header-badge');
 
-            expect(clearBadge.backgroundColor).toBe(theme.successEmeraldLight);
-            expect(clearBadge.borderColor).toBe(theme.successEmerald);
-            expect(textColor(clear, 'ALL CLEAR')).toBe(
-                theme.successEmeraldText,
-            );
+            expect(clear.queryByTestId('intake-tab-count-pending')).toBeNull();
+            expect(
+                clear.getByTestId('dispatch-empty-illustration'),
+            ).toBeTruthy();
         });
 
-        it('marks the selected filter tab with Signal Gold Soft, not cobalt', async () => {
+        it('marks the selected filter tab with an ink underline, not gold or cobalt', async () => {
             const view = await inTheme(
                 mode,
                 <DispatchOrdersScreen jobs={[]} />,
@@ -114,25 +120,27 @@ describe.each(MODES)(
             const selected = flat(view, 'intake-tab-active');
             const idle = flat(view, 'intake-tab-pending');
 
-            expect(selected.backgroundColor).toBe(theme.brandAmberLight);
-            expect(selected.borderColor).toBe(theme.brandAmber);
-            expect(textColor(view, 'Active (0)')).toBe(theme.textPrimary);
+            expect(selected.borderBottomColor).toBe(theme.textPrimary);
+            expect(selected.borderBottomWidth).toBe(3);
+            expect(idle.borderBottomColor).toBe('transparent');
+            expect(selected.backgroundColor).not.toBe(theme.brandAmberLight);
+            expect(textColor(view, 'Active')).toBe(theme.textPrimary);
             expect(idle.backgroundColor).not.toBe(theme.actionCobalt);
-            expect(textColor(view, 'Respond (0)')).toBe(theme.textSecondary);
+            expect(textColor(view, 'Respond')).toBe(theme.textSecondary);
             expect(selected.minHeight).toBeGreaterThanOrEqual(48);
             expect(selected.elevation).toBeUndefined();
         });
 
-        it('draws the empty queue as a neutral resting panel', async () => {
+        it('draws the empty queue open on the canvas, with no card (frame 70)', async () => {
             const view = await inTheme(
                 mode,
                 <DispatchOrdersScreen jobs={[]} />,
             );
             const panel = flat(view, 'dispatch-intake-empty');
 
-            expect(panel.backgroundColor).toBe(theme.surface);
-            expect(panel.borderColor).toBe(theme.border);
-            expect(textColor(view, 'No Work Under Way')).toBe(
+            expect(panel.backgroundColor).toBeUndefined();
+            expect(panel.borderWidth).toBeUndefined();
+            expect(textColor(view, 'No work under way')).toBe(
                 theme.textPrimary,
             );
         });
@@ -152,7 +160,7 @@ describe.each(MODES)(
 
             expect(card.backgroundColor).toBe(theme.warningOrangeLight);
             expect(card.borderColor).toBe(theme.warningOrange);
-            expect(textColor(view, 'Assignment response required')).toBe(
+            expect(textColor(view, 'Needs your reply')).toBe(
                 theme.warningOrangeText,
             );
             expect(accept.backgroundColor).toBe(theme.brandAmber);
@@ -162,7 +170,7 @@ describe.each(MODES)(
             );
             expect(reject.backgroundColor).toBe(theme.surface);
             expect(reject.borderColor).toBe(theme.borderStrong);
-            expect(textColor(view, 'Reject assignment')).toBe(
+            expect(textColor(view, 'Decline assignment')).toBe(
                 theme.textPrimary,
             );
 
@@ -171,9 +179,7 @@ describe.each(MODES)(
             expect(flat(view, 'submit-rejection-btn').backgroundColor).toBe(
                 theme.hazardRed,
             );
-            expect(textColor(view, 'Confirm rejection')).toBe(
-                theme.textInverse,
-            );
+            expect(textColor(view, 'Decline')).toBe(theme.textInverse);
             expect(flat(view, 'rejection-reason-input').color).toBe(
                 theme.textPrimary,
             );

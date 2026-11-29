@@ -9,7 +9,6 @@ use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
-use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
@@ -121,6 +120,41 @@ it('assigns a qualified operator to a reserved rental item', function (): void {
     ]);
 });
 
+it('assigns a crane operator to a rented tower crane', function (): void {
+    $dispatcher = rentalOperatorUser(RoleName::OperationsManager, 'Rental dispatcher');
+    $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental tower crane operator');
+    rentalOperatorCredential($operator, RentalOperatorType::CraneOperator);
+    $reservation = rentalOperatorReservation($dispatcher, rentalOperatorAsset('tower_crane'));
+    $item = $reservation->items->sole();
+
+    $this->actingAs($dispatcher)
+        ->postJson("/operations/rental-reservations/{$reservation->id}/operators", [
+            'rental_reservation_item_id' => $item->id,
+            'user_id' => $operator->id,
+            'operator_type' => RentalOperatorType::CraneOperator->value,
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.user_id', $operator->id);
+});
+
+it('words the operator error clearly when the rented asset has no operator type', function (): void {
+    $dispatcher = rentalOperatorUser(RoleName::OperationsManager, 'Rental dispatcher');
+    $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental crane operator');
+    rentalOperatorCredential($operator, RentalOperatorType::CraneOperator);
+    $reservation = rentalOperatorReservation($dispatcher, rentalOperatorAsset('unknown_kind'));
+    $item = $reservation->items->sole();
+
+    $response = $this->actingAs($dispatcher)
+        ->postJson("/operations/rental-reservations/{$reservation->id}/operators", [
+            'rental_reservation_item_id' => $item->id,
+            'user_id' => $operator->id,
+            'operator_type' => RentalOperatorType::CraneOperator->value,
+        ])
+        ->assertUnprocessable();
+
+    expect($response->json('errors.operator_type.0'))->toBe('This equipment requires a qualified operator.');
+});
+
 it('rejects an operator whose role and credential do not match the rented asset', function (): void {
     $dispatcher = rentalOperatorUser(RoleName::OperationsManager, 'Rental dispatcher');
     $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental driver');
@@ -140,123 +174,7 @@ it('rejects an operator whose role and credential do not match the rented asset'
     expect($reservation->operatorAssignments()->count())->toBe(0);
 });
 
-it('allows the assigned qualified operator to operate checked-out equipment during the rental window', function (): void {
-    $dispatcher = rentalOperatorUser(RoleName::OperationsManager, 'Rental dispatcher');
-    $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental crane operator');
-    rentalOperatorCredential($operator, RentalOperatorType::CraneOperator);
-    $start = CarbonImmutable::now()->startOfDay();
-    $reservation = rentalOperatorReservation(
-        $dispatcher,
-        rentalOperatorAsset(),
-        RentalReservationStatus::CheckedOut,
-        $start,
-        $start->addDay(),
-    );
-    $item = $reservation->items->sole();
-    $item->asset->update(['status' => AssetStatus::Assigned]);
-    $reservation->operatorAssignments()->create([
-        'rental_reservation_item_id' => $item->id,
-        'user_id' => $operator->id,
-        'assigned_by' => $dispatcher->id,
-        'operator_type' => RentalOperatorType::CraneOperator,
-        'active_from' => $start,
-        'active_until' => $start->addDays(2),
-    ]);
-    Carbon::setTestNow($start->addHours(4));
-
-    $this->actingAs($operator)
-        ->postJson("/operations/rental-reservations/{$reservation->id}/operation-authorization", [
-            'operational_asset_id' => $item->operational_asset_id,
-        ])
-        ->assertOk()
-        ->assertJsonPath('data.authorized', true)
-        ->assertJsonPath('data.operational_asset_id', $item->operational_asset_id);
-});
-
-it('blocks an unassigned operator even when the operator has the correct role', function (): void {
-    $dispatcher = rentalOperatorUser(RoleName::OperationsManager, 'Rental dispatcher');
-    $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental crane operator');
-    rentalOperatorCredential($operator, RentalOperatorType::CraneOperator);
-    $start = CarbonImmutable::now()->startOfDay();
-    $reservation = rentalOperatorReservation(
-        $dispatcher,
-        rentalOperatorAsset(),
-        RentalReservationStatus::CheckedOut,
-        $start,
-        $start->addDay(),
-    );
-    $item = $reservation->items->sole();
-    $item->asset->update(['status' => AssetStatus::Assigned]);
-    Carbon::setTestNow($start->addHours(4));
-
-    $this->actingAs($operator)
-        ->postJson("/operations/rental-reservations/{$reservation->id}/operation-authorization", [
-            'operational_asset_id' => $item->operational_asset_id,
-        ])
-        ->assertForbidden();
-});
-
-it('blocks operation outside the inclusive rental dates', function (string $position): void {
-    $dispatcher = rentalOperatorUser(RoleName::OperationsManager, 'Rental dispatcher');
-    $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental crane operator');
-    rentalOperatorCredential($operator, RentalOperatorType::CraneOperator);
-    $start = CarbonImmutable::now()->addDays(3)->startOfDay();
-    $end = $start->addDay();
-    $reservation = rentalOperatorReservation($dispatcher, rentalOperatorAsset(), RentalReservationStatus::CheckedOut, $start, $end);
-    $item = $reservation->items->sole();
-    $item->asset->update(['status' => AssetStatus::Assigned]);
-    $reservation->operatorAssignments()->create([
-        'rental_reservation_item_id' => $item->id,
-        'user_id' => $operator->id,
-        'assigned_by' => $dispatcher->id,
-        'operator_type' => RentalOperatorType::CraneOperator,
-        'active_from' => $start,
-        'active_until' => $end->addDay(),
-    ]);
-    Carbon::setTestNow($position === 'before' ? $start->subMinute() : $end->addDay());
-
-    $this->actingAs($operator)
-        ->postJson("/operations/rental-reservations/{$reservation->id}/operation-authorization", [
-            'operational_asset_id' => $item->operational_asset_id,
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('time');
-})->with(['before', 'after']);
-
-it('rechecks operator qualification when operation is requested', function (): void {
-    $dispatcher = rentalOperatorUser(RoleName::OperationsManager, 'Rental dispatcher');
-    $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental crane operator');
-    rentalOperatorCredential($operator, RentalOperatorType::CraneOperator);
-    $start = CarbonImmutable::now()->startOfDay();
-    $reservation = rentalOperatorReservation(
-        $dispatcher,
-        rentalOperatorAsset(),
-        RentalReservationStatus::CheckedOut,
-        $start,
-        $start->addDay(),
-    );
-    $item = $reservation->items->sole();
-    $item->asset->update(['status' => AssetStatus::Assigned]);
-    $reservation->operatorAssignments()->create([
-        'rental_reservation_item_id' => $item->id,
-        'user_id' => $operator->id,
-        'assigned_by' => $dispatcher->id,
-        'operator_type' => RentalOperatorType::CraneOperator,
-        'active_from' => $start,
-        'active_until' => $start->addDays(2),
-    ]);
-    $operator->personnelCredentials()->update(['expires_at' => $start->subDay()->toDateString()]);
-    Carbon::setTestNow($start->addHours(4));
-
-    $this->actingAs($operator)
-        ->postJson("/operations/rental-reservations/{$reservation->id}/operation-authorization", [
-            'operational_asset_id' => $item->operational_asset_id,
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('operator');
-});
-
-it('keeps rental operator assignment and operation behind exact permissions', function (): void {
+it('keeps rental operator assignment behind its exact permission', function (): void {
     $assignmentActor = User::factory()->create(['name' => 'Rental assignment actor']);
     $assignmentActor->givePermissionTo(PermissionName::RentalOperate->value);
     $operator = rentalOperatorUser(RoleName::CraneOperator, 'Rental crane operator');
@@ -269,14 +187,6 @@ it('keeps rental operator assignment and operation behind exact permissions', fu
             'rental_reservation_item_id' => $item->id,
             'user_id' => $operator->id,
             'operator_type' => RentalOperatorType::CraneOperator->value,
-        ])
-        ->assertForbidden();
-
-    $operationActor = User::factory()->create();
-    $operationActor->givePermissionTo(PermissionName::RentalAssignOperator->value);
-    $this->actingAs($operationActor)
-        ->postJson("/operations/rental-reservations/{$reservation->id}/operation-authorization", [
-            'operational_asset_id' => $item->operational_asset_id,
         ])
         ->assertForbidden();
 });

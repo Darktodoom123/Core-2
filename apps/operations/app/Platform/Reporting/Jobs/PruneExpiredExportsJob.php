@@ -53,19 +53,13 @@ class PruneExpiredExportsJob implements ShouldQueue
 
     private function prune(string $exportId, RecordAuditEvent $recordAudit): void
     {
-        DB::transaction(function () use ($exportId, $recordAudit): void {
+        $filePathToDelete = DB::transaction(function () use ($exportId, $recordAudit): ?string {
             $export = ReportExport::query()->lockForUpdate()->find($exportId);
-            if (! $export instanceof ReportExport || ! $this->isDueForPurge($export)) {
-                return;
+            if (! $export instanceof ReportExport || ! $this->isDueForPurge($export) || ! $export->status->canTransitionTo(ReportExportStatus::Expired)) {
+                return null;
             }
 
-            $targetDisk = (string) config('filesystems.protected_disk', 'r2-private');
-            $resolvedDisk = app(StorageFallbackServiceInterface::class)->resolveProtectedDisk($targetDisk);
-            foreach (array_unique([$resolvedDisk, 'private']) as $disk) {
-                if ($export->file_path !== null && Storage::disk($disk)->exists($export->file_path)) {
-                    Storage::disk($disk)->delete($export->file_path);
-                }
-            }
+            $filePath = $export->file_path;
 
             $export->update([
                 'status' => ReportExportStatus::Expired,
@@ -79,7 +73,19 @@ class PruneExpiredExportsJob implements ShouldQueue
                 action: 'report_export.expired',
                 after: ['purge_at' => $export->purge_at?->toIso8601String()],
             );
+
+            return $filePath;
         });
+
+        if ($filePathToDelete !== null) {
+            $targetDisk = (string) config('filesystems.protected_disk', 'r2-private');
+            $resolvedDisk = app(StorageFallbackServiceInterface::class)->resolveProtectedDisk($targetDisk);
+            foreach (array_unique([$resolvedDisk, 'private']) as $disk) {
+                if (Storage::disk($disk)->exists($filePathToDelete)) {
+                    Storage::disk($disk)->delete($filePathToDelete);
+                }
+            }
+        }
     }
 
     private function isDueForPurge(ReportExport $export): bool

@@ -6,6 +6,7 @@ import {
     ClipboardList,
     Fuel,
     Inbox,
+    Loader2,
     ShieldAlert,
     UserCheck,
     Wrench,
@@ -33,26 +34,34 @@ export type NotificationPresentation = {
 };
 
 export const toneClasses: Record<NotificationTone, string> = {
-    info: 'bg-brand-soft text-brand-strong',
+    info: 'bg-info-soft text-info-strong',
     warning: 'bg-warning-soft text-warning-strong',
-    success: 'bg-success-soft text-green-800',
+    success: 'bg-success-soft text-success-strong',
     critical: 'bg-danger-soft text-danger',
 };
 
 export function NotificationCenterPopover({
     notifications = [],
+    unreadCount: unreadCountProp,
+    loading = false,
     onViewAll,
     onNavigate,
     onOpen,
 }: {
     notifications?: NotificationViewModel[];
+    unreadCount?: number;
+    loading?: boolean;
     onViewAll: () => void;
-    onNavigate?: (section: WorkspaceSection) => void;
-    onOpen?: () => void;
+    onNavigate?: NotificationNavigate;
+    onOpen?: () => void | Promise<void>;
 }) {
     const [open, setOpen] = useState(false);
+    const [internalLoading, setInternalLoading] = useState(false);
     const [filter, setFilter] = useState<NotificationFilter>('all');
     const [readOverrides, setReadOverrides] = useState<Set<string>>(
+        () => new Set(),
+    );
+    const [inFlightReadIds, setInFlightReadIds] = useState<Set<string>>(
         () => new Set(),
     );
     const [processingId, setProcessingId] = useState<string | null>(null);
@@ -61,13 +70,26 @@ export function NotificationCenterPopover({
     const closeRef = useRef<HTMLButtonElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     const wasOpenRef = useRef(false);
+    const isMountedRef = useRef(true);
+
+    useEffect(() => {
+        isMountedRef.current = true;
+
+        return () => {
+            isMountedRef.current = false;
+        };
+    }, []);
 
     const isUnread = (notification: NotificationViewModel) =>
         notification.status !== 'read' &&
         !notification.read_at &&
         !readOverrides.has(notification.id);
 
-    const unreadCount = notifications.filter(isUnread).length;
+    const isLoading = loading || internalLoading;
+    const unreadCount =
+        unreadCountProp !== undefined
+            ? Math.max(0, unreadCountProp - inFlightReadIds.size)
+            : notifications.filter(isUnread).length;
     const visibleNotifications = notifications
         .filter((notification) =>
             filter === 'unread' ? isUnread(notification) : true,
@@ -154,7 +176,21 @@ export function NotificationCenterPopover({
 
     const toggleOpen = () => {
         if (!open) {
-            onOpen?.();
+            const result = onOpen?.();
+
+            if (
+                result !== null &&
+                typeof result === 'object' &&
+                'then' in result &&
+                typeof result.then === 'function'
+            ) {
+                setInternalLoading(true);
+                void Promise.resolve(result).finally(() => {
+                    if (isMountedRef.current) {
+                        setInternalLoading(false);
+                    }
+                });
+            }
         }
 
         setOpen((current) => !current);
@@ -174,6 +210,12 @@ export function NotificationCenterPopover({
 
             return next;
         });
+        setInFlightReadIds((current) => {
+            const next = new Set(current);
+            next.add(notification.id);
+
+            return next;
+        });
 
         setProcessingId(notification.id);
         setAnnouncement('Marking notification as read.');
@@ -187,10 +229,22 @@ export function NotificationCenterPopover({
                 preserveState: true,
                 onSuccess: () => {
                     requestSucceeded = true;
+                    setInFlightReadIds((current) => {
+                        const next = new Set(current);
+                        next.delete(notification.id);
+
+                        return next;
+                    });
                     setAnnouncement('Notification marked as read.');
                 },
                 onError: () => {
                     setReadOverrides((current) => {
+                        const next = new Set(current);
+                        next.delete(notification.id);
+
+                        return next;
+                    });
+                    setInFlightReadIds((current) => {
                         const next = new Set(current);
                         next.delete(notification.id);
 
@@ -203,6 +257,12 @@ export function NotificationCenterPopover({
                 },
                 onCancel: () => {
                     setReadOverrides((current) => {
+                        const next = new Set(current);
+                        next.delete(notification.id);
+
+                        return next;
+                    });
+                    setInFlightReadIds((current) => {
                         const next = new Set(current);
                         next.delete(notification.id);
 
@@ -235,10 +295,10 @@ export function NotificationCenterPopover({
 
         setOpen(false);
 
-        const destination = notificationDestination(notification);
+        const target = notificationTarget(notification);
         const navigate = () => {
-            if (destination) {
-                onNavigate?.(destination);
+            if (target) {
+                onNavigate?.(target.section, { params: target.params });
             }
         };
 
@@ -259,7 +319,7 @@ export function NotificationCenterPopover({
             aria-labelledby="notification-center-title"
             aria-modal="true"
             tabIndex={-1}
-            className="fixed inset-x-0 bottom-0 z-[80] max-h-[82vh] overflow-y-auto rounded-t-2xl border border-line bg-surface shadow-[0_18px_50px_rgba(15,23,42,0.18)] sm:inset-x-auto sm:top-[4.75rem] sm:right-4 sm:bottom-auto sm:max-h-[calc(100vh-6rem)] sm:w-[min(26rem,calc(100vw-2rem))] sm:rounded-xl"
+            className="elevation-3 fixed inset-x-0 bottom-0 z-[42] max-h-[calc(82vh-var(--sos-strip-offset,var(--sos-strip-h,0px)))] overflow-y-auto rounded-t-2xl border border-border-raised bg-surface sm:inset-x-auto sm:top-[calc(var(--sos-strip-offset,var(--sos-strip-h,0px))+4.25rem)] sm:right-4 sm:bottom-auto sm:max-h-[calc(100vh-6rem)] sm:w-[min(26rem,calc(100vw-2rem))] sm:rounded-xl"
         >
             <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-3">
                 <div>
@@ -270,16 +330,20 @@ export function NotificationCenterPopover({
                         Notifications
                     </h2>
                     <p className="mt-0.5 text-xs text-ink-soft">
-                        {unreadCount === 0
-                            ? 'You are all caught up.'
-                            : `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`}
+                        {isLoading && notifications.length === 0
+                            ? unreadCount > 0
+                                ? `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'} · Loading…`
+                                : 'Loading notifications…'
+                            : unreadCount === 0
+                              ? 'You are all caught up.'
+                              : `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`}
                     </p>
                 </div>
                 <button
                     ref={closeRef}
                     type="button"
                     onClick={() => setOpen(false)}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
                     aria-label="Close notifications"
                 >
                     <X className="h-4 w-4" aria-hidden="true" />
@@ -297,10 +361,10 @@ export function NotificationCenterPopover({
                             type="button"
                             onClick={() => setFilter(option)}
                             aria-pressed={selected}
-                            className={`min-h-11 min-w-11 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none ${
+                            className={`min-h-11 min-w-11 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none ${
                                 selected
-                                    ? 'bg-brand-soft text-brand-strong'
-                                    : 'text-ink-soft hover:bg-surface-subtle hover:text-ink'
+                                    ? 'border border-ink bg-surface-subtle font-semibold text-ink'
+                                    : 'border border-transparent text-ink-soft hover:bg-surface-subtle hover:text-ink'
                             }`}
                         >
                             {label}
@@ -309,7 +373,25 @@ export function NotificationCenterPopover({
                 })}
             </div>
 
-            {visibleNotifications.length === 0 ? (
+            {isLoading && notifications.length === 0 ? (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    aria-busy="true"
+                    className="px-6 py-9 text-center"
+                >
+                    <Loader2
+                        className="mx-auto h-7 w-7 animate-spin text-ink-soft"
+                        aria-hidden="true"
+                    />
+                    <p className="mt-3 text-sm font-semibold text-ink">
+                        Loading notifications…
+                    </p>
+                    <p className="mt-1 text-sm leading-5 text-ink-soft">
+                        Fetching recent dispatch, safety, and fuel updates.
+                    </p>
+                </div>
+            ) : visibleNotifications.length === 0 ? (
                 <div className="px-6 py-9 text-center">
                     <Inbox
                         className="mx-auto h-8 w-8 text-ink-soft"
@@ -334,7 +416,7 @@ export function NotificationCenterPopover({
                         return (
                             <li
                                 key={notification.id}
-                                className={`group px-4 py-3 transition-colors ${unread ? 'bg-brand-soft/25' : 'hover:bg-surface-subtle/50'}`}
+                                className={`group px-4 py-3 transition-colors ${unread ? 'bg-surface-subtle/70' : 'hover:bg-surface-subtle/50'}`}
                             >
                                 <div className="flex items-start gap-3">
                                     <span
@@ -354,11 +436,11 @@ export function NotificationCenterPopover({
                                                     notification,
                                                 )
                                             }
-                                            className="w-full cursor-pointer rounded text-left focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none disabled:cursor-wait"
+                                            className="w-full cursor-pointer rounded text-left focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none disabled:cursor-wait"
                                         >
                                             <span className="flex items-start justify-between gap-3">
                                                 <span className="block min-w-0">
-                                                    <span className="block text-sm font-semibold text-ink group-hover:text-brand-strong">
+                                                    <span className="block text-sm font-semibold text-ink group-hover:text-ink">
                                                         {presentation.title}
                                                     </span>
                                                     {notification.dispatch_job && (
@@ -372,7 +454,7 @@ export function NotificationCenterPopover({
                                                     )}
                                                 </span>
                                                 {unread && (
-                                                    <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-brand-strong" />
+                                                    <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-info" />
                                                 )}
                                             </span>
                                             <span className="mt-1 block text-sm leading-5 text-ink">
@@ -408,7 +490,7 @@ export function NotificationCenterPopover({
                                                     disabled={
                                                         processingId !== null
                                                     }
-                                                    className="inline-flex min-h-11 items-center rounded px-2 text-xs font-semibold text-brand-strong hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                                                    className="inline-flex min-h-11 items-center rounded px-2 text-xs font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                                                 >
                                                     {processingId ===
                                                     notification.id
@@ -430,7 +512,7 @@ export function NotificationCenterPopover({
                     type="button"
                     onClick={handleViewAll}
                     disabled={processingId !== null}
-                    className="flex min-h-11 w-full items-center justify-center rounded-lg border border-line-strong bg-surface px-3 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex min-h-11 w-full items-center justify-center rounded-lg border border-line-strong bg-surface px-3 text-sm font-semibold text-ink hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 >
                     View all notifications
                 </button>
@@ -444,7 +526,7 @@ export function NotificationCenterPopover({
     const portalContent = (
         <>
             <div
-                className="fixed inset-0 z-[79] bg-ink/20 sm:hidden"
+                className="fixed inset-x-0 top-[var(--sos-strip-offset,var(--sos-strip-h,0px))] bottom-0 z-[41] bg-(--scrim) sm:hidden"
                 aria-hidden="true"
                 onPointerDown={() => setOpen(false)}
             />
@@ -458,7 +540,7 @@ export function NotificationCenterPopover({
                 ref={triggerRef}
                 type="button"
                 onClick={toggleOpen}
-                className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong focus-visible:outline-none"
+                className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-ink transition-colors hover:bg-surface/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:h-11 max-md:w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                 aria-label={
                     unreadCount > 0
                         ? `Notifications, ${unreadCount} unread`
@@ -468,15 +550,13 @@ export function NotificationCenterPopover({
                 aria-controls="notification-center-popover"
                 title="Notifications"
             >
-                <Bell className="h-5 w-5" aria-hidden="true" />
+                <Bell className="h-4 w-4" aria-hidden="true" />
                 {unreadCount > 0 && (
                     <>
                         <span
                             aria-hidden="true"
-                            className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] leading-none font-bold text-brand-contrast"
-                        >
-                            {unreadCount > 9 ? '9+' : unreadCount}
-                        </span>
+                            className="absolute top-2 left-[26px] h-[7px] w-[7px] rounded-full bg-danger-edge"
+                        />
                         <span className="sr-only">
                             {unreadCount} unread notification
                             {unreadCount === 1 ? '' : 's'}
@@ -517,6 +597,7 @@ export function categorizeNotification(
     }
 
     if (
+        event.startsWith('sos.') ||
         event.startsWith('safety.') ||
         event.startsWith('inspection.') ||
         event.startsWith('maintenance.') ||
@@ -530,6 +611,65 @@ export function categorizeNotification(
     }
 
     return 'system';
+}
+
+/** Opens a section, optionally with the URL params that select one record. */
+export type NotificationNavigate = (
+    section: WorkspaceSection,
+    options?: { params?: Record<string, string> },
+) => void;
+
+export interface NotificationTarget {
+    section: WorkspaceSection;
+    params?: Record<string, string>;
+}
+
+function positiveIdParam(value: unknown): string | null {
+    const id = Number(value);
+
+    return Number.isInteger(id) && id > 0 ? String(id) : null;
+}
+
+/** The section and record a notification opens: the job, fuel request, SOS incident or asset it names. */
+export function notificationTarget(
+    notification: NotificationViewModel,
+): NotificationTarget | null {
+    const section = notificationDestination(notification);
+
+    if (section === null) {
+        return null;
+    }
+
+    const data = notification.data;
+    const withParam = (name: string, value: string | null) =>
+        value === null ? { section } : { section, params: { [name]: value } };
+
+    switch (section) {
+        case 'sos':
+            return withParam(
+                'sos_incident',
+                stringValue(data.incident_id) ??
+                    positiveIdParam(data.incident_id),
+            );
+        case 'dispatch':
+            return withParam(
+                'dispatch_job',
+                positiveIdParam(
+                    notification.dispatch_job?.id ?? data.dispatch_job_id,
+                ),
+            );
+        case 'fuel':
+            return withParam(
+                'fuel_request',
+                positiveIdParam(data.fuel_request_id),
+            );
+        case 'assets':
+            return withParam('asset_search', stringValue(data.asset_code));
+        case 'assign':
+            return { section, params: { assign_tab: 'hours' } };
+        default:
+            return { section };
+    }
 }
 
 export function notificationDestination(
@@ -546,6 +686,10 @@ export function notificationDestination(
         event.startsWith('safety.sos.')
     ) {
         return 'sos';
+    }
+
+    if (event.startsWith('safety.hos')) {
+        return 'assign';
     }
 
     if (notification.dispatch_job || category === 'dispatch') {
@@ -576,9 +720,39 @@ export function presentNotification(
 
     const category = categorizeNotification(notification);
 
+    if (event === 'inspection.dvir_lockout') {
+        return {
+            title: 'Unit locked out by DVIR',
+            message,
+            tone: 'critical',
+            category: 'safety',
+            Icon: ShieldAlert,
+        };
+    }
+
+    if (event === 'safety.hos_cap_reached') {
+        return {
+            title: '10-hour limit reached',
+            message,
+            tone: 'critical',
+            category: 'safety',
+            Icon: ShieldAlert,
+        };
+    }
+
+    if (event === 'dispatch.assignment_declined') {
+        return {
+            title: 'Assignment declined',
+            message,
+            tone: 'warning',
+            category: 'dispatch',
+            Icon: AlertTriangle,
+        };
+    }
+
     if (event === 'dispatch.delayed') {
         return {
-            title: 'Dispatch Delayed',
+            title: 'Dispatch delayed',
             message,
             tone: 'warning',
             category: 'dispatch',
@@ -588,7 +762,7 @@ export function presentNotification(
 
     if (event === 'dispatch.completed') {
         return {
-            title: 'Dispatch Completed',
+            title: 'Dispatch completed',
             message,
             tone: 'success',
             category: 'dispatch',
@@ -612,10 +786,10 @@ export function presentNotification(
         return {
             title:
                 urgency === 'critical'
-                    ? 'Critical Fuel Request'
+                    ? 'Critical fuel request'
                     : urgency === 'urgent'
-                      ? 'Urgent Fuel Request'
-                      : 'New Fuel Request',
+                      ? 'Urgent fuel request'
+                      : 'New fuel request',
             message,
             tone:
                 urgency === 'critical'
@@ -630,7 +804,7 @@ export function presentNotification(
 
     if (category === 'fuel') {
         return {
-            title: 'Fuel Request Update',
+            title: 'Fuel request update',
             message,
             tone: 'info',
             category: 'fuel',
@@ -662,7 +836,7 @@ export function presentNotification(
     }
 
     return {
-        title: 'Operations Update',
+        title: 'Operations update',
         message,
         tone: 'info',
         category,

@@ -134,6 +134,12 @@ return [
     ],
 
     /*
+    | Explicit opt-in switch for the local fixed '123456' OTP bypass. Requires
+    | both APP_ENV=local and AUTH_DEV_OTP_BYPASS=true; disabled everywhere else.
+    */
+    'dev_otp_bypass' => (bool) env('AUTH_DEV_OTP_BYPASS', false),
+
+    /*
     | Production counterparts of the quick-login accounts, keyed by username and
     | created by DatabaseSeeder outside local. An account is skipped when its
     | email is empty; the admin keeps ADMIN_PASSWORD from the bootstrap step.

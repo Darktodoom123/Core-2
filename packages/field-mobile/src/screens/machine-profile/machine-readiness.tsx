@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../../components/common/Icon';
 import type { IconName } from '../../components/common/Icon';
 import { useTheme, useThemedStyles } from '../../theme';
@@ -9,7 +9,6 @@ export type MachineDvirStatus = 'pending' | 'cleared' | 'passed' | 'defect';
 
 export interface MachineReadinessProps {
     status: MachineDvirStatus;
-    onOpenDvir?: () => void;
 }
 
 interface ReadinessCopy {
@@ -49,7 +48,6 @@ const COPY: Record<MachineDvirStatus, ReadinessCopy> = {
 /** Whether the operator may use this machine now, and what to do if not. */
 export const MachineReadiness: React.FC<MachineReadinessProps> = ({
     status,
-    onOpenDvir,
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
@@ -81,54 +79,36 @@ export const MachineReadiness: React.FC<MachineReadinessProps> = ({
             ]}
             testID="machine-readiness"
         >
-            <View style={styles.row}>
-                <Icon color={colors.text} name={copy.icon} size={20} />
+            <Icon color={colors.text} name={copy.icon} size={20} />
+            <View style={styles.copy}>
                 <Text style={[styles.label, { color: colors.text }]}>
                     {copy.label}
                 </Text>
+                <Text style={styles.detail}>{copy.detail}</Text>
             </View>
-            <Text style={styles.detail}>{copy.detail}</Text>
-            {status === 'pending' && onOpenDvir ? (
-                <Pressable
-                    accessibilityLabel="Start pre-trip inspection"
-                    accessibilityRole="button"
-                    onPress={onOpenDvir}
-                    style={({ pressed }) => [
-                        styles.primary,
-                        pressed && styles.pressed,
-                    ]}
-                    testID="machine-start-dvir-btn"
-                >
-                    <Icon
-                        color={theme.surfaceDark}
-                        name="clipboard"
-                        size={16}
-                    />
-                    <Text style={styles.primaryText}>
-                        Start pre-trip inspection
-                    </Text>
-                </Pressable>
-            ) : null}
         </View>
     );
 };
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
+        // A status band under the context strip, edge to edge.
         card: {
-            borderRadius: 14,
-            borderWidth: 1.5,
-            gap: 8,
-            marginBottom: 14,
-            padding: 14,
-        },
-        row: {
-            alignItems: 'center',
+            alignItems: 'flex-start',
+            borderBottomWidth: 1,
             flexDirection: 'row',
-            gap: 8,
+            gap: 16,
+            marginBottom: 24,
+            marginHorizontal: -16,
+            marginTop: -16,
+            paddingHorizontal: 16,
+            paddingVertical: 16,
+        },
+        copy: {
+            flex: 1,
+            gap: 4,
         },
         label: {
-            flex: 1,
             fontSize: 16,
             fontWeight: '700',
         },
@@ -136,23 +116,5 @@ const createStyles = (theme: ThemeColors) =>
             color: theme.textPrimary,
             fontSize: 14,
             lineHeight: 20,
-        },
-        primary: {
-            alignItems: 'center',
-            backgroundColor: theme.brandAmber,
-            borderRadius: 12,
-            flexDirection: 'row',
-            gap: 8,
-            justifyContent: 'center',
-            marginTop: 4,
-            minHeight: 52,
-        },
-        primaryText: {
-            color: theme.surfaceDark,
-            fontSize: 15,
-            fontWeight: '700',
-        },
-        pressed: {
-            opacity: 0.85,
         },
     });

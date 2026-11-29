@@ -86,7 +86,7 @@ describe('DispatchOrdersScreen', () => {
         jest.clearAllMocks();
     });
 
-    it('renders TileScreenHeader with Central Dispatch category, title, status badge and calls onBack', async () => {
+    it('renders the shared header with the title and counts, and calls onBack', async () => {
         const onBack = jest.fn();
 
         const view = await render(
@@ -97,9 +97,7 @@ describe('DispatchOrdersScreen', () => {
         );
 
         // Header elements
-        expect(view.getByText('Central Dispatch')).toBeTruthy();
-        expect(view.getByText('Dispatch Intake & Orders')).toBeTruthy();
-        expect(view.getByText('1 PENDING')).toBeTruthy();
+        expect(view.getByText('Dispatch orders')).toBeTruthy();
         expect(
             view.getByText('1 needs response · 1 scheduled · 0 active'),
         ).toBeTruthy();
@@ -109,6 +107,15 @@ describe('DispatchOrdersScreen', () => {
             fireEvent.press(view.getByTestId('dispatch-back-btn'));
         });
         expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('frame 19: names the unit and open orders in the header strip', async () => {
+        const view = await render(
+            <DispatchOrdersScreen jobs={[mockPendingJob]} unitCode="CR-01" />,
+        );
+
+        expect(view.getByText('CR-01 · 1 order')).toBeTruthy();
+        expect(view.queryByText(/needs response ·/)).toBeNull();
     });
 
     it('separates replies, scheduled jobs and work under way into their own tabs', async () => {
@@ -126,13 +133,22 @@ describe('DispatchOrdersScreen', () => {
         );
 
         // By default with pending orders, Needs Response tab is active
-        expect(view.getByText('Respond (1)')).toBeTruthy();
-        expect(view.getByText('Scheduled (1)')).toBeTruthy();
-        expect(view.getByText('Active (0)')).toBeTruthy();
+        expect(view.getByTestId('intake-tab-pending')).toHaveTextContent(
+            'Respond1',
+        );
+        expect(view.getByTestId('intake-tab-scheduled')).toHaveTextContent(
+            'Scheduled1',
+        );
+        expect(view.getByTestId('intake-tab-active')).toHaveTextContent(
+            'Active',
+        );
+        expect(
+            view.getByTestId('intake-tab-active').props.accessibilityLabel,
+        ).toContain('0 under way');
 
         // Pending job item visible with acceptance response actions
         expect(view.getByTestId('dispatch-intake-job-101')).toBeTruthy();
-        expect(view.getByTestId('accept-assignment-btn')).toBeTruthy();
+        expect(view.getByTestId('accept-assignment-btn-101')).toBeTruthy();
 
         // The accepted job that has not started is under Scheduled, alone
         await act(async () => {
@@ -145,10 +161,10 @@ describe('DispatchOrdersScreen', () => {
         await act(async () => {
             fireEvent.press(view.getByTestId('intake-tab-active'));
         });
-        expect(view.getByText('No Work Under Way')).toBeTruthy();
+        expect(view.getByText('No work under way')).toBeTruthy();
     });
 
-    it('shows job context before the response actions for a pending assignment', async () => {
+    it('shows the job first and the reply in the bar under the list', async () => {
         const view = await render(
             <DispatchOrdersScreen
                 jobs={[mockPendingJob]}
@@ -157,11 +173,28 @@ describe('DispatchOrdersScreen', () => {
             />,
         );
 
-        expect(
-            view
-                .getAllByTestId(/^dispatch-job-(context|response)-101$/)
-                .map((node) => node.props.testID),
-        ).toEqual(['dispatch-job-context-101', 'dispatch-job-response-101']);
+        expect(view.getByTestId('dispatch-job-context-101')).toBeTruthy();
+        expect(view.getByTestId('dispatch-reply-bar')).toBeTruthy();
+    });
+
+    it('shows only the response actions while the assignment waits for a reply', async () => {
+        const view = await render(
+            <DispatchOrdersScreen
+                jobs={[mockPendingJob]}
+                onAcceptAssignment={jest.fn()}
+                onRejectAssignment={jest.fn()}
+                onReportDelay={jest.fn()}
+                onTransitionStatus={jest.fn()}
+            />,
+        );
+
+        expect(view.getByTestId('dispatch-reply-bar')).toBeTruthy();
+        // A full word, not an abbreviation, for a job waiting on the operator.
+        expect(view.getByText('Needs reply')).toBeTruthy();
+        expect(view.queryByText(/ACTION REQ/i)).toBeNull();
+        expect(view.queryByTestId('action-en-route-btn-101')).toBeNull();
+        expect(view.queryByTestId('job-directions-btn-101')).toBeNull();
+        expect(view.queryByTestId('report-delay-btn-101')).toBeNull();
     });
 
     it('accepts pending assignment directly from the response card', async () => {
@@ -176,7 +209,7 @@ describe('DispatchOrdersScreen', () => {
         );
 
         await act(async () => {
-            fireEvent.press(view.getByTestId('accept-assignment-btn'));
+            fireEvent.press(view.getByTestId('accept-assignment-btn-101'));
         });
 
         expect(onAccept).toHaveBeenCalledWith(101, 55, 1);
@@ -188,14 +221,13 @@ describe('DispatchOrdersScreen', () => {
         );
 
         expect(view.getByTestId('dispatch-intake-empty')).toBeTruthy();
-        expect(view.getByText('No Work Under Way')).toBeTruthy();
-        expect(view.getByText('ALL CLEAR')).toBeTruthy();
+        expect(view.getByText('No work under way')).toBeTruthy();
 
         // Switch to pending tab to check pending empty state
         await act(async () => {
             fireEvent.press(view.getByTestId('intake-tab-pending'));
         });
-        expect(view.getByText('No Orders Pending Response')).toBeTruthy();
+        expect(view.getByText('No orders need a reply')).toBeTruthy();
     });
 
     it('supports dark HUD mode theme rendering properly', async () => {
@@ -208,7 +240,24 @@ describe('DispatchOrdersScreen', () => {
             </ThemeProvider>,
         );
 
-        expect(view.getByText('Dispatch Intake & Orders')).toBeTruthy();
-        expect(view.getByText('ALL CLEAR')).toBeTruthy();
+        expect(view.getByText('Dispatch orders')).toBeTruthy();
+    });
+    it('labels a draft job as not confirmed instead of showing the internal "Draft" status', async () => {
+        const view = await render(
+            <DispatchOrdersScreen
+                jobs={[
+                    {
+                        ...mockAcceptedJob,
+                        status: { value: 'draft', label: 'Draft' },
+                    },
+                ]}
+            />,
+        );
+
+        await act(async () => {
+            fireEvent.press(view.getByTestId('intake-tab-scheduled'));
+        });
+        expect(view.getByText('Not confirmed yet')).toBeTruthy();
+        expect(view.queryByText('Draft')).toBeNull();
     });
 });

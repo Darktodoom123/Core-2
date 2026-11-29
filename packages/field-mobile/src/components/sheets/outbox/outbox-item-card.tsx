@@ -73,290 +73,318 @@ export const OutboxItemCard: React.FC<OutboxItemCardProps> = ({
         !isSyncing &&
         !isCompleted;
 
+    const meta = [
+        `Created ${item.formattedCreatedAt}`,
+        item.attempts > 0
+            ? `${item.attempts} attempt${item.attempts === 1 ? '' : 's'}`
+            : null,
+        item.completedAt ? `Synced ${item.formattedCompletedAt}` : null,
+    ]
+        .filter(Boolean)
+        .join(' · ');
+
     return (
         <View
             accessibilityRole={needsAction ? 'alert' : undefined}
-            style={[styles.card, { borderColor: tone.border }]}
+            style={styles.card}
             testID={`outbox-item-${item.id}`}
         >
-            <View style={styles.headerRow}>
-                <View style={styles.titleBlock}>
-                    <Text style={styles.title}>{item.title}</Text>
-                    <Text style={styles.reference}>
-                        {item.reference}
-                        {item.attachmentCount > 0
-                            ? ` · ${item.attachmentCount} photo${item.attachmentCount === 1 ? '' : 's'}`
-                            : ''}
-                    </Text>
-                </View>
-                <View
-                    style={[
-                        styles.badge,
-                        {
-                            backgroundColor: tone.background,
-                            borderColor: tone.border,
-                        },
-                    ]}
-                >
-                    {isSyncing ? (
-                        <ActivityIndicator color={tone.icon} size="small" />
-                    ) : null}
-                    <Text style={[styles.badgeText, { color: tone.text }]}>
-                        {item.stateLabel}
-                    </Text>
-                </View>
+            <View
+                style={[
+                    styles.iconCircle,
+                    {
+                        backgroundColor: needsAction
+                            ? tone.background
+                            : theme.borderSubtle,
+                    },
+                ]}
+                testID={`outbox-item-icon-${item.id}`}
+            >
+                <Icon
+                    color={needsAction ? tone.icon : theme.textPrimary}
+                    name={needsAction ? 'alert' : 'file-text'}
+                    size={20}
+                />
             </View>
-
-            {item.explanation ? (
-                <Text style={styles.explanation}>{item.explanation}</Text>
-            ) : null}
-
-            {item.isConflict &&
-            item.serverReference &&
-            item.serverStatusLabel ? (
-                <Text style={styles.meta} testID={`server-state-${item.id}`}>
-                    Server state: {item.serverReference} —{' '}
-                    {item.serverStatusLabel}
+            <View style={styles.body}>
+                <Text style={styles.title}>{item.title}</Text>
+                <Text style={styles.reference}>
+                    {item.reference}
+                    {item.attachmentCount > 0
+                        ? ` · ${item.attachmentCount} photo${item.attachmentCount === 1 ? '' : 's'}`
+                        : ''}
                 </Text>
-            ) : null}
-            {item.isConflict && item.isCancelledOnServer ? (
-                <Notice
-                    color={theme.hazardRedText}
-                    icon="close"
-                    testID={`server-cancelled-notice-${item.id}`}
-                    text="Job was cancelled on the server. This action cannot be retried."
-                />
-            ) : null}
-            {item.isConflict && item.isCompletedOnServer ? (
-                <Notice
-                    color={theme.textSecondary}
-                    icon="check-circle"
-                    testID={`server-completed-notice-${item.id}`}
-                    text="Job was completed on the server. This action cannot be retried."
-                />
-            ) : null}
+                <View style={styles.chipRow}>
+                    <View
+                        style={[
+                            styles.badge,
+                            {
+                                backgroundColor: tone.background,
+                                borderColor: tone.border,
+                            },
+                        ]}
+                        testID={`outbox-item-chip-${item.id}`}
+                    >
+                        {isSyncing ? (
+                            <ActivityIndicator color={tone.icon} size="small" />
+                        ) : null}
+                        <Text style={[styles.badgeText, { color: tone.text }]}>
+                            {item.stateLabel}
+                        </Text>
+                    </View>
+                </View>
 
-            {item.isMissingAttachments && item.missingAttachmentUri ? (
-                <Notice
-                    color={theme.hazardRedText}
-                    icon="camera"
-                    testID={`missing-attachment-notice-${item.id}`}
-                    text={`Missing file: ${item.missingAttachmentUri}`}
-                />
-            ) : null}
-
-            {/* Unresolved items already explain this in their explanation. */}
-            {item.isUncertainOutcome && !isUnresolved ? (
-                <Notice
-                    color={theme.warningOrangeText}
-                    icon="alert"
-                    testID={`uncertain-outcome-banner-${item.id}`}
-                    text={
-                        isUnresolved
-                            ? 'Server outcome unresolved: reconcile the original command before changing or discarding its evidence.'
-                            : 'Server outcome uncertain: timed out before central acknowledgement.'
-                    }
-                />
-            ) : null}
-
-            {!item.canDiscard && item.discardBlockReason && needsAction ? (
-                <Notice
-                    color={theme.textSecondary}
-                    icon="shield"
-                    testID={`discard-blocked-notice-${item.id}`}
-                    text={item.discardBlockReason}
-                />
-            ) : null}
-
-            {isSyncing && item.stage ? (
-                <Text style={styles.meta}>{item.stage}</Text>
-            ) : null}
-
-            <View style={styles.metaRow}>
-                <Text style={styles.meta}>
-                    Created: {item.formattedCreatedAt}
-                </Text>
-                {item.attempts > 0 ? (
-                    <Text style={styles.meta}>Attempts: {item.attempts}</Text>
+                {item.explanation ? (
+                    <Text style={styles.explanation}>{item.explanation}</Text>
                 ) : null}
-                {item.completedAt ? (
-                    <Text style={styles.meta}>
-                        Synced: {item.formattedCompletedAt}
+
+                {item.isConflict &&
+                item.serverReference &&
+                item.serverStatusLabel ? (
+                    <Text
+                        style={styles.meta}
+                        testID={`server-state-${item.id}`}
+                    >
+                        Server state: {item.serverReference} —{' '}
+                        {item.serverStatusLabel}
                     </Text>
                 ) : null}
+                {item.isConflict && item.isCancelledOnServer ? (
+                    <Notice
+                        color={theme.hazardRedText}
+                        icon="close"
+                        testID={`server-cancelled-notice-${item.id}`}
+                        text="Job was cancelled on the server. This action cannot be retried."
+                    />
+                ) : null}
+                {item.isConflict && item.isCompletedOnServer ? (
+                    <Notice
+                        color={theme.textSecondary}
+                        icon="check-circle"
+                        testID={`server-completed-notice-${item.id}`}
+                        text="Job was completed on the server. This action cannot be retried."
+                    />
+                ) : null}
+
+                {item.isMissingAttachments && item.missingAttachmentUri ? (
+                    <Notice
+                        color={theme.hazardRedText}
+                        icon="camera"
+                        testID={`missing-attachment-notice-${item.id}`}
+                        text={`Missing file: ${item.missingAttachmentUri}`}
+                    />
+                ) : null}
+
+                {/* Unresolved items already explain this in their explanation. */}
+                {item.isUncertainOutcome && !isUnresolved ? (
+                    <Notice
+                        color={theme.warningOrangeText}
+                        icon="alert"
+                        testID={`uncertain-outcome-banner-${item.id}`}
+                        text={
+                            isUnresolved
+                                ? 'Server outcome unresolved: reconcile the original command before changing or discarding its evidence.'
+                                : 'Server outcome uncertain: timed out before central acknowledgement.'
+                        }
+                    />
+                ) : null}
+
+                {!item.canDiscard && item.discardBlockReason && needsAction ? (
+                    <Notice
+                        color={theme.textSecondary}
+                        icon="shield"
+                        testID={`discard-blocked-notice-${item.id}`}
+                        text={item.discardBlockReason}
+                    />
+                ) : null}
+
+                {isSyncing && item.stage ? (
+                    <Text style={styles.meta}>{item.stage}</Text>
+                ) : null}
+
+                <Text style={styles.meta}>{meta}</Text>
+
+                {showActions ? (
+                    <View style={styles.actionsRow}>
+                        {item.isConflict &&
+                        onRetryNewVersion &&
+                        item.canRetryWithVersion &&
+                        item.currentVersion ? (
+                            <Pressable
+                                accessibilityLabel="Retry with newer version"
+                                accessibilityRole="button"
+                                onPress={() =>
+                                    onRetryNewVersion(
+                                        item.id,
+                                        item.currentVersion!,
+                                    )
+                                }
+                                style={({ pressed }) => [
+                                    styles.button,
+                                    styles.secondaryButton,
+                                    pressed && styles.pressed,
+                                ]}
+                                testID={`outbox-retry-version-${item.id}`}
+                            >
+                                <Text style={styles.secondaryText}>
+                                    {`Try mine again (v${item.currentVersion})`}
+                                </Text>
+                            </Pressable>
+                        ) : null}
+
+                        {item.retryable && onRetryCommand ? (
+                            <Pressable
+                                accessibilityLabel={`Retry ${item.title}`}
+                                accessibilityRole="button"
+                                onPress={() => onRetryCommand(item.id)}
+                                style={({ pressed }) => [
+                                    styles.button,
+                                    styles.secondaryButton,
+                                    pressed && styles.pressed,
+                                ]}
+                                testID={`outbox-retry-${item.id}`}
+                            >
+                                <Icon
+                                    color={theme.textPrimary}
+                                    name="sync"
+                                    size={16}
+                                />
+                                <Text style={styles.secondaryText}>Retry</Text>
+                            </Pressable>
+                        ) : null}
+
+                        {item.isConflict && onAcceptServerState ? (
+                            <Pressable
+                                accessibilityLabel="Accept server state"
+                                accessibilityRole="button"
+                                onPress={() => onAcceptServerState(item.id)}
+                                style={({ pressed }) => [
+                                    styles.button,
+                                    styles.secondaryButton,
+                                    pressed && styles.pressed,
+                                ]}
+                                testID={`outbox-accept-server-${item.id}`}
+                            >
+                                <Text style={styles.secondaryText}>
+                                    Use dispatch's version
+                                </Text>
+                            </Pressable>
+                        ) : null}
+
+                        {item.isMissingAttachments &&
+                        !isUnresolved &&
+                        item.missingAttachmentUri &&
+                        onRecaptureAttachment ? (
+                            <Pressable
+                                accessibilityLabel="Recapture missing photo"
+                                accessibilityRole="button"
+                                onPress={() =>
+                                    onRecaptureAttachment(
+                                        item.id,
+                                        item.missingAttachmentUri!,
+                                    )
+                                }
+                                style={({ pressed }) => [
+                                    styles.button,
+                                    styles.secondaryButton,
+                                    pressed && styles.pressed,
+                                ]}
+                                testID={`outbox-recapture-${item.id}`}
+                            >
+                                <Icon
+                                    color={theme.textPrimary}
+                                    name="camera"
+                                    size={16}
+                                />
+                                <Text style={styles.secondaryText}>
+                                    Recapture photo
+                                </Text>
+                            </Pressable>
+                        ) : null}
+
+                        {item.isAuthenticationRequired && onSignIn ? (
+                            <Pressable
+                                accessibilityLabel="Sign in to re-authenticate"
+                                accessibilityRole="button"
+                                onPress={onSignIn}
+                                style={({ pressed }) => [
+                                    styles.button,
+                                    styles.secondaryButton,
+                                    pressed && styles.pressed,
+                                ]}
+                                testID={`outbox-signin-${item.id}`}
+                            >
+                                <Text style={styles.secondaryText}>
+                                    Sign in
+                                </Text>
+                            </Pressable>
+                        ) : null}
+
+                        {item.canDiscard ? (
+                            <Pressable
+                                accessibilityLabel={`Discard ${item.title}`}
+                                accessibilityRole="button"
+                                onPress={onPromptDiscard}
+                                style={({ pressed }) => [
+                                    styles.button,
+                                    styles.discardButton,
+                                    pressed && styles.pressed,
+                                ]}
+                                testID={`outbox-discard-${item.id}`}
+                            >
+                                <Text style={styles.discardText}>Discard</Text>
+                            </Pressable>
+                        ) : null}
+                    </View>
+                ) : null}
             </View>
-
-            {showActions ? (
-                <View style={styles.actionsRow}>
-                    {item.retryable && onRetryCommand ? (
-                        <Pressable
-                            accessibilityLabel={`Retry ${item.title}`}
-                            accessibilityRole="button"
-                            onPress={() => onRetryCommand(item.id)}
-                            style={({ pressed }) => [
-                                styles.button,
-                                styles.secondaryButton,
-                                pressed && styles.pressed,
-                            ]}
-                            testID={`outbox-retry-${item.id}`}
-                        >
-                            <Icon
-                                color={theme.textPrimary}
-                                name="sync"
-                                size={16}
-                            />
-                            <Text style={styles.secondaryText}>Retry</Text>
-                        </Pressable>
-                    ) : null}
-
-                    {item.isConflict && onAcceptServerState ? (
-                        <Pressable
-                            accessibilityLabel="Accept server state"
-                            accessibilityRole="button"
-                            onPress={() => onAcceptServerState(item.id)}
-                            style={({ pressed }) => [
-                                styles.button,
-                                styles.secondaryButton,
-                                pressed && styles.pressed,
-                            ]}
-                            testID={`outbox-accept-server-${item.id}`}
-                        >
-                            <Text style={styles.secondaryText}>
-                                Accept Server
-                            </Text>
-                        </Pressable>
-                    ) : null}
-
-                    {item.isConflict &&
-                    onRetryNewVersion &&
-                    item.canRetryWithVersion &&
-                    item.currentVersion ? (
-                        <Pressable
-                            accessibilityLabel="Retry with newer version"
-                            accessibilityRole="button"
-                            onPress={() =>
-                                onRetryNewVersion(item.id, item.currentVersion!)
-                            }
-                            style={({ pressed }) => [
-                                styles.button,
-                                styles.secondaryButton,
-                                pressed && styles.pressed,
-                            ]}
-                            testID={`outbox-retry-version-${item.id}`}
-                        >
-                            <Text style={styles.secondaryText}>
-                                Retry v{item.currentVersion}
-                            </Text>
-                        </Pressable>
-                    ) : null}
-
-                    {item.isMissingAttachments &&
-                    !isUnresolved &&
-                    item.missingAttachmentUri &&
-                    onRecaptureAttachment ? (
-                        <Pressable
-                            accessibilityLabel="Recapture missing photo"
-                            accessibilityRole="button"
-                            onPress={() =>
-                                onRecaptureAttachment(
-                                    item.id,
-                                    item.missingAttachmentUri!,
-                                )
-                            }
-                            style={({ pressed }) => [
-                                styles.button,
-                                styles.secondaryButton,
-                                pressed && styles.pressed,
-                            ]}
-                            testID={`outbox-recapture-${item.id}`}
-                        >
-                            <Icon
-                                color={theme.textPrimary}
-                                name="camera"
-                                size={16}
-                            />
-                            <Text style={styles.secondaryText}>
-                                Recapture Photo
-                            </Text>
-                        </Pressable>
-                    ) : null}
-
-                    {item.isAuthenticationRequired && onSignIn ? (
-                        <Pressable
-                            accessibilityLabel="Sign in to re-authenticate"
-                            accessibilityRole="button"
-                            onPress={onSignIn}
-                            style={({ pressed }) => [
-                                styles.button,
-                                styles.secondaryButton,
-                                pressed && styles.pressed,
-                            ]}
-                            testID={`outbox-signin-${item.id}`}
-                        >
-                            <Text style={styles.secondaryText}>Sign In</Text>
-                        </Pressable>
-                    ) : null}
-
-                    {item.canDiscard ? (
-                        <Pressable
-                            accessibilityLabel={`Discard ${item.title}`}
-                            accessibilityRole="button"
-                            onPress={onPromptDiscard}
-                            style={({ pressed }) => [
-                                styles.button,
-                                styles.discardButton,
-                                pressed && styles.pressed,
-                            ]}
-                            testID={`outbox-discard-${item.id}`}
-                        >
-                            <Text style={styles.discardText}>Discard</Text>
-                        </Pressable>
-                    ) : null}
-                </View>
-            ) : null}
         </View>
     );
 };
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
+        // A row in the section's grouped list.
         card: {
-            backgroundColor: theme.surface,
-            borderRadius: 14,
-            borderWidth: 1.5,
-            gap: 8,
-            marginBottom: 10,
-            padding: 14,
-        },
-        headerRow: {
             alignItems: 'flex-start',
             flexDirection: 'row',
-            gap: 8,
-            justifyContent: 'space-between',
+            gap: 16,
+            paddingHorizontal: 16,
+            paddingVertical: 16,
         },
-        titleBlock: {
+        iconCircle: {
+            alignItems: 'center',
+            borderRadius: 20,
+            height: 40,
+            justifyContent: 'center',
+            width: 40,
+        },
+        body: {
             flex: 1,
+            gap: 8,
             minWidth: 0,
         },
         title: {
             color: theme.textPrimary,
-            fontSize: 15,
-            fontWeight: '700',
+            fontSize: 16,
+            fontWeight: '500',
         },
         reference: {
             color: theme.textSecondary,
-            fontSize: 13,
-            marginTop: 2,
+            fontSize: 14,
+            marginTop: -6,
+        },
+        chipRow: {
+            flexDirection: 'row',
         },
         badge: {
             alignItems: 'center',
-            borderRadius: 12,
+            borderRadius: 999,
             borderWidth: 1,
             flexDirection: 'row',
-            flexShrink: 0,
-            gap: 4,
-            paddingHorizontal: 8,
-            paddingVertical: 3,
+            gap: 6,
+            minHeight: 28,
+            paddingHorizontal: 10,
         },
         badgeText: {
             fontSize: 12,
@@ -374,32 +402,25 @@ const createStyles = (theme: ThemeColors) =>
         },
         noticeText: {
             flex: 1,
-            fontSize: 13,
-            lineHeight: 18,
-        },
-        metaRow: {
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: 12,
+            fontSize: 14,
+            lineHeight: 20,
         },
         meta: {
             color: theme.textSecondary,
             fontSize: 12,
         },
         actionsRow: {
-            flexDirection: 'row',
-            flexWrap: 'wrap',
             gap: 8,
             marginTop: 4,
         },
         button: {
             alignItems: 'center',
-            borderRadius: 10,
+            borderRadius: 12,
             flexDirection: 'row',
-            gap: 6,
+            gap: 8,
             justifyContent: 'center',
             minHeight: 48,
-            paddingHorizontal: 14,
+            paddingHorizontal: 16,
         },
         secondaryButton: {
             backgroundColor: theme.surface,
@@ -408,8 +429,8 @@ const createStyles = (theme: ThemeColors) =>
         },
         secondaryText: {
             color: theme.textPrimary,
-            fontSize: 14,
-            fontWeight: '700',
+            fontSize: 16,
+            fontWeight: '500',
         },
         discardButton: {
             backgroundColor: theme.surface,
@@ -418,8 +439,8 @@ const createStyles = (theme: ThemeColors) =>
         },
         discardText: {
             color: theme.hazardRedText,
-            fontSize: 14,
-            fontWeight: '700',
+            fontSize: 16,
+            fontWeight: '500',
         },
         pressed: {
             opacity: 0.8,

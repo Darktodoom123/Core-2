@@ -46,7 +46,30 @@ class OperatorDutyLog extends Model
 {
     protected $table = 'operator_duty_logs';
 
-    protected $guarded = ['id'];
+    /** @var list<string> */
+    protected $fillable = [
+        'operator_shift_id',
+        'user_id',
+        'operational_asset_id',
+        'dispatch_job_id',
+        'duty_status',
+        'previous_duty_status',
+        'standby_reason',
+        'is_demurrage_billable',
+        'started_at',
+        'ended_at',
+        'duration_minutes',
+        'occurred_at',
+        'accepted_at',
+        'latitude',
+        'longitude',
+        'accuracy_metres',
+        'location_name',
+        'location_observed_at',
+        'location_source',
+        'location_freshness',
+        'remarks',
+    ];
 
     protected function casts(): array
     {

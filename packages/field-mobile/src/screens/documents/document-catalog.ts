@@ -8,9 +8,9 @@ export interface AssignedAsset {
 }
 
 export const CATEGORIES: Array<{ key: CategoryFilter; label: string }> = [
-    { key: 'all', label: 'All Documents' },
-    { key: 'road_permits', label: 'Road Permits' },
-    { key: 'load_test_certs', label: 'Load Tests' },
+    { key: 'all', label: 'All documents' },
+    { key: 'road_permits', label: 'Road permits' },
+    { key: 'load_test_certs', label: 'Load tests' },
     { key: 'insurance', label: 'Insurance' },
     { key: 'registrations', label: 'Registration' },
     { key: 'emission_certs', label: 'Emissions' },

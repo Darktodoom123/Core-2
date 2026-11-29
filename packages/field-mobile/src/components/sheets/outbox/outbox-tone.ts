@@ -76,12 +76,16 @@ export function outboxToneColors(
                 text: theme.successEmeraldText,
                 icon: theme.successEmeraldText,
             };
+        // Waiting to sync: the cobalt "queued" chip, the one use of cobalt.
         default:
             return {
-                background: theme.surfaceHighlight,
-                border: theme.border,
-                text: theme.textSecondary,
-                icon: theme.textSecondary,
+                background: theme.actionCobaltLight,
+                border: theme.actionCobaltLight,
+                text:
+                    theme.mode === 'dark_hud'
+                        ? theme.textPrimary
+                        : theme.actionCobalt,
+                icon: theme.actionCobalt,
             };
     }
 }

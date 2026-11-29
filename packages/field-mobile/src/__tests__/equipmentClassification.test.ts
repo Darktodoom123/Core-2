@@ -192,10 +192,13 @@ describe('equipmentClassification utility', () => {
             const pres = getEquipmentPresentation('tower_crane');
             assert.equal(pres.type, 'tower_crane');
             assert.equal(pres.icon, 'crane');
-            assert.equal(pres.modalTitle, 'Add Tower Crane Defects');
+            assert.equal(pres.modalTitle, 'Add tower crane defects');
             assert.equal(pres.defectsSectionTitle, 'Add crane tower defects');
             assert.equal(pres.safetySafeLabel, 'Safe to operate');
-            assert.ok(pres.safetyDisclaimer.includes('crane operator'));
+            assert.equal(
+                pres.safetyDisclaimer,
+                "Report anything wrong. Items you don't report are recorded as OK.",
+            );
             assert.ok(pres.designatedBadgeLabel.includes('Tower Crane'));
         });
 
@@ -203,10 +206,13 @@ describe('equipmentClassification utility', () => {
             const pres = getEquipmentPresentation('mobile_crane');
             assert.equal(pres.type, 'mobile_crane');
             assert.equal(pres.icon, 'crane');
-            assert.equal(pres.modalTitle, 'Add Mobile Crane Defects');
+            assert.equal(pres.modalTitle, 'Add mobile crane defects');
             assert.equal(pres.defectsSectionTitle, 'Add mobile crane defects');
             assert.equal(pres.safetySafeLabel, 'Safe to drive');
-            assert.ok(pres.safetyDisclaimer.includes('crane operator'));
+            assert.equal(
+                pres.safetyDisclaimer,
+                "Report anything wrong. Items you don't report are recorded as OK.",
+            );
             assert.ok(pres.designatedBadgeLabel.includes('Mobile Crane'));
         });
 
@@ -214,10 +220,13 @@ describe('equipmentClassification utility', () => {
             const pres = getEquipmentPresentation('carrier');
             assert.equal(pres.type, 'carrier');
             assert.equal(pres.icon, 'truck');
-            assert.equal(pres.modalTitle, 'Add Vehicle Defects');
+            assert.equal(pres.modalTitle, 'Add vehicle defects');
             assert.equal(pres.defectsSectionTitle, 'Add vehicle defects');
             assert.equal(pres.safetySafeLabel, 'Safe to drive');
-            assert.ok(pres.safetyDisclaimer.includes('driver'));
+            assert.equal(
+                pres.safetyDisclaimer,
+                "Report anything wrong. Items you don't report are recorded as OK.",
+            );
             assert.ok(pres.designatedBadgeLabel.includes('Carrier'));
         });
     });

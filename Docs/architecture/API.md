@@ -1,6 +1,6 @@
 # Core Transaction 2 — HTTP API
 
-**Last updated:** 2026-09-29  
+**Last updated:** 2026-10-07  
 **Current style:** Inertia page delivery with redirect/error/typed-flash mutations for the live workspace slice; REST API v2 (`/api/v2`) for next-gen dispatch domain commands; REST API v1 (`/api/v1`) for field mobile clients; Rental unrouted `/operations` controllers are transitional session-authenticated JSON-only boundaries.
 
 ## Conventions
@@ -26,7 +26,7 @@ Browser login uses the normalized `username` credential; password reset and emai
 | GET/POST | `/verify-email...` | Notice, signed verification, resend |
 | GET | `/` | Render capability-scoped Inertia workspace |
 | GET | `/operations/dispatch-desk/jobs` | Search and paginate permitted dispatch jobs for the office desk |
-| GET | `/api/user` | Return Sanctum stateful-authenticated user profile |
+| GET | `/api/user` | Return Sanctum bearer-authenticated (`api-token`) user profile |
 
 Local `/dev/*` helpers are development-only and are not production API contracts.
 
@@ -58,6 +58,104 @@ Invalid credentials use a generic response and do not reveal whether a username 
 Core 2 is a downstream operational system. Core 1 owns Sales, CRM, Client, Job Order, Rental, and Project Management and sends Core 2 two transaction types: **service and rental**. Core 1 commercial sales are outside Core 2; Core 2 does not receive or fulfill sale handoffs. The incoming handoff carries the Core 1 transaction type, unique source reference, client reference, job/project reference when applicable, requested equipment, schedule and location, requirements, source status/timestamp, and an idempotency key.
 
 Core 2 validates every handoff against its own authorization, asset readiness, availability, qualification, conflict, approval, concurrency, and audit rules. Direct session-authenticated creation routes in `/operations` are transitional compatibility paths.
+
+## Core 4 integration boundary (DRAFT — not implemented)
+
+> **Status:** Proposal dated 2026-10-07, for review by the Core 2 and Core 4 teams. Nothing in this section exists in code yet. Until it ships, Core 2's own document and credential screens (`/operations/assets/{operationalAsset}/documents…`, `/operations/users/{user}/credentials…`) are a **temporary stand-in** and should not be extended.
+
+Core 4 owns fleet documents and permits (`asset_documents`) and personnel credentials (`personnel_credentials`). Core 2 keeps a **read-only mirror** because dispatch readiness, the fleet and personnel screens, and the field app read these records locally. For example, `DispatchReadinessResourceEvaluator` blocks a dispatch with `personnel_credential_missing` or `personnel_credential_invalid`.
+
+### Direction and transport
+
+- **Push, Core 4 → Core 2.** Core 4 sends one event per request to `POST /api/v1/integrations/core4/documents`.
+- **Authentication** uses the same HMAC-SHA256 scheme as the Tracking service (`ValidateServiceSignature`):
+  - `X-Service-Name: core4`
+  - `X-Timestamp`: Unix seconds, accepted within ±300 s
+  - `X-Payload-Digest`: SHA-256 of the raw body
+  - `X-Signature`: `HMAC-SHA256(METHOD + "\n" + TARGET + "\n" + TIMESTAMP + "\n" + DIGEST, secret)` where `TARGET` is `PATH` or `PATH?CANONICAL_SORTED_QUERY` when query parameters are present
+  - The secret is new and only for Core 4. It is proposed as `CORE4_SIGNING_SECRET`. Production refuses placeholder or short secrets, as Tracking does.
+- The endpoint has no session or user. Audit events record the actor as the Core 4 integration.
+
+### Event payload
+
+```json
+{
+  "event_id": "7f1c2a9e-5b6d-4c1e-9a0f-2d3b4c5d6e7f",
+  "event_type": "document.issued",
+  "occurred_at": "2026-10-07T08:00:00+08:00",
+  "document": {
+    "core4_id": "C4-DOC-000123",
+    "version": 3,
+    "subject": { "type": "asset", "asset_code": "MOB-CRN-401" },
+    "category": "road_permits",
+    "credential_type": null,
+    "number": "DPWH-NCR-2026-SP-8821",
+    "title": "DPWH Special Road Transit Permit",
+    "issuing_authority": "Department of Public Works and Highways",
+    "issued_at": "2026-08-01",
+    "expires_at": "2027-02-01",
+    "status": "active",
+    "supersedes_core4_id": "C4-DOC-000098",
+    "file": {
+      "url": "https://core4.example/files/…(short-lived signed URL)",
+      "sha256": "…",
+      "mime_type": "application/pdf",
+      "size_bytes": 182044,
+      "filename": "permit_8821.pdf"
+    }
+  }
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| `event_id` | UUID v4, unique per event. It is the idempotency key. |
+| `event_type` | `document.issued`, `document.updated` (metadata, renewal, status change or new file), or `document.withdrawn` (removed in Core 4). |
+| `document.core4_id` | Core 4's stable ID. Core 2 matches on this, never on `number`. |
+| `document.version` | Integer that rises with every change in Core 4. Core 2 uses it to reject out-of-order events. |
+| `subject.type` | `asset` maps to `asset_documents` and needs `asset_code` (`operational_assets.code`). `person` maps to `personnel_credentials` and needs `employee_number` (`personnel_profiles.employee_number`). |
+| `category` | For an asset: one of `road_permits`, `load_test_certs`, `insurance`, `registrations`, `emission_certs`, `other`. For a person: `driver_license`, `operator_certification` or `qualification`, with the detail in `credential_type`. |
+| `status` | `active`, `revoked` or `superseded`, the same values Core 2 already uses. |
+| `file` | Optional on `document.updated` when the file did not change. Must be PDF, JPEG, PNG or HEIC, at most 10 MB, matching `AttachmentFilePolicy`. |
+
+### How Core 2 applies an event
+
+1. **Before any database write:** verify the signature. Then download `file.url`, check its SHA-256 and MIME type, and store it in private storage. The download is remote I/O, so it stays outside the transaction.
+2. **In one transaction:**
+   - Lock the mirrored record by `core4_id`.
+   - Skip the event if `event_id` was already applied, or if `version` is not higher than the stored version.
+   - Apply the change:
+     - `issued` / `updated` creates or updates the record. If the record was soft-deleted, it is restored.
+     - `withdrawn` soft-deletes the record and keeps its file as evidence. This is the soft-delete lifecycle already in place.
+     - `supersedes_core4_id` marks the earlier document `superseded`.
+   - Write an audit event.
+3. **If step 2 fails,** delete the file stored in step 1. A replaced file is removed from storage only after commit.
+
+### Responses and retries
+
+| Status | Body `outcome` | Core 4 should |
+| --- | --- | --- |
+| 200 | `created`, `updated`, `withdrawn`, `duplicate` (event already applied) or `stale` (older version ignored) | Treat as delivered |
+| 401 | — (bad or expired signature) | Fix the signing setup; do not retry unchanged |
+| 422 | `subject_not_found`, `invalid_category`, `file_rejected` or `validation_failed`, with field errors | Fix the data; do not retry unchanged |
+| 429 / 5xx / timeout | — | Retry with exponential backoff, using the same `event_id` |
+
+### Cutover and read-only Core 2
+
+- One switch (proposed `CORE4_DOCUMENTS_ENABLED`) turns on the inbound endpoint and makes Core 2 read-only in the same step:
+  - The manual create, edit, replace, delete and restore routes for documents and credentials are removed or reject writes.
+  - Their buttons are hidden.
+  - Downloads, listings and the field app read endpoints are unchanged.
+- Each mirrored record stores its origin. Proposed new columns: `source` (`core4` or `core2_manual`), `external_reference` (`core4_id`) and `external_version`. They go on both `asset_documents` and `personnel_credentials`.
+- Manually entered records that exist at cutover still need a decision (see the open questions below).
+
+### Open questions for Core 4
+
+1. **File transfer:** is a short-lived signed URL acceptable, or must files be sent inline (multipart)?
+2. **Bulk load at cutover:** will Core 4 replay every current document as events, or should Core 2 pull a full snapshot (for example `GET {core4}/documents?updated_since=`) for the first load and a nightly reconciliation?
+3. **Identifying people:** is `employee_number` always set for operators? Some Core 2 personnel profiles have none today, and those people could not be matched.
+4. **Manual records at cutover:** should Core 2's manually entered records be replaced by the Core 4 copies, or kept as history until Core 4 sends a match?
+5. **Who reads document status:** does Core 4 need a callback when Core 2 rejects an event, or is the HTTP response enough?
 
 ## Operations endpoints
 
@@ -114,9 +212,8 @@ stale eligible page cannot bypass conflict checks. Conflicts use the
 `resources`, `personnel`, or `assets` validation keys with an operational
 explanation. Candidate credential numbers are not included in the page
 contract. Activation requires at least one active personnel assignment and one
-active asset assignment. For exceptional work, the most recent applicable
-approval must be approved, so an older approval cannot authorize a newer
-pending or rejected resource change. Activation locks and revalidates assigned
+active asset assignment. It needs no approval for any priority, and approval
+requests saved before 2026-10-07 are ignored. Activation locks and revalidates assigned
 asset readiness and blocking maintenance, rejects stale versions with an
 explicit refresh-and-review browser state, and records an audit attempt before
 authorization and safety checks.
@@ -125,7 +222,11 @@ Assigned field progression is restricted to an active assignment owned by the
 authenticated user. The domain action locks the job and the actor's assignment,
 reauthorizes inside the transaction, requires the submitted optimistic version,
 and accepts only the immediate canonical successor:
-`dispatched → accepted → en_route → arrived → working → completed`. Stale
+`dispatched → en_route → arrived → working → completed`. Accepting is recorded
+on the actor's own assignment (`dispatch.assignment_accepted`) and leaves the
+job status unchanged; an `accepted` status sent by older clients is handled the
+same way. Starting the route needs that accepted assignment and the signed
+pre-trip DVIR. Jobs already in `accepted` move on to `en_route`. Stale
 versions use the `version` error key; invalid skips or reversals use `status`.
 The status/version update and `dispatch.status_updated` audit event commit
 atomically. Assigned-only page and collection payloads whitelist explicit view
@@ -142,9 +243,11 @@ priority, or requirements.
 Reassignment locks the dispatch and selected resource rows in deterministic
 order, rechecks replacement eligibility inside one transaction, and increments
 the dispatch version for both direct changes and approval requests. Ended rows
-remain available as history. Post-activation, priority, and other override
-changes create a `reassignment_override` approval; an independent assignment
-approver revalidates and applies the complete staged change atomically. Stale,
+remain available as history. A post-activation change by a user without
+`assignments.override` creates a `reassignment_override` approval; an assignment
+approver revalidates and applies the complete staged change atomically.
+Operations Managers and System Administrators hold the override permission, so
+their reassignments apply directly. Stale,
 duplicate, unavailable, unsafe, overlapping, cross-job, and terminal-job
 requests fail without assignment or audit partial state.
 
@@ -184,7 +287,7 @@ duplicating the shared asset registry commands:
 | GET | `/operations/equipment/assets` | Equipment own/all visibility | Cranes and equipment only |
 | GET | `/operations/equipment/assets/{operationalAsset}` | Equipment own/all visibility | One crane or equipment record only |
 
-### Module 6: Rental Management
+### Rental operations flow (inbound business flow, not a module)
 
 These session-authenticated routes are implemented backend/API slices. They
 reuse the existing client, operational-asset, permission, transaction, and
@@ -251,19 +354,24 @@ change.
 | POST | `/operations/users` | `users.manage` | Name, username, email, phone?, canonical role |
 | PATCH | `/operations/users/{user}` | `users.manage` | Role and/or active state |
 | PATCH | `/operations/users/{user}/personnel-profile` | `users.manage` | Availability and profile fields |
-| POST | `/operations/users/{user}/credentials` | `users.manage` | Kind, number, type, dates |
-| DELETE | `/operations/users/{user}/credentials/{credential}` | `users.manage` | Revoke/delete credential |
+| POST | `/operations/users/{user}/credentials` | `users.manage` | Kind, number, type, dates; number unique per kind among non-removed credentials (422 otherwise) |
+| DELETE | `/operations/users/{user}/credentials/{credential}` | `users.manage` | Soft-deletes the credential; its file is kept as evidence and the removal is audited |
+| POST | `/operations/users/{user}/credentials/{credential}/restore` | `users.manage` | Restores a removed credential (404 if not removed; 422 if its number is now in use); audited |
+| DELETE | `/operations/assets/{operationalAsset}/documents/{document}` | `fleet.update_status` or `equipment.update_status` | Soft-deletes the asset document; its file is kept as evidence and the removal is audited |
+| POST | `/operations/assets/{operationalAsset}/documents/{document}/restore` | `fleet.update_status` or `equipment.update_status` | Restores a removed asset document (404 if not removed); audited |
+
+The credential and asset-document write routes above are a temporary stand-in until the [Core 4 integration](#core-4-integration-boundary-draft--not-implemented) ships. At that point they become read-only.
 | POST | `/operations/users/{user}/reset-password` | `users.manage` | Admin password reset |
 
 ### Shared records, reporting, notifications, and GPT
 
 | Method | Path | Purpose | Response style |
 | --- | --- | --- | --- |
-| GET | `/operations/job-reports` | Scoped paginated reports | Transitional JSON |
-| POST | `/operations/job-reports` | Submit report with optional validated attachments, meter readings & coordinates | Redirect/flash or JSON |
-| GET | `/operations/job-reports/{jobReport}` | View one authorized report and attachments | Transitional JSON |
-| POST/PUT | `/operations/job-reports/{jobReport}/resubmit` | Resubmit previously rejected report with corrections | Redirect/flash or JSON |
-| POST | `/operations/job-reports/{jobReport}/review` | Approve or reject a submitted report with reason | Redirect/flash or JSON |
+| GET | `/operations/job-reports` | Scoped paginated completion records | Transitional JSON |
+| GET | `/operations/job-reports/{jobReport}` | View one authorized completion record and attachments | Transitional JSON |
+| GET | `/operations/job-reports/{jobReport}/pdf` | One completion record as a PDF | PDF |
+| GET | `/operations/job-reports/packet.pdf` | Up to 50 completion records, one per page | PDF |
+| POST | `/api/v1/job-reports` | Field app saves the job's completion record (summary, meter, sign-off, optional files); a second call for the same job updates it. Idempotent on `Idempotency-Key`/`command_id`. `recorded_at` is the device save time: an older version than the stored one is not applied (`200`, `applied: false`). Files already on the record are skipped | JSON `201` (`applied: true`) or `200` (`applied: false`) |
 | POST | `/operations/attachments` | Upload a private, validated attachment (SHA-256 hash, max 15 MiB) | Redirect/flash or JSON |
 | GET | `/operations/attachments/{attachment}/download` | Authorized, audited private download | Streamed file |
 | POST | `/operations/reports/exports` | Queue a scoped CSV/PDF export | Redirect/flash |
@@ -303,8 +411,7 @@ Long-term project phase allocation, equipment reservation, and weekly shift cove
 | Method | Path | Permission | Purpose |
 | --- | --- | --- | --- |
 | POST | `/operations/project-plans` | `dispatch.create` | Create new multi-phase project plan draft |
-| POST | `/operations/project-plans/{projectPlan}/submit` | `dispatch.create` | Submit baseline project plan for independent review |
-| POST | `/operations/project-plans/{projectPlan}/decision` | `dispatch.approve_priority` | Approve or reject baseline project plan |
+| POST | `/operations/project-plans/{projectPlan}/confirm` | `dispatch.create`, `assignments.create`, `assignments.approve` | Confirm the baseline (no second approver; re-checks reservations under asset locks). Replaced `submit` and `decision` on 2026-10-08. |
 | POST | `/operations/project-plans/{projectPlan}/phases/{phase?}` | `dispatch.create` | Create or update operational project phase |
 | GET | `/operations/project-plans/{projectPlan}/phases/{phase}/allocation-preview/{allocation?}` | `dispatch.view_all` | Preview allocation conflicts and affected dispatches |
 | POST | `/operations/project-plans/{projectPlan}/phases/{phase}/allocations/{allocation?}` | `dispatch.create` | Reserve crane/equipment asset for phase timeline |
@@ -349,11 +456,8 @@ The `/api/v2` route group implements the Dispatch Backend V2 state machines, rea
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/cancel` | `DispatchJobV2Controller@cancel` | Cancel dispatch attempt with version and reason |
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/reopen` | `DispatchJobV2Controller@reopen` | Reopen cancelled attempt as new draft |
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/archive` | `DispatchJobV2Controller@archive` | Archive terminal dispatch job |
-| POST | `/api/v2/dispatch-jobs/{dispatchJob}/plan/submit` | `DispatchPlanApprovalV2Controller@submitPlan` | Submit immutable plan version for supervisory review |
-| POST | `/api/v2/dispatch-jobs/{dispatchJob}/plan/approve` | `DispatchPlanApprovalV2Controller@approvePlan` | Approve plan version |
-| POST | `/api/v2/dispatch-jobs/{dispatchJob}/plan/reject` | `DispatchPlanApprovalV2Controller@rejectPlan` | Reject plan version |
-| POST | `/api/v2/dispatch-jobs/{dispatchJob}/emergency-override/propose` | `DispatchPlanApprovalV2Controller@proposeEmergencyOverride` | Propose time-bounded emergency override |
-| POST | `/api/v2/dispatch-jobs/{dispatchJob}/emergency-override/{override}/decision` | `DispatchPlanApprovalV2Controller@decideEmergencyOverride` | Decide (approve/reject) emergency override |
+| POST | `/api/v2/dispatch-jobs/{dispatchJob}/plan/submit` | `DispatchPlanApprovalV2Controller@submitPlan` | Seal and confirm the plan version (no separate approval; the plan approve and reject endpoints were removed on 2026-10-07) |
+| POST | `/api/v2/dispatch-jobs/{dispatchJob}/emergency-override` | `DispatchPlanApprovalV2Controller@grantEmergencyOverride` | Grant a time-bounded emergency override in one call. Body: `version`, `reason`, `blocker_codes` (`missing_mandatory_assignment` and/or `pending_mandatory_acceptance`), `expires_at` (within 24 hours), optional `plan_version_id` and `command_id`. Used once by dispatch. Replaced the propose and decision endpoints on 2026-10-07. |
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/offers` | `AssignmentOfferV2Controller@propose` | Propose assignment offer to field worker |
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/offers/{offer}/accept` | `AssignmentOfferV2Controller@accept` | Accept assignment offer (field worker) |
 | POST | `/api/v2/dispatch-jobs/{dispatchJob}/offers/{offer}/reject` | `AssignmentOfferV2Controller@reject` | Reject assignment offer with reason |
@@ -446,15 +550,15 @@ When a client exceeds limits, the server returns HTTP `429 Too Many Requests` wi
 
 ## Tracking Microservice Internal REST API (`apps/tracking`)
 
-The Tracking microservice exposes high-throughput GPS ingestion and query endpoints protected by HMAC-SHA256 service signing (`ValidateServiceSignature` middleware). Requests require `X-Service-Name: operations`, `X-Timestamp: <unix-timestamp>`, and `X-Service-Signature: <hmac-sha256>`. Replay defense rejects timestamps older than 300 seconds.
+The Tracking microservice exposes high-throughput GPS ingestion and query endpoints protected by HMAC-SHA256 service signing (`ValidateServiceSignature` middleware) and route-level throttling. Requests require `X-Service-Name: operations`, `X-Timestamp: <unix-timestamp>`, `X-Payload-Digest: <sha256-raw-body>`, and `X-Signature: <hmac-sha256>` (covering `METHOD`, normalized path + canonical sorted query string, timestamp, and payload digest). Replay defense rejects timestamps outside ±300 seconds.
 
 | Method | Path | Middleware | Description |
 | --- | --- | --- | --- |
-| GET | `/ready` | None | Health readiness probe checking database connection and migration state |
-| POST | `/internal/v1/locations` | `ValidateServiceSignature` | Ingest append-only GPS location samples (`user_id`, `operational_asset_id`, `dispatch_job_id`, `latitude`, `longitude`, `speed_kph`, `heading_deg`, `accuracy_m`, `recorded_at`) |
-| GET | `/internal/v1/locations/latest` | `ValidateServiceSignature` | Fetch latest cached coordinate projection by `asset_id` |
-| GET | `/internal/v1/locations/history` | `ValidateServiceSignature` | Query historical coordinate stream for playback |
-| GET | `/internal/v1/locations` | `ValidateServiceSignature` | List locations with filtering |
+| GET | `/ready` | `throttle:tracking-readiness` | Health readiness probe checking database connection and migration state (migration counts returned only when signed) |
+| POST | `/internal/v1/locations` | `throttle:tracking-internal`, `ValidateServiceSignature` | Ingest append-only GPS location samples (`user_id`, `operational_asset_id`, `dispatch_job_id`, `latitude`, `longitude`, `speed_kph`, `heading_deg`, `accuracy_m`, `recorded_at`) |
+| GET | `/internal/v1/locations/latest` | `throttle:tracking-internal`, `ValidateServiceSignature` | Fetch latest cached coordinate projection by `asset_id` |
+| GET | `/internal/v1/locations/history` | `throttle:tracking-internal`, `ValidateServiceSignature` | Query historical coordinate stream for playback |
+| GET | `/internal/v1/locations` | `throttle:tracking-internal`, `ValidateServiceSignature` | List locations with filtering |
 
 *(The identical endpoint group is also aliased under `/api/internal/v1/*` for upstream gateway compatibility).*
 
@@ -465,7 +569,7 @@ The Tracking microservice exposes high-throughput GPS ingestion and query endpoi
 - **Service request status**: `submitted`, `dispatching`.
 - **Dispatch execution status**: `draft`, `dispatched`, `en_route`, `arrived`, `working`, `completed`, `cancelled`.
 - **Assignment offer status**: `proposed`, `offered`, `accepted`, `rejected`, `withdrawn`, `expired`, `ended`.
-- **Plan approval status**: `draft`, `submitted`, `approved`, `rejected`, `superseded`.
+- **Plan version status**: `draft`, `approved` (confirmed on submit), `superseded`; `submitted` and `rejected` remain for history only.
 - **Fuel status**: `submitted`, `forwarded`, `approved`, `rejected`, `verified`, `logged`, `withdrawn`.
 - **Asset status**: `available`, `assigned`, `working`, `under_inspection`, `under_maintenance`, `awaiting_parts`, `ready_for_service`, `unavailable`.
 - **DVIR inspection status**: `passed`, `defects_identified`, `critical_safety_lockout`.

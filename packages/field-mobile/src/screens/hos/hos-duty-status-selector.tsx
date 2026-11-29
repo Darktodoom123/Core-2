@@ -1,11 +1,11 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../../components/common/Icon';
+import { createSelectionStyles } from '../../components/common/selection';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { DutyStatus } from '../../types/index';
 import { DUTY_STATUS_OPTIONS } from './hos-constants';
-import { createHosSharedStyles } from './hos-shared-styles';
 
 export interface HosDutyStatusSelectorProps {
     /** The status the server last accepted. */
@@ -18,6 +18,10 @@ export interface HosDutyStatusSelectorProps {
     setSelectedStatus: (status: DutyStatus) => void;
 }
 
+/**
+ * Duty status as one grouped radio list: an icon, the status and what it
+ * covers, "Current status" on the one the server last accepted.
+ */
 export const HosDutyStatusSelector: React.FC<HosDutyStatusSelectorProps> = ({
     currentStatus,
     selectedStatus,
@@ -28,25 +32,16 @@ export const HosDutyStatusSelector: React.FC<HosDutyStatusSelectorProps> = ({
 }) => {
     const { theme } = useTheme();
     const styles = useThemedStyles(createStyles);
-    const hosSharedStyles = useThemedStyles(createHosSharedStyles);
+    const selection = useThemedStyles(createSelectionStyles);
 
     return (
-        <View
-            style={[hosSharedStyles.sectionCard]}
-            testID="duty-status-selector"
-        >
-            <Text
-                accessibilityRole="header"
-                style={[hosSharedStyles.sectionTitle]}
-            >
-                CHANGE DUTY STATUS
-            </Text>
-            <Text style={[hosSharedStyles.sectionHelper]}>
-                Choose a status, then confirm below.
+        <View style={styles.section} testID="duty-status-selector">
+            <Text accessibilityRole="header" style={styles.heading}>
+                Duty status
             </Text>
 
-            <View style={styles.dutyOptionsList}>
-                {DUTY_STATUS_OPTIONS.map((opt) => {
+            <View accessibilityRole="radiogroup" style={styles.surface}>
+                {DUTY_STATUS_OPTIONS.map((opt, index) => {
                     const isSelected = selectedStatus === opt.status;
                     const isCurrent = currentStatus === opt.status;
                     const isBlocked =
@@ -54,7 +49,6 @@ export const HosDutyStatusSelector: React.FC<HosDutyStatusSelectorProps> = ({
 
                     return (
                         <Pressable
-                            key={opt.status}
                             accessibilityLabel={`${opt.title}, ${opt.subtitle}${isCurrent ? ', current status' : ''}`}
                             accessibilityRole="radio"
                             accessibilityState={{
@@ -62,88 +56,75 @@ export const HosDutyStatusSelector: React.FC<HosDutyStatusSelectorProps> = ({
                                 disabled: isBlocked,
                             }}
                             disabled={isBlocked}
+                            key={opt.status}
                             onPress={() => {
                                 setSelectedStatus(opt.status);
                                 setIsSaved(false);
                             }}
                             style={({ pressed }) => [
-                                styles.dutyOptionCard,
-                                isSelected && styles.dutyOptionCardSelected,
-                                isBlocked && styles.dutyOptionCardBlocked,
-                                pressed && styles.dutyOptionCardPressed,
+                                styles.row,
+                                index > 0 && styles.divider,
+                                isSelected && selection.radioRowSelected,
+                                isBlocked && styles.blocked,
+                                pressed && styles.pressed,
                             ]}
                             testID={`duty-option-${opt.status}`}
                         >
-                            <View style={styles.optionLeft}>
-                                <View
-                                    style={[
-                                        styles.optionBadge,
-                                        {
-                                            borderColor: theme[opt.accentToken],
-                                        },
-                                        isSelected && {
-                                            backgroundColor:
-                                                theme[opt.accentToken],
-                                        },
-                                    ]}
-                                    testID={`duty-badge-${opt.status}`}
-                                >
-                                    <Text
-                                        style={[
-                                            styles.optionBadgeText,
-                                            isSelected &&
-                                                styles.optionBadgeTextActive,
-                                        ]}
-                                    >
-                                        {opt.badge}
-                                    </Text>
-                                </View>
-                                <View style={styles.optionCopy}>
-                                    <Text
-                                        style={[
-                                            styles.optionTitle,
-                                            isSelected &&
-                                                styles.optionTitleSelected,
-                                        ]}
-                                    >
-                                        {opt.title}
-                                    </Text>
-                                    <Text style={[styles.optionSubtitle]}>
-                                        {opt.subtitle}
-                                    </Text>
-                                    {isBlocked && blockedReason ? (
-                                        <View style={styles.blockedRow}>
-                                            <Icon
-                                                color={theme.hazardRedText}
-                                                name="lock"
-                                                size={14}
-                                            />
-                                            <Text style={styles.blockedText}>
-                                                {blockedReason}
-                                            </Text>
-                                        </View>
-                                    ) : null}
-                                    {isCurrent ? (
-                                        <View
-                                            style={styles.currentTag}
-                                            testID={`duty-current-${opt.status}`}
-                                        >
-                                            <Text style={styles.currentTagText}>
-                                                CURRENT
-                                            </Text>
-                                        </View>
-                                    ) : null}
-                                </View>
+                            <View
+                                style={styles.iconCircle}
+                                testID={`duty-badge-${opt.status}`}
+                            >
+                                {/* Frame 7: each duty keeps its own colour. */}
+                                <Icon
+                                    color={theme[opt.accentToken]}
+                                    name={opt.iconName}
+                                    size={24}
+                                />
                             </View>
-
+                            <View style={styles.copy}>
+                                <Text
+                                    style={[
+                                        styles.title,
+                                        isSelected && styles.titleSelected,
+                                    ]}
+                                >
+                                    {opt.title}
+                                </Text>
+                                <Text style={styles.subtitle}>
+                                    {opt.subtitle}
+                                </Text>
+                                {isBlocked && blockedReason ? (
+                                    <View style={styles.blockedRow}>
+                                        <Icon
+                                            color={theme.hazardRedText}
+                                            name="lock"
+                                            size={14}
+                                        />
+                                        <Text style={styles.blockedText}>
+                                            {`Blocked · ${blockedReason}`}
+                                        </Text>
+                                    </View>
+                                ) : null}
+                                {isCurrent ? (
+                                    <View
+                                        style={styles.currentTag}
+                                        testID={`duty-current-${opt.status}`}
+                                    >
+                                        <Text style={styles.currentTagText}>
+                                            Current status
+                                        </Text>
+                                    </View>
+                                ) : null}
+                            </View>
                             <View
                                 style={[
-                                    styles.radioButton,
-                                    isSelected && styles.radioButtonSelected,
+                                    selection.radioRing,
+                                    isSelected && selection.radioRingSelected,
                                 ]}
+                                testID={`duty-radio-${opt.status}`}
                             >
                                 {isSelected ? (
-                                    <View style={[styles.radioButtonInner]} />
+                                    <View style={selection.radioDot} />
                                 ) : null}
                             </View>
                         </Pressable>
@@ -156,117 +137,90 @@ export const HosDutyStatusSelector: React.FC<HosDutyStatusSelectorProps> = ({
 
 const createStyles = (theme: ThemeColors) =>
     StyleSheet.create({
-        dutyOptionCard: {
-            alignItems: 'center',
+        section: {
+            gap: 8,
+            marginBottom: 24,
+        },
+        heading: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            fontWeight: '700',
+        },
+        surface: {
             backgroundColor: theme.surface,
             borderColor: theme.border,
             borderRadius: 12,
             borderWidth: 1,
+            overflow: 'hidden',
+        },
+        row: {
+            alignItems: 'center',
             flexDirection: 'row',
-            justifyContent: 'space-between',
-            minHeight: 64,
+            gap: 16,
+            minHeight: 66,
             paddingHorizontal: 16,
             paddingVertical: 12,
         },
-        dutyOptionCardPressed: {
-            opacity: 0.88,
-            transform: [{ scale: 0.99 }],
+        divider: {
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
         },
-        dutyOptionCardSelected: {
-            backgroundColor: theme.brandAmberLight,
-            borderColor: theme.brandAmber,
-            borderWidth: 2,
+        blocked: {
+            opacity: 0.6,
         },
-        dutyOptionCardBlocked: {
+        pressed: {
             backgroundColor: theme.surfaceHighlight,
-            opacity: 0.7,
+        },
+        iconCircle: {
+            alignItems: 'center',
+            backgroundColor: theme.borderSubtle,
+            borderRadius: 20,
+            height: 40,
+            justifyContent: 'center',
+            width: 40,
+        },
+        copy: {
+            flex: 1,
+            gap: 2,
+        },
+        title: {
+            color: theme.textPrimary,
+            fontSize: 16,
+            fontWeight: '500',
+        },
+        titleSelected: {
+            fontWeight: '700',
+        },
+        subtitle: {
+            color: theme.textSecondary,
+            fontSize: 14,
+            lineHeight: 19,
         },
         blockedRow: {
             alignItems: 'center',
             flexDirection: 'row',
-            gap: 4,
-            marginTop: 6,
+            gap: 6,
+            marginTop: 4,
         },
         blockedText: {
             color: theme.hazardRedText,
-            fontSize: 13,
-            fontWeight: '700',
-        },
-        dutyOptionsList: {
-            gap: 10,
-        },
-        optionBadge: {
-            alignItems: 'center',
-            backgroundColor: 'transparent',
-            borderRadius: 8,
-            borderWidth: 1.5,
-            height: 30,
-            justifyContent: 'center',
-            width: 42,
-        },
-        optionBadgeText: {
-            color: theme.textPrimary,
+            flexShrink: 1,
             fontSize: 12,
             fontWeight: '700',
-        },
-        // Text on a duty category fill.
-        optionBadgeTextActive: {
-            color: theme.textInverse,
-        },
-        optionCopy: {
-            flex: 1,
-        },
-        optionLeft: {
-            alignItems: 'center',
-            flex: 1,
-            flexDirection: 'row',
-            gap: 12,
-        },
-        optionSubtitle: {
-            color: theme.textSecondary,
-            fontSize: 13,
-            marginTop: 2,
         },
         currentTag: {
             alignSelf: 'flex-start',
             backgroundColor: theme.surfaceHighlight,
             borderColor: theme.borderStrong,
-            borderRadius: 6,
+            borderRadius: 999,
             borderWidth: 1,
             marginTop: 6,
-            paddingHorizontal: 6,
-            paddingVertical: 2,
+            paddingHorizontal: 10,
+            paddingVertical: 4,
         },
         currentTagText: {
             color: theme.textPrimary,
             fontSize: 12,
             fontWeight: '700',
-            letterSpacing: 0.4,
-        },
-        optionTitle: {
-            color: theme.textPrimary,
-            fontSize: 14,
-            fontWeight: '700',
-        },
-        optionTitleSelected: {
-            color: theme.textPrimary,
-        },
-        radioButton: {
-            alignItems: 'center',
-            borderColor: theme.borderStrong,
-            borderRadius: 11,
-            borderWidth: 2,
-            height: 22,
-            justifyContent: 'center',
-            width: 22,
-        },
-        radioButtonInner: {
-            backgroundColor: theme.brandAmberText,
-            borderRadius: 5.5,
-            height: 11,
-            width: 11,
-        },
-        radioButtonSelected: {
-            borderColor: theme.brandAmberText,
         },
     });
