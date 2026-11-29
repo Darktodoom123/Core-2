@@ -367,6 +367,31 @@ type TrackingRequestOptions = {
     headers?: Record<string, string>;
 };
 
+function encodeRfc3986(value: string): string {
+    return encodeURIComponent(value).replace(
+        /[!'()*]/g,
+        (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+}
+
+function canonicalTrackingTarget(path: string): string {
+    const parsed = new URL(path, 'http://tracking');
+    const canonicalPath = `/${parsed.pathname.replace(/^\/+|\/+$/g, '')}`;
+    const entries = Array.from(parsed.searchParams.entries()).sort(
+        ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
+    );
+
+    if (entries.length === 0) {
+        return canonicalPath;
+    }
+
+    const canonicalQuery = entries
+        .map(([key, value]) => `${encodeRfc3986(key)}=${encodeRfc3986(value)}`)
+        .join('&');
+
+    return `${canonicalPath}?${canonicalQuery}`;
+}
+
 function trackingSignatureHeaders(
     method: string,
     path: string,
@@ -374,10 +399,10 @@ function trackingSignatureHeaders(
     timestamp = Math.floor(Date.now() / 1000),
 ): Record<string, string> {
     const digest = createHash('sha256').update(rawBody).digest('hex');
-    const canonicalPath = `/${path.replace(/^\/+|\/+$/g, '')}`;
+    const canonicalTarget = canonicalTrackingTarget(path);
     const signature = createHmac('sha256', serviceSecret)
         .update(
-            `${method.toUpperCase()}\n${canonicalPath}\n${timestamp}\n${digest}`,
+            `${method.toUpperCase()}\n${canonicalTarget}\n${timestamp}\n${digest}`,
         )
         .digest('hex');
 
@@ -395,11 +420,9 @@ async function trackingRequest(
     path: string,
     options: TrackingRequestOptions = {},
 ): Promise<{ status: number; body: any }> {
-    const requestPath = new URL(path, 'http://tracking').pathname;
     const rawBody = options.body ?? '';
     const headers =
-        options.headers ??
-        trackingSignatureHeaders(method, requestPath, rawBody);
+        options.headers ?? trackingSignatureHeaders(method, path, rawBody);
     const args = [
         'exec',
         '-T',

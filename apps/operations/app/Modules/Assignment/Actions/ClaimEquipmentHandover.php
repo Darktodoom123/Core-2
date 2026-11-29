@@ -223,7 +223,7 @@ final class ClaimEquipmentHandover
     private function syncV2Offer(User $actor, DispatchJob $job, int $outgoingUserId, string $assignmentType): void
     {
         /** @var DispatchExecutionAttempt|null $attempt */
-        $attempt = $job->currentAttempt()->lockForUpdate()->first();
+        $attempt = $job->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first();
         if (! $attempt instanceof DispatchExecutionAttempt) {
             return;
         }

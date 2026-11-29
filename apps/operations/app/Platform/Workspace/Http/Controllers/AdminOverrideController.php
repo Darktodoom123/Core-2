@@ -97,8 +97,8 @@ final class AdminOverrideController extends Controller
 
             // Sync canonical execution attempt if present and non-terminal
             /** @var DispatchExecutionAttempt|null $attempt */
-            $attempt = $job->currentAttempt()->lockForUpdate()->first()
-                ?? $job->canonicalHandoff?->attempts()->latest('attempt_number')->lockForUpdate()->first();
+            $attempt = $job->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first()
+                ?? $job->canonicalHandoff?->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first();
             if ($attempt !== null && ! $attempt->status->isTerminal()) {
                 $attempt->update([
                     'status' => DispatchAttemptStatus::Cancelled,

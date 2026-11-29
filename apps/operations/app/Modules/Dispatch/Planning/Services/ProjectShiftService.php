@@ -208,8 +208,8 @@ final class ProjectShiftService
     private function syncV2ExecutionPlan(User $actor, DispatchJob $job, array $roster, array $assets, int $approverId): void
     {
         /** @var DispatchExecutionAttempt|null $attempt */
-        $attempt = $job->currentAttempt()->lockForUpdate()->first()
-            ?? $job->canonicalHandoff?->attempts()->latest('attempt_number')->lockForUpdate()->first();
+        $attempt = $job->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first()
+            ?? $job->canonicalHandoff?->attempts()->latest('attempt_number')->latest('id')->lockForUpdate()->first();
         if (! $attempt instanceof DispatchExecutionAttempt) {
             return;
         }
