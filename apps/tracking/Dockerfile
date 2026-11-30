@@ -1,9 +1,8 @@
 # syntax=docker/dockerfile:1@sha256:ecfaec9ed6d810b56388c508f4121597bfbba70d41a6dfeee4d8cad5f295fc32
 
-# Standalone production Dockerfile for the Tracking & Telemetry Microservice
-# (apps/tracking). Mirrors the tracking-runtime target in the root Dockerfile
-# with identical pinned base image digests so single-target Git builders
-# (such as HostForge) can deploy Core-2-Tracking directly from main.
+# Self-contained production Dockerfile for the Tracking & Telemetry Microservice
+# (apps/tracking), designed for monorepo subdirectory builds (Root directory: apps/tracking).
+# Mirrors the tracking-runtime target in the root Dockerfile with identical pinned digests.
 FROM composer:2.11.2@sha256:cd3a90dc5624c59a2f9ddf80dad08569f06416db31de519024f249d63bca554b AS composer-bin
 
 FROM php:8.4.28-cli-alpine3.24@sha256:d64c04fbee7a93c48226fe40380b5e121856d90739dadb7c74574f9995338700 AS php-cli-base
@@ -49,7 +48,7 @@ FROM php-cli-base AS tracking-composer-builder
 WORKDIR /app
 
 COPY --from=composer-bin /usr/bin/composer /usr/local/bin/composer
-COPY apps/tracking/composer.json apps/tracking/composer.lock ./
+COPY composer.json composer.lock ./
 
 RUN --mount=type=cache,target=/tmp/composer-cache,id=core2-tracking-composer,sharing=locked \
     COMPOSER_CACHE_DIR=/tmp/composer-cache \
@@ -117,21 +116,21 @@ FROM php-runtime-base AS tracking-runtime
 WORKDIR /var/www/html
 ENV CORE2_SERVICE_NAME=tracking
 
-COPY infra/docker/nginx.conf /etc/nginx/http.d/default.conf
-COPY infra/docker/tracking-supervisord.conf /etc/supervisor/conf.d/supervisord.conf
-COPY --chmod=0755 infra/docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY docker/nginx.conf /etc/nginx/http.d/default.conf
+COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-COPY --chown=www-data:www-data apps/tracking/app ./app
-COPY --chown=www-data:www-data apps/tracking/bootstrap ./bootstrap
+COPY --chown=www-data:www-data app ./app
+COPY --chown=www-data:www-data bootstrap ./bootstrap
 COPY --chown=www-data:www-data \
-    apps/tracking/artisan \
-    apps/tracking/composer.json \
-    apps/tracking/composer.lock \
+    artisan \
+    composer.json \
+    composer.lock \
     ./
-COPY --chown=www-data:www-data apps/tracking/config ./config
-COPY --chown=www-data:www-data apps/tracking/database ./database
-COPY --chown=www-data:www-data apps/tracking/public ./public
-COPY --chown=www-data:www-data apps/tracking/routes ./routes
+COPY --chown=www-data:www-data config ./config
+COPY --chown=www-data:www-data database ./database
+COPY --chown=www-data:www-data public ./public
+COPY --chown=www-data:www-data routes ./routes
 
 COPY --from=tracking-composer-builder --chown=www-data:www-data /app/vendor ./vendor
 

@@ -198,14 +198,17 @@ test('docker compose, nginx, and supervisord harden reverb, nginx headers, sslmo
         ->and($dockerfile)->toContain('ENV CORE2_SERVICE_NAME=operations')
         ->and($dockerfile)->not->toContain('ARG VITE_STADIA_MAPS_API_KEY');
 
-    $trackingDockerfile = file_get_contents($repoRoot.'/Dockerfile.tracking');
+    $trackingDockerfile = file_get_contents($repoRoot.'/apps/tracking/Dockerfile');
     expect($trackingDockerfile)->not->toBeFalse()
         ->and($trackingDockerfile)->toContain('ENV CORE2_SERVICE_NAME=tracking')
         ->and($trackingDockerfile)->toContain('RUN apk upgrade --no-cache')
         ->and($trackingDockerfile)->toContain('pecl install redis-6.2.0')
-        ->and($trackingDockerfile)->toContain('COPY infra/docker/tracking-supervisord.conf /etc/supervisor/conf.d/supervisord.conf')
+        ->and($trackingDockerfile)->toContain('COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf')
         ->and($trackingDockerfile)->not->toContain('CORE2_SERVICE_NAME=operations')
-        ->and($trackingDockerfile)->not->toContain('ARG VITE_STADIA_MAPS_API_KEY');
+        ->and($trackingDockerfile)->not->toContain('ARG VITE_STADIA_MAPS_API_KEY')
+        ->and(file_get_contents($repoRoot.'/apps/tracking/docker/nginx.conf'))->toBe($nginx)
+        ->and(file_get_contents($repoRoot.'/apps/tracking/docker/supervisord.conf'))->toBe(file_get_contents($repoRoot.'/infra/docker/tracking-supervisord.conf'))
+        ->and(file_get_contents($repoRoot.'/apps/tracking/docker/entrypoint.sh'))->toBe(file_get_contents($repoRoot.'/infra/docker/entrypoint.sh'));
 });
 
 test('map config prefers MAP_* over VITE_MAP_* and never leaks server STADIA_MAPS_API_KEY', function (): void {
