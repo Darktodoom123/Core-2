@@ -95,8 +95,10 @@ SESSION_DOMAIN=.alibaton-ph.com
 SESSION_SECURE_COOKIE=true
 SANCTUM_STATEFUL_DOMAINS=core-2.alibaton-ph.com
 CORS_ALLOWED_ORIGINS=https://core-2.alibaton-ph.com
-# Set explicitly to your ingress/load-balancer IP or CIDR (defaults to empty).
-TRUSTED_PROXIES=<ingress-proxy-ip-or-cidr>
+# Set explicitly to your ingress/load-balancer CIDR(s), plus Cloudflare IP ranges
+# if Cloudflare fronts HostForge (defaults to [] — never use "*").
+# X-Forwarded-Host is explicitly excluded in bootstrap/app.php to prevent host poisoning.
+TRUSTED_PROXIES=<ingress-proxy-cidr>,<cloudflare-ips-v4-and-v6>
 
 # Operations Database Connection (PostgreSQL)
 DB_CONNECTION=pgsql
@@ -203,7 +205,7 @@ These Build Configuration values are what made the first deployment succeed:
 | Dockerfile | `Dockerfile` at the repository root | HostForge ignores a custom Dockerfile path and generates its own PHP image unless a root `Dockerfile` exists. It builds the last stage (`runtime`, Operations). To deploy `apps/tracking` (`tracking-runtime`) independently, publish both environment-agnostic images via `.github/workflows/publish-images.yml` (`ghcr.io/darktodoom123/core-2-operations` and `ghcr.io/darktodoom123/core-2-tracking`, pinning by immutable `@sha256:...` digest or `:sha-<short>` tag), or deploy on a multi-target Compose host. Note: newly published GHCR packages under a personal GitHub account default to Private even on a public repository — either switch both packages to Public in GitHub Package Settings or configure a `read:packages` registry token in HostForge. |
 | Runtime split (optional) | `CORE2_RUNTIME_ROLE` | Defaults to `all` (single container). Set `web`, `worker-ops`, `worker-heavy`, or `scheduler` (with `RUN_MIGRATIONS=false` on non-web containers) to split Operations roles from one image without extracting extra microservices. Set optional `DB_READ_HOST` for read-replica offload. |
 | Runtime / Framework | `docker` / `custom` | Stops framework auto-detection from replacing the start command. |
-| Start command | empty | The image's own entrypoint and Supervisor command are used. |
+| Start command | empty (or `/usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf`) | The image's own `ENTRYPOINT` (`/usr/local/bin/docker-entrypoint.sh`) and `CMD` are used once. If HostForge ignores clearing an existing value to empty, set CMD-only `/usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf` (never prefix with `docker-entrypoint.sh`, which runs it twice). |
 | Port / Health check path | `80` / `/up` | `/up` does not touch the database. |
 | Release command | `su-exec www-data php artisan migrate --force --no-interaction` | Runs after the health check and before traffic switches; a failure keeps the previous release live. |
 | `RUN_MIGRATIONS` (env) | `false` | Migrations in the entrypoint delay Nginx past HostForge's ~30 s health check window. |

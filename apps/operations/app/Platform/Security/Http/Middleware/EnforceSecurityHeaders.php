@@ -88,7 +88,10 @@ final class EnforceSecurityHeaders
         if ($this->isCspEnabled()) {
             $csp = $this->buildContentSecurityPolicy($nonce);
             if ($csp !== '') {
-                $response->headers->set('Content-Security-Policy', $csp);
+                $headerName = $this->isCspReportOnly()
+                    ? 'Content-Security-Policy-Report-Only'
+                    : 'Content-Security-Policy';
+                $response->headers->set($headerName, $csp);
             }
         }
 
@@ -121,6 +124,11 @@ final class EnforceSecurityHeaders
         }
 
         return ! app()->environment(['local', 'testing']);
+    }
+
+    private function isCspReportOnly(): bool
+    {
+        return filter_var(config('security.csp_options.report_only', false), FILTER_VALIDATE_BOOLEAN);
     }
 
     private function shouldUseNonce(): bool

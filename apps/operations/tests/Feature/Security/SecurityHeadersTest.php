@@ -224,6 +224,28 @@ it('allows custom Content-Security-Policy overrides via configuration', function
     $response->assertHeader('Content-Security-Policy', $customCsp);
 });
 
+it('emits Content-Security-Policy-Report-Only with active nonce when report_only is enabled', function (): void {
+    config([
+        'security.csp.enabled' => true,
+        'security.csp_options.report_only' => true,
+        'app.url' => 'https://core-2.alibaton-ph.com',
+    ]);
+
+    $response = $this->get(route('login'));
+
+    $response->assertOk();
+    $response->assertHeaderMissing('Content-Security-Policy');
+    $reportOnly = (string) $response->headers->get('Content-Security-Policy-Report-Only');
+    expect($reportOnly)->not->toBeEmpty()
+        ->and($reportOnly)->toContain("default-src 'self'")
+        ->and($reportOnly)->toMatch("/script-src 'self' 'nonce-[A-Za-z0-9]+'[^;]*/");
+
+    preg_match("/'nonce-([A-Za-z0-9]+)'/", $reportOnly, $nonceMatch);
+    $nonce = $nonceMatch[1] ?? '';
+    expect($nonce)->not->toBeEmpty()
+        ->and((string) $response->getContent())->toContain('nonce="'.$nonce.'"');
+});
+
 it('allows custom security header value overrides via configuration', function (): void {
     config([
         'security.headers.x_frame_options' => 'DENY',
@@ -239,4 +261,22 @@ it('allows custom security header value overrides via configuration', function (
     $response->assertHeader('Referrer-Policy', 'no-referrer');
     $response->assertHeader('Permissions-Policy', 'camera=(), microphone=()');
     $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+});
+
+it('honors X-Forwarded-Proto from trusted proxies while ignoring spoofed X-Forwarded-Host', function (): void {
+    config(['trustedproxy.proxies' => '127.0.0.1']);
+
+    $response = $this
+        ->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
+        ->withHeaders([
+            'X-Forwarded-Proto' => 'https',
+            'X-Forwarded-Host' => 'evil.example',
+            'X-Forwarded-For' => '203.0.113.42',
+        ])
+        ->get('http://core-2.alibaton-ph.com/');
+
+    $response->assertRedirect('https://core-2.alibaton-ph.com/login');
+    expect((string) $response->headers->get('Location'))
+        ->not->toContain('evil.example');
+    $response->assertHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
 });

@@ -98,6 +98,7 @@ return [
 
     'csp_options' => [
         'use_nonce' => env('SECURITY_HEADER_CSP_USE_NONCE', true),
+        'report_only' => (bool) env('SECURITY_HEADER_CSP_REPORT_ONLY', false),
         'local_origins' => [
             'http://localhost:*',
             'http://127.0.0.1:*',

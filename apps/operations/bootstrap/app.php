@@ -58,6 +58,17 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('dispatch:outbox:process')->everyMinute()->withoutOverlapping()->name('dispatch:outbox-process');
     })
     ->withMiddleware(function (Middleware $middleware): void {
+        // Trust X-Forwarded-For/Proto/Port/Prefix from configured TRUSTED_PROXIES,
+        // but never trust X-Forwarded-Host so unstripped proxy headers cannot
+        // poison redirects, password-reset links, or signed URLs.
+        $middleware->trustProxies(
+            headers: Request::HEADER_X_FORWARDED_FOR
+                | Request::HEADER_X_FORWARDED_PORT
+                | Request::HEADER_X_FORWARDED_PROTO
+                | Request::HEADER_X_FORWARDED_PREFIX
+                | Request::HEADER_X_FORWARDED_AWS_ELB,
+        );
+
         $middleware->alias([
             'active' => EnsureUserIsActive::class,
             'api-token' => EnsurePersonalAccessToken::class,
