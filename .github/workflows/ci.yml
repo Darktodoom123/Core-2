@@ -113,6 +113,7 @@ jobs:
               - *ci
               - 'infra/**'
               - 'Dockerfile'
+              - 'Dockerfile.tracking'
               - 'docker-compose.yml'
               - 'docker-compose.*.yml'
               - '.dockerignore'
@@ -621,7 +622,7 @@ jobs:
       - name: Check Dockerfile
         run: |
           for attempt in 1 2 3; do
-            docker buildx build --check -f Dockerfile . && break || {
+            docker buildx build --check -f Dockerfile . && docker buildx build --check -f Dockerfile.tracking . && break || {
               if [ "$attempt" -lt 3 ]; then
                 echo "Dockerfile check attempt $attempt failed; retrying in 3s..."
                 sleep 3

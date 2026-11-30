@@ -752,3 +752,52 @@ it('handles partial batch with valid commandless message and invalid poison pill
         ->and($sample->command_id)->toBe("stream:telemetry.gps.v1:{$validId}")
         ->and(LocationSample::query()->where('user_id', 90)->exists())->toBeFalse();
 });
+
+it('normalizes phpredis stream responses keyed with a configured Redis prefix', function (): void {
+    config()->set('database.redis.options.prefix', 'core2_prod_');
+
+    $commandId = (string) Str::uuid();
+    $messageId = '1726500000106-0';
+    $streamMessage = createSignedStreamMessage(
+        userId: 91,
+        assetId: 401,
+        jobId: 501,
+        lat: 8.4542,
+        lng: 124.6319,
+        commandId: $commandId,
+    );
+
+    Redis::shouldReceive('xgroup')->andReturnTrue();
+    Redis::shouldReceive('xpending')->andReturn([]);
+    Redis::shouldReceive('xreadgroup')
+        ->once()
+        ->andReturn([
+            'core2_prod_telemetry.gps.v1' => [
+                $messageId => $streamMessage,
+            ],
+        ]);
+    Redis::shouldReceive('xack')
+        ->once()
+        ->with('telemetry.gps.v1', 'tracking-ingest-workers', [$messageId])
+        ->andReturn(1);
+
+    $exitCode = Artisan::call('tracking:consume-telemetry', ['--once' => true]);
+
+    expect($exitCode)->toBe(0)
+        ->and(LocationSample::query()->where('command_id', $commandId)->exists())->toBeTrue();
+});
+
+it('propagates XREADGROUP failures to trigger consumer backoff instead of silent busy-spinning', function (): void {
+    Redis::shouldReceive('xgroup')->andReturnTrue();
+    Redis::shouldReceive('xpending')->andReturn([]);
+    Redis::shouldReceive('xreadgroup')
+        ->once()
+        ->andThrow(new RuntimeException('Redis connection refused'));
+    Redis::shouldReceive('command')
+        ->once()
+        ->andThrow(new RuntimeException('Redis connection refused'));
+
+    $exitCode = Artisan::call('tracking:consume-telemetry', ['--once' => true]);
+
+    expect($exitCode)->toBe(1);
+});

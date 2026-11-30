@@ -171,7 +171,7 @@ final class ConsumeTelemetryStreamCommand extends Command
             } catch (Throwable $fallbackError) {
                 Log::error('Failed to execute XREADGROUP', ['error' => $fallbackError->getMessage()]);
 
-                return [];
+                throw $fallbackError;
             }
         }
     }
@@ -585,9 +585,17 @@ final class ConsumeTelemetryStreamCommand extends Command
 
         $results = [];
 
-        // Format 1: ['stream_name' => ['msg_id' => ['key' => 'val']]] (phpredis format)
+        // Format 1: ['stream_name' => ['msg_id' => ['key' => 'val']]] (phpredis format, with optional Redis key prefix)
+        $redisPrefix = (string) config('database.redis.options.prefix', '');
+        $matchedStreamEntries = null;
         if (isset($raw[$streamKey]) && is_array($raw[$streamKey])) {
-            foreach ($raw[$streamKey] as $id => $fields) {
+            $matchedStreamEntries = $raw[$streamKey];
+        } elseif ($redisPrefix !== '' && isset($raw[$redisPrefix.$streamKey]) && is_array($raw[$redisPrefix.$streamKey])) {
+            $matchedStreamEntries = $raw[$redisPrefix.$streamKey];
+        }
+
+        if ($matchedStreamEntries !== null) {
+            foreach ($matchedStreamEntries as $id => $fields) {
                 if (is_array($fields)) {
                     $results[] = [
                         'id' => (string) $id,
