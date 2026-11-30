@@ -214,7 +214,7 @@ final class EnforceSecurityHeaders
             $this->addSource($cspDirectives, 'connect-src', $storageOrigin);
         }
 
-        $mapStyleUrl = config('security.csp_options.map_style_url');
+        $mapStyleUrl = config('services.map_client.style_url') ?: config('security.csp_options.map_style_url');
         if (is_string($mapStyleUrl)) {
             $mapOrigin = $this->extractOrigin($mapStyleUrl, $isLocal);
             if ($mapOrigin !== null) {

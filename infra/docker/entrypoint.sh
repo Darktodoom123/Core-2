@@ -109,6 +109,15 @@ if [ "$service_name" = "operations" ] && [ "${DISPATCH_OUTBOX_DRIVER:-event}" = 
     require_env REDIS_PORT
 fi
 
+if [ "$service_name" = "operations" ] && [ "${APP_ENV:-production}" = "production" ]; then
+    effective_map_provider=${MAP_PROVIDER:-${VITE_MAP_PROVIDER:-stadia}}
+    effective_map_plan=${MAP_PLAN:-${VITE_MAP_PLAN:-free}}
+    effective_map_use_case=$(printf '%s' "${MAP_USE_CASE:-${VITE_MAP_USE_CASE:-commercial}}" | tr '[:upper:]' '[:lower:]')
+    if [ "$effective_map_provider" = "stadia" ] && [ "$effective_map_plan" = "free" ] && [ "$effective_map_use_case" != "academic" ]; then
+        echo "[core2] WARNING: Stadia Free is limited to non-commercial academic evaluation. Set MAP_USE_CASE=academic for a capstone/demo, or MAP_PLAN=starter for commercial production." >&2
+    fi
+fi
+
 owns_shared_storage=true
 if [ "$service_name" = "operations" ]; then
     case "$runtime_role" in

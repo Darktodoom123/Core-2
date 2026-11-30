@@ -108,7 +108,7 @@ return [
             'ws://127.0.0.1:*',
             'ws://[::1]:*',
         ],
-        'map_style_url' => env('VITE_MAP_STYLE_URL'),
+        'map_style_url' => env('MAP_STYLE_URL') ?: env('VITE_MAP_STYLE_URL'),
         'reverb_host' => env('VITE_REVERB_HOST'),
         'reverb_port' => env('VITE_REVERB_PORT'),
         'reverb_scheme' => env('VITE_REVERB_SCHEME'),

@@ -180,5 +180,70 @@ test('docker compose, nginx, and supervisord harden reverb, nginx headers, sslmo
         ->and($compose)->toContain('DB_SSLMODE: "${DB_SSLMODE:-require}"')
         ->and($compose)->toContain('DB_SSLMODE: "${TRACKING_DB_SSLMODE:-require}"')
         ->and($compose)->toContain('REDIS_PASSWORD: "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"')
-        ->and($compose)->toContain('"--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"');
+        ->and($compose)->toContain('"--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"')
+        ->and($compose)->toContain('APP_NAME: "${APP_NAME:-Core-2}"')
+        ->and($compose)->toContain('REVERB_CLIENT_PORT: "${REVERB_CLIENT_PORT:-${VITE_REVERB_PORT:-${PORT:-8000}}}"')
+        ->and($compose)->toContain('MAP_STADIA_API_KEY: "${MAP_STADIA_API_KEY:-${VITE_STADIA_MAPS_API_KEY:-}}"');
+
+    $splitCompose = file_get_contents($repoRoot.'/docker-compose.split.yml');
+    expect($splitCompose)->not->toBeFalse()
+        ->and($splitCompose)->toContain('APP_NAME: "${APP_NAME:-Core-2}"');
+
+    $dockerfile = file_get_contents($repoRoot.'/Dockerfile');
+    expect($dockerfile)->not->toBeFalse()
+        ->and($dockerfile)->toContain('ENV CORE2_SERVICE_NAME=tracking')
+        ->and($dockerfile)->toContain('ENV CORE2_SERVICE_NAME=operations')
+        ->and($dockerfile)->not->toContain('ARG VITE_STADIA_MAPS_API_KEY');
+});
+
+test('services map_client config prefers MAP_* over VITE_MAP_* and never leaks server STADIA_MAPS_API_KEY', function (): void {
+    $onlyServerKey = loadConfigWithEnv('services.php', [
+        'MAP_PROVIDER' => '',
+        'VITE_MAP_PROVIDER' => '',
+        'MAP_PLAN' => null,
+        'VITE_MAP_PLAN' => 'starter',
+        'MAP_USE_CASE' => '',
+        'VITE_MAP_USE_CASE' => 'Academic',
+        'MAP_STYLE_URL' => '',
+        'VITE_MAP_STYLE_URL' => '',
+        'MAP_ATTRIBUTION' => null,
+        'VITE_MAP_ATTRIBUTION' => null,
+        'MAP_STADIA_API_KEY' => '',
+        'VITE_STADIA_MAPS_API_KEY' => '',
+        'STADIA_MAPS_API_KEY' => 'server-only-stadia-secret',
+    ]);
+
+    expect($onlyServerKey['geocoding']['stadia_key'])->toBe('server-only-stadia-secret')
+        ->and($onlyServerKey['map_client'])->toBe([
+            'provider' => null,
+            'plan' => 'starter',
+            'use_case' => 'academic',
+            'style_url' => null,
+            'attribution' => null,
+            'stadia_api_key' => null,
+        ]);
+
+    $precedence = loadConfigWithEnv('services.php', [
+        'MAP_PROVIDER' => 'custom',
+        'VITE_MAP_PROVIDER' => 'stadia',
+        'MAP_PLAN' => 'enterprise',
+        'VITE_MAP_PLAN' => 'free',
+        'MAP_USE_CASE' => 'Commercial',
+        'VITE_MAP_USE_CASE' => 'academic',
+        'MAP_STYLE_URL' => 'https://maps.example.test/style.json',
+        'VITE_MAP_STYLE_URL' => 'https://old.example.test/style.json',
+        'MAP_ATTRIBUTION' => 'Custom Map Corp',
+        'VITE_MAP_ATTRIBUTION' => 'Legacy Corp',
+        'MAP_STADIA_API_KEY' => 'browser-runtime-key',
+        'VITE_STADIA_MAPS_API_KEY' => 'browser-vite-key',
+    ]);
+
+    expect($precedence['map_client'])->toBe([
+        'provider' => 'custom',
+        'plan' => 'enterprise',
+        'use_case' => 'commercial',
+        'style_url' => 'https://maps.example.test/style.json',
+        'attribution' => 'Custom Map Corp',
+        'stadia_api_key' => 'browser-runtime-key',
+    ]);
 });

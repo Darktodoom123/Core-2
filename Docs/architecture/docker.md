@@ -53,16 +53,17 @@ SESSION_SECURE_COOKIE=false
 REVERB_APP_ID=core2-local
 REVERB_APP_KEY=<public-browser-key>
 REVERB_APP_SECRET=<server-only-secret>
-VITE_REVERB_HOST=localhost
-VITE_REVERB_PORT=8000
-VITE_REVERB_SCHEME=http
-# Public browser map configuration; these values are compiled into the bundle.
-VITE_MAP_PROVIDER=stadia
-VITE_MAP_PLAN=starter
-VITE_MAP_USE_CASE=commercial
-VITE_MAP_STYLE_URL=
-VITE_MAP_ATTRIBUTION=
-VITE_STADIA_MAPS_API_KEY=<public-browser-key>
+REVERB_CLIENT_HOST=localhost
+REVERB_CLIENT_PORT=8000
+REVERB_CLIENT_SCHEME=http
+# Public browser map configuration; rendered into <meta> tags at container
+# runtime (VITE_MAP_* / VITE_STADIA_MAPS_API_KEY are still accepted as fallbacks).
+MAP_PROVIDER=stadia
+MAP_PLAN=starter
+MAP_USE_CASE=commercial
+MAP_STYLE_URL=
+MAP_ATTRIBUTION=
+MAP_STADIA_API_KEY=<public-browser-key>
 RUN_MIGRATIONS=true
 CACHE_CONFIG=true
 TRACKING_SERVICE_DRIVER=http
@@ -77,10 +78,13 @@ TRACKING_DB_PASSWORD=<tracking-local-only-password>
 Generate `APP_KEY` with `php artisan key:generate --show` after the PHP
 dependencies are installed, or with an approved local key-generation process.
 Do not commit `.env`, place server-only credentials in build arguments, or add
-generated secrets to the Dockerfile. Every `VITE_*` value is public in the
-browser bundle; the Stadia key is a public browser credential and should be
-restricted by domain/referrer in the provider dashboard. `REVERB_APP_SECRET`,
-database credentials, and `APP_KEY` remain runtime-only.
+generated secrets to the Dockerfile. The Operations OCI image compiles
+environment-agnostic Vite assets with zero baked credentials or hostnames;
+`APP_NAME`, `REVERB_CLIENT_*`, and `MAP_*` (with `VITE_*` fallbacks) are
+rendered into HTML `<meta>` tags at runtime. Keep browser-facing Stadia keys
+(`MAP_STADIA_API_KEY` / `VITE_STADIA_MAPS_API_KEY`) domain/referrer-restricted
+in the provider dashboard and separate from server-side `STADIA_MAPS_API_KEY`.
+`REVERB_APP_SECRET`, database credentials, and `APP_KEY` remain runtime-only.
 
 For the bundled Operations service, keep `DB_HOST=db` and `REDIS_HOST=redis`.
 Tracking uses `DB_HOST=tracking-db` and Redis for telemetry ingestion; its file
@@ -89,9 +93,9 @@ Redis with the default `TRACKING_SERVICE_DRIVER=stream`, or calls Tracking at
 `http://tracking` with `TRACKING_SERVICE_DRIVER=http`. Both paths use the shared
 `TRACKING_SERVICE_SECRET`. The server-side Reverb process runs inside `app` bound to `127.0.0.1:8080` so it
 is reachable only through the container's Nginx `/app/` proxy on port `80` (not
-published directly on host port `8080`). `APP_URL` and the public `VITE_REVERB_*`
-values must use the published HTTP host port (`PORT`, default `8000`). If `PORT`
-changes, update `APP_URL` and `VITE_REVERB_PORT` too.
+published directly on host port `8080`). `APP_URL` and `REVERB_CLIENT_PORT`
+must use the published HTTP host port (`PORT`, default `8000`). If `PORT`
+changes, update `APP_URL` (Compose defaults `REVERB_CLIENT_PORT` to `PORT`).
 
 Validate before starting the stack:
 

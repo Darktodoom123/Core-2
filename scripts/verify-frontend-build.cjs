@@ -5,13 +5,20 @@ const path = require('node:path');
 
 const defaultBuildRoot = 'apps/operations/public/build';
 const buildRoot = path.resolve(process.argv[2] ?? defaultBuildRoot);
-const requiredVariables = [
-    'VITE_MAP_PROVIDER',
-    'VITE_MAP_PLAN',
-    'VITE_MAP_USE_CASE',
-    'VITE_MAP_STYLE_URL',
-    'VITE_MAP_ATTRIBUTION',
+
+// Prebuilt Operations OCI images must remain 12-factor and environment-agnostic:
+// server secrets and deployment-specific browser credentials/styles are injected
+// at runtime via Laravel config and <meta> tags, never baked into public/build/.
+const forbiddenEnvValues = [
+    'CORE2_SERVER_SECRET',
+    'REVERB_APP_SECRET',
+    'STADIA_MAPS_API_KEY',
+    'MAP_STADIA_API_KEY',
     'VITE_STADIA_MAPS_API_KEY',
+    'MAP_STYLE_URL',
+    'VITE_MAP_STYLE_URL',
+    'MAP_ATTRIBUTION',
+    'VITE_MAP_ATTRIBUTION',
 ];
 
 function collectBundleFiles(directory) {
@@ -34,6 +41,12 @@ if (!fs.existsSync(buildRoot)) {
     throw new Error(`Frontend build directory does not exist: ${buildRoot}`);
 }
 
+const manifestPath = path.join(buildRoot, 'manifest.json');
+
+if (!fs.existsSync(manifestPath)) {
+    throw new Error(`Vite manifest is missing: ${manifestPath}`);
+}
+
 const bundleFiles = collectBundleFiles(buildRoot);
 const bundleContents = bundleFiles.map((file) => fs.readFileSync(file, 'utf8'));
 
@@ -41,31 +54,24 @@ if (bundleContents.length === 0) {
     throw new Error(`Frontend build directory is empty: ${buildRoot}`);
 }
 
-for (const variable of requiredVariables) {
-    const value = process.env[variable];
+let checkedVariables = 0;
+
+for (const variable of forbiddenEnvValues) {
+    const value = process.env[variable]?.trim();
 
     if (!value) {
-        throw new Error(`${variable} must be set for frontend bundle verification`);
+        continue;
     }
 
-    if (!bundleContents.some((content) => content.includes(value))) {
-        throw new Error(`${variable} was not found in the frontend bundle`);
+    checkedVariables += 1;
+
+    if (bundleContents.some((content) => content.includes(value))) {
+        throw new Error(
+            `${variable} must not be baked into the environment-agnostic frontend bundle`,
+        );
     }
-
-    console.log(`Verified ${variable} in the frontend bundle`);
-}
-
-const serverSecret = process.env.CORE2_SERVER_SECRET;
-
-if (
-    serverSecret &&
-    bundleContents.some((content) => content.includes(serverSecret))
-) {
-    throw new Error(
-        'A server-only credential was found in the frontend bundle',
-    );
 }
 
 console.log(
-    `Verified ${requiredVariables.length} public map values across ${bundleFiles.length} frontend asset(s)`,
+    `Verified environment-agnostic frontend bundle across ${bundleFiles.length} asset(s) (${checkedVariables} runtime value(s) confirmed absent from build artifacts)`,
 );

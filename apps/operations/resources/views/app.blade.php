@@ -5,6 +5,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="color-scheme" content="light dark">
         <meta name="csrf-token" content="{{ csrf_token() }}">
+        <meta name="app-name" content="{{ config('app.name', 'Core-2') }}">
         <meta name="broadcasting-enabled" content="{{ config('broadcasting.default') === 'reverb' ? 'true' : 'false' }}">
         @if (config('broadcasting.default') === 'reverb')
             <meta name="reverb-key" content="{{ config('broadcasting.connections.reverb.key') }}">
@@ -12,6 +13,18 @@
             <meta name="reverb-port" content="{{ config('services.reverb_client.port') }}">
             <meta name="reverb-scheme" content="{{ config('services.reverb_client.scheme') }}">
         @endif
+        @foreach ([
+            'map-provider' => config('services.map_client.provider'),
+            'map-plan' => config('services.map_client.plan'),
+            'map-use-case' => config('services.map_client.use_case'),
+            'map-style-url' => config('services.map_client.style_url'),
+            'map-attribution' => config('services.map_client.attribution'),
+            'map-stadia-api-key' => config('services.map_client.stadia_api_key'),
+        ] as $metaName => $metaValue)
+            @if (filled($metaValue))
+                <meta name="{{ $metaName }}" content="{{ $metaValue }}">
+            @endif
+        @endforeach
 
         @php($cspNonce = \Illuminate\Support\Facades\Vite::cspNonce())
         <script src="/js/theme-init.js"@if ($cspNonce) nonce="{{ $cspNonce }}"@endif></script>

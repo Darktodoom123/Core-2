@@ -7,18 +7,6 @@ services:
       context: .
       dockerfile: Dockerfile
       target: runtime
-      args:
-        VITE_APP_NAME: "${APP_NAME:-Core-2}"
-        VITE_PUBLIC_REVERB_IDENTIFIER: "${REVERB_APP_KEY:?Set REVERB_APP_KEY in .env}"
-        VITE_REVERB_HOST: "${VITE_REVERB_HOST:-}"
-        VITE_REVERB_PORT: "${VITE_REVERB_PORT:-${PORT:-8000}}"
-        VITE_REVERB_SCHEME: "${VITE_REVERB_SCHEME:-http}"
-        VITE_MAP_PROVIDER: "${VITE_MAP_PROVIDER:-stadia}"
-        VITE_MAP_PLAN: "${VITE_MAP_PLAN:-free}"
-        VITE_MAP_USE_CASE: "${VITE_MAP_USE_CASE:-commercial}"
-        VITE_MAP_STYLE_URL: "${VITE_MAP_STYLE_URL:-}"
-        VITE_MAP_ATTRIBUTION: "${VITE_MAP_ATTRIBUTION:-}"
-        VITE_STADIA_MAPS_API_KEY: "${VITE_STADIA_MAPS_API_KEY:-}"
     restart: unless-stopped
     init: true
     stop_signal: SIGTERM
@@ -27,6 +15,7 @@ services:
     ports:
       - "${PORT:-8000}:80"
     environment:
+      APP_NAME: "${APP_NAME:-Core-2}"
       APP_ENV: "${APP_ENV:-production}"
       APP_KEY: "${APP_KEY:?Set APP_KEY in .env}"
       APP_DEBUG: "${APP_DEBUG:-false}"
@@ -51,6 +40,12 @@ services:
       DISPATCH_OUTBOX_MAX_ATTEMPTS: "${DISPATCH_OUTBOX_MAX_ATTEMPTS:-5}"
       DISPATCH_OUTBOX_BATCH_SIZE: "${DISPATCH_OUTBOX_BATCH_SIZE:-100}"
       DISPATCH_OUTBOX_PROCESSING_LEASE_SECONDS: "${DISPATCH_OUTBOX_PROCESSING_LEASE_SECONDS:-300}"
+      MAP_PROVIDER: "${MAP_PROVIDER:-${VITE_MAP_PROVIDER:-stadia}}"
+      MAP_PLAN: "${MAP_PLAN:-${VITE_MAP_PLAN:-free}}"
+      MAP_USE_CASE: "${MAP_USE_CASE:-${VITE_MAP_USE_CASE:-commercial}}"
+      MAP_STYLE_URL: "${MAP_STYLE_URL:-${VITE_MAP_STYLE_URL:-}}"
+      MAP_ATTRIBUTION: "${MAP_ATTRIBUTION:-${VITE_MAP_ATTRIBUTION:-}}"
+      MAP_STADIA_API_KEY: "${MAP_STADIA_API_KEY:-${VITE_STADIA_MAPS_API_KEY:-}}"
       STADIA_MAPS_API_KEY: "${STADIA_MAPS_API_KEY:-${VITE_STADIA_MAPS_API_KEY:-}}"
       GEOCODING_PROVIDERS: "${GEOCODING_PROVIDERS:-stadia,photon,bigdatacloud}"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
@@ -68,6 +63,9 @@ services:
       REVERB_HOST: 127.0.0.1
       REVERB_PORT: 8080
       REVERB_SCHEME: http
+      REVERB_CLIENT_HOST: "${REVERB_CLIENT_HOST:-${VITE_REVERB_HOST:-}}"
+      REVERB_CLIENT_PORT: "${REVERB_CLIENT_PORT:-${VITE_REVERB_PORT:-${PORT:-8000}}}"
+      REVERB_CLIENT_SCHEME: "${REVERB_CLIENT_SCHEME:-${VITE_REVERB_SCHEME:-http}}"
       RUN_MIGRATIONS: "${RUN_MIGRATIONS:-true}"
       CACHE_CONFIG: "${CACHE_CONFIG:-true}"
       TRACKING_SERVICE_DRIVER: "${TRACKING_SERVICE_DRIVER:-stream}"

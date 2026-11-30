@@ -1,6 +1,13 @@
 import { createInertiaApp, router } from '@inertiajs/react';
+import { readRuntimeMeta } from './lib/runtime-meta';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+function resolveAppName(): string {
+    return (
+        readRuntimeMeta('app-name') ||
+        import.meta.env.VITE_APP_NAME?.trim() ||
+        'Core-2'
+    );
+}
 
 if (typeof window !== 'undefined') {
     router.on('networkError', (event) => {
@@ -21,7 +28,11 @@ if (typeof window !== 'undefined') {
 }
 
 createInertiaApp({
-    title: (title) => (title ? `${title} - ${appName}` : appName),
+    title: (title) => {
+        const appName = resolveAppName();
+
+        return title ? `${title} - ${appName}` : appName;
+    },
     progress: {
         color: '#4B5563',
     },

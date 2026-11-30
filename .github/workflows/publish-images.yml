@@ -70,6 +70,7 @@ jobs:
           tags: |
             type=sha,prefix=sha-
             type=ref,event=branch
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
@@ -85,18 +86,6 @@ jobs:
           push: ${{ github.event_name == 'push' || inputs.push == true }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VITE_APP_NAME=${{ vars.VITE_APP_NAME || 'Core-2' }}
-            VITE_PUBLIC_REVERB_IDENTIFIER=${{ vars.VITE_PUBLIC_REVERB_IDENTIFIER || 'core2-local-key' }}
-            VITE_REVERB_HOST=${{ vars.VITE_REVERB_HOST || '' }}
-            VITE_REVERB_PORT=${{ vars.VITE_REVERB_PORT || '8080' }}
-            VITE_REVERB_SCHEME=${{ vars.VITE_REVERB_SCHEME || 'http' }}
-            VITE_MAP_PROVIDER=${{ vars.VITE_MAP_PROVIDER || 'stadia' }}
-            VITE_MAP_PLAN=${{ vars.VITE_MAP_PLAN || 'free' }}
-            VITE_MAP_USE_CASE=${{ vars.VITE_MAP_USE_CASE || 'commercial' }}
-            VITE_MAP_STYLE_URL=${{ vars.VITE_MAP_STYLE_URL || '' }}
-            VITE_MAP_ATTRIBUTION=${{ vars.VITE_MAP_ATTRIBUTION || '' }}
-            VITE_STADIA_MAPS_API_KEY=${{ vars.VITE_STADIA_MAPS_API_KEY || '' }}
           cache-from: type=gha,scope=core2-runtime
           cache-to: type=gha,mode=max,scope=core2-runtime
 

@@ -1,5 +1,4 @@
 # syntax=docker/dockerfile:1@sha256:ecfaec9ed6d810b56388c508f4121597bfbba70d41a6dfeee4d8cad5f295fc32
-# check=skip=SecretsUsedInArgOrEnv
 
 # The tags and digests below were verified against the Docker Official Images
 # registry on 2026-08-25. Dependabot owns routine digest refreshes; runtime
@@ -130,24 +129,10 @@ COPY . .
 COPY --from=composer-builder /app/vendor ./apps/operations/vendor
 
 # Wayfinder invokes PHP during the Vite build. The application key here is a
-# disposable build-only value; no .env file, runtime secret, or generated key
-# is copied into the final image. The Reverb value is a public browser key.
-# Leave VITE_REVERB_HOST empty so browsers connect to whichever host served the
-# page (LAN IP, hostname, or domain); set it only when Reverb lives elsewhere.
-ARG VITE_APP_NAME=Core-2
-ARG VITE_PUBLIC_REVERB_IDENTIFIER=core2-local-key
-ARG VITE_REVERB_HOST=
-ARG VITE_REVERB_PORT=8080
-ARG VITE_REVERB_SCHEME=http
-ARG VITE_MAP_PROVIDER=stadia
-ARG VITE_MAP_PLAN=free
-ARG VITE_MAP_USE_CASE=commercial
-ARG VITE_MAP_STYLE_URL=
-ARG VITE_MAP_ATTRIBUTION=
-ARG VITE_STADIA_MAPS_API_KEY=
-
-# The VITE_* values are public browser configuration and are intentionally
-# compiled into public/build. Keep server-only credentials out of this stage.
+# disposable build-only value; no .env file, runtime secret, or deployment-
+# specific browser config (Reverb, MapLibre, Stadia, APP_NAME) is baked into
+# public/build. All public browser settings are rendered at runtime via <meta>
+# tags so one OCI image works across local Compose, staging, and HostForge.
 RUN set -eu; \
     touch apps/operations/database/database.sqlite; \
     mkdir -p apps/operations/bootstrap/cache apps/operations/storage/framework/cache apps/operations/storage/framework/sessions apps/operations/storage/framework/views apps/operations/storage/logs; \
@@ -155,18 +140,7 @@ RUN set -eu; \
         APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
         APP_URL=http://localhost \
         DB_CONNECTION=sqlite \
-        DB_DATABASE=apps/operations/database/database.sqlite \
-        VITE_APP_NAME="$VITE_APP_NAME" \
-        VITE_REVERB_APP_KEY="$VITE_PUBLIC_REVERB_IDENTIFIER" \
-        VITE_REVERB_HOST="$VITE_REVERB_HOST" \
-        VITE_REVERB_PORT="$VITE_REVERB_PORT" \
-        VITE_REVERB_SCHEME="$VITE_REVERB_SCHEME" \
-        VITE_MAP_PROVIDER="$VITE_MAP_PROVIDER" \
-        VITE_MAP_PLAN="$VITE_MAP_PLAN" \
-        VITE_MAP_USE_CASE="$VITE_MAP_USE_CASE" \
-        VITE_MAP_STYLE_URL="$VITE_MAP_STYLE_URL" \
-        VITE_MAP_ATTRIBUTION="$VITE_MAP_ATTRIBUTION" \
-        VITE_STADIA_MAPS_API_KEY="$VITE_STADIA_MAPS_API_KEY"; \
+        DB_DATABASE=apps/operations/database/database.sqlite; \
     npm run build; \
     rm -f apps/operations/database/database.sqlite
 
@@ -224,6 +198,7 @@ RUN apk upgrade --no-cache
 FROM php-runtime-base AS tracking-runtime
 
 WORKDIR /var/www/html
+ENV CORE2_SERVICE_NAME=tracking
 
 COPY infra/docker/nginx.conf /etc/nginx/http.d/default.conf
 COPY infra/docker/tracking-supervisord.conf /etc/supervisor/conf.d/supervisord.conf
@@ -266,6 +241,7 @@ CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/supervisord.conf"]
 FROM php-runtime-base AS runtime
 
 WORKDIR /var/www/html
+ENV CORE2_SERVICE_NAME=operations
 
 COPY infra/docker/nginx.conf /etc/nginx/http.d/default.conf
 COPY infra/docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf

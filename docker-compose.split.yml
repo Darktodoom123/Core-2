@@ -7,6 +7,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.split.yml up -d
 
 x-operations-worker-env: &operations-worker-env
+  APP_NAME: "${APP_NAME:-Core-2}"
   APP_ENV: "${APP_ENV:-production}"
   APP_KEY: "${APP_KEY:?Set APP_KEY in .env}"
   APP_DEBUG: "${APP_DEBUG:-false}"

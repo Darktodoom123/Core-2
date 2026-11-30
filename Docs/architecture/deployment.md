@@ -132,11 +132,14 @@ REVERB_SCHEME=http
 REVERB_CLIENT_PORT=443
 REVERB_CLIENT_SCHEME=https
 
-# MapLibre GIS Production Credentials
-VITE_MAP_PROVIDER=stadia
-VITE_MAP_PLAN=starter
-VITE_MAP_USE_CASE=commercial
-VITE_STADIA_MAPS_API_KEY=<restricted-production-browser-key>
+# MapLibre GIS Browser Credentials (rendered into <meta> tags at runtime, like
+# Reverb; no image rebuild needed. MAP_* takes precedence, with backwards-
+# compatible fallback to VITE_MAP_* / VITE_STADIA_MAPS_API_KEY. Never falls
+# back to server-side STADIA_MAPS_API_KEY.)
+MAP_PROVIDER=stadia
+MAP_PLAN=starter
+MAP_USE_CASE=commercial
+MAP_STADIA_API_KEY=<restricted-production-browser-key>
 
 # Cloudflare R2: use separate physical buckets
 R2_ACCESS_KEY_ID=<server-only-r2-access-key>
@@ -152,7 +155,7 @@ PROTECTED_DOCUMENTS_DISK=r2-private
 # Telemetry Ingestion & Tracking Microservice Integration
 # Drivers: 'stream' (Redis Streams, Phase 2 async default) or 'http' (direct RPC)
 TRACKING_SERVICE_DRIVER=stream
-TRACKING_SERVICE_URL=http://tracking:8001
+TRACKING_SERVICE_URL=http://tracking
 TRACKING_SERVICE_SECRET=<strong-random-at-least-16-char-shared-secret>
 TRACKING_SERVICE_TIMEOUT=5.0
 TRACKING_SERVICE_CONNECT_TIMEOUT=3.0
@@ -197,7 +200,7 @@ These Build Configuration values are what made the first deployment succeed:
 
 | Setting | Value | Why |
 | :--- | :--- | :--- |
-| Dockerfile | `Dockerfile` at the repository root | HostForge ignores a custom Dockerfile path and generates its own PHP image unless a root `Dockerfile` exists. It builds the last stage (`runtime`, Operations). To deploy `apps/tracking` (`tracking-runtime`) independently, publish both images via `.github/workflows/publish-images.yml` to GHCR and deploy by image digest, or deploy on a multi-target Compose host. |
+| Dockerfile | `Dockerfile` at the repository root | HostForge ignores a custom Dockerfile path and generates its own PHP image unless a root `Dockerfile` exists. It builds the last stage (`runtime`, Operations). To deploy `apps/tracking` (`tracking-runtime`) independently, publish both environment-agnostic images via `.github/workflows/publish-images.yml` (`ghcr.io/darktodoom123/core-2-operations` and `ghcr.io/darktodoom123/core-2-tracking`, pinning by immutable `@sha256:...` digest or `:sha-<short>` tag), or deploy on a multi-target Compose host. Note: newly published GHCR packages under a personal GitHub account default to Private even on a public repository — either switch both packages to Public in GitHub Package Settings or configure a `read:packages` registry token in HostForge. |
 | Runtime split (optional) | `CORE2_RUNTIME_ROLE` | Defaults to `all` (single container). Set `web`, `worker-ops`, `worker-heavy`, or `scheduler` (with `RUN_MIGRATIONS=false` on non-web containers) to split Operations roles from one image without extracting extra microservices. Set optional `DB_READ_HOST` for read-replica offload. |
 | Runtime / Framework | `docker` / `custom` | Stops framework auto-detection from replacing the start command. |
 | Start command | empty | The image's own entrypoint and Supervisor command are used. |
@@ -244,7 +247,17 @@ DB_PORT=5432
 DB_DATABASE=core2_tracking_production
 DB_USERNAME=<tracking-db-user>
 DB_PASSWORD=<strong-tracking-db-password>
-DB_SSLMODE=require
+# HostForge managed PostgreSQL uses internal non-SSL networking; use "require" on hosts with TLS enabled.
+DB_SSLMODE=prefer
+
+# Redis Streams Telemetry Consumers (required by tracking:consume-telemetry workers)
+REDIS_CLIENT=phpredis
+REDIS_HOST=<production-redis-host>
+REDIS_PORT=6379
+REDIS_PASSWORD=<strong-redis-password>
+TRACKING_STREAM_KEY=telemetry.gps.v1
+TRACKING_STREAM_GROUP=tracking-ingest-workers
+TRACKING_DLQ_STREAM_KEY=telemetry.gps.dlq
 
 # Service-to-Service Security
 TRACKING_SERVICE_SECRET=<strong-shared-service-secret>

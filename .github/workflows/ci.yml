@@ -659,17 +659,6 @@ jobs:
           push: false
           load: true
           tags: core2/runtime:ci
-          build-args: |
-            VITE_PUBLIC_REVERB_IDENTIFIER=${{ env.REVERB_APP_KEY }}
-            VITE_REVERB_HOST=${{ env.VITE_REVERB_HOST }}
-            VITE_REVERB_PORT=${{ env.VITE_REVERB_PORT }}
-            VITE_REVERB_SCHEME=${{ env.VITE_REVERB_SCHEME }}
-            VITE_MAP_PROVIDER=${{ env.VITE_MAP_PROVIDER }}
-            VITE_MAP_PLAN=${{ env.VITE_MAP_PLAN }}
-            VITE_MAP_USE_CASE=${{ env.VITE_MAP_USE_CASE }}
-            VITE_MAP_STYLE_URL=${{ env.VITE_MAP_STYLE_URL }}
-            VITE_MAP_ATTRIBUTION=${{ env.VITE_MAP_ATTRIBUTION }}
-            VITE_STADIA_MAPS_API_KEY=${{ env.VITE_STADIA_MAPS_API_KEY }}
           cache-from: type=gha,scope=core2-runtime
           cache-to: type=gha,mode=max,scope=core2-runtime
 
@@ -687,7 +676,7 @@ jobs:
             type=gha,scope=core2-runtime
           cache-to: type=gha,mode=max,scope=core2-tracking
 
-      - name: Verify production frontend map configuration
+      - name: Verify environment-agnostic frontend bundle
         env:
           CORE2_SERVER_SECRET: ${{ env.REVERB_APP_SECRET }}
         run: |
@@ -776,6 +765,14 @@ jobs:
           fi
 
           curl --fail --silent --show-error http://127.0.0.1:18000/up
+          login_html="$(curl --fail --silent --show-error http://127.0.0.1:18000/login)"
+          printf '%s' "$login_html" | grep -Fq '<meta name="app-name" content="Core-2">'
+          printf '%s' "$login_html" | grep -Fq '<meta name="map-provider" content="stadia">'
+          printf '%s' "$login_html" | grep -Fq '<meta name="map-plan" content="starter">'
+          printf '%s' "$login_html" | grep -Fq '<meta name="map-use-case" content="commercial">'
+          printf '%s' "$login_html" | grep -Fq '<meta name="map-style-url" content="https://tiles.stadiamaps.com/styles/core2-ci.json">'
+          printf '%s' "$login_html" | grep -Fq '<meta name="map-attribution" content="Core2 CI map attribution">'
+          printf '%s' "$login_html" | grep -Fq '<meta name="map-stadia-api-key" content="core2-ci-public-map-key">'
           docker compose --profile test run --rm test
 
   ci-gate:

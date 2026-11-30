@@ -156,7 +156,7 @@ it('includes configured Reverb, R2 storage, and custom map style origins in CSP'
         'services.reverb_client.scheme' => 'https',
         'filesystems.disks.r2.url' => 'https://pub-media.r2.dev',
         'filesystems.disks.r2-private.endpoint' => 'https://acct123.r2.cloudflarestorage.com',
-        'security.csp_options.map_style_url' => 'https://maps.example.org/style.json',
+        'services.map_client.style_url' => 'https://maps.example.org/style.json',
     ]);
 
     $response = $this->get(route('login'));
@@ -170,6 +170,35 @@ it('includes configured Reverb, R2 storage, and custom map style origins in CSP'
         ->toContain('https://pub-media.r2.dev')
         ->toContain('https://acct123.r2.cloudflarestorage.com')
         ->toContain('https://maps.example.org');
+});
+
+it('renders runtime app-name and map-client meta tags without exposing the server-side geocoding key', function (): void {
+    config([
+        'app.name' => 'Alibaton Core-2',
+        'services.geocoding.stadia_key' => 'server-only-geocoding-secret',
+        'services.map_client' => [
+            'provider' => 'stadia',
+            'plan' => 'starter',
+            'use_case' => 'commercial',
+            'style_url' => 'https://tiles.stadiamaps.com/styles/custom.json',
+            'attribution' => 'Alibaton Ops Maps',
+            'stadia_api_key' => null,
+        ],
+    ]);
+
+    $response = $this->get(route('login'));
+
+    $response->assertOk();
+    $html = $response->getContent();
+    expect($html)->toBeString()
+        ->toContain('<meta name="app-name" content="Alibaton Core-2">')
+        ->toContain('<meta name="map-provider" content="stadia">')
+        ->toContain('<meta name="map-plan" content="starter">')
+        ->toContain('<meta name="map-use-case" content="commercial">')
+        ->toContain('<meta name="map-style-url" content="https://tiles.stadiamaps.com/styles/custom.json">')
+        ->toContain('<meta name="map-attribution" content="Alibaton Ops Maps">')
+        ->not->toContain('map-stadia-api-key')
+        ->not->toContain('server-only-geocoding-secret');
 });
 
 it('includes localhost origins in CSP only in local environment', function (): void {
