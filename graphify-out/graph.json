@@ -124280,6 +124280,17 @@
       "source_location": "L1"
     },
     {
+      "id": "apps_operations_config_map",
+      "label": "map.php",
+      "_origin": "ast",
+      "community": 467,
+      "community_name": "map.php",
+      "file_type": "code",
+      "norm_label": "map.php",
+      "source_file": "apps/operations/config/map.php",
+      "source_location": "L1"
+    },
+    {
       "id": "apps_operations_database_migrations_2026_09_14_100000_create_trusted_devices_table",
       "label": "2026_09_14_100000_create_trusted_devices_table.php",
       "_origin": "ast",
@@ -572442,5 +572453,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "fc0b11e1e1dd91c6ad17ec5cf3922232a237c5fc"
+  "built_at_commit": "518211ff76e3f51c5521b553e9cdb180b2a72847"
 }

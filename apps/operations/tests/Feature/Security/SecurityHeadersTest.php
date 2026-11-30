@@ -156,7 +156,7 @@ it('includes configured Reverb, R2 storage, and custom map style origins in CSP'
         'services.reverb_client.scheme' => 'https',
         'filesystems.disks.r2.url' => 'https://pub-media.r2.dev',
         'filesystems.disks.r2-private.endpoint' => 'https://acct123.r2.cloudflarestorage.com',
-        'services.map_client.style_url' => 'https://maps.example.org/style.json',
+        'map.style_url' => 'https://maps.example.org/style.json',
     ]);
 
     $response = $this->get(route('login'));
@@ -172,11 +172,11 @@ it('includes configured Reverb, R2 storage, and custom map style origins in CSP'
         ->toContain('https://maps.example.org');
 });
 
-it('renders runtime app-name and map-client meta tags without exposing the server-side geocoding key', function (): void {
+it('renders runtime app-name and map meta tags without exposing the server-side geocoding key', function (): void {
     config([
         'app.name' => 'Alibaton Core-2',
         'services.geocoding.stadia_key' => 'server-only-geocoding-secret',
-        'services.map_client' => [
+        'map' => [
             'provider' => 'stadia',
             'plan' => 'starter',
             'use_case' => 'commercial',

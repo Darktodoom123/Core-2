@@ -14,12 +14,12 @@
             <meta name="reverb-scheme" content="{{ config('services.reverb_client.scheme') }}">
         @endif
         @foreach ([
-            'map-provider' => config('services.map_client.provider'),
-            'map-plan' => config('services.map_client.plan'),
-            'map-use-case' => config('services.map_client.use_case'),
-            'map-style-url' => config('services.map_client.style_url'),
-            'map-attribution' => config('services.map_client.attribution'),
-            'map-stadia-api-key' => config('services.map_client.stadia_api_key'),
+            'map-provider' => config('map.provider'),
+            'map-plan' => config('map.plan'),
+            'map-use-case' => config('map.use_case'),
+            'map-style-url' => config('map.style_url'),
+            'map-attribution' => config('map.attribution'),
+            'map-stadia-api-key' => config('map.stadia_api_key'),
         ] as $metaName => $metaValue)
             @if (filled($metaValue))
                 <meta name="{{ $metaName }}" content="{{ $metaValue }}">

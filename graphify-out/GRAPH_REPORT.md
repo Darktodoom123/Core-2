@@ -1,17 +1,17 @@
 # Graph Report - Core-2  (2026-11-30)
 
 ## Corpus Check
-- 1921 files · ~2,593,523 words
+- 1922 files · ~2,593,568 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 55 file(s) not represented in the graph (top: (none) 30, .conf 6, .xml 4)
 
 ## Summary
-- 11799 nodes · 36783 edges · 504 communities (242 shown, 262 thin omitted)
+- 11800 nodes · 36783 edges · 505 communities (242 shown, 263 thin omitted)
 - Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 897 edges (avg confidence: 0.89)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `fc0b11e1`
+- Built from commit: `518211ff`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -465,7 +465,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (504 total, 262 thin omitted)
+## Communities (505 total, 263 thin omitted)
 
 ### Community 0 - "External interfaces"
 Cohesion: 0.33
@@ -1442,18 +1442,18 @@ Nodes (7): 1. Tasks and their one home, 2. Proposed manager sidebar, 3. One word
 
 ## Knowledge Gaps
 - **2111 isolated node(s):** `$schema`, `project`, `version`, `generated_at`, `aesthetic` (+2106 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 3634 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **262 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 3635 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **263 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `RoleName` connect `RoleName` to `Illuminate\Support\Facades\DB`, `Controller`, `User`, `OperationalAsset`, `TrackingClientInterface`, `ManagerDashboardModel.test.ts`, `SosIncident`, `DispatchExecutionAttempt`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `Illuminate\Http\Request`, `DispatchPersonnelAssignment`?**
-  _High betweenness centrality (0.166) - this node is a cross-community bridge._
+  _High betweenness centrality (0.158) - this node is a cross-community bridge._
 - **Why does `Whole-web audit findings outside the manager flow` connect `ManagerDashboardModel.test.ts` to `RoleName`, `ref_vitest`?**
-  _High betweenness centrality (0.165) - this node is a cross-community bridge._
+  _High betweenness centrality (0.157) - this node is a cross-community bridge._
 - **Why does `navigationUrl()` connect `ref_vitest` to `@inertiajs/react`, `ManagerDashboardModel.test.ts`, `workspace.ts`?**
-  _High betweenness centrality (0.161) - this node is a cross-community bridge._
+  _High betweenness centrality (0.153) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `OperationalAsset` (e.g. with `Organize the product around 5 main operational modules and 2 inbound business flows` and `C. Shared Asset Kernel & Platform Services`) actually correct?**
   _`OperationalAsset` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `$schema`, `project`, `version` to the rest of the system?**

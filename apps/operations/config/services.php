@@ -69,20 +69,6 @@ return [
         'scheme' => env('REVERB_CLIENT_SCHEME'),
     ],
 
-    // Public browser map settings, rendered into <meta> tags at runtime so one
-    // prebuilt OCI image works across staging, HostForge, and Docker Compose.
-    // Never falls back to server-side STADIA_MAPS_API_KEY.
-    'map_client' => [
-        'provider' => trim((string) env('MAP_PROVIDER', '')) ?: (trim((string) env('VITE_MAP_PROVIDER', '')) ?: null),
-        'plan' => trim((string) env('MAP_PLAN', '')) ?: (trim((string) env('VITE_MAP_PLAN', '')) ?: null),
-        'use_case' => ($mapUseCase = trim((string) env('MAP_USE_CASE', '')) ?: trim((string) env('VITE_MAP_USE_CASE', ''))) !== ''
-            ? strtolower($mapUseCase)
-            : null,
-        'style_url' => trim((string) env('MAP_STYLE_URL', '')) ?: (trim((string) env('VITE_MAP_STYLE_URL', '')) ?: null),
-        'attribution' => trim((string) env('MAP_ATTRIBUTION', '')) ?: (trim((string) env('VITE_MAP_ATTRIBUTION', '')) ?: null),
-        'stadia_api_key' => trim((string) env('MAP_STADIA_API_KEY', '')) ?: (trim((string) env('VITE_STADIA_MAPS_API_KEY', '')) ?: null),
-    ],
-
     'tracking' => [
         'driver' => env('TRACKING_SERVICE_DRIVER', 'database'),
         'url' => env('TRACKING_SERVICE_URL', 'http://localhost:8001'),

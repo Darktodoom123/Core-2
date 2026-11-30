@@ -196,8 +196,11 @@ test('docker compose, nginx, and supervisord harden reverb, nginx headers, sslmo
         ->and($dockerfile)->not->toContain('ARG VITE_STADIA_MAPS_API_KEY');
 });
 
-test('services map_client config prefers MAP_* over VITE_MAP_* and never leaks server STADIA_MAPS_API_KEY', function (): void {
-    $onlyServerKey = loadConfigWithEnv('services.php', [
+test('map config prefers MAP_* over VITE_MAP_* and never leaks server STADIA_MAPS_API_KEY', function (): void {
+    $onlyServerKeyServices = loadConfigWithEnv('services.php', [
+        'STADIA_MAPS_API_KEY' => 'server-only-stadia-secret',
+    ]);
+    $onlyServerKeyMap = loadConfigWithEnv('map.php', [
         'MAP_PROVIDER' => '',
         'VITE_MAP_PROVIDER' => '',
         'MAP_PLAN' => null,
@@ -213,8 +216,8 @@ test('services map_client config prefers MAP_* over VITE_MAP_* and never leaks s
         'STADIA_MAPS_API_KEY' => 'server-only-stadia-secret',
     ]);
 
-    expect($onlyServerKey['geocoding']['stadia_key'])->toBe('server-only-stadia-secret')
-        ->and($onlyServerKey['map_client'])->toBe([
+    expect($onlyServerKeyServices['geocoding']['stadia_key'])->toBe('server-only-stadia-secret')
+        ->and($onlyServerKeyMap)->toBe([
             'provider' => null,
             'plan' => 'starter',
             'use_case' => 'academic',
@@ -223,7 +226,7 @@ test('services map_client config prefers MAP_* over VITE_MAP_* and never leaks s
             'stadia_api_key' => null,
         ]);
 
-    $precedence = loadConfigWithEnv('services.php', [
+    $precedence = loadConfigWithEnv('map.php', [
         'MAP_PROVIDER' => 'custom',
         'VITE_MAP_PROVIDER' => 'stadia',
         'MAP_PLAN' => 'enterprise',
@@ -238,7 +241,7 @@ test('services map_client config prefers MAP_* over VITE_MAP_* and never leaks s
         'VITE_STADIA_MAPS_API_KEY' => 'browser-vite-key',
     ]);
 
-    expect($precedence['map_client'])->toBe([
+    expect($precedence)->toBe([
         'provider' => 'custom',
         'plan' => 'enterprise',
         'use_case' => 'commercial',
