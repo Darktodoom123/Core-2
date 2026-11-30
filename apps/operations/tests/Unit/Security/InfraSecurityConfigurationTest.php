@@ -165,6 +165,7 @@ test('docker compose, nginx, and supervisord harden reverb, nginx headers, sslmo
         ->and($nginx)->toContain('server_tokens off;')
         ->and($nginx)->toContain('add_header X-Frame-Options "SAMEORIGIN" always;')
         ->and($nginx)->toContain('add_header X-Content-Type-Options "nosniff" always;')
+        ->and($nginx)->toContain('fastcgi_buffer_size 16k;')
         ->and($nginx)->toContain('fastcgi_hide_header X-Frame-Options;')
         ->and($nginx)->toContain('fastcgi_hide_header X-Content-Type-Options;')
         ->and($nginx)->toContain('proxy_pass http://127.0.0.1:8080;');
