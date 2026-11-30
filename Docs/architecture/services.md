@@ -110,15 +110,18 @@ Core-2/
    - Live map hydration: Operations BFF queries Tracking (`GET /internal/v1/locations/latest`) and broadcasts position updates via Reverb.
    - Compliance reporting: Operations queries Tracking (`GET /internal/v1/locations`) for coordinate audit datasets.
 3. **Operations Internal Queues & Dedicated Worker Topology**:
-   - Internal asynchronous tasks run on Laravel's queue system backed by PostgreSQL (`jobs` table) or Redis, split across isolated worker pools to guarantee starvation immunity:
-     - `default` (`default,high`): Core operational dispatch transitions, resource assignments, transactional notifications (`SendQueuedNotificationJob`), and telemetry broadcasting.
-       - Worker command: `php artisan queue:work --queue=default,high --sleep=3 --tries=3 --max-time=3600` (timeout: 60s, retry_after: 90s).
-     - `ai`: Asynchronous GPT recommendations (`GenerateGptRecommendationJob`), proactive recommendation sweeps (`SweepProactiveGptRecommendationsJob`), and recommendation retention pruning (`PruneGptRecommendationsJob`).
+   - Internal asynchronous tasks run on Laravel's queue system backed by Redis (default in Compose) or PostgreSQL (`jobs` table), split across isolated worker pools to guarantee starvation immunity:
+     - `emergency` (`queue-worker-emergency`): Dedicated Emergency SOS notifications, push alerts, and escalation sweeps (`SweepSosEscalationsJob`, `DeliverSosResponderNotificationsJob`, `DeliverSosEscalationJob`, `EscalateSosIncidentJob`).
+       - Worker command: `php artisan queue:work --queue=emergency --sleep=1 --tries=3 --timeout=60 --max-time=3600` (stopwaitsecs: 30).
+     - `high,default` (`queue-worker-operational`): Core operational dispatch transitions, resource assignments, dispatch outbox delivery, transactional notifications (`SendQueuedNotificationJob`), and telemetry broadcasting.
+       - Worker command: `php artisan queue:work --queue=high,default --sleep=3 --tries=3 --max-time=3600` (timeout: 60s, retry_after: 90s).
+     - `ai` (`queue-worker-ai`): Asynchronous GPT recommendations (`GenerateGptRecommendationJob`), proactive recommendation sweeps (`SweepProactiveGptRecommendationsJob`), and recommendation retention pruning (`PruneGptRecommendationsJob`).
        - Worker command: `php artisan queue:work --queue=ai --timeout=120 --tries=3 --sleep=3 --max-time=3600` (retry_after: 150s).
-     - `reports`: Long-running CSV and mPDF dataset exports (`GenerateReportExportJob`, up to 300s runtime) and export retention pruning (`PruneExpiredExportsJob`).
+     - `reports` (`queue-worker-reports`): Long-running CSV and mPDF dataset exports (`GenerateReportExportJob`, up to 300s runtime) and export retention pruning (`PruneExpiredExportsJob`).
        - Worker command: `php artisan queue:work --queue=reports --timeout=360 --tries=2 --sleep=3 --max-time=3600` (retry_after: 420s).
+   - **Single-Image Runtime Split**: Operations supports `CORE2_RUNTIME_ROLE` (`all` default | `web` | `worker-ops` | `worker-heavy` | `worker-emergency` | `worker-ai` | `worker-reports` | `scheduler`) plus `docker-compose.split.yml` and optional `DB_READ_HOST` PostgreSQL read-replica routing (`sticky => true`) so web/Reverb, operational/emergency workers, AI/reporting workers, and the scheduler scale independently from one Operations image without splitting ACID domain databases.
    - **Starvation Immunity Guarantee**:
-     - Operational dispatchers, safety alerts, and telemetry updates are never delayed or blocked behind long-running mPDF PDF renders or external OpenAI timeouts. Each worker pool operates with dedicated timeouts and process boundaries.
+     - Emergency SOS alerts never queue behind routine operational jobs; operational dispatchers and telemetry updates are never delayed or blocked behind long-running mPDF PDF renders or external OpenAI timeouts. Each worker pool operates with dedicated timeouts and process boundaries.
    - RabbitMQ is eliminated. No external broker infrastructure is required.
 
 ### Idempotency & Command Receipts

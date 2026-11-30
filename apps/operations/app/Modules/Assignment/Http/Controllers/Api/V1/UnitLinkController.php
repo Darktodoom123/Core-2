@@ -37,11 +37,14 @@ final class UnitLinkController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        /** @var OperationalAsset $asset */
-        $asset = OperationalAsset::query()->findOrFail((int) $request->validated('operational_asset_id'));
+        $assetId = (int) $request->validated('operational_asset_id');
         $jobId = $request->validated('dispatch_job_id');
+        /** @var array<string, mixed> $canonicalPayload */
+        $canonicalPayload = collect($request->validated())->except('command_id')->all();
 
-        $execute = function () use ($actor, $asset, $jobId, $action): JsonResponse {
+        $execute = function () use ($actor, $assetId, $jobId, $action): JsonResponse {
+            /** @var OperationalAsset $asset */
+            $asset = OperationalAsset::query()->findOrFail($assetId);
             $result = $action->handle($actor, $asset, $jobId !== null ? (int) $jobId : null);
 
             return response()->json([
@@ -50,7 +53,7 @@ final class UnitLinkController extends Controller
             ], $result['created'] ? 201 : 200);
         };
 
-        return $this->idempotent($request, $idempotency, $actor, 'unit_link.store', $execute);
+        return $this->idempotent($request, $idempotency, $actor, 'unit_link.store', $execute, $canonicalPayload);
     }
 
     public function release(
@@ -73,12 +76,14 @@ final class UnitLinkController extends Controller
         return $this->idempotent($request, $idempotency, $actor, 'unit_link.release', $execute);
     }
 
+    /** @param array<string|int, mixed>|null $payload */
     private function idempotent(
         Request $request,
         IdempotentCommandService $idempotency,
         User $actor,
         string $actionName,
         callable $execute,
+        ?array $payload = null,
     ): JsonResponse {
         $commandId = $idempotency->resolveCommandId($request, required: false);
 
@@ -93,8 +98,8 @@ final class UnitLinkController extends Controller
             $actionName,
             null,
             $execute,
-            collect($request->all())->except('command_id')->all(),
-            wrapInTransaction: false,
+            $payload ?? collect($request->all())->except('command_id')->all(),
+            wrapInTransaction: true,
         );
     }
 }

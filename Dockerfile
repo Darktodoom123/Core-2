@@ -269,6 +269,9 @@ WORKDIR /var/www/html
 
 COPY infra/docker/nginx.conf /etc/nginx/http.d/default.conf
 COPY infra/docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+COPY infra/docker/supervisord-web.conf /etc/supervisor/conf.d/supervisord-web.conf
+COPY infra/docker/supervisord-worker-ops.conf /etc/supervisor/conf.d/supervisord-worker-ops.conf
+COPY infra/docker/supervisord-worker-heavy.conf /etc/supervisor/conf.d/supervisord-worker-heavy.conf
 COPY --chmod=0755 infra/docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 # Copy only runtime application paths. Tests, mobile sources, CI metadata,

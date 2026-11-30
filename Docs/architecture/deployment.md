@@ -197,7 +197,8 @@ These Build Configuration values are what made the first deployment succeed:
 
 | Setting | Value | Why |
 | :--- | :--- | :--- |
-| Dockerfile | `Dockerfile` at the repository root | HostForge ignores a custom Dockerfile path and generates its own PHP image unless a root `Dockerfile` exists. It builds the last stage (`runtime`, Operations). |
+| Dockerfile | `Dockerfile` at the repository root | HostForge ignores a custom Dockerfile path and generates its own PHP image unless a root `Dockerfile` exists. It builds the last stage (`runtime`, Operations). To deploy `apps/tracking` (`tracking-runtime`) independently, publish both images via `.github/workflows/publish-images.yml` to GHCR and deploy by image digest, or deploy on a multi-target Compose host. |
+| Runtime split (optional) | `CORE2_RUNTIME_ROLE` | Defaults to `all` (single container). Set `web`, `worker-ops`, `worker-heavy`, or `scheduler` (with `RUN_MIGRATIONS=false` on non-web containers) to split Operations roles from one image without extracting extra microservices. Set optional `DB_READ_HOST` for read-replica offload. |
 | Runtime / Framework | `docker` / `custom` | Stops framework auto-detection from replacing the start command. |
 | Start command | empty | The image's own entrypoint and Supervisor command are used. |
 | Port / Health check path | `80` / `/up` | `/up` does not touch the database. |

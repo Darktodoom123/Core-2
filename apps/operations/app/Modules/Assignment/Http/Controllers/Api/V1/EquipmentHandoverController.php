@@ -90,8 +90,8 @@ final class EquipmentHandoverController extends Controller
         return $this->claimed($action->byJob(
             $actor,
             $dispatchJob,
-            $request->input('handover_token'),
-            $request->input('pin'),
+            $request->filled('handover_token') ? (string) $request->input('handover_token') : null,
+            $request->filled('pin') ? (string) $request->input('pin') : null,
         ));
     }
 

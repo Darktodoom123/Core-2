@@ -1,0 +1,159 @@
+# Multi-container production topology override for Operations.
+# Splits the single runtime image into dedicated web, operational worker,
+# heavy worker (AI/reports), and scheduler containers while keeping a single
+# migration owner on `app`.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.split.yml up -d
+
+x-operations-worker-env: &operations-worker-env
+  APP_ENV: "${APP_ENV:-production}"
+  APP_KEY: "${APP_KEY:?Set APP_KEY in .env}"
+  APP_DEBUG: "${APP_DEBUG:-false}"
+  APP_URL: "${APP_URL:-http://localhost:8000}"
+  DB_CONNECTION: "${DB_CONNECTION:-pgsql}"
+  DB_HOST: "${DB_HOST:-db}"
+  DB_READ_HOST: "${DB_READ_HOST:-}"
+  DB_PORT: "${DB_PORT:-5432}"
+  DB_DATABASE: "${DB_DATABASE:?Set DB_DATABASE in .env}"
+  DB_USERNAME: "${DB_USERNAME:?Set DB_USERNAME in .env}"
+  DB_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in .env}"
+  DB_SSLMODE: "${DB_SSLMODE:-require}"
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"
+  CACHE_STORE: "${CACHE_STORE:-redis}"
+  QUEUE_CONNECTION: "${QUEUE_CONNECTION:-redis}"
+  DISPATCH_OUTBOX_DRIVER: "${DISPATCH_OUTBOX_DRIVER:-event}"
+  DISPATCH_OUTBOX_STREAM_KEY: "${DISPATCH_OUTBOX_STREAM_KEY:-dispatch.events.v1}"
+  DISPATCH_OUTBOX_STREAM_MAXLEN: "${DISPATCH_OUTBOX_STREAM_MAXLEN:-100000}"
+  DISPATCH_OUTBOX_SIGNING_SECRET: "${DISPATCH_OUTBOX_SIGNING_SECRET:-}"
+  DISPATCH_OUTBOX_MAX_ATTEMPTS: "${DISPATCH_OUTBOX_MAX_ATTEMPTS:-5}"
+  DISPATCH_OUTBOX_BATCH_SIZE: "${DISPATCH_OUTBOX_BATCH_SIZE:-100}"
+  DISPATCH_OUTBOX_PROCESSING_LEASE_SECONDS: "${DISPATCH_OUTBOX_PROCESSING_LEASE_SECONDS:-300}"
+  STADIA_MAPS_API_KEY: "${STADIA_MAPS_API_KEY:-${VITE_STADIA_MAPS_API_KEY:-}}"
+  GEOCODING_PROVIDERS: "${GEOCODING_PROVIDERS:-stadia,photon,bigdatacloud}"
+  OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+  OPENAI_MODEL: "${OPENAI_MODEL:-gpt-6-luna}"
+  OPENAI_MAX_INPUT_TOKENS: "${OPENAI_MAX_INPUT_TOKENS:-32000}"
+  OPENAI_MAX_COST_USD: "${OPENAI_MAX_COST_USD:-0.05}"
+  OPENAI_PROACTIVE_ENABLED: "${OPENAI_PROACTIVE_ENABLED:-true}"
+  SESSION_DRIVER: "${SESSION_DRIVER:-redis}"
+  SESSION_SECURE_COOKIE: "${SESSION_SECURE_COOKIE:-true}"
+  SESSION_ENCRYPT: "${SESSION_ENCRYPT:-true}"
+  BROADCAST_CONNECTION: "${BROADCAST_CONNECTION:-reverb}"
+  REVERB_APP_ID: "${REVERB_APP_ID:?Set REVERB_APP_ID in .env}"
+  REVERB_APP_KEY: "${REVERB_APP_KEY:?Set REVERB_APP_KEY in .env}"
+  REVERB_APP_SECRET: "${REVERB_APP_SECRET:?Set REVERB_APP_SECRET in .env}"
+  REVERB_HOST: "${WORKER_REVERB_HOST:-app}"
+  REVERB_PORT: 8080
+  REVERB_SCHEME: http
+  RUN_MIGRATIONS: "false"
+  CACHE_CONFIG: "${CACHE_CONFIG:-true}"
+  TRACKING_SERVICE_DRIVER: "${TRACKING_SERVICE_DRIVER:-stream}"
+  TRACKING_SERVICE_URL: http://tracking
+  TRACKING_SERVICE_SECRET: "${TRACKING_SERVICE_SECRET:?Set TRACKING_SERVICE_SECRET in .env}"
+  TRACKING_STREAM_KEY: telemetry.gps.v1
+  TRACKING_STREAM_GROUP: tracking-ingest-workers
+  TRACKING_STREAM_MAXLEN: 100000
+  TRACKING_DLQ_STREAM_KEY: telemetry.gps.dlq
+  CORE2_SERVICE_NAME: operations
+  SOS_ENABLED: "${SOS_ENABLED:-false}"
+  SOS_ACK_DEADLINE_SECONDS: "${SOS_ACK_DEADLINE_SECONDS:-180}"
+  SOS_MOBILE_FRESHNESS_SECONDS: "${SOS_MOBILE_FRESHNESS_SECONDS:-900}"
+  SOS_QUEUE: "${SOS_QUEUE:-emergency}"
+  SOS_ESCALATION_DRIVER: "${SOS_ESCALATION_DRIVER:-null}"
+  SOS_ESCALATION_WEBHOOK_URL: "${SOS_ESCALATION_WEBHOOK_URL:-}"
+  SOS_ESCALATION_WEBHOOK_SECRET: "${SOS_ESCALATION_WEBHOOK_SECRET:-}"
+  SOS_ESCALATION_WEBHOOK_TIMEOUT_SECONDS: "${SOS_ESCALATION_WEBHOOK_TIMEOUT_SECONDS:-5}"
+  SOS_SWEEP_BATCH_SIZE: "${SOS_SWEEP_BATCH_SIZE:-100}"
+  SOS_LOCAL_EMERGENCY_LABEL: "${SOS_LOCAL_EMERGENCY_LABEL:-}"
+  SOS_LOCAL_EMERGENCY_NUMBER: "${SOS_LOCAL_EMERGENCY_NUMBER:-}"
+  SOS_COORDINATE_RETENTION_DAYS: "${SOS_COORDINATE_RETENTION_DAYS:-30}"
+  R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-}"
+  R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-}"
+  R2_DEFAULT_REGION: "${R2_DEFAULT_REGION:-auto}"
+  R2_ENDPOINT: "${R2_ENDPOINT:-}"
+  R2_USE_PATH_STYLE_ENDPOINT: "${R2_USE_PATH_STYLE_ENDPOINT:-true}"
+  R2_BUCKET: "${R2_BUCKET:-}"
+  R2_PUBLIC_BUCKET: "${R2_PUBLIC_BUCKET:-${R2_BUCKET:-}}"
+  R2_URL: "${R2_URL:-}"
+  R2_PUBLIC_URL: "${R2_PUBLIC_URL:-${R2_URL:-}}"
+  R2_PRIVATE_BUCKET: "${R2_PRIVATE_BUCKET:-}"
+  R2_PRIVATE_USE_PATH_STYLE_ENDPOINT: "${R2_PRIVATE_USE_PATH_STYLE_ENDPOINT:-${R2_USE_PATH_STYLE_ENDPOINT:-true}}"
+  DVIR_PHOTO_DISK: "${DVIR_PHOTO_DISK:-public}"
+  PROTECTED_DOCUMENTS_DISK: "${PROTECTED_DOCUMENTS_DISK:-r2-private}"
+  ATTACHMENTS_DISK: "${ATTACHMENTS_DISK:-private}"
+  MAIL_MAILER: "${MAIL_MAILER:-smtp}"
+  MAIL_SCHEME: "${MAIL_SCHEME:-smtp}"
+  MAIL_HOST: "${MAIL_HOST:-127.0.0.1}"
+  MAIL_PORT: "${MAIL_PORT:-587}"
+  MAIL_USERNAME: "${MAIL_USERNAME:-}"
+  MAIL_PASSWORD: "${MAIL_PASSWORD:-}"
+  MAIL_FROM_ADDRESS: "${MAIL_FROM_ADDRESS:-hello@example.com}"
+  MAIL_FROM_NAME: "${MAIL_FROM_NAME:-Core-2}"
+
+x-operations-worker-base: &operations-worker-base
+  image: "${CORE2_APP_IMAGE:-core2/runtime:ci}"
+  restart: unless-stopped
+  init: true
+  stop_signal: SIGTERM
+  volumes:
+    - storage-data:/var/www/html/storage
+  depends_on:
+    db:
+      condition: service_healthy
+      required: false
+    redis:
+      condition: service_healthy
+    app:
+      condition: service_healthy
+
+services:
+  app:
+    # Web-only container no longer drains 360s report jobs.
+    stop_grace_period: 35s
+    environment:
+      CORE2_RUNTIME_ROLE: web
+      REVERB_SERVER_HOST: "${REVERB_SERVER_HOST:-0.0.0.0}"
+      REVERB_SCALING_ENABLED: "${REVERB_SCALING_ENABLED:-false}"
+
+  worker-ops:
+    <<: *operations-worker-base
+    stop_grace_period: 40s
+    environment:
+      <<: *operations-worker-env
+      CORE2_RUNTIME_ROLE: worker-ops
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[a]rtisan queue:work --queue=emergency' >/dev/null && pgrep -f '[a]rtisan queue:work --queue=high,default' >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  worker-heavy:
+    <<: *operations-worker-base
+    # Report workers may need their full 360s timeout to finish before SIGKILL.
+    stop_grace_period: 390s
+    environment:
+      <<: *operations-worker-env
+      CORE2_RUNTIME_ROLE: worker-heavy
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[a]rtisan queue:work --queue=ai' >/dev/null && pgrep -f '[a]rtisan queue:work --queue=reports' >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  scheduler:
+    <<: *operations-worker-base
+    stop_grace_period: 35s
+    environment:
+      <<: *operations-worker-env
+      CORE2_RUNTIME_ROLE: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[a]rtisan schedule:work' >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s

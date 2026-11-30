@@ -1,8 +1,10 @@
 <?php
 
+use App\Modules\Assignment\Actions\ClaimEquipmentHandover;
 use App\Modules\Assignment\Enums\AssignmentResponse;
 use App\Modules\Assignment\Models\DispatchAssetAssignment;
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
+use App\Modules\Assignment\Models\EquipmentHandover;
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
@@ -271,8 +273,15 @@ it('Tier 1: R3 Relief Handover & Safety DVIR - initiates dynamic 4-digit PIN han
     $token = $initResponse->json('data.handover_token');
 
     expect($pin)->toMatch('/^\d{4}$/');
-    expect(Cache::has("handover:pin:{$job->id}:{$pin}"))->toBeTrue();
-    expect(Cache::has("handover:token:{$token}"))->toBeTrue();
+    $storedHandover = EquipmentHandover::query()
+        ->where('dispatch_job_id', $job->id)
+        ->pending()
+        ->sole();
+    $expectedTokenHash = ClaimEquipmentHandover::hashToken((string) $token);
+    expect($storedHandover->handover_token_hash)->toBe($expectedTokenHash)
+        ->and($storedHandover->pin_hash)->toBe(ClaimEquipmentHandover::hashPin((string) $pin, $job->id, $expectedTokenHash))
+        ->and(Cache::has("handover:pin:{$job->id}:{$pin}"))->toBeFalse()
+        ->and(Cache::has("handover:token:{$token}"))->toBeFalse();
 
     // Reset auth guard cache so incoming operator authenticates cleanly via inToken
     $this->app['auth']->forgetGuards();

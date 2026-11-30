@@ -17,10 +17,10 @@ use App\Shared\Assets\AssetsServiceProvider;
 
 return [
     AppServiceProvider::class,
+    FleetServiceProvider::class,
     DispatchServiceProvider::class,
     AssignmentServiceProvider::class,
     RentalServiceProvider::class,
-    FleetServiceProvider::class,
     CraneEquipmentServiceProvider::class,
     FuelServiceProvider::class,
     HoursOfServiceServiceProvider::class,

@@ -167,17 +167,37 @@ creates an empty named volume with root ownership. It is then owned by
 Supervisor remains root only to prepare that volume and bind Nginx to port 80.
 Nginx workers use `www-data`; the official PHP-FPM pool uses `www-data` for
 workers; scheduler, Reverb, and the dedicated queue worker pools are
-explicitly configured as `www-data`. Supervisor
-(`infra/docker/supervisord.conf`) isolates Operations background workloads into
-three dedicated worker pools to prevent
-starvation:
+explicitly configured as `www-data`. Supervisor (`infra/docker/supervisord.conf`) isolates Operations background workloads into
+four dedicated worker pools to prevent starvation:
 
+- `queue-worker-emergency`: Dedicated Emergency SOS responder notifications, push alerts, and escalation sweeps
+  (`php artisan queue:work --queue=emergency --sleep=1 --tries=3 --timeout=60 --max-time=3600`, `stopwaitsecs=30`).
 - `queue-worker-operational`: Core operational dispatch transitions, resource
-  assignments, and notifications (`php artisan queue:work --queue=emergency,default,high --sleep=3 --tries=3 --max-time=3600`, `stopwaitsecs=30`).
+  assignments, dispatch outbox delivery, and notifications (`php artisan queue:work --queue=high,default --sleep=3 --tries=3 --max-time=3600`, `stopwaitsecs=30`).
 - `queue-worker-ai`: Internal GPT recommendations and proactive advisory sweeps
   (`php artisan queue:work --queue=ai --timeout=120 --tries=3 --sleep=3 --max-time=3600`, `stopwaitsecs=120`).
 - `queue-worker-reports`: Long-running CSV and mPDF compliance exports
   (`php artisan queue:work --queue=reports --timeout=360 --tries=2 --sleep=3 --max-time=3600`, `stopwaitsecs=360`).
+
+### Single-image multi-container runtime split (`docker-compose.split.yml`)
+
+The Operations `runtime` image supports `CORE2_RUNTIME_ROLE` (`all` default, `web`,
+`worker-ops`, `worker-heavy`, `worker-emergency`, `worker-ai`, `worker-reports`,
+`scheduler`) so production hosts can isolate HTTP/Reverb, workers, and the scheduler
+across separate containers from the exact same image without duplicating codebases:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.split.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.split.yml up -d
+```
+
+Worker and scheduler containers run with `RUN_MIGRATIONS=false` and connect to the
+web container's Reverb endpoint via `WORKER_REVERB_HOST` (default `app`). Optional
+read-replica routing is enabled by setting comma-separated hosts in `DB_READ_HOST`.
+For CI-built multi-service container images (bypassing single-target git builders
+such as HostForge), `.github/workflows/publish-images.yml` builds and tags both
+`operations` (`target: runtime`) and `tracking` (`target: tracking-runtime`) images
+to GHCR (`ghcr.io/<owner>/<repo>-operations` and `ghcr.io/<owner>/<repo>-tracking`).
 
 Supervisor program groups receive termination signals so `docker compose down`
 can stop the long-running workers cleanly. Operations has a 390-second Compose

@@ -55,6 +55,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->job(new SweepSosEscalationsJob)->everyMinute()->withoutOverlapping()->name('sos:escalation-sweep');
         $schedule->job(new PruneSosIncidentCoordinatesJob)->dailyAt('03:15')->withoutOverlapping()->name('sos:prune-coordinates');
         $schedule->job(new ProcessPushReceiptsJob)->everyFifteenMinutes()->withoutOverlapping()->name('push:process-receipts');
+        $schedule->command('dispatch:outbox:process')->everyMinute()->withoutOverlapping()->name('dispatch:outbox-process');
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([

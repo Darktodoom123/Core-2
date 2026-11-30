@@ -45,11 +45,15 @@ flow adapter that bridge Core 1 commercial pipelines into the 5 main operational
 5. `Platform` is limited to cross-cutting capabilities and must not become a catch-all business module.
 6. Polymorphic database values retain their historical type names through a morph map so existing records remain readable after namespace moves.
 7. `Shared/Assets` exposes the typed `AssetUsageConflictChecker` contract,
-   request/source/conflict DTOs, and `OperationalAssetAvailability`. Rental
-   and Assignment register their own tagged checkers; Shared combines
-   safe results and locks affected asset rows in ascending ID order but does not
-   import product-module models.
-8. External Tracking integration routes through `Platform/Tracking/` using `TrackingClientInterface` (`HttpTrackingClient` for remote microservice, `FakeTrackingClient` for tests).
+   request/source/conflict DTOs, and `OperationalAssetAvailability`. Rental,
+   Assignment, Dispatch Planning (`ProjectAssetConflictChecker`), and Fleet
+   (`FleetAssetComplianceConflictChecker` for permit and preventive-maintenance
+   compliance) register their own tagged checkers; Shared combines safe results
+   and locks affected asset rows in ascending ID order without importing
+   product-module services.
+8. External Tracking integration routes through `Platform/Tracking/` using `TrackingClientInterface` (`RedisStreamTrackingClient` or `HttpTrackingClient` for remote microservice, `DatabaseTrackingClient` for single-service fallback, `FakeTrackingClient` for tests).
+9. Dispatch integration events flow through the transactional outbox (`dispatch_outbox_messages`) via configurable `DispatchOutboxDeliveryHandler` drivers (`event` default, `redis_stream`, or `null`), with scheduled retries via `dispatch:outbox:process`.
+10. `Platform/Workspace/ViewModels/OperationsWorkspaceViewModel` acts as a thin BFF facade delegating serialization to domain-owned ViewModels (`DispatchWorkspaceViewModel`, `FuelWorkspaceViewModel`, `RentalHandoffViewModel`, `WorkspaceAssetsViewModel`, `IdentityWorkspaceViewModel`, `SafetyWorkspaceViewModel`, `GptWorkspaceViewModel`, `ReportingWorkspaceViewModel`, `TrackingWorkspaceViewModel`, `AuditWorkspaceViewModel`).
 
 ## Framework composition
 

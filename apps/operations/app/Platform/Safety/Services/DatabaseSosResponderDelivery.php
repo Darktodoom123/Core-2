@@ -10,7 +10,9 @@ use App\Platform\Safety\Enums\SosDeliveryAttemptStatus;
 use App\Platform\Safety\Models\SosDeliveryAttempt;
 use App\Platform\Safety\Models\SosIncidentRecipient;
 use App\Platform\Workspace\Events\WorkspaceUpdated;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Throwable;
 
 final class DatabaseSosResponderDelivery implements SosResponderDelivery
 {
@@ -59,7 +61,6 @@ final class DatabaseSosResponderDelivery implements SosResponderDelivery
 
         if ($attempt->wasRecentlyCreated) {
             $recipient->forceFill(['notified_at' => now()])->save();
-            WorkspaceUpdated::dispatch('sos', 'received');
 
             $pushPayload = new PushPayload(
                 title: 'EMERGENCY SOS ALERT',
@@ -77,13 +78,25 @@ final class DatabaseSosResponderDelivery implements SosResponderDelivery
                 ttl: 1800,
             );
 
+            $sosQueue = trim((string) config('sos.queue', 'emergency'));
+
             SendPushNotificationJob::dispatch(
                 recipient: $recipient->user,
                 payload: $pushPayload,
                 deduplicationKey: 'sos_push:'.$incident->id.':'.$recipient->user_id,
                 relevanceType: 'sos_incident',
                 relevanceId: $incident->id,
-            );
+            )->onQueue($sosQueue !== '' ? $sosQueue : 'emergency');
+
+            try {
+                WorkspaceUpdated::dispatch('sos', 'received');
+            } catch (Throwable $exception) {
+                Log::warning('SOS workspace realtime broadcast failed after responder notification was queued.', [
+                    'incident_id' => $incident->id,
+                    'recipient_id' => $recipient->user_id,
+                    'exception' => $exception::class,
+                ]);
+            }
         }
 
         unset($notification);

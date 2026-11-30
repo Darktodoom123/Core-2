@@ -51,6 +51,17 @@ case "$service_name" in
         ;;
 esac
 
+runtime_role=${CORE2_RUNTIME_ROLE:-all}
+if [ "$service_name" = "operations" ]; then
+    case "$runtime_role" in
+        all|web|worker-ops|worker-heavy|worker-emergency|worker-ai|worker-reports|scheduler)
+            ;;
+        *)
+            fail "Unsupported CORE2_RUNTIME_ROLE: $runtime_role"
+            ;;
+    esac
+fi
+
 case "$DB_CONNECTION" in
     sqlite)
         ;;
@@ -79,6 +90,11 @@ if [ "$service_name" = "tracking" ]; then
 elif [ "${TRACKING_SERVICE_DRIVER:-database}" = "http" ]; then
     require_env TRACKING_SERVICE_URL
     require_env TRACKING_SERVICE_SECRET
+elif [ "${TRACKING_SERVICE_DRIVER:-database}" = "stream" ]; then
+    require_env TRACKING_SERVICE_URL
+    require_env TRACKING_SERVICE_SECRET
+    require_env REDIS_HOST
+    require_env REDIS_PORT
 fi
 
 case "${CACHE_STORE:-file}:${QUEUE_CONNECTION:-sync}:${SESSION_DRIVER:-file}" in
@@ -87,6 +103,23 @@ case "${CACHE_STORE:-file}:${QUEUE_CONNECTION:-sync}:${SESSION_DRIVER:-file}" in
         require_env REDIS_PORT
         ;;
 esac
+
+if [ "$service_name" = "operations" ] && [ "${DISPATCH_OUTBOX_DRIVER:-event}" = "redis_stream" ]; then
+    require_env REDIS_HOST
+    require_env REDIS_PORT
+fi
+
+owns_shared_storage=true
+if [ "$service_name" = "operations" ]; then
+    case "$runtime_role" in
+        all|web)
+            owns_shared_storage=true
+            ;;
+        *)
+            owns_shared_storage=false
+            ;;
+    esac
+fi
 
 run_as_app() {
     su-exec www-data "$@"
@@ -137,9 +170,15 @@ if [ "$DB_CONNECTION" = "sqlite" ]; then
     fi
 fi
 
-chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database
-find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type d -exec chmod 0770 {} \;
-find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type f -exec chmod 0660 {} \;
+if [ "$owns_shared_storage" = "true" ]; then
+    chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database
+    find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type d -exec chmod 0770 {} \;
+    find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type f -exec chmod 0660 {} \;
+else
+    chown -R www-data:www-data /var/www/html/bootstrap/cache /var/www/html/database
+    find /var/www/html/bootstrap/cache /var/www/html/database -type d -exec chmod 0770 {} \;
+    find /var/www/html/bootstrap/cache /var/www/html/database -type f -exec chmod 0660 {} \;
+fi
 
 case "${RUN_MIGRATIONS:-true}" in
     true)
@@ -163,7 +202,7 @@ if [ "${APP_ENV:-production}" = "production" ]; then
             echo "[core2] Caching configuration and routes..."
             run_as_app php artisan config:cache
             run_as_app php artisan route:cache
-            if [ "$service_name" = "operations" ]; then
+            if [ "$service_name" = "operations" ] && [ "$owns_shared_storage" = "true" ]; then
                 run_as_app php artisan view:cache
             fi
             ;;
@@ -176,8 +215,46 @@ if [ "${APP_ENV:-production}" = "production" ]; then
     esac
 fi
 
-chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database
-find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type d -exec chmod 0770 {} \;
-find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type f -exec chmod 0660 {} \;
+if [ "$owns_shared_storage" = "true" ]; then
+    chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database
+    find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type d -exec chmod 0770 {} \;
+    find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type f -exec chmod 0660 {} \;
+else
+    chown -R www-data:www-data /var/www/html/bootstrap/cache /var/www/html/database
+    find /var/www/html/bootstrap/cache /var/www/html/database -type d -exec chmod 0770 {} \;
+    find /var/www/html/bootstrap/cache /var/www/html/database -type f -exec chmod 0660 {} \;
+fi
+
+if [ "$service_name" = "operations" ] && [ "${1:-}" = "/usr/bin/supervisord" ]; then
+    case "$runtime_role" in
+        all)
+            exec "$@"
+            ;;
+        web)
+            exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord-web.conf
+            ;;
+        worker-ops)
+            exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord-worker-ops.conf
+            ;;
+        worker-heavy)
+            exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord-worker-heavy.conf
+            ;;
+        worker-emergency)
+            exec su-exec www-data php /var/www/html/artisan queue:work --queue=emergency --sleep=1 --tries=3 --timeout=60 --max-time=3600
+            ;;
+        worker-ai)
+            exec su-exec www-data php /var/www/html/artisan queue:work --queue=ai --timeout=120 --tries=3 --sleep=3 --max-time=3600
+            ;;
+        worker-reports)
+            exec su-exec www-data php /var/www/html/artisan queue:work --queue=reports --timeout=360 --tries=2 --sleep=3 --max-time=3600
+            ;;
+        scheduler)
+            exec su-exec www-data php /var/www/html/artisan schedule:work
+            ;;
+        *)
+            fail "Unsupported CORE2_RUNTIME_ROLE: $runtime_role"
+            ;;
+    esac
+fi
 
 exec "$@"

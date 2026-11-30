@@ -3,6 +3,30 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+$pgsqlReadHosts = array_values(array_filter(
+    array_map('trim', explode(',', (string) env('DB_READ_HOST', ''))),
+    static fn (string $host): bool => $host !== '',
+));
+
+$pgsqlWriteHosts = array_values(array_filter(
+    array_map('trim', explode(',', (string) env('DB_HOST', '127.0.0.1'))),
+    static fn (string $host): bool => $host !== '',
+));
+
+$pgsqlHostConfig = $pgsqlReadHosts !== []
+    ? [
+        'read' => [
+            'host' => $pgsqlReadHosts,
+        ],
+        'write' => [
+            'host' => $pgsqlWriteHosts !== [] ? $pgsqlWriteHosts : ['127.0.0.1'],
+        ],
+        'sticky' => true,
+    ]
+    : [
+        'host' => env('DB_HOST', '127.0.0.1'),
+    ];
+
 return [
 
     /*
@@ -87,7 +111,7 @@ return [
         'pgsql' => [
             'driver' => 'pgsql',
             'url' => env('DB_URL'),
-            'host' => env('DB_HOST', '127.0.0.1'),
+            ...$pgsqlHostConfig,
             'port' => env('DB_PORT', '5432'),
             'database' => env('DB_DATABASE', 'laravel'),
             'username' => env('DB_USERNAME', 'root'),

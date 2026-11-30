@@ -648,6 +648,11 @@ it('consolidates scheduled jobs with zero duplicates and overlapping protection'
     expect($pushReceipts->expression)->toBe('*/15 * * * *');
     expect($pushReceipts->withoutOverlapping)->toBeTrue();
 
-    // Verify exactly 8 events are registered in schedule (no duplicates)
-    expect($events->count())->toBe(8);
+    $dispatchOutbox = $events->first(fn ($e) => str_contains((string) $e->description, 'dispatch:outbox-process') || str_contains((string) $e->command, 'dispatch:outbox:process'));
+    expect($dispatchOutbox)->not->toBeNull();
+    expect($dispatchOutbox->expression)->toBe('* * * * *');
+    expect($dispatchOutbox->withoutOverlapping)->toBeTrue();
+
+    // Verify exactly 9 events are registered in schedule (no duplicates)
+    expect($events->count())->toBe(9);
 });

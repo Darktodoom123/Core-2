@@ -17,7 +17,8 @@ final class EscalateSosIncidentJob implements ShouldQueue
 
     public function __construct(public readonly string $incidentId)
     {
-        $this->onQueue((string) config('sos.queue', 'emergency'));
+        $queue = trim((string) config('sos.queue', 'emergency'));
+        $this->onQueue($queue !== '' ? $queue : 'emergency');
     }
 
     public function handle(EscalateUnacknowledgedSosIncident $action): void
