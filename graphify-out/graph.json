@@ -22699,7 +22699,7 @@
       "file_type": "code",
       "norm_label": "trackingrequestoptions",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L365"
+      "source_location": "L371"
     },
     {
       "id": "apps_operations_app_modules_rental_viewmodels_rentalhandoffviewmodel_rentalhandoffviewmodel",
@@ -57094,7 +57094,7 @@
       "file_type": "code",
       "norm_label": "__construct()",
       "source_file": "apps/operations/tests/Feature/Dispatch/DispatchOutboxDeliveryPipelineTest.php",
-      "source_location": "L238"
+      "source_location": "L280"
     },
     {
       "id": "apps_operations_tests_feature_dispatch_dispatchoutboxdeliverypipelinetest_createoutboxmessage",
@@ -57118,7 +57118,7 @@
       "file_type": "code",
       "norm_label": "handle()",
       "source_file": "apps/operations/tests/Feature/Dispatch/DispatchOutboxDeliveryPipelineTest.php",
-      "source_location": "L240"
+      "source_location": "L282"
     },
     {
       "id": "apps_operations_tests_feature_operations_dispatchstatemachineshardeningtest_handle",
@@ -87790,7 +87790,7 @@
       "file_type": "code",
       "norm_label": "canonicaltrackingtarget()",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L377"
+      "source_location": "L383"
     },
     {
       "id": "scripts_test_integration_services_compose",
@@ -87826,7 +87826,7 @@
       "file_type": "code",
       "norm_label": "encoderfc3986()",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L370"
+      "source_location": "L376"
     },
     {
       "id": "scripts_test_integration_services_exercisemobileboundary",
@@ -87838,7 +87838,7 @@
       "file_type": "code",
       "norm_label": "exercisemobileboundary()",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L580"
+      "source_location": "L586"
     },
     {
       "id": "scripts_test_integration_services_fetchjson",
@@ -87862,7 +87862,7 @@
       "file_type": "code",
       "norm_label": "jsonbody()",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L361"
+      "source_location": "L367"
     },
     {
       "id": "scripts_test_integration_services_main",
@@ -87874,7 +87874,7 @@
       "file_type": "code",
       "norm_label": "main()",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L986"
+      "source_location": "L996"
     },
     {
       "id": "scripts_test_integration_services_querydatabase",
@@ -87886,7 +87886,7 @@
       "file_type": "code",
       "norm_label": "querydatabase()",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L337"
+      "source_location": "L343"
     },
     {
       "id": "scripts_test_integration_services_redact",
@@ -87922,7 +87922,7 @@
       "file_type": "code",
       "norm_label": "runplaywright()",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L908"
+      "source_location": "L916"
     },
     {
       "id": "scripts_test_integration_services_runtrackingreadcontract",
@@ -87934,7 +87934,7 @@
       "file_type": "code",
       "norm_label": "runtrackingreadcontract()",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L469"
+      "source_location": "L475"
     },
     {
       "id": "scripts_test_integration_services_seedoperations",
@@ -87958,7 +87958,7 @@
       "file_type": "code",
       "norm_label": "trackingrequest()",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L418"
+      "source_location": "L424"
     },
     {
       "id": "scripts_test_integration_services_trackingsignatureheaders",
@@ -87970,7 +87970,7 @@
       "file_type": "code",
       "norm_label": "trackingsignatureheaders()",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L395"
+      "source_location": "L401"
     },
     {
       "id": "scripts_test_integration_services_waitforhealthy",
@@ -136625,7 +136625,7 @@
       "file_type": "code",
       "norm_label": "stackotpphp",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L880"
+      "source_location": "L888"
     },
     {
       "id": "scripts_test_integration_services_suffix",
@@ -180879,7 +180879,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "infra/docker/entrypoint.sh",
-      "source_location": "L185",
+      "source_location": "L186",
       "weight": 1.0
     },
     {
@@ -180891,7 +180891,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "infra/docker/entrypoint.sh",
-      "source_location": "L203",
+      "source_location": "L204",
       "weight": 1.0
     },
     {
@@ -195531,7 +195531,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L389",
+      "source_location": "L395",
       "weight": 1.0
     },
     {
@@ -195567,7 +195567,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L583",
+      "source_location": "L589",
       "weight": 1.0
     },
     {
@@ -195579,7 +195579,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L613",
+      "source_location": "L619",
       "weight": 1.0
     },
     {
@@ -195591,7 +195591,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L638",
+      "source_location": "L644",
       "weight": 1.0
     },
     {
@@ -195603,7 +195603,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L667",
+      "source_location": "L673",
       "weight": 1.0
     },
     {
@@ -195615,7 +195615,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L676",
+      "source_location": "L682",
       "weight": 1.0
     },
     {
@@ -195627,7 +195627,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L722",
+      "source_location": "L728",
       "weight": 1.0
     },
     {
@@ -195639,7 +195639,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L791",
+      "source_location": "L797",
       "weight": 1.0
     },
     {
@@ -195651,7 +195651,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L812",
+      "source_location": "L818",
       "weight": 1.0
     },
     {
@@ -195663,7 +195663,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L815",
+      "source_location": "L821",
       "weight": 1.0
     },
     {
@@ -195675,7 +195675,19 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L840",
+      "source_location": "L846",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_integration_services_main",
+      "target": "scripts_test_integration_services_compose",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "scripts/test-integration-services.ts",
+      "source_location": "L1005",
       "weight": 1.0
     },
     {
@@ -195687,7 +195699,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L1008",
+      "source_location": "L1018",
       "weight": 1.0
     },
     {
@@ -195699,7 +195711,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L1009",
+      "source_location": "L1019",
       "weight": 1.0
     },
     {
@@ -195711,7 +195723,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L1011",
+      "source_location": "L1021",
       "weight": 1.0
     },
     {
@@ -195723,7 +195735,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L1012",
+      "source_location": "L1022",
       "weight": 1.0
     },
     {
@@ -195735,7 +195747,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L987",
+      "source_location": "L997",
       "weight": 1.0
     },
     {
@@ -195747,19 +195759,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L988",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_integration_services_main",
-      "target": "scripts_test_integration_services_compose",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L995",
+      "source_location": "L998",
       "weight": 1.0
     },
     {
@@ -195771,7 +195771,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L343",
+      "source_location": "L349",
       "weight": 1.0
     },
     {
@@ -195795,7 +195795,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L922",
+      "source_location": "L930",
       "weight": 1.0
     },
     {
@@ -195807,7 +195807,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L475",
+      "source_location": "L481",
       "weight": 1.0
     },
     {
@@ -195819,7 +195819,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L488",
+      "source_location": "L494",
       "weight": 1.0
     },
     {
@@ -195843,7 +195843,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L425",
+      "source_location": "L431",
       "weight": 1.0
     },
     {
@@ -195855,7 +195855,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L446",
+      "source_location": "L452",
       "weight": 1.0
     },
     {
@@ -195867,7 +195867,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L402",
+      "source_location": "L408",
       "weight": 1.0
     },
     {
@@ -435216,7 +435216,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "apps/operations/tests/Feature/Dispatch/DispatchOutboxDeliveryPipelineTest.php",
-      "source_location": "L240",
+      "source_location": "L282",
       "weight": 1.0
     },
     {
@@ -488075,7 +488075,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/tests/Feature/Dispatch/DispatchOutboxDeliveryPipelineTest.php",
-      "source_location": "L238",
+      "source_location": "L280",
       "weight": 1.0
     },
     {
@@ -488086,7 +488086,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/tests/Feature/Dispatch/DispatchOutboxDeliveryPipelineTest.php",
-      "source_location": "L240",
+      "source_location": "L282",
       "weight": 1.0
     },
     {
@@ -522065,7 +522065,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L337",
+      "source_location": "L343",
       "weight": 1.0
     },
     {
@@ -522087,7 +522087,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L361",
+      "source_location": "L367",
       "weight": 1.0
     },
     {
@@ -522098,7 +522098,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L365",
+      "source_location": "L371",
       "weight": 1.0
     },
     {
@@ -522109,18 +522109,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L370",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_integration_services",
-      "target": "scripts_test_integration_services_canonicaltrackingtarget",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L377",
+      "source_location": "L376",
       "weight": 1.0
     },
     {
@@ -522136,13 +522125,24 @@
     },
     {
       "source": "scripts_test_integration_services",
+      "target": "scripts_test_integration_services_canonicaltrackingtarget",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "scripts/test-integration-services.ts",
+      "source_location": "L383",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_integration_services",
       "target": "scripts_test_integration_services_trackingsignatureheaders",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L395",
+      "source_location": "L401",
       "weight": 1.0
     },
     {
@@ -522153,7 +522153,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L418",
+      "source_location": "L424",
       "weight": 1.0
     },
     {
@@ -522164,7 +522164,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L469",
+      "source_location": "L475",
       "weight": 1.0
     },
     {
@@ -522175,7 +522175,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L580",
+      "source_location": "L586",
       "weight": 1.0
     },
     {
@@ -522208,7 +522208,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L880",
+      "source_location": "L888",
       "weight": 1.0
     },
     {
@@ -522219,7 +522219,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L908",
+      "source_location": "L916",
       "weight": 1.0
     },
     {
@@ -522230,7 +522230,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L986",
+      "source_location": "L996",
       "weight": 1.0
     },
     {
@@ -561767,7 +561767,7 @@
       "confidence_score": 0.8,
       "context": "call",
       "source_file": "scripts/test-integration-services.ts",
-      "source_location": "L739",
+      "source_location": "L745",
       "weight": 1.0
     },
     {
@@ -571948,5 +571948,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "4d5cf854c915101c26dd1cef452db8f8bcd52b7b"
+  "built_at_commit": "e26b2af2f2e3864a4a337bb09cc5b9cb62a3267b"
 }

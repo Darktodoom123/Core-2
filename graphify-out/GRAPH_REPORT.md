@@ -1,7 +1,7 @@
 # Graph Report - Core-2  (2026-11-30)
 
 ## Corpus Check
-- 1919 files · ~2,592,136 words
+- 1919 files · ~2,592,294 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 55 file(s) not represented in the graph (top: (none) 30, .conf 6, .xml 4)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `4d5cf854`
+- Built from commit: `e26b2af2`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1445,11 +1445,11 @@ Nodes (7): 1. Tasks and their one home, 2. Proposed manager sidebar, 3. One word
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `RoleName` connect `OperationalAsset` to `GptRecommendation`, `Carbon\CarbonImmutable`, `ServiceRequest`, `User`, `Carbon\CarbonInterface`, `RentalReservation`, `RecordAuditEvent`, `PermissionName`, `Illuminate\Database\Eloquent\Builder`, `Illuminate\Bus\Queueable`, `Whole-web sidebar and user flows`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `DispatchExecutionAttempt`, `SosIncident`, `DispatchJob`, `SosIncidentRecipient`, `Illuminate\Http\Request`, `DispatchResourceEligibility`?**
-  _High betweenness centrality (0.157) - this node is a cross-community bridge._
+  _High betweenness centrality (0.155) - this node is a cross-community bridge._
 - **Why does `Whole-web audit findings outside the manager flow` connect `Whole-web sidebar and user flows` to `OperationalAsset`, `workspace.ts`?**
-  _High betweenness centrality (0.154) - this node is a cross-community bridge._
-- **Why does `navigationUrl()` connect `workspace.ts` to `lucide-react`, `Whole-web sidebar and user flows`, `dispatch-detail.tsx`, `ref_vitest`?**
   _High betweenness centrality (0.152) - this node is a cross-community bridge._
+- **Why does `navigationUrl()` connect `workspace.ts` to `lucide-react`, `Whole-web sidebar and user flows`, `dispatch-detail.tsx`, `ref_vitest`?**
+  _High betweenness centrality (0.150) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `OperationalAsset` (e.g. with `Organize the product around 5 main operational modules and 2 inbound business flows` and `C. Shared Asset Kernel & Platform Services`) actually correct?**
   _`OperationalAsset` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `$schema`, `project`, `version` to the rest of the system?**

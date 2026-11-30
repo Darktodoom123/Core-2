@@ -195,6 +195,48 @@ it('publishes signed canonical envelope fields to Redis stream and transitions m
         ->and($delivered->delivered_at)->not->toBeNull();
 });
 
+it('falls back to rawCommand XADD when Redis client xadd throws BadMethodCallException or TypeError', function (): void {
+    $secret = 'prod-grade-outbox-signing-secret-2026';
+    config([
+        'dispatch.outbox.driver' => 'redis_stream',
+        'dispatch.outbox.stream_key' => 'dispatch.events.v1',
+        'dispatch.outbox.stream_maxlen' => 50000,
+        'dispatch.outbox.signing_secret' => $secret,
+    ]);
+
+    $message = createOutboxMessage([
+        'dedupe_key' => 'dispatch-redis-stream-fallback-1',
+        'topic' => 'dispatch.v2.attempt.completed',
+        'aggregate_id' => 315,
+    ]);
+
+    Redis::shouldReceive('connection')->once()->andReturnSelf();
+    Redis::shouldReceive('xadd')
+        ->once()
+        ->andThrow(new BadMethodCallException('xadd signature mismatch'));
+    Redis::shouldReceive('command')
+        ->once()
+        ->withArgs(function (string $method, array $args): bool {
+            expect($method)->toBe('rawCommand')
+                ->and($args[0])->toBe('XADD')
+                ->and($args[1])->toBe('dispatch.events.v1')
+                ->and($args[2])->toBe('MAXLEN')
+                ->and($args[3])->toBe('~')
+                ->and($args[4])->toBe('50000')
+                ->and($args[5])->toBe('*')
+                ->and($args)->toContain('dedupe_key', 'dispatch-redis-stream-fallback-1');
+
+            return true;
+        })
+        ->andReturn('1760000000001-0');
+
+    $delivered = app(DispatchOutboxDeliveryService::class)->deliver($message->id);
+
+    expect($delivered->status)->toBe(DispatchOutboxStatus::Delivered->value)
+        ->and($delivered->attempts)->toBe(1)
+        ->and($delivered->delivered_at)->not->toBeNull();
+});
+
 it('sweeps due failed and pending messages, skips future available_at, respects max_attempts, and isolates poison failures', function (): void {
     config([
         'dispatch.outbox.max_attempts' => 3,

@@ -92,15 +92,9 @@ final class RedisStreamDispatchOutboxDeliveryHandler implements DispatchOutboxDe
                     $flat[] = (string) $value;
                 }
 
-                if (method_exists($connection, 'executeRaw')) {
-                    $streamId = $connection->executeRaw([
-                        'XADD', $streamKey, 'MAXLEN', '~', (string) $maxLen, '*', ...$flat,
-                    ]);
-                } else {
-                    $streamId = $connection->command('xadd', [
-                        $streamKey, 'MAXLEN', '~', $maxLen, '*', ...$flat,
-                    ]);
-                }
+                $streamId = $connection->command('rawCommand', [
+                    'XADD', $streamKey, 'MAXLEN', '~', (string) $maxLen, '*', ...$flat,
+                ]);
             }
 
             if (is_bool($streamId) || $streamId === null) {

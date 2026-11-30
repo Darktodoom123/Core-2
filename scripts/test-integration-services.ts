@@ -294,6 +294,8 @@ async function seedOperations(): Promise<void> {
         [
             'exec',
             '-T',
+            '--user',
+            'www-data',
             'app',
             'php',
             'artisan',
@@ -308,6 +310,8 @@ async function seedOperations(): Promise<void> {
         [
             'exec',
             '-T',
+            '--user',
+            'www-data',
             'app',
             'php',
             'artisan',
@@ -322,6 +326,8 @@ async function seedOperations(): Promise<void> {
         [
             'exec',
             '-T',
+            '--user',
+            'www-data',
             'app',
             'php',
             'artisan',
@@ -857,6 +863,8 @@ async function exerciseMobileBoundary(): Promise<void> {
         [
             'exec',
             '-T',
+            '--user',
+            'www-data',
             'tracking',
             'php',
             'artisan',
@@ -946,6 +954,8 @@ async function runPlaywright(
                         envFile,
                         'exec',
                         '-T',
+                        '--user',
+                        'www-data',
                         'app',
                         'php',
                         '-r',
@@ -1040,10 +1050,46 @@ try {
         logs = `Unable to collect service logs: ${String(logError)}`;
     }
 
+    let appLaravelLog = '';
+
+    try {
+        appLaravelLog = (
+            await compose(
+                [
+                    'exec',
+                    '-T',
+                    'app',
+                    'sh',
+                    '-c',
+                    'if [ -f /var/www/html/storage/logs/laravel.log ]; then tail -n 60 /var/www/html/storage/logs/laravel.log; fi',
+                ],
+                15_000,
+            )
+        ).stdout.trim();
+    } catch {
+        // Container may not have started or may already be stopped.
+    }
+
     const logPath = join(tmpdir(), `${projectName}.log`);
-    await writeFile(logPath, `${redact(detail)}\n\n${redact(logs)}`, 'utf8');
+    const combinedLogs = [
+        logs,
+        appLaravelLog ? `--- app laravel.log (tail) ---\n${appLaravelLog}` : '',
+    ]
+        .filter(Boolean)
+        .join('\n\n');
+    await writeFile(
+        logPath,
+        `${redact(detail)}\n\n${redact(combinedLogs)}`,
+        'utf8',
+    );
     console.error(`Integration services failed. Local log: ${logPath}`);
     console.error(redact(detail));
+
+    if (appLaravelLog !== '') {
+        console.error(
+            `--- app laravel.log (tail) ---\n${redact(appLaravelLog)}`,
+        );
+    }
 } finally {
     if (stackAttempted) {
         try {

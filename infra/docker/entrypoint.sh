@@ -171,6 +171,7 @@ if [ "$DB_CONNECTION" = "sqlite" ]; then
 fi
 
 if [ "$owns_shared_storage" = "true" ]; then
+    touch /var/www/html/storage/logs/laravel.log
     chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database
     find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type d -exec chmod 0770 {} \;
     find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type f -exec chmod 0660 {} \;
@@ -216,6 +217,7 @@ if [ "${APP_ENV:-production}" = "production" ]; then
 fi
 
 if [ "$owns_shared_storage" = "true" ]; then
+    touch /var/www/html/storage/logs/laravel.log
     chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database
     find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type d -exec chmod 0770 {} \;
     find /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database -type f -exec chmod 0660 {} \;
