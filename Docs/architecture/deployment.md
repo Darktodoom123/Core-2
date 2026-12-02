@@ -1,24 +1,26 @@
 # Deployment & Hosting Architecture
 
-**Last updated:** 2026-09-25
+**Last updated:** 2026-12-01
 **Target Environment:** HostForge Platform  
 **Platform URL:** [https://hostforgeplatform.cloud/platform](https://hostforgeplatform.cloud/platform)  
 **Apex Domain:** `alibaton-ph.com`  
 **Core-2 Subdomain:** `core-2.alibaton-ph.com`  
+**Tracking Subdomain:** `core-2-tracking.alibaton-ph.com`  
 
-**Deployment status (2026-09-29):** Operations is live on HostForge at `https://core-2.alibaton-ph.com` as a single application with Tracking running in-process (`TRACKING_SERVICE_DRIVER=database`) against the one `core2-postgres` database. See [HostForge application settings](#hostforge-application-settings) for the configuration that works. The separate Tracking service and database described below are not deployed yet.
-
-**Original verification status:** HostForge is the intended first-deployment platform. The topology below describes the containerized 2-service monorepo architecture (Operations + Tracking), not verified hosting capabilities. The [services architecture](services.md) defines the authoritative service boundary; local verification (Tasks 1–7) is complete. Platform capacity, backup/restore, and independent-release evidence is required before production deployment. The locally configured Cloudflare R2 storage account was checked during the bucket-isolation work; no HostForge account or production database was accessed.
+**Deployment status (2026-12-01):** Core-2 is live on HostForge as a verified **two-service microservice deployment**:
+- **Operations (`Core-2`)** serves `https://core-2.alibaton-ph.com`, backed by `core2-postgres`, `core2-redis`, and isolated public/private Cloudflare R2 buckets. It runs with `TRACKING_SERVICE_DRIVER=http` (`TRACKING_SERVICE_URL=https://core-2-tracking.alibaton-ph.com`, `TRACKING_ALLOW_INGEST_FALLBACK=false`, `TRACKING_ALLOW_READ_FALLBACK=false`), `SOS_ENABLED=true` (`SOS_ESCALATION_DRIVER=log`), and Stadia Maps Free (`MAP_PROVIDER=stadia`, `MAP_PLAN=free`, `MAP_USE_CASE=academic` via Domain Auth with no browser API key, and `GEOCODING_PROVIDERS=photon,bigdatacloud`).
+- **Tracking (`Core-2-Tracking`)** runs as a separate HostForge application at `https://core-2-tracking.alibaton-ph.com`, built from `apps/tracking/Dockerfile` (`Root directory: apps/tracking`, `Dockerfile path: Dockerfile`) backed by its own isolated PostgreSQL 16 database (`core2-tracking-postgres`). Operations communicates with Tracking over TLS HTTPS signed with HMAC-SHA256 (`ValidateServiceSignature`, `TRACKING_ALLOWED_SERVICES=operations`). See [HostForge application settings](#hostforge-application-settings) for the verified Build Configuration values.
 
 ---
 
 ## 1. Overview & Domain Topology
 
-Core Transaction 2 (Core-2) is the operational dispatch, fleet, crane/equipment, and workforce assignment engine for Alibaton. First deployment is intended for **HostForge Platform** with domain routing under the `alibaton-ph.com` corporate hierarchy. The endpoint table below is proposed, not evidence of a live deployment.
+Core Transaction 2 (Core-2) is the operational dispatch, fleet, crane/equipment, and workforce assignment engine for Alibaton, deployed on **HostForge Platform** under the `alibaton-ph.com` corporate hierarchy.
 
 ```
 alibaton-ph.com (Apex Domain)
 ├── core-2.alibaton-ph.com (Core-2 Web Workspace & BFF API - HostForge Platform)
+├── core-2-tracking.alibaton-ph.com (Core-2 Tracking Microservice - HMAC-only internal API)
 └── [Future Core-1 / Corporate Services]
 ```
 
@@ -31,7 +33,7 @@ alibaton-ph.com (Apex Domain)
 | **Core-2 Mobile API** | `https://core-2.alibaton-ph.com/api/v1` | Sanctum bearer-token REST API for React Native / Expo field workers. |
 | **Laravel Reverb (WebSockets)** | `wss://core-2.alibaton-ph.com/app` | Real-time workspace telemetry, GPS vehicle tracking, and notifications (reverse-proxied over TLS port 443). |
 | **Operations Health Routes** | `https://core-2.alibaton-ph.com/up`<br>`https://core-2.alibaton-ph.com/ready` | Configured Laravel health routes: `/up` (process liveness) and `/ready` (migrated database and cache readiness). |
-| **Tracking Health Routes** | `http://tracking/up`<br>`http://tracking/ready` | Internal container endpoints: `/up` and `/ready` on the isolated Tracking service (not publicly published). |
+| **Tracking Health Routes** | `https://core-2-tracking.alibaton-ph.com/up`<br>`https://core-2-tracking.alibaton-ph.com/ready` | Tracking microservice health endpoints (`/internal/v1/*` requires HMAC-SHA256 service signatures; `/` returns `404`). |
 
 ---
 
@@ -138,10 +140,25 @@ REVERB_CLIENT_SCHEME=https
 # Reverb; no image rebuild needed. MAP_* takes precedence, with backwards-
 # compatible fallback to VITE_MAP_* / VITE_STADIA_MAPS_API_KEY. Never falls
 # back to server-side STADIA_MAPS_API_KEY.)
+# With Stadia Domain Authentication (*.alibaton-ph.com) and academic/capstone
+# usage, omit MAP_STADIA_API_KEY and set MAP_PLAN=free + MAP_USE_CASE=academic
+# plus GEOCODING_PROVIDERS=photon,bigdatacloud.
 MAP_PROVIDER=stadia
-MAP_PLAN=starter
-MAP_USE_CASE=commercial
-MAP_STADIA_API_KEY=<restricted-production-browser-key>
+MAP_PLAN=free
+MAP_USE_CASE=academic
+GEOCODING_PROVIDERS=photon,bigdatacloud
+GEOCODING_SEARCH_COUNTRY=PH
+# Server-only Stadia property key (never rendered to browser HTML)
+STADIA_MAPS_API_KEY=<server-only-stadia-geocoding-key>
+
+# Field Emergency SOS (log escalation driver for capstone; switch to webhook when configured)
+SOS_ENABLED=true
+SOS_ESCALATION_DRIVER=log
+SOS_ACK_DEADLINE_SECONDS=180
+SOS_MOBILE_FRESHNESS_SECONDS=900
+SOS_QUEUE=emergency
+SOS_COORDINATE_RETENTION_DAYS=30
+SOS_SWEEP_BATCH_SIZE=100
 
 # Cloudflare R2: use separate physical buckets
 R2_ACCESS_KEY_ID=<server-only-r2-access-key>
@@ -198,20 +215,23 @@ CACHE_CONFIG=true
 
 ### HostForge Application Settings
 
-These Build Configuration values are what made the first deployment succeed:
+These Build Configuration values are verified live on HostForge for both applications:
 
 | Setting | Value | Why |
 | :--- | :--- | :--- |
-| Dockerfile | `Dockerfile` at the repository root | HostForge ignores a custom Dockerfile path and generates its own PHP image unless a root `Dockerfile` exists. It builds the last stage (`runtime`, Operations). To deploy `apps/tracking` (`tracking-runtime`) independently, publish both environment-agnostic images via `.github/workflows/publish-images.yml` (`ghcr.io/darktodoom123/core-2-operations` and `ghcr.io/darktodoom123/core-2-tracking`, pinning by immutable `@sha256:...` digest or `:sha-<short>` tag), or deploy on a multi-target Compose host. Note: newly published GHCR packages under a personal GitHub account default to Private even on a public repository — either switch both packages to Public in GitHub Package Settings or configure a `read:packages` registry token in HostForge. |
-| Runtime split (optional) | `CORE2_RUNTIME_ROLE` | Defaults to `all` (single container). Set `web`, `worker-ops`, `worker-heavy`, or `scheduler` (with `RUN_MIGRATIONS=false` on non-web containers) to split Operations roles from one image without extracting extra microservices. Set optional `DB_READ_HOST` for read-replica offload. |
+| Operations Dockerfile (`Core-2`) | `Dockerfile` at the repository root (`Root directory` empty) | Builds the Operations `runtime` stage (Nginx, PHP-FPM, Reverb, scheduler, and queue workers). |
+| Tracking Dockerfile (`Core-2-Tracking`) | `Root directory: apps/tracking`, `Build context` empty (defaults to root directory), `Dockerfile path: Dockerfile` | Builds the self-contained `apps/tracking/Dockerfile` (`tracking-runtime` stage: Nginx, PHP-FPM, 2× `tracking:consume-telemetry` workers, and daily `location:prune` scheduler) without pulling Node/Vite or Operations code. Prebuilt GHCR images (`ghcr.io/darktodoom123/core-2-operations` and `ghcr.io/darktodoom123/core-2-tracking`) remain available via `.github/workflows/publish-images.yml` for multi-target Compose hosts. |
+| Tracking URL (`TRACKING_SERVICE_URL`) | `https://core-2-tracking.alibaton-ph.com` | HostForge publishes `*.internal` DNS names for managed databases (`core2-postgres`, `core2-tracking-postgres`, `core2-redis`) but not for app-to-app container hostnames. Operations calls Tracking over TLS HTTPS with strict HMAC-SHA256 request signing (`ValidateServiceSignature`) and `TRACKING_SERVICE_DRIVER=http` (`TRACKING_ALLOW_INGEST_FALLBACK=false`, `TRACKING_ALLOW_READ_FALLBACK=false`). |
+| Runtime split (optional) | `CORE2_RUNTIME_ROLE` | Defaults to `all` (single container). Set `web`, `worker-ops`, `worker-heavy`, `worker-emergency`, `worker-ai`, `worker-reports`, or `scheduler` (with `RUN_MIGRATIONS=false` on non-web containers) to split Operations roles from one image without extracting extra microservices. Set optional `DB_READ_HOST` for read-replica offload. |
 | Runtime / Framework | `docker` / `custom` | Stops framework auto-detection from replacing the start command. |
 | Start command | empty (or `/usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf`) | The image's own `ENTRYPOINT` (`/usr/local/bin/docker-entrypoint.sh`) and `CMD` are used once. If HostForge ignores clearing an existing value to empty, set CMD-only `/usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf` (never prefix with `docker-entrypoint.sh`, which runs it twice). |
 | Port / Health check path | `80` / `/up` | `/up` does not touch the database. |
 | Release command | `su-exec www-data php artisan migrate --force --no-interaction` | Runs after the health check and before traffic switches; a failure keeps the previous release live. |
 | `RUN_MIGRATIONS` (env) | `false` | Migrations in the entrypoint delay Nginx past HostForge's ~30 s health check window. |
+| `CACHE_STORE` on Tracking | `file` | Enforced by `apps/tracking/docker/entrypoint.sh` so scheduler overlap locks stay independent of Redis. |
 | Auto deploy / Build cache | on / on | Pushes to `main` deploy through the GitHub push webhook registered under Source Control → Webhooks; without that webhook, auto deploy never fires. |
 
-Managed databases are reached on their standard internal ports (`5432`, `6379`); the ports shown on the Databases page are external mappings.
+Managed databases are reached on their standard internal ports (`5432`, `6379`) with `DB_SSLMODE=prefer`; the ports shown on the Databases page are external mappings. Note that `apps/tracking/config/database.php` defaults `DB_SSLMODE` to `require` in production, so `DB_SSLMODE=prefer` must be set explicitly on `Core-2-Tracking` for HostForge internal PostgreSQL connections.
 
 ### Production Accounts
 

@@ -2,7 +2,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const DETOX_VERSION = require('detox/package.json').version;
 const {
     AndroidConfig,
     withAppBuildGradle,
@@ -47,7 +46,7 @@ function withDetoxMavenRepository(config) {
     });
 }
 
-function withDetoxGradle(config) {
+function withDetoxGradle(config, detoxVersion) {
     return withAppBuildGradle(config, (gradleConfig) => {
         if (gradleConfig.modResults.language !== 'groovy') {
             throw new Error(
@@ -64,7 +63,7 @@ function withDetoxGradle(config) {
             );
             source = source.replace(
                 /dependencies\s*\{/,
-                `dependencies {\n    ${DETOX_GRADLE_MARKER}\n    androidTestImplementation('com.wix:detox:${DETOX_VERSION}')\n    implementation 'androidx.appcompat:appcompat:1.7.1'`,
+                `dependencies {\n    ${DETOX_GRADLE_MARKER}\n    androidTestImplementation('com.wix:detox:${detoxVersion}')\n    implementation 'androidx.appcompat:appcompat:1.7.1'`,
             );
         }
 
@@ -140,5 +139,16 @@ public class DetoxTest {
 }
 
 module.exports = function withDetoxAndroid(config) {
-    return withDetoxTest(withDetoxGradle(withDetoxMavenRepository(config)));
+    if (
+        process.env.EAS_BUILD === 'true' &&
+        process.env.CORE2_ENABLE_DETOX !== '1'
+    ) {
+        return config;
+    }
+
+    const detoxVersion = require('detox/package.json').version;
+
+    return withDetoxTest(
+        withDetoxGradle(withDetoxMavenRepository(config), detoxVersion),
+    );
 };

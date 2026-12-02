@@ -2,7 +2,7 @@
     "expo": {
         "name": "Alibaton",
         "slug": "core-2-field-mobile",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "icon": "./assets/icon.png",
         "platforms": ["android"],
         "orientation": "default",
@@ -29,7 +29,8 @@
                 "expo-image-picker",
                 {
                     "photosPermission": "Allow Alibaton to access photos to attach evidence to maintenance work orders and fuel receipts.",
-                    "cameraPermission": "Allow Alibaton to access your camera to photograph equipment defects and fuel receipts."
+                    "cameraPermission": "Allow Alibaton to access your camera to photograph equipment defects and fuel receipts.",
+                    "microphonePermission": false
                 }
             ],
             "./plugins/with-gradle-build-memory.cjs",
@@ -47,13 +48,14 @@
             [
                 "expo-notifications",
                 {
-                    "icon": "./assets/icon.png",
+                    "icon": "./assets/notification-icon.png",
                     "color": "#ef4444"
                 }
             ]
         ],
         "android": {
             "package": "com.core2.fieldmobile",
+            "versionCode": 2,
             "adaptiveIcon": {
                 "foregroundImage": "./assets/adaptive-icon.png",
                 "backgroundColor": "#FAFAFA"
