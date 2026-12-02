@@ -52,7 +52,6 @@ final class AuthenticatedSessionController extends Controller
             $request->session()->put('login.two_factor', [
                 'user_id' => $user->id,
                 'challenge_id' => $result['challenge_id'],
-                'remember' => $request->boolean('remember'),
                 'expires_at' => now()->addMinutes(5)->timestamp,
             ]);
 

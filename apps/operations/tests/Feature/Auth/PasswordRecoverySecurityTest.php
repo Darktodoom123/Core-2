@@ -3,12 +3,15 @@
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\EmailOneTimeCode;
 use App\Platform\Identity\Models\User;
+use App\Platform\Identity\Notifications\ResetPasswordNotification;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
@@ -140,4 +143,179 @@ it('resets password, revokes trusted devices, api tokens, sessions, and pending 
         'password_confirmation' => 'AnotherPassword123!',
     ]);
     $reused->assertSessionHasErrors('email');
+});
+
+it('normalizes uppercase and whitespace email on forgot-password', function (): void {
+    Notification::fake();
+
+    $user = User::factory()->create(['email' => 'registered@example.com']);
+
+    $response = $this->post('/forgot-password', [
+        'email' => '  Registered@Example.COM  ',
+    ]);
+
+    $response->assertRedirect();
+    $response->assertSessionHas('status', 'If the account exists, a password reset link has been sent.');
+    $this->assertDatabaseHas('password_reset_tokens', ['email' => 'registered@example.com']);
+    Notification::assertSentTo($user, ResetPasswordNotification::class);
+});
+
+it('normalizes uppercase and whitespace email and token on reset-password submission', function (): void {
+    $user = User::factory()->create([
+        'email' => 'registered@example.com',
+        'password' => Hash::make('OldPassword123!'),
+    ]);
+
+    $token = Password::broker()->createToken($user);
+
+    $response = $this->post('/reset-password', [
+        'token' => "  {$token}  ",
+        'email' => '  Registered@Example.COM  ',
+        'password' => 'NormalizedReset123!',
+        'password_confirmation' => 'NormalizedReset123!',
+    ]);
+
+    $response->assertRedirect(route('login'));
+    expect(Hash::check('NormalizedReset123!', $user->refresh()->password))->toBeTrue();
+});
+
+it('returns an account-neutral error on reset-password POST for nonexistent email versus invalid token', function (): void {
+    $user = User::factory()->create(['email' => 'existing@example.com']);
+
+    $existingError = $this->post('/reset-password', [
+        'token' => 'wrong-token-abc',
+        'email' => $user->email,
+        'password' => 'NewPassword123!',
+        'password_confirmation' => 'NewPassword123!',
+    ])->assertSessionHasErrors('email')
+        ->getSession()
+        ->get('errors')
+        ->first('email');
+
+    $nonexistentError = $this->post('/reset-password', [
+        'token' => 'wrong-token-abc',
+        'email' => 'does-not-exist@example.com',
+        'password' => 'NewPassword123!',
+        'password_confirmation' => 'NewPassword123!',
+    ])->assertSessionHasErrors('email')
+        ->getSession()
+        ->get('errors')
+        ->first('email');
+
+    expect($existingError)->toBe($nonexistentError);
+});
+
+it('pre-validates reset links neutrally on GET /reset-password/{token}', function (): void {
+    $user = User::factory()->create(['email' => 'registered@example.com']);
+    $firstToken = Password::broker()->createToken($user);
+
+    // Active valid token (including mixed-case/whitespace email query parameter)
+    $this->get('/reset-password/'.$firstToken.'?email='.urlencode('  Registered@Example.COM  '))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('auth/reset-password')
+            ->where('email', 'registered@example.com')
+            ->where('token', $firstToken)
+            ->where('link_valid', true)
+            ->where('strict_password_policy', false)
+        );
+
+    // Invalid token for registered email -> link_valid: false
+    $this->get('/reset-password/invalid-token-xyz?email='.urlencode($user->email))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('auth/reset-password')
+            ->where('email', 'registered@example.com')
+            ->where('token', 'invalid-token-xyz')
+            ->where('link_valid', false)
+            ->where('strict_password_policy', false)
+        );
+
+    // Missing email query param -> link_valid: false
+    $this->get('/reset-password/'.$firstToken)
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('auth/reset-password')
+            ->where('email', '')
+            ->where('token', $firstToken)
+            ->where('link_valid', false)
+            ->where('strict_password_policy', false)
+        );
+
+    // Nonexistent email -> link_valid: false (neutrally indistinguishable)
+    $this->get('/reset-password/'.$firstToken.'?email='.urlencode('nonexistent@example.com'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('auth/reset-password')
+            ->where('email', 'nonexistent@example.com')
+            ->where('token', $firstToken)
+            ->where('link_valid', false)
+            ->where('strict_password_policy', false)
+        );
+
+    // Superseded token (generating a second reset link invalidates the first)
+    $secondToken = Password::broker()->createToken($user);
+
+    $this->get('/reset-password/'.$firstToken.'?email='.urlencode($user->email))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('auth/reset-password')
+            ->where('link_valid', false)
+        );
+
+    $this->get('/reset-password/'.$secondToken.'?email='.urlencode($user->email))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('auth/reset-password')
+            ->where('link_valid', true)
+        );
+
+    // Expired token -> link_valid: false
+    $expireMinutes = (int) config('auth.passwords.users.expire', 60);
+    $this->travel($expireMinutes + 1)->minutes();
+
+    $this->get('/reset-password/'.$secondToken.'?email='.urlencode($user->email))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('auth/reset-password')
+            ->where('link_valid', false)
+        );
+});
+
+it('dispatches the branded ResetPasswordNotification with reset URL, expiry, newest-link, and username guidance', function (): void {
+    Notification::fake();
+
+    $user = User::factory()->create([
+        'email' => 'registered@example.com',
+        'username' => 'ops.dispatch',
+    ]);
+
+    $this->post('/forgot-password', ['email' => 'registered@example.com'])
+        ->assertRedirect();
+
+    $expireMinutes = (int) config('auth.passwords.users.expire', 60);
+
+    Notification::assertSentTo(
+        $user,
+        ResetPasswordNotification::class,
+        function (ResetPasswordNotification $notification) use ($user, $expireMinutes): bool {
+            $mail = $notification->toMail($user);
+            $html = (string) $mail->render();
+            $expectedUrl = url(route('password.reset', [
+                'token' => $notification->token,
+                'email' => $user->email,
+            ], false));
+
+            expect($mail->subject)->toBe('Reset Your Core-2 Password')
+                ->and($expectedUrl)->toContain('/reset-password/'.$notification->token.'?email='.urlencode($user->email))
+                ->and($html)->toContain($expectedUrl)
+                ->and($html)->toContain('Reset Password')
+                ->and($html)->toContain("{$expireMinutes} minutes")
+                ->and($html)->toContain('only the newest link')
+                ->and($html)->toContain('username')
+                ->and($html)->toContain('not your email address');
+
+            return true;
+        },
+    );
 });

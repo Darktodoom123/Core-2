@@ -4,6 +4,7 @@ namespace App\Platform\Identity\Models;
 
 use App\Modules\Assignment\Models\DispatchPersonnelAssignment;
 use App\Platform\Identity\Enums\RoleName;
+use App\Platform\Identity\Notifications\ResetPasswordNotification;
 use App\Platform\Identity\Support\Username;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -166,5 +167,15 @@ class User extends Authenticatable implements MustVerifyEmail
     public function scopeActiveAccount(Builder $query): Builder
     {
         return $query->where('is_active', true)->whereNull('suspended_at');
+    }
+
+    /**
+     * Send the password reset notification.
+     *
+     * @param  string  $token
+     */
+    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    {
+        $this->notify(new ResetPasswordNotification($token));
     }
 }

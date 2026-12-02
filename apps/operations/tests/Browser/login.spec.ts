@@ -71,9 +71,6 @@ test.describe('Core 2 login responsive and keyboard behavior', () => {
             page.getByRole('link', { name: 'Forgot?' }),
             page.getByRole('textbox', { name: 'Password' }),
             page.getByRole('button', { name: 'Show password' }),
-            page.getByRole('checkbox', {
-                name: 'Keep me signed in on this computer',
-            }),
             page.getByRole('button', { name: 'Sign in' }),
         ];
 

@@ -1,17 +1,71 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { InlineNotice } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { AuthShell } from './auth-shell';
 
+interface AuthFlash {
+    tone?: string;
+    message?: string;
+}
+
+function resolveFlashNotice(flash: AuthFlash | null | undefined): {
+    message: string;
+    tone: 'info' | 'warning' | 'success' | 'danger';
+    role: 'alert' | 'status';
+} | null {
+    const message = flash?.message?.trim();
+
+    if (!message) {
+        return null;
+    }
+
+    const tone = flash?.tone;
+
+    if (tone === 'danger' || tone === 'error') {
+        return { message, tone: 'danger', role: 'alert' };
+    }
+
+    if (tone === 'warning') {
+        return { message, tone: 'warning', role: 'alert' };
+    }
+
+    if (tone === 'success') {
+        return { message, tone: 'success', role: 'status' };
+    }
+
+    return { message, tone: 'info', role: 'status' };
+}
+
 export default function Login({ status }: { status?: string }) {
-    const form = useForm({ username: '', password: '', remember: false });
+    const page = usePage();
+    const flash = resolveFlashNotice(
+        page.props.flash as AuthFlash | null | undefined,
+    );
+    const form = useForm({ username: '', password: '' });
     const [showPassword, setShowPassword] = useState(false);
+    const usernameInputRef = useRef<HTMLInputElement>(null);
+    const passwordInputRef = useRef<HTMLInputElement>(null);
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        form.post('/login', { onFinish: () => form.reset('password') });
+
+        if (form.processing) {
+            return;
+        }
+
+        form.post('/login', {
+            onError: (errors) => {
+                if (errors.username) {
+                    usernameInputRef.current?.focus();
+                } else if (errors.password) {
+                    passwordInputRef.current?.focus();
+                }
+            },
+            onFinish: () => form.reset('password'),
+        });
     };
 
     const topError = form.errors.username || form.errors.password;
@@ -46,6 +100,15 @@ export default function Login({ status }: { status?: string }) {
                 </p>
             )}
 
+            {flash && flash.message !== status && (
+                <InlineNotice
+                    tone={flash.tone}
+                    role={flash.role}
+                    title={flash.message}
+                    className="mt-5"
+                />
+            )}
+
             {topError && (
                 <div
                     id="auth-error"
@@ -60,7 +123,12 @@ export default function Login({ status }: { status?: string }) {
                 </div>
             )}
 
-            <form onSubmit={submit} className="mt-6 space-y-4">
+            <form
+                action="/login"
+                method="POST"
+                onSubmit={submit}
+                className="mt-6 space-y-4"
+            >
                 <div className="space-y-1.5">
                     <label
                         htmlFor="username"
@@ -69,6 +137,7 @@ export default function Login({ status }: { status?: string }) {
                         Username
                     </label>
                     <input
+                        ref={usernameInputRef}
                         id="username"
                         name="username"
                         type="text"
@@ -86,7 +155,7 @@ export default function Login({ status }: { status?: string }) {
                         aria-invalid={Boolean(form.errors.username)}
                         aria-describedby={usernameDescribedBy}
                         className={cn(
-                            'h-12 w-full rounded-lg border bg-surface px-3.5 text-sm text-ink transition-colors placeholder:text-muted focus:border-brand focus:outline-none focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand',
+                            'h-12 w-full rounded-lg border bg-surface px-3.5 text-sm text-ink transition-colors placeholder:text-muted focus:outline-none focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                             form.errors.username
                                 ? 'border-danger focus:border-danger focus-visible:outline-danger'
                                 : 'border-border-control hover:border-line-strong',
@@ -117,6 +186,7 @@ export default function Login({ status }: { status?: string }) {
                     </div>
                     <div className="relative">
                         <input
+                            ref={passwordInputRef}
                             id="password"
                             name="password"
                             type={showPassword ? 'text' : 'password'}
@@ -130,7 +200,7 @@ export default function Login({ status }: { status?: string }) {
                             aria-invalid={Boolean(form.errors.password)}
                             aria-describedby={passwordDescribedBy}
                             className={cn(
-                                'h-12 w-full rounded-lg border bg-surface px-3.5 pr-12 text-sm text-ink transition-colors placeholder:text-muted focus:border-brand focus:outline-none focus-visible:border-brand focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand',
+                                'h-12 w-full rounded-lg border bg-surface px-3.5 pr-12 text-sm text-ink transition-colors placeholder:text-muted focus:outline-none focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
                                 form.errors.password
                                     ? 'border-danger focus:border-danger focus-visible:outline-danger'
                                     : 'border-border-control hover:border-line-strong',
@@ -164,23 +234,6 @@ export default function Login({ status }: { status?: string }) {
                             </span>
                         )}
                 </div>
-
-                <label
-                    htmlFor="remember"
-                    className="flex min-h-9 cursor-pointer items-center gap-2.5 text-[13px] text-ink-soft select-none"
-                >
-                    <input
-                        id="remember"
-                        name="remember"
-                        type="checkbox"
-                        checked={form.data.remember}
-                        onChange={(e) =>
-                            form.setData('remember', e.target.checked)
-                        }
-                        className="h-4 w-4 rounded border-border-control accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                    />
-                    <span>Keep me signed in on this computer</span>
-                </label>
 
                 <button
                     type="submit"
