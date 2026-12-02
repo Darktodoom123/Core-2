@@ -157,8 +157,9 @@ Resource coverage (project planning) is a feature of Module 1. Its tables carry 
 
 ### Module 5: Fuel management and shared platform records
 
-- `fuel_requests`: requester, optional job/asset, quantity/type/purpose, ordered review/approval/verification metadata.
-- `fuel_logs`: verified fuel event, quantities, meter readings, station, price/cost, `variance_litres`, `variance_percentage`, `effective_burn_rate`, `burn_rate_unit`, `is_anomaly` flag, `anomaly_reason`, receipt path, recorder/verifier.
+- `fuel_requests`: requester, optional `submitted_by`, optional job/asset/shift, quantity/type/purpose, ordered review/approval/verification metadata, `fuel_source` (`petron_partner`/`on_site_bowser`/`other_retail`), `authorized_station_code`/`name`, immutable unique `po_number` (`FPO-YYYY-NNNN`), optional active-unique `external_po_number`, `po_issued_at`/`by`, `po_expires_at`, `cancelled_by`/`at`/`cancellation_reason`, and self-referential `superseded_from_request_id`.
+- `fuel_po_sequences`: yearly monotonic sequence (`reference_year` PK, `next_number`) locked after `fuel_requests` to generate collision-free `FPO-YYYY-NNNN` PO numbers.
+- `fuel_logs`: strictly 1:1 verified fuel event (`UNIQUE(fuel_request_id)`), quantities, meter readings, station, price/cost, `variance_litres`, `variance_percentage` (`decimal(10,2)`), canonical `effective_burn_rate` (`decimal(10,4)` in `L/km` or `L/hr`), `burn_rate_unit`, `is_anomaly` flag, `anomaly_reason`, receipt path/number/state, `is_proxy_recorded`, `proxy_reason`, and recorder/verifier.
 - `location_updates`: user, optional asset/job, coordinates, accuracy, speed, sharing, source, capture/receive times. Freshness is exposed by the model; the scheduled `location:prune` command clears coordinates older than 30 days while retaining non-coordinate metadata.
 - `gpt_recommendations`: polymorphic subject, requester/decider, context hash, automation hash, recommendation payload, conflicts, model metadata, lifecycle, usage and expiry. Includes 15-minute recommendation expiry and circuit breaker integration.
 - `gpt_recommendation_metrics`: stores safe aggregate operational metrics, cascading with 90-day recommendation pruning.

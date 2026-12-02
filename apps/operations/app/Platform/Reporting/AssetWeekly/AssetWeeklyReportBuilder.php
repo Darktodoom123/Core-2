@@ -138,6 +138,12 @@ final class AssetWeeklyReportBuilder
         $fuelRows = $fuelLogs->map(fn (FuelLog $log): array => [
             'id' => $log->id,
             'recorded_at' => $this->iso($log->recorded_at),
+            'request_reference' => $log->request->reference,
+            'po_number' => $log->request->po_number,
+            'external_po_number' => $log->request->external_po_number,
+            'fuel_source' => $log->request->fuel_source?->value,
+            'fuel_source_label' => $log->request->fuel_source?->shortLabel(),
+            'authorized_station' => $log->request->authorized_station_name,
             'job_reference' => $log->request->job?->reference,
             'fuel_type' => $log->request->fuel_type,
             'requested_litres' => $this->num($log->request->quantity_litres),
@@ -150,6 +156,8 @@ final class AssetWeeklyReportBuilder
             'is_anomaly' => (bool) $log->is_anomaly,
             'anomaly_reason' => $log->anomaly_reason,
             'station' => $log->fuel_station,
+            'receipt_number' => $log->receipt_number,
+            'receipt_state' => $log->receiptState()->label(),
             'recorded_by' => $log->recorder->name,
         ])->values();
 

@@ -95,20 +95,12 @@ it('aggregates all fuel counts in a single query while preserving status definit
         'quantity_litres' => 100,
         'purpose' => 'Job 6',
     ]);
-    // Two anomaly logs on the same request should count as 1 anomaly request
+    // Strict 1:1 fuel log per fuel request with anomaly flagged.
     FuelLog::query()->create([
         'fuel_request_id' => $loggedAnomaly->id,
         'recorded_by' => $driver->id,
         'quantity_litres' => 130,
         'total_cost' => 200,
-        'is_anomaly' => true,
-        'recorded_at' => now(),
-    ]);
-    FuelLog::query()->create([
-        'fuel_request_id' => $loggedAnomaly->id,
-        'recorded_by' => $driver->id,
-        'quantity_litres' => 135,
-        'total_cost' => 210,
         'is_anomaly' => true,
         'recorded_at' => now(),
     ]);
@@ -145,8 +137,11 @@ it('aggregates all fuel counts in a single query while preserving status definit
             'approved' => 1,
             'verified' => 1,
             'logged' => 2,
+            'cancelled' => 0,
             'anomalies' => 1,
             'receipt_review' => 0,
+            'active_po' => 0,
+            'expired_po' => 0,
         ]);
 });
 
@@ -182,7 +177,10 @@ it('scopes fuel statistics to the current user when lacking FuelViewAll permissi
         'approved' => 0,
         'verified' => 0,
         'logged' => 0,
+        'cancelled' => 0,
         'anomalies' => 0,
         'receipt_review' => 0,
+        'active_po' => 0,
+        'expired_po' => 0,
     ]);
 });

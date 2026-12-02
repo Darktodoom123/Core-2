@@ -27,6 +27,7 @@ it('publishes the canonical operational status vocabulary and labels', function 
         'verified' => 'Verified',
         'logged' => 'Logged',
         'withdrawn' => 'Withdrawn',
+        'cancelled' => 'Cancelled',
     ])->and(enumVocabulary(AssetStatus::cases()))->toBe([
         'available' => 'Available',
         'assigned' => 'Assigned',

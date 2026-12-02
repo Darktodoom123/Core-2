@@ -2,6 +2,7 @@
 
 namespace App\Platform\Reporting\Http\Requests;
 
+use App\Modules\Fuel\Enums\FuelSource;
 use App\Platform\Reporting\Enums\ReportExportType;
 use App\Platform\Reporting\Models\ReportExport;
 use Illuminate\Foundation\Http\FormRequest;
@@ -26,6 +27,7 @@ class StoreReportExportRequest extends FormRequest
                 'date',
                 Rule::when($this->filled('date_from'), ['after_or_equal:date_from']),
             ],
+            'fuel_source' => ['nullable', 'string', Rule::enum(FuelSource::class)],
         ];
     }
 }

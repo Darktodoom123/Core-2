@@ -4,6 +4,7 @@ import type {
     ExportDatasetOption,
     ExportFormatOption,
 } from '@/components/ui/export-dialog';
+import type { FuelSourceValue } from '@/types/workspace';
 
 export type FuelExportDataset = 'fuel_logs' | 'weekly_fuel_consumption';
 export type FuelExportFormat = 'csv' | 'pdf';
@@ -11,6 +12,7 @@ export type FuelExportFormat = 'csv' | 'pdf';
 export interface FuelExportModalProps {
     open: boolean;
     initialDataset?: FuelExportDataset;
+    fuelSource?: FuelSourceValue | null;
     activeFilterSummary?: string | null;
     onClose: () => void;
     onQueued?: (dataset: FuelExportDataset, format: FuelExportFormat) => void;
@@ -37,6 +39,7 @@ const FORMAT_OPTIONS: ExportFormatOption[] = [
 export function FuelExportModal({
     open,
     initialDataset = 'fuel_logs',
+    fuelSource = null,
     activeFilterSummary,
     onClose,
     onQueued,
@@ -46,11 +49,13 @@ export function FuelExportModal({
         format: FuelExportFormat;
         date_from: string;
         date_to: string;
+        fuel_source: FuelSourceValue | null;
     }>({
         export_type: initialDataset,
         format: 'csv',
         date_from: '',
         date_to: '',
+        fuel_source: fuelSource,
     });
     const { setData } = form;
 

@@ -186,6 +186,7 @@ export function useFuelManagement(
     const [loading, setLoading] = useState(false);
     const [busy, setBusy] = useState(false);
     const [nextPage, setNextPage] = useState<number | null>(null);
+    const [syncedAt, setSyncedAt] = useState<string | null>(null);
     const [outboxCommands, setOutboxCommands] = useState<OutboxCommand[]>(() =>
         commandOutbox.getCommands(),
     );
@@ -234,6 +235,7 @@ export function useFuelManagement(
                     setRequests(snapshot.requests);
                     setOptions(snapshot.options);
                     setNextPage(snapshot.nextPage);
+                    setSyncedAt(snapshot.syncedAt ?? null);
                 }
 
                 setCacheWritableReady(true);
@@ -329,7 +331,12 @@ export function useFuelManagement(
         }
 
         let ignore = false;
-        const snapshot: FuelOfflineSnapshot = { options, requests, nextPage };
+        const snapshot: FuelOfflineSnapshot = {
+            options,
+            requests,
+            nextPage,
+            syncedAt,
+        };
         void store
             .writeOfflineSnapshot(actorId, snapshot)
             .then(() => {
@@ -348,7 +355,15 @@ export function useFuelManagement(
         return () => {
             ignore = true;
         };
-    }, [actorId, cacheWritableReady, nextPage, options, requests, store]);
+    }, [
+        actorId,
+        cacheWritableReady,
+        nextPage,
+        options,
+        requests,
+        store,
+        syncedAt,
+    ]);
 
     const refresh = useCallback(async () => {
         if (isOnline !== true) {
@@ -368,6 +383,7 @@ export function useFuelManagement(
                 setRequests(page.items);
                 setNextPage(page.nextPage);
                 setOptions(available);
+                setSyncedAt(new Date().toISOString());
                 setCacheWritableReady(true);
                 setError(null);
             }
@@ -528,12 +544,16 @@ export function useFuelManagement(
         return errors;
     };
 
+    const canRequest =
+        options?.can_request === true ||
+        (options === null && isOnline === false);
+
     const submit = async (): Promise<FuelSubmitResult | null> => {
         if (
             mutationLock.current ||
             !draftReady ||
             !isOutboxReady ||
-            options?.can_request !== true
+            !canRequest
         ) {
             return null;
         }
@@ -693,7 +713,11 @@ export function useFuelManagement(
             return false;
         }
 
-        if (!receipt && !payload.no_receipt_reason) {
+        if (
+            !receipt &&
+            !payload.no_receipt_reason &&
+            request.fuel_source !== 'on_site_bowser'
+        ) {
             setError(
                 'Capture the fuel receipt, or choose why there is no receipt.',
             );
@@ -726,6 +750,7 @@ export function useFuelManagement(
                 details: payload,
                 receipt: durableReceipt,
             });
+            await store.clearFuelLogDraft?.(actorId, id).catch(() => undefined);
 
             if (mounted.current) {
                 setNotice(
@@ -879,6 +904,8 @@ export function useFuelManagement(
         loading,
         busy,
         nextPage,
+        syncedAt,
+        canRequest,
         queuedRequests: queuedFromCommands(outboxCommands),
         pendingWithdrawIds: pendingIdsFor(
             outboxCommands,

@@ -56,7 +56,7 @@ final class OperationsWorkspaceController extends Controller
         'assign' => ['jobs', 'assets', 'assets_total', 'dispatchResourceUsers', 'projectPlanning'],
         'assets' => ['assets', 'assets_total', 'assets_pagination', 'locations'],
         'tracking' => ['assets', 'assets_total', 'locations'],
-        'fuel' => ['fuelRequests', 'fuelRequests_total', 'fuelRequests_stats', 'fuelRequests_pagination', 'assets', 'assets_total'],
+        'fuel' => ['fuelRequests', 'fuelRequests_total', 'fuelRequests_stats', 'fuelRequests_pagination', 'fuel_config', 'assets', 'assets_total'],
         'approvals' => ['approvals'],
         'reports' => ['jobReports', 'jobReports_total', 'jobReports_pagination', 'reportExports', 'jobs'],
         'notifications' => ['notifications', 'notifications_total', 'notifications_has_more'],
@@ -100,10 +100,11 @@ final class OperationsWorkspaceController extends Controller
             'per_page' => $request->integer('asset_per_page') ?: 50,
         ];
 
-        /** @var array{search?: string|null, status?: string|null, page?: int|null, per_page?: int|null} $fuelFilters */
+        /** @var array{search?: string|null, status?: string|null, fuel_source?: string|null, page?: int|null, per_page?: int|null} $fuelFilters */
         $fuelFilters = [
             'search' => $request->query('fuel_search') ?? ($initialSection === 'fuel' ? ($request->query('search') ?? $request->query('q')) : null),
             'status' => $request->query('fuel_status') ?? ($initialSection === 'fuel' ? $request->query('status') : null),
+            'fuel_source' => $request->query('fuel_source') ?? ($initialSection === 'fuel' ? $request->query('source') : null),
             'page' => $request->integer('fuel_page') ?: ($initialSection === 'fuel' ? $request->integer('page', 1) : 1),
             'per_page' => $request->integer('fuel_per_page') ?: 25,
         ];
@@ -206,7 +207,7 @@ final class OperationsWorkspaceController extends Controller
 
     /**
      * @param  array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null}  $assetFilters
-     * @param  array{search?: string|null, status?: string|null, page?: int|null, per_page?: int|null}  $fuelFilters
+     * @param  array{search?: string|null, status?: string|null, fuel_source?: string|null, page?: int|null, per_page?: int|null}  $fuelFilters
      * @param  array{search?: string|null, status?: string|null, job_id?: int|null, page?: int|null, per_page?: int|null}  $reportFilters
      * @param  list<string>|null  $requestedProps
      * @return array<string, mixed>
@@ -414,6 +415,10 @@ final class OperationsWorkspaceController extends Controller
                     $data['fuelRequests_stats'] = app(WorkspaceFuelRequestsQuery::class)->counts($user);
                 }
 
+                if ($wants('fuel_config')) {
+                    $data['fuel_config'] = OperationsWorkspaceViewModel::fuelConfig();
+                }
+
                 if ($wants('assets')) {
                     [$defaultAssets, $defaultAssetsTotal] = $this->fetchAssetsWithTotal($user);
                     $data['assets'] = OperationsWorkspaceViewModel::assets($defaultAssets);
@@ -530,7 +535,7 @@ final class OperationsWorkspaceController extends Controller
 
     /**
      * @param  array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null}  $assetFilters
-     * @param  array{search?: string|null, status?: string|null, page?: int|null, per_page?: int|null}  $fuelFilters
+     * @param  array{search?: string|null, status?: string|null, fuel_source?: string|null, page?: int|null, per_page?: int|null}  $fuelFilters
      * @param  array{search?: string|null, status?: string|null, job_id?: int|null, page?: int|null, per_page?: int|null}  $reportFilters
      */
     private function resolveSectionProp(
@@ -554,7 +559,7 @@ final class OperationsWorkspaceController extends Controller
 
     /**
      * @param  array{search?: string|null, category?: string|null, scope?: string|null, free_from?: string|null, free_until?: string|null, page?: int|null, per_page?: int|null}  $assetFilters
-     * @param  array{search?: string|null, status?: string|null, page?: int|null, per_page?: int|null}  $fuelFilters
+     * @param  array{search?: string|null, status?: string|null, fuel_source?: string|null, page?: int|null, per_page?: int|null}  $fuelFilters
      * @param  array{search?: string|null, status?: string|null, job_id?: int|null, page?: int|null, per_page?: int|null}  $reportFilters
      */
     private function standaloneProp(
@@ -590,6 +595,7 @@ final class OperationsWorkspaceController extends Controller
                 'per_page' => 25,
                 'total' => app(WorkspaceFuelRequestsQuery::class)->counts($user)['total'],
             ],
+            'fuel_config' => OperationsWorkspaceViewModel::fuelConfig(),
             'locations' => OperationsWorkspaceViewModel::locations($this->fetchLocations($user)),
             'approvals' => OperationsWorkspaceViewModel::approvals($this->fetchApprovals($user), $user),
             'dispatchResourceUsers' => OperationsWorkspaceViewModel::dispatchResourceUsers($this->fetchDispatchResourceUsers($user)),
@@ -999,6 +1005,9 @@ final class OperationsWorkspaceController extends Controller
             ->visibleTo($user)
             ->with([
                 'requester:id,name',
+                'approver:id,name',
+                'verifier:id,name',
+                'supersededFrom:id,reference,po_number',
                 'job:id,reference,title',
                 'asset:id,code,name,kind,subtype,registration_number,manufacturer,model,meter_type,meter_value,baseline_burn_rate,burn_rate_unit',
                 'shift.user:id,name',

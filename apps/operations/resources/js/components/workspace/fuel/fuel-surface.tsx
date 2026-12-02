@@ -8,20 +8,31 @@ import { ListPager } from '@/components/workspace/list-pager';
 import { useEscapeClose } from '@/hooks/use-escape-close';
 import { cn } from '@/lib/utils';
 import type {
+    FuelConfigViewModel,
     FuelRequestStatsViewModel,
     FuelRequestViewModel,
     PaginationMeta,
     WorkspaceCapabilities,
 } from '@/types/workspace';
+import type {
+    FuelApprovePayload,
+    FuelExtendPoPayload,
+    FuelProxyLogPayload,
+    FuelReissuePayload,
+} from './fuel-authorization-dialogs';
 import { FuelExportModal } from './fuel-export-modal';
 import {
-    defaultFilter,
     FILTER_LABELS,
+    FUEL_SOURCE_LABELS,
     fuelCounts,
     fuelRecords,
     TAB_FILTERS,
 } from './fuel-helpers';
-import type { FuelTab, WeeklyFuelSummaryData } from './fuel-helpers';
+import type {
+    FuelSourceFilter,
+    FuelTab,
+    WeeklyFuelSummaryData,
+} from './fuel-helpers';
 import {
     ConsumptionSummary,
     FuelConsumptionTable,
@@ -48,6 +59,13 @@ const TABS: Array<{ value: FuelTab; label: string; region: string }> = [
     },
 ];
 
+const SOURCE_OPTIONS: readonly FuelSourceFilter[] = [
+    'all',
+    'petron_partner',
+    'on_site_bowser',
+    'other_retail',
+];
+
 interface FuelSurfaceProps {
     requests: FuelRequestViewModel[];
     capabilities: WorkspaceCapabilities;
@@ -55,11 +73,12 @@ interface FuelSurfaceProps {
     total?: number;
     stats?: FuelRequestStatsViewModel;
     pagination?: PaginationMeta;
+    fuelConfig?: FuelConfigViewModel;
 }
 
 /**
  * Fuel requests, their logs and consumption: one toolbar, one list, and the
- * selected request beside it. Stage, search and page are applied by the
+ * selected request beside it. Stage, source, search and page are applied by the
  * server, so the counts and the range cover every request.
  */
 export function FuelSurface({
@@ -68,10 +87,12 @@ export function FuelSurface({
     currentUserId,
     stats,
     pagination,
+    fuelConfig,
 }: FuelSurfaceProps) {
     const query = useFuelQuery();
     const { state } = query;
     const [pendingActionId, setPendingActionId] = useState<string | null>(null);
+    const [actionRevision, setActionRevision] = useState(0);
     const [mobileDetail, setMobileDetail] = useState(state.selectedId !== null);
     const [exportOpen, setExportOpen] = useState(false);
     const [exportSession, setExportSession] = useState(0);
@@ -163,14 +184,35 @@ export function FuelSurface({
     const selected =
         requests.find((request) => request.id === state.selectedId) ?? null;
     const tab = TABS.find((item) => item.value === state.tab) ?? TABS[0];
-    const filtered =
-        state.status !== defaultFilter(state.tab) || state.search.trim() !== '';
+    const filtered = query.hasFilters;
     const rows = state.tab === 'requests' ? requests.length : records.length;
+
+    const visibleFilters = TAB_FILTERS[state.tab].filter((filter) => {
+        if (filter === 'approved') {
+            return counts.approved > 0 || state.status === 'approved';
+        }
+
+        if (filter === 'expired_po') {
+            return counts.expired_po > 0 || state.status === 'expired_po';
+        }
+
+        return true;
+    });
 
     const post = (url: string, data: RequestPayload, id: string) => {
         router.post(url, data, {
             preserveScroll: true,
             onStart: () => setPendingActionId(id),
+            onSuccess: () => setActionRevision((rev) => rev + 1),
+            onFinish: () => setPendingActionId(null),
+        });
+    };
+
+    const patch = (url: string, data: RequestPayload, id: string) => {
+        router.patch(url, data, {
+            preserveScroll: true,
+            onStart: () => setPendingActionId(id),
+            onSuccess: () => setActionRevision((rev) => rev + 1),
             onFinish: () => setPendingActionId(null),
         });
     };
@@ -218,6 +260,9 @@ export function FuelSurface({
 
     const activeFilterSummary = [
         state.status !== 'all' ? FILTER_LABELS[state.status] : null,
+        state.fuelSource !== 'all'
+            ? FUEL_SOURCE_LABELS[state.fuelSource]
+            : null,
         state.search.trim() ? `search: "${state.search.trim()}"` : null,
     ]
         .filter(Boolean)
@@ -365,15 +410,35 @@ export function FuelSurface({
                             <input
                                 type="search"
                                 value={query.searchDraft}
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
                                 onChange={(event) => {
                                     setMobileDetail(false);
                                     query.changeSearch(event.target.value);
                                 }}
-                                placeholder="Reference, unit, requester, job"
+                                placeholder="Reference, PO #, unit, station, job"
                                 className="h-11 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
                             />
                         </label>
-                        {TAB_FILTERS[state.tab].map((filter) => (
+                        <select
+                            aria-label="Fuel source"
+                            value={state.fuelSource}
+                            onChange={(event) => {
+                                setMobileDetail(false);
+                                query.setFuelSource(
+                                    event.target.value as FuelSourceFilter,
+                                );
+                            }}
+                            className="h-11 rounded-lg border border-border-control bg-surface px-2.5 text-xs font-medium text-ink focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
+                        >
+                            {SOURCE_OPTIONS.map((source) => (
+                                <option key={source} value={source}>
+                                    {FUEL_SOURCE_LABELS[source]}
+                                </option>
+                            ))}
+                        </select>
+                        {visibleFilters.map((filter) => (
                             <Button
                                 key={filter}
                                 size="sm"
@@ -478,8 +543,10 @@ export function FuelSurface({
                             key={selected.id}
                             request={selected}
                             capabilities={capabilities}
+                            fuelConfig={fuelConfig}
                             currentUserId={currentUserId}
                             pendingActionId={pendingActionId}
+                            actionRevision={actionRevision}
                             onClose={closeDetail}
                             onTransition={(id, status, reason) =>
                                 post(
@@ -492,13 +559,115 @@ export function FuelSurface({
                                 id: number,
                                 decision: FuelReviewDecision,
                                 reason?: string,
+                                authorization?: FuelApprovePayload,
                             ) =>
                                 post(
                                     `/operations/fuel-requests/${id}/review`,
-                                    { decision, reason },
+                                    {
+                                        decision,
+                                        ...(authorization ?? {}),
+                                        ...(reason !== undefined
+                                            ? { reason }
+                                            : {}),
+                                    },
                                     `${id}:${decision}`,
                                 )
                             }
+                            onCancel={(id, reason) =>
+                                post(
+                                    `/operations/fuel-requests/${id}/cancel`,
+                                    { reason },
+                                    `${id}:cancelled`,
+                                )
+                            }
+                            onExtendPo={(
+                                id: number,
+                                payload: FuelExtendPoPayload,
+                            ) =>
+                                patch(
+                                    `/operations/fuel-requests/${id}/po-expiry`,
+                                    { ...payload },
+                                    `${id}:po-expiry`,
+                                )
+                            }
+                            onReissue={(
+                                id: number,
+                                payload: FuelReissuePayload,
+                            ) =>
+                                post(
+                                    `/operations/fuel-requests/${id}/reissue`,
+                                    { ...payload },
+                                    `${id}:reissue`,
+                                )
+                            }
+                            onProxyLog={(
+                                id: number,
+                                payload: FuelProxyLogPayload,
+                            ) => {
+                                const formPayload: Record<
+                                    string,
+                                    string | File
+                                > = {
+                                    proxy_reason: payload.proxy_reason,
+                                    quantity_litres: payload.quantity_litres,
+                                };
+
+                                if (payload.odometer_km) {
+                                    formPayload.odometer_km =
+                                        payload.odometer_km;
+                                }
+
+                                if (payload.hour_meter) {
+                                    formPayload.hour_meter = payload.hour_meter;
+                                }
+
+                                if (payload.total_cost) {
+                                    formPayload.total_cost = payload.total_cost;
+                                }
+
+                                if (payload.fuel_station) {
+                                    formPayload.fuel_station =
+                                        payload.fuel_station;
+                                }
+
+                                if (payload.receipt_number) {
+                                    formPayload.receipt_number =
+                                        payload.receipt_number;
+                                }
+
+                                if (payload.receipt) {
+                                    formPayload.receipt = payload.receipt;
+                                } else if (payload.no_receipt_reason) {
+                                    formPayload.no_receipt_reason =
+                                        payload.no_receipt_reason;
+
+                                    if (payload.no_receipt_note) {
+                                        formPayload.no_receipt_note =
+                                            payload.no_receipt_note;
+                                    }
+                                }
+
+                                if (payload.remarks) {
+                                    formPayload.remarks = payload.remarks;
+                                }
+
+                                router.post(
+                                    `/operations/fuel-requests/${id}/proxy-log`,
+                                    formPayload,
+                                    {
+                                        forceFormData: true,
+                                        preserveScroll: true,
+                                        onStart: () =>
+                                            setPendingActionId(
+                                                `${id}:proxy-log`,
+                                            ),
+                                        onSuccess: () =>
+                                            setActionRevision((rev) => rev + 1),
+                                        onFinish: () =>
+                                            setPendingActionId(null),
+                                    },
+                                );
+                            }}
                             onReviewReceipt={(logId) =>
                                 post(
                                     `/operations/fuel-logs/${logId}/receipt-review`,
@@ -513,12 +682,15 @@ export function FuelSurface({
 
             {capabilities.export_reports && (
                 <FuelExportModal
-                    key={exportSession}
+                    key={`${exportSession}:${state.fuelSource}`}
                     open={exportOpen}
                     initialDataset={
                         state.tab === 'consumption'
                             ? 'weekly_fuel_consumption'
                             : 'fuel_logs'
+                    }
+                    fuelSource={
+                        state.fuelSource === 'all' ? null : state.fuelSource
                     }
                     activeFilterSummary={activeFilterSummary || null}
                     onClose={() => setExportOpen(false)}

@@ -53,6 +53,7 @@ const SECTION_FILTER_PARAMS: Partial<Record<WorkspaceSection, string[]>> = {
     fuel: [
         'fuel_tab',
         'fuel_status',
+        'fuel_source',
         'fuel_search',
         'fuel_page',
         'fuel_request',

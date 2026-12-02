@@ -2,6 +2,7 @@
 
 namespace App\Platform\Reporting\Exports;
 
+use App\Modules\Fuel\Enums\FuelSource;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Platform\Identity\Enums\PermissionName;
@@ -40,17 +41,32 @@ final class WeeklyFuelConsumptionExportDataset extends AbstractReportExportDatas
             'Baseline Burn Rate',
             'Is Anomaly',
             'Anomaly Diagnostic',
-            'Station',
+            'Actual Station',
             'Recorded By',
             'Recorded At',
+            'Request Ref',
+            'PO Number',
+            'External PO',
+            'Fuel Source',
+            'Authorized Station',
+            'Receipt No.',
+            'Receipt State',
         ];
     }
 
     public function rows(User $actor, array $filters): Generator
     {
+        $fuelSource = is_string($filters['fuel_source'] ?? null)
+            ? FuelSource::tryFrom($filters['fuel_source'])
+            : null;
+
+        $visibleRequests = FuelRequest::visibleTo($actor)
+            ->when($fuelSource !== null, fn ($q) => $q->where('fuel_source', $fuelSource->value))
+            ->select('id');
+
         $query = FuelLog::query()
             ->with(['request.asset', 'request.job', 'recorder'])
-            ->whereIn('fuel_request_id', FuelRequest::visibleTo($actor)->select('id'));
+            ->whereIn('fuel_request_id', $visibleRequests);
 
         $query = $this->applyDateFilters($query, $filters, 'recorded_at');
 
@@ -84,6 +100,13 @@ final class WeeklyFuelConsumptionExportDataset extends AbstractReportExportDatas
                 $log->fuel_station ?? 'N/A',
                 $log->recorder->name,
                 $recordedAt?->toIso8601String(),
+                $log->request->reference,
+                $log->request->po_number ?? '',
+                $log->request->external_po_number ?? '',
+                $log->request->fuel_source?->shortLabel() ?? 'Unclassified',
+                $log->request->authorized_station_name ?? '',
+                $log->receipt_number ?? '',
+                $log->receiptState()->label(),
             ];
         }
     }

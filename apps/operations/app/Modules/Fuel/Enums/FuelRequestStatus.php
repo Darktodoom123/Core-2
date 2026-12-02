@@ -11,6 +11,7 @@ enum FuelRequestStatus: string
     case Verified = 'verified';
     case Logged = 'logged';
     case Withdrawn = 'withdrawn';
+    case Cancelled = 'cancelled';
 
     public function label(): string
     {
@@ -22,6 +23,7 @@ enum FuelRequestStatus: string
             self::Verified => 'Verified',
             self::Logged => 'Logged',
             self::Withdrawn => 'Withdrawn',
+            self::Cancelled => 'Cancelled',
         };
     }
 
@@ -36,9 +38,9 @@ enum FuelRequestStatus: string
         return match ($this) {
             self::Submitted => [self::Forwarded, self::Withdrawn],
             self::Forwarded => [self::Approved, self::Rejected, self::Withdrawn],
-            self::Approved => [self::Verified],
-            self::Verified => [self::Logged],
-            self::Rejected, self::Logged, self::Withdrawn => [],
+            self::Approved => [self::Verified, self::Cancelled],
+            self::Verified => [self::Logged, self::Cancelled],
+            self::Rejected, self::Logged, self::Withdrawn, self::Cancelled => [],
         };
     }
 

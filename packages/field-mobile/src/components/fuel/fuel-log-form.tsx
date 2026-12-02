@@ -1,8 +1,13 @@
 import * as ImagePicker from 'expo-image-picker';
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { fuelDraftStore } from '../../storage/fuelDraftStore';
+import type {
+    FuelDraftStore,
+    FuelLogDraft,
+} from '../../storage/fuelDraftStore';
 import { useTheme } from '../../theme';
-import { fuelNoReceiptReasons } from '../../types/fuel';
+import { fuelNoReceiptReasons, fuelSourceShortLabels } from '../../types/fuel';
 import type {
     FuelNoReceiptReason,
     FuelReceiptUpload,
@@ -80,11 +85,43 @@ function mimeFor(name: string): string {
           : 'image/jpeg';
 }
 
+function buildContextHeader(request: MobileFuelRequest): string {
+    const sourceShort =
+        request.fuel_source_short_label ??
+        (request.fuel_source
+            ? fuelSourceShortLabels[request.fuel_source]
+            : null);
+
+    if (request.po_number && request.authorized_station_name) {
+        return `${request.po_number} · ${request.authorized_station_name}`;
+    }
+
+    if (request.po_number) {
+        return request.po_number;
+    }
+
+    if (sourceShort && request.authorized_station_name) {
+        return `${sourceShort} · ${request.authorized_station_name}`;
+    }
+
+    if (request.authorized_station_name) {
+        return request.authorized_station_name;
+    }
+
+    if (sourceShort) {
+        return sourceShort;
+    }
+
+    return 'Approved request';
+}
+
 export function FuelLogForm({
     request,
     busy,
     isOnline,
     outboxReady,
+    actorId,
+    draftStore,
     onSave,
     onCancel,
 }: {
@@ -92,6 +129,8 @@ export function FuelLogForm({
     busy: boolean;
     isOnline: boolean;
     outboxReady: boolean;
+    actorId?: number;
+    draftStore?: FuelDraftStore;
     onSave: (
         payload: RecordFuelPayload,
         receipt?: FuelReceiptUpload,
@@ -99,10 +138,19 @@ export function FuelLogForm({
     onCancel: () => void;
 }) {
     const { theme } = useTheme();
+    const fuelSource = request.fuel_source ?? null;
+    const isPetron = fuelSource === 'petron_partner';
+    const isBowser = fuelSource === 'on_site_bowser';
+    const isOtherRetail = fuelSource === 'other_retail';
+    const activeStore =
+        actorId !== undefined ? (draftStore ?? fuelDraftStore) : null;
+
     const [quantity, setQuantity] = useState('');
     const [meter, setMeter] = useState('');
     const [cost, setCost] = useState('');
-    const [station, setStation] = useState('');
+    const [station, setStation] = useState(
+        () => request.authorized_station_name ?? '',
+    );
     const [receiptNumber, setReceiptNumber] = useState('');
     const [remarks, setRemarks] = useState('');
     const [moreOpen, setMoreOpen] = useState(false);
@@ -110,9 +158,159 @@ export function FuelLogForm({
     const [picking, setPicking] = useState(false);
     const [reasonSheet, setReasonSheet] = useState(false);
     const [noReceiptReason, setNoReceiptReason] =
-        useState<FuelNoReceiptReason | null>(null);
+        useState<FuelNoReceiptReason | null>(() =>
+            isBowser ? 'on_site_bowser' : null,
+        );
     const [noReceiptNote, setNoReceiptNote] = useState('');
     const [errors, setErrors] = useState<LogFieldErrors>({});
+    const [draftLoaded, setDraftLoaded] = useState(
+        actorId === undefined || !activeStore?.loadFuelLogDraft,
+    );
+    const isDraftReady =
+        draftLoaded || actorId === undefined || !activeStore?.loadFuelLogDraft;
+
+    const dirtyRef = useRef(false);
+    const savedRef = useRef(false);
+
+    const markDirty = () => {
+        dirtyRef.current = true;
+    };
+
+    const currentDraftSnapshot = useCallback(
+        (overrides?: Partial<FuelLogDraft>): FuelLogDraft => ({
+            quantity,
+            meter,
+            cost,
+            station,
+            receiptNumber,
+            remarks,
+            noReceiptReason,
+            noReceiptNote,
+            receipt: receipt
+                ? {
+                      uri: receipt.uri,
+                      fileName: receipt.fileName,
+                      fileSize: receipt.fileSize,
+                  }
+                : null,
+            ...overrides,
+            savedAt: new Date().toISOString(),
+        }),
+        [
+            cost,
+            meter,
+            noReceiptNote,
+            noReceiptReason,
+            quantity,
+            receipt,
+            receiptNumber,
+            remarks,
+            station,
+        ],
+    );
+
+    const persistDraftNow = useCallback(
+        async (overrides?: Partial<FuelLogDraft>) => {
+            if (
+                actorId === undefined ||
+                !activeStore?.saveFuelLogDraft ||
+                savedRef.current
+            ) {
+                return;
+            }
+
+            await activeStore
+                .saveFuelLogDraft(
+                    actorId,
+                    request.id,
+                    currentDraftSnapshot(overrides),
+                )
+                .catch(() => undefined);
+        },
+        [activeStore, actorId, currentDraftSnapshot, request.id],
+    );
+
+    useEffect(() => {
+        if (actorId === undefined || !activeStore?.loadFuelLogDraft) {
+            return;
+        }
+
+        let ignore = false;
+
+        void activeStore
+            .loadFuelLogDraft(actorId, request.id)
+            .then((saved) => {
+                if (ignore || !saved || dirtyRef.current) {
+                    return;
+                }
+
+                setQuantity(saved.quantity ?? '');
+                setMeter(saved.meter ?? '');
+                setCost(saved.cost ?? '');
+                setStation(
+                    saved.station || request.authorized_station_name || '',
+                );
+                setReceiptNumber(saved.receiptNumber ?? '');
+                setRemarks(saved.remarks ?? '');
+                setReceipt(saved.receipt ?? null);
+                setNoReceiptReason(
+                    saved.receipt
+                        ? null
+                        : (saved.noReceiptReason ??
+                              (isBowser ? 'on_site_bowser' : null)),
+                );
+                setNoReceiptNote(saved.noReceiptNote ?? '');
+            })
+            .catch(() => undefined)
+            .finally(() => {
+                if (!ignore) {
+                    setDraftLoaded(true);
+                }
+            });
+
+        return () => {
+            ignore = true;
+        };
+    }, [
+        activeStore,
+        actorId,
+        isBowser,
+        request.authorized_station_name,
+        request.id,
+    ]);
+
+    useEffect(() => {
+        if (
+            actorId === undefined ||
+            !activeStore?.saveFuelLogDraft ||
+            !isDraftReady ||
+            !dirtyRef.current ||
+            savedRef.current
+        ) {
+            return;
+        }
+
+        const timer = setTimeout(() => {
+            void persistDraftNow();
+        }, 250);
+
+        return () => clearTimeout(timer);
+    }, [
+        activeStore,
+        actorId,
+        cost,
+        isDraftReady,
+        meter,
+        noReceiptNote,
+        noReceiptReason,
+        persistDraftNow,
+        quantity,
+        receipt,
+        receiptNumber,
+        remarks,
+        station,
+    ]);
+
     const meterType = request.asset?.meter_type;
     const hours = meterType === 'hour_meter' || meterType === 'engine_hours';
     const metered =
@@ -122,13 +320,56 @@ export function FuelLogForm({
     )?.label;
     const locked = busy || picking;
 
+    const requestedLitres = Number(request.quantity_litres);
+    const enteredLitres = quantity.trim() ? Number(quantity) : undefined;
+    const overPoCap =
+        isPetron &&
+        enteredLitres !== undefined &&
+        Number.isFinite(enteredLitres) &&
+        Number.isFinite(requestedLitres) &&
+        enteredLitres > requestedLitres;
+
+    const rawLastMeter = request.asset?.meter_value;
+    const lastMeter =
+        rawLastMeter !== null &&
+        rawLastMeter !== undefined &&
+        String(rawLastMeter).trim() !== ''
+            ? Number(rawLastMeter)
+            : undefined;
+    const enteredMeter = meter.trim() ? Number(meter) : undefined;
+    const meterBelowLast =
+        metered &&
+        enteredMeter !== undefined &&
+        lastMeter !== undefined &&
+        Number.isFinite(enteredMeter) &&
+        Number.isFinite(lastMeter) &&
+        enteredMeter < lastMeter;
+
+    const stationInline = isOtherRetail && !request.authorized_station_name;
+    const showStationSummary = !stationInline && station.trim().length > 0;
+    const contextHeader = buildContextHeader(request);
+    const receiptHeading = isPetron
+        ? 'Petron charge slip photo'
+        : isBowser
+          ? 'Bowser slip'
+          : isOtherRetail
+            ? 'Official Receipt (OR) photo'
+            : 'Receipt photo';
+
     const attach = async (source: 'camera' | 'gallery') => {
+        // Flush draft before launching Android camera Activity so low-RAM
+        // background kills never lose typed pump-side fields.
+        if (dirtyRef.current) {
+            await persistDraftNow();
+        }
+
         setPicking(true);
 
         try {
             const photo = await pickReceipt(source);
 
             if (photo) {
+                markDirty();
                 setReceipt(photo);
                 setNoReceiptReason(null);
                 setErrors((current) => ({
@@ -136,6 +377,14 @@ export function FuelLogForm({
                     receipt: undefined,
                     note: undefined,
                 }));
+                await persistDraftNow({
+                    receipt: {
+                        uri: photo.uri,
+                        fileName: photo.fileName,
+                        fileSize: photo.fileSize,
+                    },
+                    noReceiptReason: null,
+                });
             }
         } catch {
             Alert.alert(
@@ -153,7 +402,7 @@ export function FuelLogForm({
         const reading = meter.trim() ? Number(meter) : undefined;
         const total = cost.trim() ? Number(cost) : undefined;
 
-        if (!receipt && noReceiptReason === null) {
+        if (!receipt && noReceiptReason === null && !isBowser) {
             next.receipt =
                 'Attach the receipt photo, or choose why there is no receipt.';
         } else if (
@@ -201,16 +450,24 @@ export function FuelLogForm({
         setErrors(next);
 
         if (Object.keys(next).length > 0) {
+            if (next.cost && isBowser) {
+                setMoreOpen(true);
+            }
+
             return;
         }
 
         const reading = meter.trim() ? Number(meter) : undefined;
         const total = cost.trim() ? Number(cost) : undefined;
         const name = receipt?.fileName ?? 'fuel-receipt.jpg';
+        const resolvedNoReceiptReason =
+            !receipt &&
+            (noReceiptReason ?? (isBowser ? 'on_site_bowser' : null));
 
-        await onSave(
+        const saved = await onSave(
             {
                 quantity_litres: Number(quantity),
+                dispensed_at: new Date().toISOString(),
                 ...(metered && reading !== undefined
                     ? hours
                         ? { hour_meter: reading }
@@ -222,9 +479,9 @@ export function FuelLogForm({
                     ? { receipt_number: receiptNumber.trim() }
                     : {}),
                 ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
-                ...(!receipt && noReceiptReason
+                ...(resolvedNoReceiptReason
                     ? {
-                          no_receipt_reason: noReceiptReason,
+                          no_receipt_reason: resolvedNoReceiptReason,
                           ...(noReceiptNote.trim()
                               ? { no_receipt_note: noReceiptNote.trim() }
                               : {}),
@@ -235,7 +492,20 @@ export function FuelLogForm({
                 ? { uri: receipt.uri, name, type: mimeFor(name) }
                 : undefined,
         );
+
+        if (saved) {
+            savedRef.current = true;
+
+            if (actorId !== undefined && activeStore?.clearFuelLogDraft) {
+                await activeStore
+                    .clearFuelLogDraft(actorId, request.id)
+                    .catch(() => undefined);
+            }
+        }
     };
+
+    const showBowserConfirmedCard =
+        isBowser && !receipt && noReceiptReason === 'on_site_bowser';
 
     return (
         <View style={fuelStyles.section} testID="fuel-log-form">
@@ -259,11 +529,24 @@ export function FuelLogForm({
             >
                 <View style={{ flex: 1, gap: 6 }}>
                     <FuelStatusPill status="verified" />
-                    {/* The server reference is long; it reads as a detail, not the title. */}
                     <Text
                         style={[styles.reference, { color: theme.textPrimary }]}
+                        testID="fuel-log-context-header"
                     >
-                        Approved request
+                        {contextHeader}
+                    </Text>
+                    <Text
+                        style={{
+                            color: theme.textPrimary,
+                            fontSize: 14,
+                            fontWeight: '600',
+                        }}
+                        testID="fuel-log-context-cap"
+                    >
+                        Up to {request.quantity_litres} L{' '}
+                        {request.fuel_type === 'diesel' ? 'diesel' : 'gasoline'}
+                        {request.asset ? ` · ${request.asset.code}` : ''}
+                        {request.job ? ` · ${request.job.reference}` : ''}
                     </Text>
                     <Text
                         selectable
@@ -274,16 +557,6 @@ export function FuelLogForm({
                         testID="fuel-log-request-reference"
                     >
                         {request.reference}
-                    </Text>
-                    {request.asset ? (
-                        <Text style={{ color: theme.textPrimary }}>
-                            {request.asset.code} · {request.asset.name}
-                        </Text>
-                    ) : null}
-                    <Text style={{ color: theme.textSecondary }}>
-                        Requested {request.quantity_litres} L{' '}
-                        {request.fuel_type === 'diesel' ? 'diesel' : 'gasoline'}
-                        {request.job ? ` · ${request.job.reference}` : ''}
                     </Text>
                 </View>
                 <Icon
@@ -299,55 +572,139 @@ export function FuelLogForm({
             >
                 What you received
             </Text>
-            <FuelUnitField
-                label="Actual quantity"
-                unit="L"
-                value={quantity}
-                onChangeText={setQuantity}
-                keyboardType="decimal-pad"
-                editable={!locked}
-                error={errors.quantity}
-                helper={`Requested ${request.quantity_litres} L. Enter what was actually dispensed.`}
-            />
-            {metered && (
+
+            <View style={{ gap: 6 }}>
                 <FuelUnitField
-                    label={hours ? 'Engine hours' : 'Odometer (km)'}
-                    unit={hours ? 'hr' : 'km'}
-                    value={meter}
-                    onChangeText={setMeter}
-                    keyboardType={hours ? 'decimal-pad' : 'number-pad'}
+                    label="Actual quantity"
+                    unit="L"
+                    value={quantity}
+                    onChangeText={(value) => {
+                        markDirty();
+                        setQuantity(value);
+                    }}
+                    keyboardType="decimal-pad"
                     editable={!locked}
-                    error={errors.meter}
+                    error={errors.quantity}
                     helper={
-                        request.asset?.meter_value !== null &&
-                        request.asset?.meter_value !== undefined
-                            ? `Last recorded: ${request.asset.meter_value} ${hours ? 'hr' : 'km'}`
+                        isPetron
+                            ? `PO cap: ${request.quantity_litres} L. Enter litres dispensed.`
+                            : `Requested ${request.quantity_litres} L. Enter what was actually dispensed.`
+                    }
+                />
+                {overPoCap ? (
+                    <View
+                        style={fuelStyles.inlineRow}
+                        testID="fuel-quantity-over-cap-warning"
+                    >
+                        <Icon
+                            name="alert"
+                            size={16}
+                            color={theme.warningOrangeText}
+                        />
+                        <Text
+                            style={{
+                                color: theme.warningOrangeText,
+                                fontSize: 13,
+                                flex: 1,
+                            }}
+                        >
+                            Exceeds the {request.quantity_litres} L PO cap. You
+                            can still save; the office will review the variance.
+                        </Text>
+                    </View>
+                ) : null}
+            </View>
+
+            {metered && (
+                <View style={{ gap: 6 }}>
+                    <FuelUnitField
+                        label={hours ? 'Engine hours' : 'Odometer (km)'}
+                        unit={hours ? 'hr' : 'km'}
+                        value={meter}
+                        onChangeText={(value) => {
+                            markDirty();
+                            setMeter(value);
+                        }}
+                        keyboardType={hours ? 'decimal-pad' : 'number-pad'}
+                        editable={!locked}
+                        error={errors.meter}
+                        helper={
+                            request.asset?.meter_value !== null &&
+                            request.asset?.meter_value !== undefined
+                                ? `Last recorded: ${request.asset.meter_value} ${hours ? 'hr' : 'km'}`
+                                : undefined
+                        }
+                    />
+                    {meterBelowLast ? (
+                        <View
+                            style={fuelStyles.inlineRow}
+                            testID="fuel-meter-below-last-warning"
+                        >
+                            <Icon
+                                name="alert"
+                                size={16}
+                                color={theme.warningOrangeText}
+                            />
+                            <Text
+                                style={{
+                                    color: theme.warningOrangeText,
+                                    fontSize: 13,
+                                    flex: 1,
+                                }}
+                            >
+                                Lower than last recorded{' '}
+                                {request.asset?.meter_value}{' '}
+                                {hours ? 'hr' : 'km'}. Double-check the reading
+                                — you can still save.
+                            </Text>
+                        </View>
+                    ) : null}
+                </View>
+            )}
+
+            {!isBowser && (
+                <FuelUnitField
+                    label={
+                        isPetron
+                            ? 'Charge slip total'
+                            : isOtherRetail
+                              ? 'Total cost (OR)'
+                              : 'Total cost'
+                    }
+                    optional
+                    unit="PHP"
+                    value={cost}
+                    onChangeText={(value) => {
+                        markDirty();
+                        setCost(value);
+                    }}
+                    keyboardType="decimal-pad"
+                    editable={!locked}
+                    error={errors.cost}
+                    helper={
+                        isPetron
+                            ? 'Leave blank if your Petron slip shows litres only.'
                             : undefined
                     }
                 />
             )}
-            <FuelUnitField
-                label="Total cost"
-                optional
-                unit="PHP"
-                value={cost}
-                onChangeText={setCost}
-                keyboardType="decimal-pad"
-                editable={!locked}
-                error={errors.cost}
-            />
+
             <View style={fuelStyles.field}>
                 <Text style={[styles.group, { color: theme.textPrimary }]}>
-                    Receipt photo
+                    {receiptHeading}
                 </Text>
                 <View
                     style={[
                         fuelStyles.card,
                         {
-                            backgroundColor: theme.surface,
+                            backgroundColor: showBowserConfirmedCard
+                                ? theme.successEmeraldLight
+                                : theme.surface,
                             borderColor: errors.receipt
                                 ? theme.hazardRed
-                                : theme.border,
+                                : showBowserConfirmedCard
+                                  ? theme.successEmerald
+                                  : theme.border,
                             borderWidth: errors.receipt ? 2 : 1,
                         },
                     ]}
@@ -390,12 +747,65 @@ export function FuelLogForm({
                                     <SmallAction
                                         icon="trash"
                                         title="Remove"
-                                        onPress={() => setReceipt(null)}
+                                        onPress={() => {
+                                            markDirty();
+                                            setReceipt(null);
+                                            const nextReason = isBowser
+                                                ? 'on_site_bowser'
+                                                : null;
+                                            setNoReceiptReason(nextReason);
+                                            void persistDraftNow({
+                                                receipt: null,
+                                                noReceiptReason: nextReason,
+                                            });
+                                        }}
                                         disabled={locked}
                                         testID="fuel-receipt-remove"
                                     />
                                 </View>
                             </View>
+                        </View>
+                    ) : showBowserConfirmedCard ? (
+                        <View
+                            style={{ gap: 12 }}
+                            testID="fuel-bowser-no-receipt-card"
+                        >
+                            <View style={fuelStyles.inlineRow}>
+                                <Icon
+                                    name="check-circle"
+                                    size={18}
+                                    color={theme.successEmeraldText}
+                                />
+                                <Text
+                                    style={{
+                                        color: theme.successEmeraldText,
+                                        fontWeight: '700',
+                                        fontSize: 14,
+                                        flex: 1,
+                                    }}
+                                >
+                                    On-site bowser — no retail receipt required
+                                </Text>
+                            </View>
+                            <FuelField
+                                label="Bowser sheet / log # (optional)"
+                                value={receiptNumber}
+                                onChangeText={(value) => {
+                                    markDirty();
+                                    setReceiptNumber(value);
+                                }}
+                                maxLength={64}
+                                autoCapitalize="characters"
+                                editable={!locked}
+                                placeholder="e.g. BWS-2026-041"
+                                testID="fuel-bowser-sheet-input"
+                            />
+                            <FuelButton
+                                title="Attach bowser slip photo (optional)"
+                                onPress={() => void attach('camera')}
+                                disabled={locked}
+                                testID="fuel-bowser-attach-photo"
+                            />
                         </View>
                     ) : noReceiptReason ? (
                         <View style={{ gap: 10 }}>
@@ -431,7 +841,10 @@ export function FuelLogForm({
                                         : 'Details (optional)'
                                 }
                                 value={noReceiptNote}
-                                onChangeText={setNoReceiptNote}
+                                onChangeText={(value) => {
+                                    markDirty();
+                                    setNoReceiptNote(value);
+                                }}
                                 maxLength={2000}
                                 multiline
                                 editable={!locked}
@@ -447,8 +860,9 @@ export function FuelLogForm({
                                     fontSize: 13,
                                 }}
                             >
-                                Photograph the whole receipt so the amount and
-                                date are readable.
+                                {isPetron
+                                    ? 'Photograph the Petron charge slip so the PO number, litres, and date are readable.'
+                                    : 'Photograph the whole receipt so the amount and date are readable.'}
                             </Text>
                             <View style={{ flexDirection: 'row', gap: 8 }}>
                                 <View style={{ flex: 1 }}>
@@ -470,7 +884,7 @@ export function FuelLogForm({
                             </View>
                         </View>
                     )}
-                    {!receipt && (
+                    {!receipt && !showBowserConfirmedCard && (
                         <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={
@@ -510,6 +924,54 @@ export function FuelLogForm({
                 <FuelFieldError message={errors.receipt} />
             </View>
 
+            {isPetron ? (
+                <FuelField
+                    label="Charge slip / Invoice # (optional)"
+                    value={receiptNumber}
+                    onChangeText={(value) => {
+                        markDirty();
+                        setReceiptNumber(value);
+                    }}
+                    maxLength={64}
+                    autoCapitalize="characters"
+                    editable={!locked}
+                    placeholder="e.g. CS-01482"
+                    testID="fuel-receipt-number-input"
+                />
+            ) : null}
+
+            {isOtherRetail ? (
+                <>
+                    <FuelField
+                        label="OR number (optional)"
+                        value={receiptNumber}
+                        onChangeText={(value) => {
+                            markDirty();
+                            setReceiptNumber(value);
+                        }}
+                        maxLength={64}
+                        autoCapitalize="characters"
+                        editable={!locked}
+                        placeholder="e.g. OR-01482"
+                        testID="fuel-receipt-number-input"
+                    />
+                    {stationInline ? (
+                        <FuelField
+                            label="Station name (optional)"
+                            value={station}
+                            onChangeText={(value) => {
+                                markDirty();
+                                setStation(value);
+                            }}
+                            maxLength={255}
+                            editable={!locked}
+                            placeholder="e.g. Shell C-5 Taguig"
+                            testID="fuel-station-inline-input"
+                        />
+                    ) : null}
+                </>
+            ) : null}
+
             <Pressable
                 accessibilityLabel="More details"
                 accessibilityRole="button"
@@ -518,9 +980,25 @@ export function FuelLogForm({
                 style={[styles.moreRow, { borderColor: theme.border }]}
                 testID="fuel-log-more-details"
             >
-                <Text style={[styles.moreText, { color: theme.textPrimary }]}>
-                    More details
-                </Text>
+                <View style={{ flex: 1, gap: 2, paddingVertical: 8 }}>
+                    <Text
+                        style={[styles.moreText, { color: theme.textPrimary }]}
+                    >
+                        More details
+                    </Text>
+                    {showStationSummary ? (
+                        <Text
+                            numberOfLines={1}
+                            style={{
+                                color: theme.textSecondary,
+                                fontSize: 13,
+                            }}
+                            testID="fuel-more-details-station-summary"
+                        >
+                            Station: {station.trim()}
+                        </Text>
+                    ) : null}
+                </View>
                 <Icon
                     color={theme.textSecondary}
                     name={moreOpen ? 'chevron-up' : 'chevron-down'}
@@ -529,27 +1007,59 @@ export function FuelLogForm({
             </Pressable>
             {moreOpen ? (
                 <>
-                    <FuelField
-                        label="Fuel source"
-                        value={station}
-                        onChangeText={setStation}
-                        maxLength={255}
-                        editable={!locked}
-                        placeholder="e.g. On-site bowser 04"
-                    />
-                    <FuelField
-                        label="Receipt number"
-                        value={receiptNumber}
-                        onChangeText={setReceiptNumber}
-                        maxLength={64}
-                        autoCapitalize="characters"
-                        editable={!locked}
-                        placeholder="e.g. OR-01482"
-                    />
+                    {isBowser ? (
+                        <FuelUnitField
+                            label="Total cost"
+                            optional
+                            unit="PHP"
+                            value={cost}
+                            onChangeText={(value) => {
+                                markDirty();
+                                setCost(value);
+                            }}
+                            keyboardType="decimal-pad"
+                            editable={!locked}
+                            error={errors.cost}
+                        />
+                    ) : null}
+                    {!stationInline ? (
+                        <FuelField
+                            label={
+                                fuelSource === null
+                                    ? 'Fuel source'
+                                    : 'Fuel station'
+                            }
+                            value={station}
+                            onChangeText={(value) => {
+                                markDirty();
+                                setStation(value);
+                            }}
+                            maxLength={255}
+                            editable={!locked}
+                            placeholder="e.g. On-site bowser 04"
+                        />
+                    ) : null}
+                    {fuelSource === null ? (
+                        <FuelField
+                            label="Receipt number"
+                            value={receiptNumber}
+                            onChangeText={(value) => {
+                                markDirty();
+                                setReceiptNumber(value);
+                            }}
+                            maxLength={64}
+                            autoCapitalize="characters"
+                            editable={!locked}
+                            placeholder="e.g. OR-01482"
+                        />
+                    ) : null}
                     <FuelField
                         label="Remarks"
                         value={remarks}
-                        onChangeText={setRemarks}
+                        onChangeText={(value) => {
+                            markDirty();
+                            setRemarks(value);
+                        }}
                         maxLength={2000}
                         multiline
                         editable={!locked}
@@ -591,6 +1101,7 @@ export function FuelLogForm({
                         }
                         selected={noReceiptReason === reason.value}
                         onPress={() => {
+                            markDirty();
                             setNoReceiptReason(reason.value);
                             setErrors((current) => ({
                                 ...current,
@@ -605,6 +1116,7 @@ export function FuelLogForm({
                     <FuelButton
                         title="I have a receipt after all"
                         onPress={() => {
+                            markDirty();
                             setNoReceiptReason(null);
                             setNoReceiptNote('');
                             setReasonSheet(false);

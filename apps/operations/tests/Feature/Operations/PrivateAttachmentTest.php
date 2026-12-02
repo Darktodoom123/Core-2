@@ -677,3 +677,126 @@ it('requires update or upload permission rather than view permission when storin
         ])
         ->assertCreated();
 });
+
+it('blocks cross-operator attachment uploads to another operators fuel request and fuel log', function (): void {
+    $owner = User::factory()->create(['is_active' => true]);
+    $owner->givePermissionTo([
+        PermissionName::FuelRequest->value,
+        PermissionName::FuelViewOwn->value,
+        PermissionName::FuelRecord->value,
+    ]);
+
+    $otherOperator = User::factory()->create(['is_active' => true]);
+    $otherOperator->givePermissionTo([
+        PermissionName::FuelRequest->value,
+        PermissionName::FuelViewOwn->value,
+        PermissionName::FuelRecord->value,
+    ]);
+
+    $manager = createAttachUser(RoleName::OperationsManager);
+
+    $fuelRequest = FuelRequest::query()->create([
+        'reference' => 'FR-IDOR-ATT-01',
+        'requester_id' => $owner->id,
+        'fuel_type' => 'diesel',
+        'quantity_litres' => 100,
+        'purpose' => 'Attachment IDOR guard',
+        'status' => FuelRequestStatus::Logged,
+    ]);
+
+    $fuelLog = FuelLog::query()->create([
+        'fuel_request_id' => $fuelRequest->id,
+        'recorded_by' => $owner->id,
+        'quantity_litres' => 95,
+        'recorded_at' => now(),
+    ]);
+
+    // Other operator without FuelViewAll cannot upload to owner's FuelRequest or FuelLog
+    $this->actingAs($otherOperator)
+        ->postJson('/operations/attachments', [
+            'file' => UploadedFile::fake()->create('idor-req.pdf', 10, 'application/pdf'),
+            'owner_type' => 'fuel_request',
+            'owner_id' => $fuelRequest->id,
+        ])
+        ->assertForbidden();
+
+    $this->actingAs($otherOperator)
+        ->postJson('/operations/attachments', [
+            'file' => UploadedFile::fake()->create('idor-log.pdf', 10, 'application/pdf'),
+            'owner_type' => 'fuel_log',
+            'owner_id' => $fuelLog->id,
+        ])
+        ->assertForbidden();
+
+    // Owner CAN upload to own FuelRequest and FuelLog
+    $this->actingAs($owner)
+        ->postJson('/operations/attachments', [
+            'file' => UploadedFile::fake()->create('owner-req.pdf', 10, 'application/pdf'),
+            'owner_type' => 'fuel_request',
+            'owner_id' => $fuelRequest->id,
+        ])
+        ->assertCreated();
+
+    $this->actingAs($owner)
+        ->postJson('/operations/attachments', [
+            'file' => UploadedFile::fake()->create('owner-log.pdf', 10, 'application/pdf'),
+            'owner_type' => 'fuel_log',
+            'owner_id' => $fuelLog->id,
+        ])
+        ->assertCreated();
+
+    // Manager with FuelViewAll + FuelVerify CAN upload to operator's FuelLog
+    $this->actingAs($manager)
+        ->postJson('/operations/attachments', [
+            'file' => UploadedFile::fake()->create('manager-log.pdf', 10, 'application/pdf'),
+            'owner_type' => 'fuel_log',
+            'owner_id' => $fuelLog->id,
+        ])
+        ->assertCreated();
+});
+
+it('prunes expired storage files strictly outside the database transaction and keeps storage intact if DB rollback occurs', function (): void {
+    $user = createAttachUser(RoleName::OperationsManager);
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-ATT-PRUNE-TX',
+        'client' => 'Client',
+        'title' => 'Prune transaction isolation',
+        'site' => 'Site',
+        'status' => DispatchStatus::Draft,
+        'priority' => DispatchPriority::Routine,
+        'scheduled_start' => now()->addHour(),
+        'scheduled_end' => now()->addHours(4),
+        'created_by' => $user->id,
+        'version' => 1,
+    ]);
+
+    $path = 'attachments/rollback-safe.pdf';
+    Storage::disk('private')->put($path, 'keep-me');
+
+    $attachment = Attachment::query()->create([
+        'owner_type' => $job->getMorphClass(),
+        'owner_id' => $job->id,
+        'uploaded_by' => $user->id,
+        'kind' => 'document',
+        'disk' => 'private',
+        'path' => $path,
+        'original_filename' => 'rollback-safe.pdf',
+        'mime_type' => 'application/pdf',
+        'size_bytes' => 7,
+        'checksum_sha256' => hash('sha256', 'keep-me'),
+        'retention_until' => now()->subMinute(),
+    ]);
+
+    DB::listen(function (QueryExecuted $query): void {
+        if (str_contains(strtolower($query->sql), 'insert into "audit_events"')) {
+            throw new RuntimeException('simulated prune audit failure');
+        }
+    });
+
+    expect(fn () => (new PruneExpiredAttachmentsJob)->handle(app(RecordAuditEvent::class)))
+        ->toThrow(RuntimeException::class, 'simulated prune audit failure');
+
+    // Because storage deletion happens only after transaction commit, the file remains intact.
+    expect(Attachment::query()->find($attachment->id))->not()->toBeNull()
+        ->and(Storage::disk('private')->exists($path))->toBeTrue();
+});

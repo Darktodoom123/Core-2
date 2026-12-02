@@ -1,0 +1,260 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { describe, test } from 'node:test';
+import { fuelSections } from '../components/fuel/fuel-sections';
+import { FieldApiClient } from '../services/apiClient';
+import { CommandOutboxManager } from '../services/commandOutbox';
+import { SqliteFuelDraftStore } from '../storage/fuelDraftStore';
+import type {
+    FuelDraftDatabase,
+    FuelLogDraft,
+} from '../storage/fuelDraftStore';
+import {
+    canonicalJson,
+    MemoryOutboxRepository,
+} from '../storage/outboxRepository';
+import type { MobileFuelRequest } from '../types/fuel';
+import { fuelStatusLabels } from '../types/fuel';
+
+type SqlValue = string | number | null;
+
+class NodeFuelSqliteDatabase implements FuelDraftDatabase {
+    constructor(public readonly database: DatabaseSync) {}
+
+    public async execAsync(source: string): Promise<void> {
+        this.database.exec(source);
+    }
+
+    public async getFirstAsync<T>(
+        source: string,
+        ...params: SqlValue[]
+    ): Promise<T | null> {
+        const row = this.database.prepare(source).get(...params);
+
+        return (row as T | undefined) ?? null;
+    }
+
+    public async runAsync(
+        source: string,
+        ...params: SqlValue[]
+    ): Promise<unknown> {
+        return this.database.prepare(source).run(...params);
+    }
+}
+
+function makeRequest(
+    id: number,
+    status: MobileFuelRequest['status'],
+    overrides: Partial<MobileFuelRequest> = {},
+): MobileFuelRequest {
+    return {
+        id,
+        reference: `FUEL-${id}`,
+        client_request_id: null,
+        quantity_litres: '100.00',
+        fuel_type: 'diesel',
+        purpose: 'Shift fuel',
+        status,
+        decision_reason: null,
+        operational_asset_id: 2,
+        dispatch_job_id: null,
+        asset: {
+            id: 2,
+            code: 'CRN-2',
+            name: 'Crane',
+            meter_type: 'engine_hours',
+        },
+        job: null,
+        logs: [],
+        can_record: status === 'verified',
+        created_at: '2026-12-01T00:00:00Z',
+        ...overrides,
+    };
+}
+
+describe('Phase 1B-Mobile Fuel Storage, Sections, API & Outbox', () => {
+    test('SqliteFuelDraftStore persists fuel_log_drafts keyed by (actor_id, request_id) and clears cleanly', async () => {
+        const db = new NodeFuelSqliteDatabase(new DatabaseSync(':memory:'));
+        const store = new SqliteFuelDraftStore(async () => db);
+
+        const draftA: FuelLogDraft = {
+            quantity: '82.5',
+            meter: '1420.5',
+            cost: '4950',
+            station: 'Petron C-5 Diego Silang / Taguig',
+            receiptNumber: 'CS-2026-88',
+            remarks: 'Full tank',
+            noReceiptReason: null,
+            noReceiptNote: '',
+            receipt: {
+                uri: 'file:///tmp/slip.jpg',
+                fileName: 'slip.jpg',
+                fileSize: 12000,
+            },
+        };
+        const draftB: FuelLogDraft = {
+            quantity: '40',
+            meter: '510',
+            cost: '',
+            station: 'Taguig Yard Bowser #1',
+            receiptNumber: 'BWS-09',
+            remarks: '',
+            noReceiptReason: 'on_site_bowser',
+            noReceiptNote: '',
+            receipt: null,
+        };
+
+        await store.saveFuelLogDraft(7, 101, draftA);
+        await store.saveFuelLogDraft(7, 102, draftB);
+        await store.saveFuelLogDraft(8, 101, { ...draftA, quantity: '99' });
+
+        const loadedA = await store.loadFuelLogDraft(7, 101);
+        assert.equal(loadedA?.quantity, '82.5');
+        assert.equal(loadedA?.receiptNumber, 'CS-2026-88');
+        assert.equal(loadedA?.receipt?.uri, 'file:///tmp/slip.jpg');
+        assert.equal(typeof loadedA?.savedAt, 'string');
+
+        // Overwrite existing draft via ON CONFLICT(actor_id, request_id)
+        await store.saveFuelLogDraft(7, 101, { ...draftA, quantity: '85' });
+        assert.equal((await store.loadFuelLogDraft(7, 101))?.quantity, '85');
+
+        // Actor and request isolation preserved
+        assert.equal((await store.loadFuelLogDraft(7, 102))?.quantity, '40');
+        assert.equal((await store.loadFuelLogDraft(8, 101))?.quantity, '99');
+
+        // Clear only target (actor_id, request_id)
+        await store.clearFuelLogDraft(7, 101);
+        assert.equal(await store.loadFuelLogDraft(7, 101), null);
+        assert.equal((await store.loadFuelLogDraft(7, 102))?.quantity, '40');
+        assert.equal((await store.loadFuelLogDraft(8, 101))?.quantity, '99');
+    });
+
+    test('SqliteFuelDraftStore saves and restores syncedAt in fuel_offline_cache', async () => {
+        const db = new NodeFuelSqliteDatabase(new DatabaseSync(':memory:'));
+        const store = new SqliteFuelDraftStore(async () => db);
+
+        const syncedAt = '2026-12-01T09:15:00.000Z';
+        await store.writeOfflineSnapshot(5, {
+            options: null,
+            requests: [
+                makeRequest(11, 'verified', { po_number: 'FPO-2026-0011' }),
+            ],
+            nextPage: null,
+            syncedAt,
+        });
+
+        const snapshot = await store.readOfflineSnapshot(5);
+        assert.equal(snapshot?.syncedAt, syncedAt);
+        assert.equal(snapshot?.requests[0]?.po_number, 'FPO-2026-0011');
+    });
+
+    test('fuelSections routes cancelled requests into Finished alongside logged, rejected, and withdrawn', () => {
+        assert.equal(fuelStatusLabels.cancelled, 'Cancelled');
+
+        const sections = fuelSections('requests', [
+            makeRequest(1, 'verified'),
+            makeRequest(2, 'submitted'),
+            makeRequest(3, 'logged'),
+            makeRequest(4, 'rejected'),
+            makeRequest(5, 'withdrawn'),
+            makeRequest(6, 'cancelled'),
+        ]);
+
+        assert.deepEqual(
+            sections.map((section) => ({
+                title: section.title,
+                ids: section.requests.map((r) => r.id),
+            })),
+            [
+                { title: 'Ready to refuel', ids: [1] },
+                { title: 'In progress', ids: [2] },
+                { title: 'Finished', ids: [3, 4, 5, 6] },
+            ],
+        );
+    });
+
+    test('FieldApiClient.recordFuel includes dispensed_at in multipart form data when provided', async () => {
+        let capturedBody: FormData | undefined;
+        const client = new FieldApiClient({
+            baseUrl: 'https://field.example.test',
+            getToken: () => 'token-123',
+            fetchFn: async (_url, init) => {
+                capturedBody = init?.body as FormData;
+
+                return new Response(
+                    JSON.stringify({ data: makeRequest(42, 'logged') }),
+                    {
+                        status: 201,
+                        headers: { 'Content-Type': 'application/json' },
+                    },
+                );
+            },
+        });
+
+        const dispensedAt = '2026-12-01T10:30:00.000Z';
+        await client.recordFuel(
+            42,
+            {
+                quantity_litres: 75,
+                odometer_km: 12000,
+                dispensed_at: dispensedAt,
+                fuel_station: 'Petron C-5 Diego Silang / Taguig',
+            },
+            undefined,
+            'e4444444-4444-4444-8444-444444444444',
+        );
+
+        assert.ok(capturedBody instanceof FormData);
+        assert.equal(capturedBody.get('dispensed_at'), dispensedAt);
+        assert.equal(capturedBody.get('quantity_litres'), '75');
+        assert.equal(
+            capturedBody.get('fuel_station'),
+            'Petron C-5 Diego Silang / Taguig',
+        );
+    });
+
+    test('CommandOutboxManager.correctCommandAttachment updates payload.receipt.uri for record_fuel_log', async () => {
+        const repository = new MemoryOutboxRepository();
+        const outbox = new CommandOutboxManager({
+            repository,
+            hasher: { hash: async (envelope) => canonicalJson(envelope) },
+        });
+        await outbox.activateActor(12);
+
+        const oldUri =
+            'file:///data/user/0/com.core2.fieldmobile/files/attachments/actor_12/old-receipt.jpg';
+        const newUri =
+            'file:///data/user/0/com.core2.fieldmobile/files/attachments/actor_12/new-receipt.jpg';
+
+        const queued = await outbox.enqueueRecordFuelLog({
+            fuel_request_id: 55,
+            details: {
+                quantity_litres: 90,
+                dispensed_at: '2026-12-01T11:00:00.000Z',
+            },
+            receipt: {
+                uri: oldUri,
+                name: 'old-receipt.jpg',
+                type: 'image/jpeg',
+            },
+        });
+
+        const replacement = await outbox.correctCommandAttachment(
+            queued.id,
+            oldUri,
+            newUri,
+        );
+
+        assert.notEqual(replacement.id, queued.id);
+        assert.equal(replacement.type, 'record_fuel_log');
+        assert.equal(replacement.payload.fuel_request_id, 55);
+        assert.equal(
+            (replacement.payload.receipt as { uri: string }).uri,
+            newUri,
+        );
+        assert.deepEqual(replacement.payload.details, {
+            quantity_litres: 90,
+            dispensed_at: '2026-12-01T11:00:00.000Z',
+        });
+    });
+});

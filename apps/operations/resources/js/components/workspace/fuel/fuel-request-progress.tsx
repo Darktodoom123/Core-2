@@ -31,14 +31,27 @@ export function FuelRequestProgress({
     const status = request.status.value;
     const isRejected = status === 'rejected';
     const isWithdrawn = status === 'withdrawn';
+    const isCancelled = status === 'cancelled';
     const lastCompleted = isRejected
         ? 1
         : isWithdrawn
           ? request.reviewed_at
               ? 1
               : 0
-          : STAGE_INDEX[status];
-    const current = isRejected ? 2 : isWithdrawn ? -1 : lastCompleted;
+          : isCancelled
+            ? request.verified_at
+                ? 3
+                : request.approved_at
+                  ? 2
+                  : request.reviewed_at
+                    ? 1
+                    : 0
+            : (STAGE_INDEX[status] ?? 0);
+    const current = isRejected
+        ? 2
+        : isWithdrawn || isCancelled
+          ? -1
+          : lastCompleted;
     const dates = [
         request.created_at ?? request.submitted_at,
         request.reviewed_at,
@@ -72,7 +85,7 @@ export function FuelRequestProgress({
                         ? 'declined'
                         : completed
                           ? 'complete'
-                          : isWithdrawn || isRejected
+                          : isWithdrawn || isRejected || isCancelled
                             ? 'not reached'
                             : 'upcoming';
 

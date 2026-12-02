@@ -5,6 +5,7 @@ export const FINISHED_FUEL_STATUSES: readonly FuelStatus[] = [
     'logged',
     'rejected',
     'withdrawn',
+    'cancelled',
 ];
 
 export interface FuelSection {

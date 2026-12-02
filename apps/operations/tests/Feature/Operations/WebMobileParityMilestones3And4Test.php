@@ -96,14 +96,26 @@ test('fuel request passes through 5-stage lifecycle with monotonic meter enforce
     $fuel->refresh();
     expect($fuel->status)->toBe(FuelRequestStatus::Verified);
 
-    // 5. Attempt Log with Monotonic Violation (entered meter < asset meter: 1400 < 1500)
-    $response = actingAsFieldApp($operator)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
+    // 5. Log with backward hour meter on a separate verified request: accepted as soft anomaly while keeping asset meter monotonic (1500.0)
+    $backwardFuel = FuelRequest::query()->create([
+        'reference' => 'FUEL-BACKWARD-001',
+        'requester_id' => $operator->id,
+        'operational_asset_id' => $asset->id,
+        'operator_shift_id' => $shift->id,
+        'quantity_litres' => 100,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Backward meter soft-anomaly check',
+        'status' => FuelRequestStatus::Verified,
+    ]);
+    $response = actingAsFieldApp($operator)->postJson("/api/v1/fuel-requests/{$backwardFuel->id}/logs", [
         'no_receipt_reason' => 'on_site_bowser',
         'quantity_litres' => 100,
         'hour_meter' => 1400.0, // Less than current 1500.0
         'fuel_station' => 'Shell Subic',
     ]);
-    $response->assertJsonValidationErrors('hour_meter');
+    $response->assertCreated()
+        ->assertJsonPath('data.logs.0.is_anomaly', true);
+    expect((float) $asset->fresh()->meter_value)->toBe(1500.0);
 
     // 6. Successful Log with Monotonic Meter Reading and Receipt
     $receipt = UploadedFile::fake()->image('fuel_receipt.jpg');

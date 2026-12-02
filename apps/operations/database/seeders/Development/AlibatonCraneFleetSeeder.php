@@ -32,7 +32,7 @@ final class AlibatonCraneFleetSeeder extends Seeder
      */
     public function run(): void
     {
-        foreach (self::catalogue() as $catalogueAsset) {
+        foreach (self::catalogue() as $index => $catalogueAsset) {
             $this->upsertReferenceAsset(
                 kind: 'tower_crane',
                 code: $catalogueAsset['code'],
@@ -49,10 +49,14 @@ final class AlibatonCraneFleetSeeder extends Seeder
                     'location_type' => 'yard_and_warehouse',
                     'location_note' => 'User-provided yard and warehouse address; this reference row does not assert current physical inventory at this location.',
                 ],
+                meterType: 'hour_meter',
+                meterValue: round(850.0 + ($index * 115.0), 2),
+                baselineBurnRate: round(7.5 + ($catalogueAsset['max_load_tonnes'] * 0.35), 2),
+                burnRateUnit: 'L/hr',
             );
         }
 
-        foreach (self::projectExamples() as $projectAsset) {
+        foreach (self::projectExamples() as $index => $projectAsset) {
             $this->upsertReferenceAsset(
                 kind: 'tower_crane',
                 code: $projectAsset['code'],
@@ -70,6 +74,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                     'huh_meters' => $projectAsset['huh_meters'],
                     'source_height_label' => 'H.U.H.',
                 ],
+                meterType: 'hour_meter',
+                meterValue: round(1200.0 + ($index * 140.0), 2),
+                baselineBurnRate: round(8.0 + ($projectAsset['max_capacity_tonnes'] * 0.35), 2),
+                burnRateUnit: 'L/hr',
             );
         }
 
@@ -95,6 +103,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                     ],
                     $mobileCrane['specifications'],
                 ),
+                meterType: $mobileCrane['meter_type'],
+                meterValue: $mobileCrane['meter_value'],
+                baselineBurnRate: $mobileCrane['baseline_burn_rate'],
+                burnRateUnit: $mobileCrane['burn_rate_unit'],
             );
         }
 
@@ -120,6 +132,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                     ],
                     $heavyEquipment['specifications'],
                 ),
+                meterType: $heavyEquipment['meter_type'],
+                meterValue: $heavyEquipment['meter_value'],
+                baselineBurnRate: $heavyEquipment['baseline_burn_rate'],
+                burnRateUnit: $heavyEquipment['burn_rate_unit'],
             );
         }
     }
@@ -139,7 +155,15 @@ final class AlibatonCraneFleetSeeder extends Seeder
         string $dataScope,
         ?string $location,
         array $specifications,
+        ?string $meterType = null,
+        ?float $meterValue = null,
+        ?float $baselineBurnRate = null,
+        ?string $burnRateUnit = null,
     ): void {
+        $isRoadVehicle = in_array($kind, OperationalAsset::FLEET_KINDS, true);
+        $resolvedMeterType = $meterType ?? ($isRoadVehicle ? 'odometer_km' : 'hour_meter');
+        $resolvedBurnRateUnit = $burnRateUnit ?? ($isRoadVehicle ? 'km/L' : 'L/hr');
+
         OperationalAsset::query()->updateOrCreate(
             ['code' => $code],
             [
@@ -152,10 +176,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                 'model' => $model,
                 'rated_capacity' => $capacity,
                 'capacity_unit' => $capacityUnit,
-                'meter_type' => null,
-                'meter_value' => null,
-                'baseline_burn_rate' => null,
-                'burn_rate_unit' => null,
+                'meter_type' => $resolvedMeterType,
+                'meter_value' => $meterValue,
+                'baseline_burn_rate' => $baselineBurnRate,
+                'burn_rate_unit' => $resolvedBurnRateUnit,
                 'location' => $location,
                 'specifications' => array_merge(
                     [
@@ -419,7 +443,7 @@ final class AlibatonCraneFleetSeeder extends Seeder
     /**
      * Model references for mobile cranes from manufacturers Alibaton lists as supported.
      *
-     * @return list<array{code: string, manufacturer: string, model: string, subtype: string, capacity: float, source_url: string, specifications: array<string, int|float|string>}>
+     * @return list<array{code: string, manufacturer: string, model: string, subtype: string, capacity: float, source_url: string, meter_type: string, meter_value: float, baseline_burn_rate: float, burn_rate_unit: string, specifications: array<string, int|float|string>}>
      */
     private static function mobileCranes(): array
     {
@@ -431,6 +455,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                 'subtype' => 'Truck Crane',
                 'capacity' => 25.00,
                 'source_url' => 'https://www.xcmgglobal.com/product/truck-crane/xct25l5_s1/',
+                'meter_type' => 'hour_meter',
+                'meter_value' => 1420.00,
+                'baseline_burn_rate' => 14.50,
+                'burn_rate_unit' => 'L/hr',
                 'specifications' => [
                     'telescopic_boom_meters' => 43.0,
                     'max_hoist_height_meters' => 50.0,
@@ -445,6 +473,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                 'subtype' => 'Rough-Terrain Crane',
                 'capacity' => 55.00,
                 'source_url' => 'https://www.xcmgglobal.com/product/rough-terrain-crane/xcr55l4/',
+                'meter_type' => 'hour_meter',
+                'meter_value' => 1850.00,
+                'baseline_burn_rate' => 18.50,
+                'burn_rate_unit' => 'L/hr',
                 'specifications' => [
                     'telescopic_boom_meters' => 36.5,
                     'max_hoist_height_meters' => 49.6,
@@ -459,6 +491,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                 'subtype' => 'Truck Crane',
                 'capacity' => 80.00,
                 'source_url' => 'https://www.xcmgglobal.com/product/truck-crane/xct80_y1/',
+                'meter_type' => 'hour_meter',
+                'meter_value' => 2340.00,
+                'baseline_burn_rate' => 22.00,
+                'burn_rate_unit' => 'L/hr',
                 'specifications' => [
                     'telescopic_boom_meters' => 50.5,
                     'max_hoist_height_meters' => 65.0,
@@ -473,6 +509,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                 'subtype' => 'All-Terrain Crane',
                 'capacity' => 80.00,
                 'source_url' => 'https://www.xcmgglobal.com/product/all-terrain-crane/xca80g7-1e/',
+                'meter_type' => 'hour_meter',
+                'meter_value' => 1610.00,
+                'baseline_burn_rate' => 23.50,
+                'burn_rate_unit' => 'L/hr',
                 'specifications' => [
                     'telescopic_boom_meters' => 60.0,
                     'max_hoist_height_meters' => 75.0,
@@ -487,7 +527,7 @@ final class AlibatonCraneFleetSeeder extends Seeder
     /**
      * Model references for heavy equipment from manufacturers Alibaton lists as supported.
      *
-     * @return list<array{code: string, manufacturer: string, model: string, subtype: string, capacity: float, capacity_unit: string, source_url: string, specifications: array<string, int|float|string>}>
+     * @return list<array{code: string, manufacturer: string, model: string, subtype: string, capacity: float, capacity_unit: string, source_url: string, meter_type: string, meter_value: float, baseline_burn_rate: float, burn_rate_unit: string, specifications: array<string, int|float|string>}>
      */
     private static function heavyEquipment(): array
     {
@@ -500,6 +540,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                 'capacity' => 3.00,
                 'capacity_unit' => 'tonnes',
                 'source_url' => 'https://www.liugong.com/en/product/835h/',
+                'meter_type' => 'hour_meter',
+                'meter_value' => 1150.00,
+                'baseline_burn_rate' => 11.50,
+                'burn_rate_unit' => 'L/hr',
                 'specifications' => [
                     'capacity_type' => 'rated_load',
                     'rated_load_range_tonnes' => '3.0-3.5',
@@ -516,6 +560,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                 'capacity' => 5.50,
                 'capacity_unit' => 'tonnes',
                 'source_url' => 'https://www.liugong.com/en/product/856h/',
+                'meter_type' => 'hour_meter',
+                'meter_value' => 1680.00,
+                'baseline_burn_rate' => 16.00,
+                'burn_rate_unit' => 'L/hr',
                 'specifications' => [
                     'capacity_type' => 'rated_load',
                     'standard_bucket_capacity_m3' => 3.5,
@@ -531,6 +579,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                 'capacity' => 7.00,
                 'capacity_unit' => 'tonnes',
                 'source_url' => 'https://www.liugong.com/en/product/870h/',
+                'meter_type' => 'hour_meter',
+                'meter_value' => 2120.00,
+                'baseline_burn_rate' => 21.00,
+                'burn_rate_unit' => 'L/hr',
                 'specifications' => [
                     'capacity_type' => 'rated_load',
                     'standard_bucket_capacity_m3' => 5.0,
@@ -546,6 +598,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                 'capacity' => 1.00,
                 'capacity_unit' => 'm3 bucket',
                 'source_url' => 'https://www.liugong.com/en/product/922e/',
+                'meter_type' => 'hour_meter',
+                'meter_value' => 1940.00,
+                'baseline_burn_rate' => 15.50,
+                'burn_rate_unit' => 'L/hr',
                 'specifications' => [
                     'capacity_type' => 'standard_bucket',
                     'capacity_note' => 'Manufacturer-published standard bucket capacity; this is not a lifting capacity.',
@@ -562,6 +618,10 @@ final class AlibatonCraneFleetSeeder extends Seeder
                 'capacity' => 3.20,
                 'capacity_unit' => 'm3 bucket',
                 'source_url' => 'https://www.liugong.com/en/product/950e/',
+                'meter_type' => 'hour_meter',
+                'meter_value' => 2650.00,
+                'baseline_burn_rate' => 27.50,
+                'burn_rate_unit' => 'L/hr',
                 'specifications' => [
                     'capacity_type' => 'standard_bucket',
                     'capacity_note' => 'Manufacturer-published standard bucket capacity; this is not a lifting capacity.',

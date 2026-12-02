@@ -1,4 +1,4 @@
-import { AlertTriangle, Fuel, ReceiptText, SearchX } from 'lucide-react';
+import { AlertTriangle, Clock, Fuel, ReceiptText, SearchX } from 'lucide-react';
 import { Button, EmptyState, Skeleton } from '@/components/ui';
 import {
     Table,
@@ -12,17 +12,26 @@ import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-ba
 import { formatWhen } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { FuelRequestViewModel } from '@/types/workspace';
-import { formatLitres, isOpenRequest } from './fuel-helpers';
+import {
+    formatLitres,
+    fuelSourceSummaryLine,
+    isOpenRequest,
+} from './fuel-helpers';
 
-/** Urgency, deadline and evidence problems, shown under the status. */
+/** Urgency, deadline, source, expired PO and evidence problems, shown under the status. */
 function RowFlags({ request }: { request: FuelRequestViewModel }) {
     const urgency = request.urgency?.value ?? 'normal';
     const open = isOpenRequest(request);
     const anomaly = request.logs?.some((log) => log.is_anomaly);
     const receipt = request.logs?.some((log) => log.requires_receipt_review);
+    const expiredPo =
+        request.status.value === 'verified' && Boolean(request.is_po_expired);
+    const sourceLine = fuelSourceSummaryLine(request);
 
     if (
-        urgency === 'normal' &&
+        !sourceLine &&
+        !expiredPo &&
+        !(open && urgency !== 'normal') &&
         !(open && request.needed_by) &&
         !anomaly &&
         !receipt
@@ -32,6 +41,17 @@ function RowFlags({ request }: { request: FuelRequestViewModel }) {
 
     return (
         <span className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs">
+            {sourceLine && (
+                <span className="max-w-[14rem] truncate text-ink-soft">
+                    {sourceLine}
+                </span>
+            )}
+            {expiredPo && (
+                <span className="inline-flex items-center gap-1 font-semibold whitespace-nowrap text-warning-strong">
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    Expired PO
+                </span>
+            )}
             {open && urgency !== 'normal' && (
                 <span
                     className={cn(

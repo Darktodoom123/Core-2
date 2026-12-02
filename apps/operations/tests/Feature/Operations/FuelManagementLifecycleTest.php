@@ -131,7 +131,7 @@ it('defaults urgency to normal and rejects invalid urgency and tank level', func
         ->assertJsonPath('data.urgency', 'normal');
 });
 
-it('lets a manager approve a submitted request in one review step with both stages audited', function (): void {
+it('lets a manager approve and release a submitted request in one review step with all stages audited and supports split-role approval', function (): void {
     $operator = fuelLifecycleOperator();
     $manager = fuelLifecycleManager();
     $fuel = fuelLifecycleRequest($operator);
@@ -142,19 +142,40 @@ it('lets a manager approve a submitted request in one review step with both stag
         ->assertSessionHasNoErrors();
 
     $fuel->refresh();
-    expect($fuel->status)->toBe(FuelRequestStatus::Approved)
+    expect($fuel->status)->toBe(FuelRequestStatus::Verified)
         ->and($fuel->reviewed_by)->toBe($manager->id)
         ->and($fuel->approved_by)->toBe($manager->id)
+        ->and($fuel->verified_by)->toBe($manager->id)
+        ->and($fuel->po_number)->toMatch('/^FPO-\d{4}-\d{4,}$/')
+        ->and($fuel->po_issued_by)->toBe($manager->id)
+        ->and($fuel->po_expires_at)->not->toBeNull()
         ->and($fuel->decision_reason)->toBe('Stock available');
 
     $statuses = AuditEvent::query()
         ->where('subject_type', $fuel->getMorphClass())
+        ->where('subject_id', (string) $fuel->id)
         ->where('action', 'fuel.status_updated')
         ->orderBy('id')
         ->get()
         ->map(fn (AuditEvent $event): mixed => $event->after['status'] ?? null)
         ->all();
-    expect($statuses)->toBe(['forwarded', 'approved']);
+    expect($statuses)->toBe(['forwarded', 'approved', 'verified']);
+
+    // Split-role fallback: approver without fuel.verify stops at Approved without issuing a PO yet.
+    $approverOnly = User::factory()->create(['is_active' => true]);
+    $approverOnly->givePermissionTo(['fuel.view_all', 'fuel.forward', 'fuel.approve']);
+    $splitFuel = fuelLifecycleRequest($operator);
+
+    $this->actingAs($approverOnly, 'web')
+        ->post("/operations/fuel-requests/{$splitFuel->id}/review", ['decision' => 'approved', 'reason' => 'Awaiting verifier'])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $splitFuel->refresh();
+    expect($splitFuel->status)->toBe(FuelRequestStatus::Approved)
+        ->and($splitFuel->approved_by)->toBe($approverOnly->id)
+        ->and($splitFuel->verified_by)->toBeNull()
+        ->and($splitFuel->po_number)->toBeNull();
 });
 
 it('requires a reason to reject and blocks self review', function (): void {
@@ -356,14 +377,21 @@ it('enforces the receipt rule on the web log transition', function (): void {
     expect($fuel->refresh()->status)->toBe(FuelRequestStatus::Logged);
 });
 
-it('notifies the requester when the request is approved, verified or rejected', function (): void {
+it('notifies the requester once on 1-step approve-and-release, on split-role approve/verify, and on rejection', function (): void {
     $operator = fuelLifecycleOperator();
     $manager = fuelLifecycleManager();
-    $fuel = fuelLifecycleRequest($operator);
+    $approverOnly = User::factory()->create(['is_active' => true]);
+    $approverOnly->givePermissionTo(['fuel.view_all', 'fuel.forward', 'fuel.approve']);
+
+    $oneStep = fuelLifecycleRequest($operator);
+    $splitFuel = fuelLifecycleRequest($operator);
     $rejected = fuelLifecycleRequest($operator);
 
-    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/review", ['decision' => 'approved']);
-    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'verified']);
+    // 1-step Approve & Release suppresses duplicate Approved notification and sends ONE Verified notification with PO metadata.
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$oneStep->id}/review", ['decision' => 'approved']);
+    // Split-role approval sends Approved, then verification sends Verified.
+    $this->actingAs($approverOnly, 'web')->post("/operations/fuel-requests/{$splitFuel->id}/review", ['decision' => 'approved']);
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$splitFuel->id}/status", ['status' => 'verified']);
     $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$rejected->id}/review", ['decision' => 'rejected', 'reason' => 'Duplicate request']);
 
     $events = Notification::query()
@@ -379,10 +407,20 @@ it('notifies the requester when the request is approved, verified or rejected', 
         ->all();
 
     expect($events)->toBe([
-        ['event' => 'fuel.status_changed', 'status' => 'approved', 'fuel_request_id' => $fuel->id],
-        ['event' => 'fuel.status_changed', 'status' => 'verified', 'fuel_request_id' => $fuel->id],
+        ['event' => 'fuel.status_changed', 'status' => 'verified', 'fuel_request_id' => $oneStep->id],
+        ['event' => 'fuel.status_changed', 'status' => 'approved', 'fuel_request_id' => $splitFuel->id],
+        ['event' => 'fuel.status_changed', 'status' => 'verified', 'fuel_request_id' => $splitFuel->id],
         ['event' => 'fuel.status_changed', 'status' => 'rejected', 'fuel_request_id' => $rejected->id],
     ]);
+
+    $oneStepNotif = Notification::query()
+        ->where('notifiable_id', $operator->id)
+        ->get()
+        ->first(fn (Notification $n): bool => ($n->data['fuel_request_id'] ?? null) === $oneStep->id);
+    expect($oneStepNotif?->data['po_number'] ?? null)->toMatch('/^FPO-\d{4}-\d{4,}$/')
+        ->and($oneStepNotif?->data['fuel_source'] ?? null)->toBe('petron_partner')
+        ->and($oneStepNotif?->data['authorized_station_name'] ?? null)->not->toBeNull()
+        ->and($oneStepNotif?->data['po_expires_at'] ?? null)->not->toBeNull();
 
     expect(Notification::query()->where('notifiable_id', $operator->id)->whereNotNull('dispatch_job_id')->exists())->toBeFalse();
 });

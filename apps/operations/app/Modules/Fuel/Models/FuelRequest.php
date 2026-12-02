@@ -4,6 +4,7 @@ namespace App\Modules\Fuel\Models;
 
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fuel\Enums\FuelRequestStatus;
+use App\Modules\Fuel\Enums\FuelSource;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
@@ -19,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $reference
  * @property int $requester_id
+ * @property int|null $submitted_by
  * @property int|null $dispatch_job_id
  * @property int|null $operational_asset_id
  * @property int|null $operator_shift_id
@@ -38,7 +40,27 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $withdrawn_at
  * @property string|null $withdrawal_reason
  * @property string|null $decision_reason
+ * @property FuelSource|null $fuel_source
+ * @property string|null $authorized_station_code
+ * @property string|null $authorized_station_name
+ * @property string|null $po_number
+ * @property string|null $external_po_number
+ * @property Carbon|null $po_issued_at
+ * @property int|null $po_issued_by
+ * @property Carbon|null $po_expires_at
+ * @property int|null $cancelled_by
+ * @property Carbon|null $cancelled_at
+ * @property string|null $cancellation_reason
+ * @property int|null $superseded_from_request_id
  * @property User $requester
+ * @property User|null $submitter
+ * @property User|null $reviewer
+ * @property User|null $approver
+ * @property User|null $verifier
+ * @property User|null $poIssuer
+ * @property User|null $canceller
+ * @property FuelRequest|null $supersededFrom
+ * @property Collection<int, FuelRequest> $reissuedRequests
  * @property DispatchJob|null $job
  * @property OperationalAsset|null $asset
  * @property OperatorShift|null $shift
@@ -46,12 +68,48 @@ use Illuminate\Support\Carbon;
  */
 class FuelRequest extends Model
 {
-    protected $fillable = ['reference', 'requester_id', 'dispatch_job_id', 'operational_asset_id', 'operator_shift_id', 'quantity_litres', 'fuel_type', 'purpose', 'urgency', 'needed_by', 'current_fuel_level_percent', 'status', 'reviewed_by', 'approved_by', 'verified_by', 'reviewed_at', 'approved_at', 'verified_at', 'withdrawn_at', 'withdrawal_reason', 'decision_reason'];
+    protected $fillable = [
+        'reference',
+        'requester_id',
+        'submitted_by',
+        'dispatch_job_id',
+        'operational_asset_id',
+        'operator_shift_id',
+        'quantity_litres',
+        'fuel_type',
+        'purpose',
+        'urgency',
+        'needed_by',
+        'current_fuel_level_percent',
+        'status',
+        'reviewed_by',
+        'approved_by',
+        'verified_by',
+        'reviewed_at',
+        'approved_at',
+        'verified_at',
+        'withdrawn_at',
+        'withdrawal_reason',
+        'decision_reason',
+        'fuel_source',
+        'authorized_station_code',
+        'authorized_station_name',
+        'po_number',
+        'external_po_number',
+        'po_issued_at',
+        'po_issued_by',
+        'po_expires_at',
+        'cancelled_by',
+        'cancelled_at',
+        'cancellation_reason',
+        'superseded_from_request_id',
+    ];
 
     protected function casts(): array
     {
         return [
             'status' => FuelRequestStatus::class,
+            'fuel_source' => FuelSource::class,
             'quantity_litres' => 'decimal:2',
             'needed_by' => 'datetime',
             'current_fuel_level_percent' => 'integer',
@@ -59,6 +117,9 @@ class FuelRequest extends Model
             'approved_at' => 'datetime',
             'verified_at' => 'datetime',
             'withdrawn_at' => 'datetime',
+            'po_issued_at' => 'datetime',
+            'po_expires_at' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
     }
 
@@ -66,6 +127,65 @@ class FuelRequest extends Model
     public function requester(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requester_id');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function submitter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'submitted_by');
+    }
+
+    /**
+     * BR-FUL-014 self-action guard: an actor who is either the requester or the
+     * submitter on behalf of a requester cannot approve, verify, extend, reissue,
+     * or proxy-log that same request.
+     */
+    public function isSelfActor(User $actor): bool
+    {
+        return (int) $this->requester_id === (int) $actor->id
+            || ($this->submitted_by !== null && (int) $this->submitted_by === (int) $actor->id);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function verifier(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'verified_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function poIssuer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'po_issued_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function canceller(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
+    }
+
+    /** @return BelongsTo<FuelRequest, $this> */
+    public function supersededFrom(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'superseded_from_request_id');
+    }
+
+    /** @return HasMany<FuelRequest, $this> */
+    public function reissuedRequests(): HasMany
+    {
+        return $this->hasMany(self::class, 'superseded_from_request_id');
     }
 
     /** @return BelongsTo<DispatchJob, $this> */
@@ -90,6 +210,15 @@ class FuelRequest extends Model
     public function logs(): HasMany
     {
         return $this->hasMany(FuelLog::class);
+    }
+
+    public function isPoExpired(): bool
+    {
+        return $this->fuel_source === FuelSource::PetronPartner
+            && $this->po_number !== null
+            && $this->status === FuelRequestStatus::Verified
+            && $this->po_expires_at !== null
+            && $this->po_expires_at->lte(now());
     }
 
     /**

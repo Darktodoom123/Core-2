@@ -1,26 +1,36 @@
-import { AlertTriangle, CheckCircle2, ExternalLink } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, Info } from 'lucide-react';
 import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Button, Modal } from '@/components/ui';
 import { formatWhen } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import type { FuelLogViewModel } from '@/types/workspace';
-import { formatLitres, formatPeso, meterReading } from './fuel-helpers';
+import type { FuelLogViewModel, FuelSourceViewModel } from '@/types/workspace';
+import { FuelPoCopyButton } from './fuel-authorization-dialogs';
+import {
+    formatDisplayBurnRate,
+    formatLitres,
+    formatPeso,
+    isStationMismatch,
+    meterReading,
+} from './fuel-helpers';
 import { FuelVarianceBadge } from './fuel-variance-badge';
 
 function ReceiptViewer({
     url,
     reference,
+    documentLabel,
     onClose,
 }: {
     url: string;
     reference: string;
+    documentLabel: string;
     onClose: () => void;
 }) {
     return (
         <Modal
             open
             onClose={onClose}
-            title={`Receipt for ${reference}`}
+            title={`${documentLabel} for ${reference}`}
             size="lg"
             contentClassName="p-4"
             footer={
@@ -43,7 +53,7 @@ function ReceiptViewer({
             <div className="flex max-h-[70vh] items-center justify-center overflow-auto rounded-lg bg-surface-subtle p-2">
                 <img
                     src={url}
-                    alt={`Receipt for ${reference}`}
+                    alt={`${documentLabel} for ${reference}`}
                     className="max-h-[66vh] w-auto rounded object-contain"
                 />
             </div>
@@ -51,7 +61,7 @@ function ReceiptViewer({
     );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value }: { label: string; value: ReactNode }) {
     return (
         <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2 py-1">
             <dt className="text-ink-soft">{label}</dt>
@@ -65,6 +75,11 @@ function Row({ label, value }: { label: string; value: string }) {
 export interface FuelLogRecordProps {
     log: FuelLogViewModel;
     reference: string;
+    fuelSource?: FuelSourceViewModel | null;
+    poNumber?: string | null;
+    externalPoNumber?: string | null;
+    authorizedStationName?: string | null;
+    authorizedLitres?: string | number | null;
     canReviewReceipt: boolean;
     reviewPending: boolean;
     busy: boolean;
@@ -75,6 +90,11 @@ export interface FuelLogRecordProps {
 export function FuelLogRecord({
     log,
     reference,
+    fuelSource = null,
+    poNumber = null,
+    externalPoNumber = null,
+    authorizedStationName = null,
+    authorizedLitres = null,
     canReviewReceipt,
     reviewPending,
     busy,
@@ -86,18 +106,57 @@ export function FuelLogRecord({
         setViewing(false);
         viewButton.current?.focus();
     };
-    const evaluated =
+    const burnRateText = formatDisplayBurnRate(log);
+    const hasQuantityOrAnomaly =
         (log.variance_percentage !== null &&
             log.variance_percentage !== undefined) ||
-        log.is_anomaly;
+        Boolean(log.is_anomaly);
+    const isPetron = fuelSource?.value === 'petron_partner';
+    const stationMismatch = isStationMismatch(
+        fuelSource?.value,
+        authorizedStationName,
+        log.fuel_station,
+    );
+    const isBowserNotRequired =
+        log.receipt_state?.value === 'not_required' ||
+        (!log.receipt_url &&
+            !log.requires_receipt_review &&
+            fuelSource?.value === 'on_site_bowser' &&
+            log.no_receipt_reason?.value === 'on_site_bowser');
+
+    const receivedText =
+        poNumber && authorizedLitres !== null && authorizedLitres !== undefined
+            ? `${formatLitres(log.quantity_litres)} of ${formatLitres(authorizedLitres)} PO`
+            : formatLitres(log.quantity_litres);
 
     return (
         <div className="space-y-2 text-sm">
             <dl>
-                <Row
-                    label="Received"
-                    value={formatLitres(log.quantity_litres)}
-                />
+                {fuelSource && <Row label="Source" value={fuelSource.label} />}
+                {poNumber && (
+                    <Row
+                        label="PO number"
+                        value={
+                            <span className="inline-flex items-center gap-1">
+                                <span className="font-mono font-semibold">
+                                    {poNumber}
+                                </span>
+                                <FuelPoCopyButton value={poNumber} />
+                            </span>
+                        }
+                    />
+                )}
+                {externalPoNumber && (
+                    <Row
+                        label="External PO"
+                        value={
+                            <span className="font-mono">
+                                {externalPoNumber}
+                            </span>
+                        }
+                    />
+                )}
+                <Row label="Received" value={receivedText} />
                 <Row
                     label="Cost"
                     value={
@@ -107,6 +166,10 @@ export function FuelLogRecord({
                     }
                 />
                 <Row label="Meter" value={meterReading(log)} />
+                <Row
+                    label="Burn rate"
+                    value={burnRateText ?? 'Not evaluated'}
+                />
                 <Row label="Station" value={log.fuel_station || 'On-site'} />
                 <Row
                     label="Logged"
@@ -114,12 +177,58 @@ export function FuelLogRecord({
                 />
             </dl>
 
-            {evaluated ? (
+            {log.is_proxy_recorded && (
+                <div
+                    data-testid="proxy-log-callout"
+                    className="flex items-start gap-2 rounded-md border border-line-strong bg-surface-subtle p-2.5 text-xs text-ink"
+                >
+                    <Info
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-soft"
+                        aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                        <p className="font-semibold text-ink">
+                            Recorded by office proxy
+                            {log.recorded_by
+                                ? ` · ${log.recorded_by.name}`
+                                : ''}
+                        </p>
+                        {log.proxy_reason && (
+                            <p className="mt-0.5 break-words text-ink-soft">
+                                “{log.proxy_reason}”
+                            </p>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {stationMismatch && (
+                <div
+                    data-testid="station-mismatch-callout"
+                    className="flex items-start gap-2 rounded-md border border-warning/50 bg-warning-soft/40 p-2.5 text-xs text-ink"
+                >
+                    <AlertTriangle
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-strong"
+                        aria-hidden="true"
+                    />
+                    <span>
+                        <span className="block font-semibold text-warning-strong">
+                            Station differs from authorized branch
+                        </span>
+                        Authorized: {authorizedStationName}. Logged:{' '}
+                        {log.fuel_station}.
+                    </span>
+                </div>
+            )}
+
+            {hasQuantityOrAnomaly && (
                 <div>
                     <FuelVarianceBadge
                         variancePercentage={log.variance_percentage ?? null}
                         varianceLitres={log.variance_litres ?? null}
-                        isAnomaly={log.is_anomaly}
+                        displayBurnRate={log.display_burn_rate ?? null}
+                        displayBurnRateUnit={log.display_burn_rate_unit ?? null}
+                        isAnomaly={Boolean(log.is_anomaly)}
                     />
                     {log.is_anomaly && log.anomaly_reason && (
                         <p className="mt-1 text-xs font-medium text-danger">
@@ -127,7 +236,9 @@ export function FuelLogRecord({
                         </p>
                     )}
                 </div>
-            ) : (
+            )}
+
+            {burnRateText === null && (
                 <p className="text-xs text-ink-soft">
                     Burn rate not evaluated: the unit needs a baseline and an
                     earlier meter reading.
@@ -141,9 +252,9 @@ export function FuelLogRecord({
                             className="h-3.5 w-3.5"
                             aria-hidden="true"
                         />
-                        Receipt attached
+                        {isPetron ? 'Charge slip attached' : 'Receipt attached'}
                         {log.receipt_number && (
-                            <span className="font-normal text-ink-soft">
+                            <span className="font-mono font-normal text-ink-soft">
                                 No. {log.receipt_number}
                             </span>
                         )}
@@ -154,65 +265,92 @@ export function FuelLogRecord({
                         variant="secondary"
                         onClick={() => setViewing(true)}
                     >
-                        View receipt
+                        {isPetron ? 'View charge slip' : 'View receipt'}
                     </Button>
                 </div>
             )}
 
-            {log.no_receipt_reason && (
+            {!log.receipt_url && isBowserNotRequired && (
                 <div
-                    data-testid="receipt-exception"
-                    className={cn(
-                        'space-y-1.5 rounded-md border p-2.5 text-xs',
-                        log.requires_receipt_review
-                            ? 'border-warning/50 bg-warning-soft/40'
-                            : 'border-line bg-surface-subtle',
-                    )}
+                    data-testid="bowser-receipt-not-required"
+                    className="flex items-start gap-2 rounded-md border border-line bg-surface-subtle p-2.5 text-xs text-ink-soft"
                 >
-                    <p className="flex items-center gap-1.5 font-semibold text-ink">
-                        <AlertTriangle
-                            className={cn(
-                                'h-3.5 w-3.5 shrink-0',
-                                log.requires_receipt_review
-                                    ? 'text-warning-strong'
-                                    : 'text-ink-soft',
-                            )}
-                            aria-hidden="true"
-                        />
-                        No receipt: {log.no_receipt_reason.label}
-                    </p>
-                    {log.no_receipt_note && (
-                        <p className="text-ink-soft">“{log.no_receipt_note}”</p>
-                    )}
-                    {log.requires_receipt_review ? (
-                        canReviewReceipt && onReviewReceipt ? (
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                disabled={busy}
-                                onClick={() => onReviewReceipt(log.id)}
-                            >
-                                {reviewPending
-                                    ? 'Saving…'
-                                    : 'Mark exception reviewed'}
-                            </Button>
-                        ) : (
-                            <p className="text-warning-strong">
-                                Waiting for the office to review it.
+                    <CheckCircle2
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-soft"
+                        aria-hidden="true"
+                    />
+                    <div>
+                        <p className="font-medium text-ink">
+                            On-site bowser — no retail receipt required
+                        </p>
+                        {log.no_receipt_note && (
+                            <p className="mt-0.5 text-ink-soft">
+                                “{log.no_receipt_note}”
                             </p>
-                        )
-                    ) : (
-                        log.receipt_reviewed_at && (
-                            <p className="text-ink-soft">
-                                Reviewed {formatWhen(log.receipt_reviewed_at)}
-                                {log.receipt_review_note
-                                    ? `: ${log.receipt_review_note}`
-                                    : ''}
-                            </p>
-                        )
-                    )}
+                        )}
+                    </div>
                 </div>
             )}
+
+            {!log.receipt_url &&
+                !isBowserNotRequired &&
+                log.no_receipt_reason && (
+                    <div
+                        data-testid="receipt-exception"
+                        className={cn(
+                            'space-y-1.5 rounded-md border p-2.5 text-xs',
+                            log.requires_receipt_review
+                                ? 'border-warning/50 bg-warning-soft/40'
+                                : 'border-line bg-surface-subtle',
+                        )}
+                    >
+                        <p className="flex items-center gap-1.5 font-semibold text-ink">
+                            <AlertTriangle
+                                className={cn(
+                                    'h-3.5 w-3.5 shrink-0',
+                                    log.requires_receipt_review
+                                        ? 'text-warning-strong'
+                                        : 'text-ink-soft',
+                                )}
+                                aria-hidden="true"
+                            />
+                            No receipt: {log.no_receipt_reason.label}
+                        </p>
+                        {log.no_receipt_note && (
+                            <p className="text-ink-soft">
+                                “{log.no_receipt_note}”
+                            </p>
+                        )}
+                        {log.requires_receipt_review ? (
+                            canReviewReceipt && onReviewReceipt ? (
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={busy}
+                                    onClick={() => onReviewReceipt(log.id)}
+                                >
+                                    {reviewPending
+                                        ? 'Saving…'
+                                        : 'Mark exception reviewed'}
+                                </Button>
+                            ) : (
+                                <p className="text-warning-strong">
+                                    Waiting for the office to review it.
+                                </p>
+                            )
+                        ) : (
+                            log.receipt_reviewed_at && (
+                                <p className="text-ink-soft">
+                                    Reviewed{' '}
+                                    {formatWhen(log.receipt_reviewed_at)}
+                                    {log.receipt_review_note
+                                        ? `: ${log.receipt_review_note}`
+                                        : ''}
+                                </p>
+                            )
+                        )}
+                    </div>
+                )}
 
             {log.remarks && (
                 <p className="text-xs text-ink-soft">Notes: {log.remarks}</p>
@@ -222,6 +360,7 @@ export function FuelLogRecord({
                 <ReceiptViewer
                     url={log.receipt_url}
                     reference={reference}
+                    documentLabel={isPetron ? 'Charge slip' : 'Receipt'}
                     onClose={closeViewer}
                 />
             )}

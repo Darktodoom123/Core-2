@@ -3,6 +3,7 @@
 namespace App\Modules\Fuel\Http\Requests;
 
 use App\Modules\Fuel\Enums\FuelNoReceiptReason;
+use App\Modules\Fuel\Enums\FuelSource;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Platform\Attachments\Services\AttachmentFilePolicy;
 use App\Platform\Identity\Enums\PermissionName;
@@ -25,15 +26,21 @@ final class StoreMobileFuelLog extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
+        $fuel = $this->route('fuelRequest');
+        $isAuthorizedBowser = $fuel instanceof FuelRequest && $fuel->fuel_source === FuelSource::OnSiteBowser;
+
         return [
             'quantity_litres' => ['required', 'numeric', 'min:0.01', 'max:100000'],
-            'odometer_km' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
-            'hour_meter' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
-            'price_per_litre' => ['nullable', 'numeric', 'min:0', 'max:999999'],
-            'total_cost' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
+            'odometer_km' => ['nullable', 'integer', 'min:0', 'max:9999999'],
+            'hour_meter' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
+            'price_per_litre' => ['nullable', 'numeric', 'min:0', 'max:99999.99'],
+            'total_cost' => ['nullable', 'numeric', 'min:0', 'max:99999999.99'],
             'fuel_station' => ['nullable', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:2000'],
-            'receipt' => ['required_without:no_receipt_reason', 'nullable', 'file', 'max:15360'],
+            'dispensed_at' => ['nullable', 'date'],
+            'receipt' => $isAuthorizedBowser
+                ? ['nullable', 'file', 'max:15360']
+                : ['required_without:no_receipt_reason', 'nullable', 'file', 'max:15360'],
             'receipt_number' => ['nullable', 'string', 'max:64'],
             'no_receipt_reason' => ['nullable', Rule::enum(FuelNoReceiptReason::class)],
             'no_receipt_note' => ['nullable', 'required_if:no_receipt_reason,other', 'string', 'max:2000'],

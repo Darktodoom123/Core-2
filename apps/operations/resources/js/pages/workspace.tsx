@@ -158,6 +158,7 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'fuelRequests_total',
         'fuelRequests_stats',
         'fuelRequests_pagination',
+        'fuel_config',
         'assets',
         'assets_total',
     ],
@@ -1353,6 +1354,7 @@ export default function Workspace(props: WorkspacePageProps) {
                                 total={props.fuelRequests_total}
                                 stats={props.fuelRequests_stats}
                                 pagination={props.fuelRequests_pagination}
+                                fuelConfig={props.fuel_config}
                             />
                         ) : availableSection === 'approvals' ? (
                             <ApprovalsSurface

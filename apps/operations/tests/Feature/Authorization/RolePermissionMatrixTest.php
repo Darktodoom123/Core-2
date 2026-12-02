@@ -32,6 +32,16 @@ it('keeps equipment status changes with the office roles, not the field operator
         ->and(Role::findByName(RoleName::SystemAdministrator->value)->hasPermissionTo($status))->toBeTrue();
 });
 
+it('grants scoped fuel.record_proxy exclusively to OperationsManager', function () {
+    $proxy = PermissionName::FuelRecordProxy->value;
+    $record = PermissionName::FuelRecord->value;
+
+    expect(Role::findByName(RoleName::OperationsManager->value)->hasPermissionTo($proxy))->toBeTrue()
+        ->and(Role::findByName(RoleName::OperationsManager->value)->hasPermissionTo($record))->toBeFalse()
+        ->and(Role::findByName(RoleName::SystemAdministrator->value)->hasPermissionTo($proxy))->toBeFalse()
+        ->and(Role::findByName(RoleName::CraneOperator->value)->hasPermissionTo($proxy))->toBeFalse();
+});
+
 it('can safely rerun the application seeder', function () {
     $this->seed(DatabaseSeeder::class);
     $this->seed(DatabaseSeeder::class);

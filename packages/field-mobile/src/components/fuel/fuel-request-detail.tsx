@@ -3,22 +3,23 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { QueuedFuelRequest } from '../../hooks/useFuelManagement';
 import { useTheme } from '../../theme';
 import type { ThemeColors } from '../../theme/tokens';
-import { fuelStatusLabels } from '../../types/fuel';
+import { fuelSourceShortLabels, fuelStatusLabels } from '../../types/fuel';
 import type { FuelStatus, MobileFuelRequest } from '../../types/fuel';
 import { Icon } from '../common/Icon';
 import type { IconName } from '../common/Icon';
+import {
+    FuelAuthorizationCard,
+    formatFuelDate,
+    isFuelPoExpired,
+} from './fuel-authorization-card';
 import { FuelBanner, FuelButton, FuelField, fuelStyles } from './fuel-controls';
 
-export function formatFuelDate(value: string | null | undefined): string {
-    return value
-        ? new Date(value).toLocaleString(undefined, {
-              month: 'short',
-              day: 'numeric',
-              hour: 'numeric',
-              minute: '2-digit',
-          })
-        : 'Not recorded';
-}
+export {
+    FuelAuthorizationCard,
+    formatFuelDate,
+    formatFuelSyncTime,
+    isFuelPoExpired,
+} from './fuel-authorization-card';
 
 interface StatusVisual {
     icon: IconName;
@@ -73,6 +74,7 @@ function statusVisual(status: PillStatus, theme: ThemeColors): StatusVisual {
                 icon: 'alert',
             };
         case 'rejected':
+        case 'cancelled':
         case 'queued_failed':
             return {
                 bg: theme.hazardRedLight,
@@ -319,6 +321,67 @@ function formatPeso(value: string | null): string {
     })}`;
 }
 
+function ExpiredPoPill() {
+    const { theme } = useTheme();
+
+    return (
+        <View
+            style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                alignSelf: 'flex-start',
+                backgroundColor: theme.hazardRedLight,
+                borderColor: theme.hazardRed,
+                borderWidth: 1,
+                borderRadius: 999,
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+            }}
+            testID="fuel-expired-po-pill"
+        >
+            <Icon name="alert-circle" size={14} color={theme.hazardRedText} />
+            <Text
+                style={{
+                    color: theme.hazardRedText,
+                    fontWeight: '700',
+                    fontSize: 12,
+                }}
+            >
+                Expired PO
+            </Text>
+        </View>
+    );
+}
+
+function verifiedAuthorizationSummary(
+    request: MobileFuelRequest,
+): string | null {
+    const sourceShort =
+        request.fuel_source_short_label ??
+        (request.fuel_source
+            ? fuelSourceShortLabels[request.fuel_source]
+            : null);
+
+    if (request.authorized_station_name && request.po_number) {
+        return `${request.authorized_station_name} · ${request.po_number}`;
+    }
+
+    if (sourceShort && request.authorized_station_name) {
+        return `${sourceShort} · ${request.authorized_station_name}`;
+    }
+
+    if (request.po_number) {
+        return request.po_number;
+    }
+
+    if (request.authorized_station_name) {
+        return request.authorized_station_name;
+    }
+
+    return sourceShort;
+}
+
 export function FuelRequestListItem({
     request,
     onPress,
@@ -329,21 +392,30 @@ export function FuelRequestListItem({
     const { theme } = useTheme();
     const fuel = request.fuel_type === 'diesel' ? 'Diesel' : 'Gasoline';
     const log = request.logs[0];
+    const verifiedLine =
+        request.status === 'verified'
+            ? verifiedAuthorizationSummary(request)
+            : null;
+    const poExpired = request.status === 'verified' && isFuelPoExpired(request);
     const detail = log
         ? `${log.quantity_litres} L received · ${formatFuelDate(log.recorded_at ?? request.created_at)}${
               log.requires_receipt_review
                   ? ' · receipt awaiting office review'
                   : ''
           }`
-        : request.needed_by &&
-            !['rejected', 'withdrawn', 'verified'].includes(request.status)
-          ? `Needed by ${formatFuelDate(request.needed_by)}`
-          : [
-                request.job?.reference,
-                `Requested ${formatFuelDate(request.created_at)}`,
-            ]
-                .filter(Boolean)
-                .join(' · ');
+        : verifiedLine
+          ? verifiedLine
+          : request.needed_by &&
+              !['rejected', 'withdrawn', 'cancelled', 'verified'].includes(
+                  request.status,
+              )
+            ? `Needed by ${formatFuelDate(request.needed_by)}`
+            : [
+                  request.job?.reference,
+                  `Requested ${formatFuelDate(request.created_at)}`,
+              ]
+                  .filter(Boolean)
+                  .join(' · ');
 
     return (
         <Pressable
@@ -374,8 +446,19 @@ export function FuelRequestListItem({
                 >
                     {detail}
                 </Text>
+                {request.superseded_from_po_number ? (
+                    <Text
+                        style={[
+                            listStyles.reissueNote,
+                            { color: theme.textSecondary },
+                        ]}
+                    >
+                        Replaces {request.superseded_from_po_number}
+                    </Text>
+                ) : null}
                 <View style={listStyles.chips}>
                     <FuelStatusPill status={request.status} />
+                    {poExpired ? <ExpiredPoPill /> : null}
                     <UrgencyPill urgency={request.urgency} />
                 </View>
             </View>
@@ -411,6 +494,11 @@ const listStyles = StyleSheet.create({
     detail: {
         fontSize: 14,
         lineHeight: 19,
+    },
+    reissueNote: {
+        fontSize: 12,
+        fontWeight: '600',
+        lineHeight: 17,
     },
     chips: {
         flexDirection: 'row',
@@ -489,6 +577,8 @@ export function FuelRequestDetail({
     busy,
     withdrawPending,
     logPending,
+    isOnline = true,
+    syncedAt = null,
     onRecord,
     onWithdraw,
     onResubmit,
@@ -499,6 +589,8 @@ export function FuelRequestDetail({
     busy: boolean;
     withdrawPending: boolean;
     logPending: boolean;
+    isOnline?: boolean;
+    syncedAt?: string | null;
     onRecord: () => void;
     onWithdraw: (reason?: string) => void;
     onResubmit: () => void;
@@ -508,9 +600,43 @@ export function FuelRequestDetail({
     const { theme } = useTheme();
     const [confirmWithdraw, setConfirmWithdraw] = useState(false);
     const [withdrawReason, setWithdrawReason] = useState('');
+    const showAuthorizationCard =
+        request.status === 'verified' || request.status === 'cancelled';
 
     return (
         <View style={fuelStyles.section} testID="fuel-request-detail">
+            {showAuthorizationCard ? (
+                <View style={{ gap: 12 }}>
+                    <FuelAuthorizationCard
+                        request={request}
+                        isOnline={isOnline}
+                        syncedAt={syncedAt}
+                    />
+                    {request.status === 'verified' && logPending ? (
+                        <FuelBanner
+                            tone="info"
+                            message="Your refuel log is saved on this device and will sync automatically."
+                        />
+                    ) : null}
+                    {request.status === 'verified' &&
+                    request.can_record &&
+                    !logPending ? (
+                        <FuelButton
+                            title="Record refueling"
+                            hint={
+                                request.fuel_source === 'on_site_bowser'
+                                    ? 'Enter litres dispensed and meter reading'
+                                    : 'Capture the receipt and litres received'
+                            }
+                            primary
+                            onPress={onRecord}
+                            disabled={busy}
+                            testID="fuel-record-refueling-button"
+                        />
+                    ) : null}
+                </View>
+            ) : null}
+
             <View style={{ gap: 8 }}>
                 <View
                     style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}
@@ -607,25 +733,14 @@ export function FuelRequestDetail({
                 />
             )}
 
-            {request.status !== 'rejected' &&
-                request.status !== 'withdrawn' && (
-                    <FuelTimeline request={request} />
-                )}
+            {!['rejected', 'withdrawn', 'cancelled'].includes(
+                request.status,
+            ) && <FuelTimeline request={request} />}
 
-            {logPending && (
+            {!showAuthorizationCard && logPending && (
                 <FuelBanner
                     tone="info"
                     message="Your refuel log is saved on this device and will sync automatically."
-                />
-            )}
-
-            {request.can_record && !logPending && (
-                <FuelButton
-                    title="Record refueling"
-                    hint="Capture the receipt and litres received"
-                    primary
-                    onPress={onRecord}
-                    disabled={busy}
                 />
             )}
 
@@ -695,14 +810,31 @@ export function FuelRequestDetail({
             )}
 
             {request.logs.map((log) => {
-                const receiptValue = log.has_receipt
-                    ? `Attached${log.receipt_number ? ` · No. ${log.receipt_number}` : ''}`
-                    : `None${log.no_receipt_reason_label ? ` · ${log.no_receipt_reason_label}` : ''}`;
-                const receiptColor = log.has_receipt
-                    ? theme.successEmeraldText
-                    : log.requires_receipt_review
-                      ? theme.warningOrangeText
-                      : undefined;
+                const isBowserNotRequired =
+                    log.receipt_state === 'not_required' ||
+                    (!log.has_receipt &&
+                        log.no_receipt_reason === 'on_site_bowser' &&
+                        request.fuel_source === 'on_site_bowser');
+                const isReceiptPruned =
+                    log.receipt_state === 'receipt_pruned' ||
+                    log.receipt_pruned === true;
+                const receiptValue = isBowserNotRequired
+                    ? 'On-site bowser — no retail receipt required'
+                    : log.has_receipt
+                      ? `Attached${log.receipt_number ? ` · No. ${log.receipt_number}` : ''}`
+                      : isReceiptPruned
+                        ? (log.receipt_state_label ??
+                          'Receipt pruned after retention')
+                        : `None${log.no_receipt_reason_label ? ` · ${log.no_receipt_reason_label}` : ''}`;
+                const receiptColor = isBowserNotRequired
+                    ? theme.textSecondary
+                    : log.has_receipt
+                      ? theme.successEmeraldText
+                      : isReceiptPruned
+                        ? theme.textSecondary
+                        : log.requires_receipt_review
+                          ? theme.warningOrangeText
+                          : undefined;
 
                 return (
                     <View
@@ -759,6 +891,13 @@ export function FuelRequestDetail({
                                 of {request.quantity_litres} L requested
                             </Text>
                         </View>
+                        {request.po_number && (
+                            <DetailRow
+                                icon="shield-check"
+                                label="PO number"
+                                value={request.po_number}
+                            />
+                        )}
                         {log.total_cost !== null && (
                             <DetailRow
                                 icon="file-text"
@@ -780,11 +919,29 @@ export function FuelRequestDetail({
                                 value={log.hour_meter}
                             />
                         )}
+                        {log.display_burn_rate && (
+                            <DetailRow
+                                icon="speed"
+                                label="Efficiency"
+                                value={
+                                    log.display_burn_rate_unit
+                                        ? `${log.display_burn_rate} ${log.display_burn_rate_unit}`
+                                        : log.display_burn_rate
+                                }
+                            />
+                        )}
                         {log.fuel_station && (
                             <DetailRow
                                 icon="location"
                                 label="Source"
                                 value={log.fuel_station}
+                            />
+                        )}
+                        {!log.has_receipt && log.receipt_number && (
+                            <DetailRow
+                                icon="file-text"
+                                label="Slip / Ref #"
+                                value={log.receipt_number}
                             />
                         )}
                         <DetailRow
@@ -793,7 +950,25 @@ export function FuelRequestDetail({
                             value={receiptValue}
                             valueColor={receiptColor}
                         />
+                        {log.is_proxy_recorded && (
+                            <>
+                                <DetailRow
+                                    icon="shield-check"
+                                    label="Recorded by"
+                                    value="Office proxy"
+                                />
+                                {log.proxy_reason ? (
+                                    <DetailRow
+                                        icon="file-text"
+                                        label="Proxy note"
+                                        value={log.proxy_reason}
+                                        stacked
+                                    />
+                                ) : null}
+                            </>
+                        )}
                         {!log.has_receipt &&
+                            !isBowserNotRequired &&
                             (log.requires_receipt_review ||
                                 log.receipt_reviewed_at) && (
                                 <FuelBanner

@@ -56,11 +56,19 @@ class AttachmentPolicy
                 || $user->can(PermissionName::EquipmentUpdateStatus->value)
                 || $user->can(PermissionName::EquipmentMaintain->value)
                 || $user->can(PermissionName::EquipmentInspect->value),
-            $owner instanceof FuelRequest => $user->can(PermissionName::FuelRecord->value)
+            $owner instanceof FuelRequest => (
+                $user->can(PermissionName::FuelRecord->value)
                 || $user->can(PermissionName::FuelVerify->value)
-                || ($user->can(PermissionName::FuelRequest->value) && (int) $owner->requester_id === (int) $user->id),
-            $owner instanceof FuelLog => $user->can(PermissionName::FuelRecord->value)
-                || $user->can(PermissionName::FuelVerify->value),
+                || $user->can(PermissionName::FuelRequest->value)
+            ) && (
+                (int) $owner->requester_id === (int) $user->id
+                || $user->can(PermissionName::FuelViewAll->value)
+            ),
+            $owner instanceof FuelLog => (
+                $user->can(PermissionName::FuelRecord->value)
+                || $user->can(PermissionName::FuelRecordProxy->value)
+                || $user->can(PermissionName::FuelVerify->value)
+            ) && $this->canUploadToFuelLog($user, $owner),
             $owner instanceof JobReport => (int) $user->id === (int) $owner->author_id
                 || ($user->can(PermissionName::DispatchUpdate->value) && $user->can('view', $owner)),
             $owner instanceof User => (int) $user->id === (int) $owner->id || $user->can(PermissionName::UsersManage->value),
@@ -71,6 +79,17 @@ class AttachmentPolicy
     public function delete(User $user, Attachment $attachment): bool
     {
         return $user->id === $attachment->uploaded_by || $user->can(PermissionName::SystemConfigure->value);
+    }
+
+    private function canUploadToFuelLog(User $user, FuelLog $fuelLog): bool
+    {
+        /** @var FuelRequest|null $fuelRequest */
+        $fuelRequest = $fuelLog->relationLoaded('request')
+            ? $fuelLog->request
+            : $fuelLog->request()->first();
+
+        return $fuelRequest !== null
+            && ((int) $fuelRequest->requester_id === (int) $user->id || $user->can(PermissionName::FuelViewAll->value));
     }
 
     private function canAccess(User $user, Attachment $attachment): bool

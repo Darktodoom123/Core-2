@@ -42,28 +42,28 @@ final class PruneExpiredAttachmentsJob implements ShouldQueue
 
     private function prune(int $attachmentId, RecordAuditEvent $audit): void
     {
-        DB::transaction(function () use ($attachmentId, $audit): void {
+        /** @var array{disk: string, path: string}|null $storageTarget */
+        $storageTarget = DB::transaction(function () use ($attachmentId, $audit): ?array {
             $attachment = Attachment::query()->lockForUpdate()->find($attachmentId);
             if ($attachment === null || $attachment->retention_until === null) {
-                return;
+                return null;
             }
 
             $retentionUntil = Carbon::parse((string) $attachment->retention_until);
             if ($retentionUntil->isFuture()) {
-                return;
-            }
-
-            $disk = Storage::disk($attachment->disk);
-            if ($disk->exists($attachment->path) && ! $disk->delete($attachment->path)) {
-                throw new RuntimeException('Unable to remove expired attachment from private storage.');
+                return null;
             }
 
             $owner = $attachment->owner;
-            if ($owner instanceof FuelLog && $owner->receipt_path === $attachment->path) {
-                $owner->update([
-                    'receipt_path' => null,
-                    'receipt_review_note' => $owner->receipt_review_note ?? FuelLog::PRUNED_RECEIPT_NOTE,
-                ]);
+            if ($owner instanceof FuelLog) {
+                /** @var FuelLog|null $lockedLog */
+                $lockedLog = FuelLog::query()->lockForUpdate()->find($owner->id);
+                if ($lockedLog !== null && $lockedLog->receipt_path === $attachment->path) {
+                    $lockedLog->update([
+                        'receipt_path' => null,
+                        'receipt_review_note' => $lockedLog->receipt_review_note ?? FuelLog::PRUNED_RECEIPT_NOTE,
+                    ]);
+                }
             }
 
             $audit->handle(
@@ -79,7 +79,24 @@ final class PruneExpiredAttachmentsJob implements ShouldQueue
                 after: ['storage_deleted' => true],
             );
 
+            $target = [
+                'disk' => $attachment->disk,
+                'path' => $attachment->path,
+            ];
+
             $attachment->delete();
+
+            return $target;
         });
+
+        if ($storageTarget === null) {
+            return;
+        }
+
+        // Remove the file from remote/private storage strictly outside the database transaction.
+        $disk = Storage::disk($storageTarget['disk']);
+        if ($disk->exists($storageTarget['path']) && ! $disk->delete($storageTarget['path'])) {
+            throw new RuntimeException('Unable to remove expired attachment from private storage.');
+        }
     }
 }

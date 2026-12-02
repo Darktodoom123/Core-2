@@ -219,7 +219,21 @@ export function FuelScreen({
                         tone="info"
                         title="You are offline"
                         message="Requests and refuel logs are saved on this device and sync when the connection returns."
-                    />
+                        testID="fuel-offline-banner"
+                    >
+                        <Text
+                            style={{
+                                color: theme.textPrimary,
+                                fontSize: 13,
+                                lineHeight: 19,
+                                fontWeight: '500',
+                            }}
+                            testID="fuel-offline-tip"
+                        >
+                            Photograph your OR now; attach from gallery once
+                            approved or call dispatch.
+                        </Text>
+                    </FuelBanner>
                 )}
                 {!isOutboxReady && (
                     <FuelBanner
@@ -264,9 +278,7 @@ export function FuelScreen({
                         busy={fuel.busy}
                         isOnline={isOnline === true}
                         canSubmit={
-                            fuel.draftReady &&
-                            isOutboxReady &&
-                            fuel.options?.can_request === true
+                            fuel.draftReady && isOutboxReady && fuel.canRequest
                         }
                         onChange={fuel.updateDraft}
                         onDiscardDraft={() => void fuel.discardDraft()}
@@ -285,6 +297,8 @@ export function FuelScreen({
                     <FuelLogForm
                         key={selected.id}
                         request={selected}
+                        actorId={actorId}
+                        draftStore={draftStore}
                         busy={fuel.busy}
                         isOnline={isOnline === true}
                         outboxReady={isOutboxReady}
@@ -311,6 +325,8 @@ export function FuelScreen({
                             selected.id,
                         )}
                         logPending={fuel.pendingLogIds.includes(selected.id)}
+                        isOnline={isOnline === true}
+                        syncedAt={fuel.syncedAt}
                         onRecord={() => {
                             fuel.dismissNotice();
                             setLogging(true);
@@ -461,8 +477,7 @@ export function FuelScreen({
                             fuel.options?.can_request === false ||
                             !fuel.draftReady ||
                             !isOutboxReady ||
-                            (fuel.options?.can_request !== true &&
-                                !draft.pending)
+                            (!fuel.canRequest && !draft.pending)
                         }
                     />
                 </View>

@@ -103,9 +103,15 @@ function seedAssetWeek(): array
         'fuel_station' => 'Petron EDSA', 'effective_burn_rate' => 12.6, 'is_anomaly' => false,
         'recorded_at' => Carbon::parse('2026-09-22 01:00:00', 'UTC'),
     ]);
-    // Last week's log must not leak into this week.
+    // Last week's log (on its own 1:1 fuel request) must not leak into this week.
+    $lastWeekRequest = FuelRequest::query()->create([
+        'reference' => 'FUEL-WK-0', 'requester_id' => $operator->id,
+        'operational_asset_id' => $asset->id, 'dispatch_job_id' => $job->id,
+        'quantity_litres' => 999, 'fuel_type' => 'diesel', 'purpose' => 'Prior week lift',
+        'status' => FuelRequestStatus::Logged,
+    ]);
     FuelLog::query()->create([
-        'fuel_request_id' => $request->id, 'recorded_by' => $manager->id,
+        'fuel_request_id' => $lastWeekRequest->id, 'recorded_by' => $manager->id,
         'quantity_litres' => 999, 'total_cost' => 1, 'recorded_at' => Carbon::parse('2026-09-15 01:00:00', 'UTC'),
     ]);
 

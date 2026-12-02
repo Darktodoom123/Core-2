@@ -136,3 +136,17 @@ it('keeps the catalogue seeder idempotent', function (): void {
         ->and(OperationalAsset::query()->where('code', 'MOB-CRN-404')->count())->toBe(1)
         ->and(OperationalAsset::query()->where('code', 'HEQ-LG-950E')->count())->toBe(1);
 });
+
+it('seeds realistic meter and baseline burn-rate defaults for all canonical Alibaton assets', function (): void {
+    $this->seed(AlibatonCraneFleetSeeder::class);
+
+    $assets = OperationalAsset::query()->get();
+    expect($assets)->toHaveCount(35);
+
+    foreach ($assets as $asset) {
+        expect($asset->meter_type)->toBe('hour_meter')
+            ->and((float) $asset->meter_value)->toBeGreaterThan(0.0)
+            ->and((float) $asset->baseline_burn_rate)->toBeGreaterThan(0.0)
+            ->and($asset->burn_rate_unit)->toBe('L/hr');
+    }
+});

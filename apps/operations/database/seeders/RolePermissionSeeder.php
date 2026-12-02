@@ -40,6 +40,7 @@ final class RolePermissionSeeder extends Seeder
                 PermissionName::SosRespond->value,
                 PermissionName::FuelRequest->value,
                 PermissionName::FuelRecord->value,
+                PermissionName::FuelRecordProxy->value,
             ], true)
         ));
 
@@ -57,7 +58,7 @@ final class RolePermissionSeeder extends Seeder
                 PermissionName::EquipmentViewAll, PermissionName::EquipmentUpdateStatus,
                 PermissionName::EquipmentInspect, PermissionName::EquipmentMaintain,
                 PermissionName::FuelViewAll, PermissionName::FuelForward, PermissionName::FuelApprove,
-                PermissionName::FuelVerify, PermissionName::FuelMonitor,
+                PermissionName::FuelRecordProxy, PermissionName::FuelVerify, PermissionName::FuelMonitor,
                 PermissionName::FuelReport, PermissionName::TrackingViewAll,
                 PermissionName::GptUseDispatch, PermissionName::GptUseOperations,
                 PermissionName::ReportsViewAll, PermissionName::ReportsViewDispatch, PermissionName::ReportsViewMaintenance, PermissionName::ReportsExport,

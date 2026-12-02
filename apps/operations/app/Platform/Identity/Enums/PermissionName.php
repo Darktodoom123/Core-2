@@ -37,6 +37,7 @@ enum PermissionName: string
     case FuelForward = 'fuel.forward';
     case FuelApprove = 'fuel.approve';
     case FuelRecord = 'fuel.record';
+    case FuelRecordProxy = 'fuel.record_proxy';
     case FuelVerify = 'fuel.verify';
     case FuelMonitor = 'fuel.monitor';
     case FuelReport = 'fuel.report';

@@ -1,57 +1,71 @@
-import {
-    AlertTriangle,
-    CheckCircle2,
-    TrendingDown,
-    TrendingUp,
-} from 'lucide-react';
+import { AlertTriangle, Info, TrendingDown, TrendingUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-interface FuelVarianceBadgeProps {
+export interface FuelVarianceBadgeProps {
     variancePercentage?: string | number | null;
     varianceLitres?: string | number | null;
+    displayBurnRate?: string | number | null;
+    displayBurnRateUnit?: string | null;
     isAnomaly?: boolean;
     compact?: boolean;
     className?: string;
 }
 
+function parseOptionalNumber(
+    value: string | number | null | undefined,
+): number | null {
+    if (value === null || value === undefined || value === '') {
+        return null;
+    }
+
+    const numeric =
+        typeof value === 'number' ? value : Number.parseFloat(String(value));
+
+    return Number.isFinite(numeric) ? numeric : null;
+}
+
+function formatSignedPercent(value: number): string {
+    return `${value > 0 ? '+' : ''}${value.toFixed(1)}%`;
+}
+
+function formatSignedLitres(value: number): string {
+    const absText = Number.isInteger(value)
+        ? Math.abs(value).toFixed(0)
+        : Math.abs(value).toFixed(1);
+    const sign = value > 0 ? '+' : '-';
+
+    return `${sign}${absText} L`;
+}
+
 export function FuelVarianceBadge({
     variancePercentage,
     varianceLitres,
+    displayBurnRate,
+    displayBurnRateUnit,
     isAnomaly = false,
     compact = false,
     className,
 }: FuelVarianceBadgeProps) {
-    if (variancePercentage === null || variancePercentage === undefined) {
-        if (isAnomaly) {
-            return (
-                <span
-                    className={cn(
-                        'inline-flex items-center gap-1 rounded-md border border-danger/30 bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger-strong',
-                        className,
-                    )}
-                    title="Fuel consumption variance exceeds baseline threshold by >= 15%"
-                >
-                    <AlertTriangle className="h-3 w-3 shrink-0" />
-                    <span>Consumption anomaly</span>
-                </span>
-            );
-        }
+    const pct = parseOptionalNumber(variancePercentage);
+    const litres = parseOptionalNumber(varianceLitres);
+    const burnRateText =
+        displayBurnRate !== null &&
+        displayBurnRate !== undefined &&
+        String(displayBurnRate).trim() !== ''
+            ? `${String(displayBurnRate).trim()}${displayBurnRateUnit ? ` ${displayBurnRateUnit}` : ''}`
+            : null;
 
+    const overQuantityThreshold = pct !== null && pct >= 15.0;
+    const hasAnomaly = isAnomaly || overQuantityThreshold;
+
+    if (pct === null && !hasAnomaly && burnRateText === null) {
         return null;
     }
 
-    const pct =
-        typeof variancePercentage === 'number'
-            ? variancePercentage
-            : parseFloat(String(variancePercentage)) || 0;
-
-    const litres =
-        typeof varianceLitres === 'number'
-            ? varianceLitres
-            : parseFloat(String(varianceLitres)) || 0;
-
-    const hasAnomaly = isAnomaly || pct >= 15.0;
-    const isUnder = pct < 0;
+    const quantityLabel =
+        pct !== null
+            ? `${formatSignedPercent(pct)} vs requested${litres !== null && litres !== 0 ? ` (${formatSignedLitres(litres)})` : ''}`
+            : null;
 
     if (compact) {
         if (hasAnomaly) {
@@ -61,27 +75,34 @@ export function FuelVarianceBadge({
                         'inline-flex items-center gap-1 rounded-md border border-danger/30 bg-danger-soft px-2 py-0.5 text-[10px] font-semibold text-danger-strong',
                         className,
                     )}
-                    title={`Consumption anomaly: +${pct.toFixed(1)}% (${litres > 0 ? `+${litres.toFixed(1)}L` : ''}) exceeds equipment baseline`}
                 >
-                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                    <AlertTriangle
+                        className="h-2.5 w-2.5 shrink-0"
+                        aria-hidden="true"
+                    />
                     <span className="tabular-nums">
-                        +{pct.toFixed(1)}% Anomaly
+                        {quantityLabel
+                            ? `${formatSignedPercent(pct!)} vs requested · Anomaly`
+                            : 'Fuel anomaly'}
                     </span>
                 </span>
             );
         }
 
-        if (isUnder) {
+        if (pct !== null) {
+            const Icon = pct < 0 ? TrendingDown : pct > 0 ? TrendingUp : Info;
+
             return (
                 <span
                     className={cn(
-                        'inline-flex items-center gap-1 rounded-md border border-line bg-surface-subtle px-2 py-0.5 text-[10px] font-semibold text-success-strong',
+                        'inline-flex items-center gap-1 rounded-md border border-line bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-ink-soft',
                         className,
                     )}
-                    title={`Fuel Efficient: ${pct.toFixed(1)}% vs baseline`}
                 >
-                    <TrendingDown className="h-2.5 w-2.5 shrink-0" />
-                    <span className="tabular-nums">{pct.toFixed(1)}%</span>
+                    <Icon className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                    <span className="tabular-nums">
+                        {formatSignedPercent(pct)} vs requested
+                    </span>
                 </span>
             );
         }
@@ -93,55 +114,51 @@ export function FuelVarianceBadge({
                     className,
                 )}
             >
-                <TrendingUp className="h-2.5 w-2.5 shrink-0" />
-                <span className="tabular-nums">
-                    {pct > 0 ? `+${pct.toFixed(1)}%` : `${pct.toFixed(1)}%`}
-                </span>
+                <Info className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                <span className="tabular-nums">Burn rate: {burnRateText}</span>
             </span>
         );
     }
 
+    const NeutralIcon =
+        pct !== null && pct < 0
+            ? TrendingDown
+            : pct !== null && pct > 0
+              ? TrendingUp
+              : Info;
+
     return (
         <div
             className={cn(
-                'inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs',
+                'inline-flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-xs',
                 hasAnomaly
                     ? 'border-danger/40 bg-danger-soft font-semibold text-danger-strong'
-                    : isUnder
-                      ? 'border-line bg-surface-subtle font-medium text-success-strong'
-                      : 'border-line bg-surface-subtle font-medium text-ink-soft',
+                    : 'border-line bg-surface-subtle font-medium text-ink-soft',
                 className,
             )}
         >
             {hasAnomaly ? (
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-danger-strong" />
-            ) : isUnder ? (
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success-strong" />
+                <AlertTriangle
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger-strong"
+                    aria-hidden="true"
+                />
             ) : (
-                <TrendingUp className="h-3.5 w-3.5 shrink-0 text-ink-soft" />
+                <NeutralIcon
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-soft"
+                    aria-hidden="true"
+                />
             )}
 
-            <div>
-                <div className="flex items-center gap-1">
-                    <span>
-                        {hasAnomaly
-                            ? 'Burn rate anomaly'
-                            : isUnder
-                              ? 'Efficient consumption'
-                              : 'Nominal consumption'}
-                    </span>
-                    <span className="font-mono text-[11px] tabular-nums">
-                        (
-                        {pct > 0 ? `+${pct.toFixed(1)}%` : `${pct.toFixed(1)}%`}
-                        )
-                    </span>
-                </div>
-                {litres !== 0 && (
-                    <span className="block text-[10px] tabular-nums opacity-80">
-                        {litres > 0
-                            ? `+${litres.toFixed(1)}L excess`
-                            : `${litres.toFixed(1)}L saved`}{' '}
-                        vs baseline
+            <div className="space-y-0.5">
+                {hasAnomaly && (
+                    <span className="block font-semibold">Fuel anomaly</span>
+                )}
+                {quantityLabel && (
+                    <span className="block tabular-nums">{quantityLabel}</span>
+                )}
+                {burnRateText && (
+                    <span className="block tabular-nums">
+                        Burn rate: {burnRateText}
                     </span>
                 )}
             </div>

@@ -1371,6 +1371,34 @@ export class CommandOutboxManager {
             replaced = true;
         }
 
+        if (updatedPayload.receipt === oldAttachmentUri) {
+            updatedPayload.receipt = newAttachmentUri;
+            replaced = true;
+        } else if (
+            typeof updatedPayload.receipt === 'object' &&
+            updatedPayload.receipt !== null
+        ) {
+            const receiptObj = {
+                ...(updatedPayload.receipt as Record<string, unknown>),
+            };
+            let receiptReplaced = false;
+
+            if (receiptObj.uri === oldAttachmentUri) {
+                receiptObj.uri = newAttachmentUri;
+                receiptReplaced = true;
+            }
+
+            if (receiptObj.file_path === oldAttachmentUri) {
+                receiptObj.file_path = newAttachmentUri;
+                receiptReplaced = true;
+            }
+
+            if (receiptReplaced) {
+                updatedPayload.receipt = receiptObj;
+                replaced = true;
+            }
+        }
+
         if (!replaced) {
             throw new Error(
                 `Attachment "${oldAttachmentUri}" was not found in command payload.`,

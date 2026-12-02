@@ -30,6 +30,7 @@ class ReportExportController extends Controller
         $filters = array_filter([
             'date_from' => $validated['date_from'] ?? null,
             'date_to' => $validated['date_to'] ?? null,
+            'fuel_source' => $validated['fuel_source'] ?? null,
         ]);
 
         $createAction->execute($user, $type, $format, $filters);

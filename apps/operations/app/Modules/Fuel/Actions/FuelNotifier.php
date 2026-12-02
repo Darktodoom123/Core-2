@@ -18,6 +18,7 @@ final class FuelNotifier
         FuelRequestStatus::Approved,
         FuelRequestStatus::Rejected,
         FuelRequestStatus::Verified,
+        FuelRequestStatus::Cancelled,
     ];
 
     public function statusChanged(FuelRequest $fuel): void
@@ -39,6 +40,30 @@ final class FuelNotifier
                 $fresh->requester,
                 new FuelRequestStatusNotification($fresh),
                 "fuel.status:{$fresh->id}:{$fresh->status->value}",
+            );
+        });
+    }
+
+    public function poExtended(FuelRequest $fuel): void
+    {
+        $fuelId = $fuel->id;
+
+        DB::afterCommit(function () use ($fuelId): void {
+            $fresh = FuelRequest::query()->with(['requester', 'asset:id,code', 'job:id,reference'])->find($fuelId);
+
+            if ($fresh === null || ! $fresh->requester->is_active) {
+                return;
+            }
+
+            $dedupSuffix = implode(':', [
+                $fresh->po_expires_at !== null ? (string) $fresh->po_expires_at->timestamp : 'none',
+                (string) ($fresh->external_po_number ?? 'none'),
+            ]);
+
+            SendQueuedNotificationJob::dispatch(
+                $fresh->requester,
+                new FuelRequestStatusNotification($fresh, eventOverride: 'fuel.po_extended'),
+                "fuel.po_extended:{$fresh->id}:{$dedupSuffix}",
             );
         });
     }

@@ -21,7 +21,47 @@ export type FuelRequestStatusValue =
     | 'rejected'
     | 'verified'
     | 'logged'
-    | 'withdrawn';
+    | 'withdrawn'
+    | 'cancelled';
+
+export type FuelSourceValue =
+    'petron_partner' | 'on_site_bowser' | 'other_retail';
+
+export interface FuelSourceViewModel {
+    value: FuelSourceValue;
+    label: string;
+    short_label: string;
+}
+
+export interface FuelStationPresetViewModel {
+    code: string;
+    name: string;
+}
+
+export interface FuelConfigViewModel {
+    partner: {
+        key: string;
+        name: string;
+    };
+    fuel_sources: FuelSourceViewModel[];
+    stations: {
+        petron_partner: FuelStationPresetViewModel[];
+        on_site_bowser: FuelStationPresetViewModel[];
+    };
+    po_validity: {
+        default_hours: number;
+        min_hours: number;
+        max_hours: number;
+    };
+}
+
+export type FuelReceiptStateValue =
+    | 'receipt_attached'
+    | 'exception_pending_review'
+    | 'exception_reviewed'
+    | 'receipt_pruned'
+    | 'not_required'
+    | 'missing';
 
 export type FuelUrgencyValue = 'normal' | 'urgent' | 'critical';
 
@@ -591,11 +631,17 @@ export interface FuelLogViewModel {
     variance_percentage?: string | null;
     effective_burn_rate?: string | null;
     burn_rate_unit?: string | null;
+    display_burn_rate?: string | null;
+    display_burn_rate_unit?: string | null;
     is_anomaly?: boolean;
     anomaly_reason?: string | null;
     receipt_path: string | null;
     receipt_url?: string | null;
     receipt_number?: string | null;
+    receipt_state?: {
+        value: FuelReceiptStateValue | string;
+        label: string;
+    } | null;
     no_receipt_reason?: {
         value: FuelNoReceiptReasonValue;
         label: string;
@@ -608,6 +654,8 @@ export interface FuelLogViewModel {
         id: number;
         name: string;
     } | null;
+    is_proxy_recorded?: boolean;
+    proxy_reason?: string | null;
     recorded_at: string | null;
 }
 
@@ -620,6 +668,7 @@ export interface FuelRequestViewModel {
         id: number;
         name: string;
     };
+    submitted_by_id?: number | null;
     job: {
         id: number;
         reference: string;
@@ -656,6 +705,21 @@ export interface FuelRequestViewModel {
     withdrawal_reason?: string | null;
     status: StatusViewModel<FuelRequestStatusValue>;
     decision_reason?: string | null;
+    fuel_source?: FuelSourceViewModel | null;
+    authorized_station_code?: string | null;
+    authorized_station_name?: string | null;
+    po_number?: string | null;
+    external_po_number?: string | null;
+    po_issued_at?: string | null;
+    po_expires_at?: string | null;
+    is_po_expired?: boolean;
+    approved_by_name?: string | null;
+    verified_by_name?: string | null;
+    cancelled_at?: string | null;
+    cancellation_reason?: string | null;
+    superseded_from_request_id?: number | null;
+    superseded_from_po_number?: string | null;
+    smart_default_fuel_source?: FuelSourceValue;
     created_at?: string | null;
     submitted_at?: string | null;
     reviewed_at?: string | null;
@@ -1040,6 +1104,7 @@ export interface WorkspaceCapabilities {
     forward_fuel: boolean;
     approve_fuel: boolean;
     verify_fuel: boolean;
+    record_proxy_fuel?: boolean;
     decide_approval: boolean;
     update_asset_status: boolean;
     safety_lockdown_asset: boolean;
@@ -1269,8 +1334,11 @@ export interface FuelRequestStatsViewModel {
     approved: number;
     verified: number;
     logged: number;
+    cancelled?: number;
     anomalies: number;
     receipt_review?: number;
+    active_po?: number;
+    expired_po?: number;
 }
 
 export interface HandledTodayItemViewModel {
@@ -1308,6 +1376,7 @@ export interface WorkspacePageProps {
     fuelRequests_total?: number;
     fuelRequests_stats?: FuelRequestStatsViewModel;
     fuelRequests_pagination?: PaginationMeta;
+    fuel_config?: FuelConfigViewModel;
     locations?: LocationUpdateViewModel[];
     approvals?: ApprovalViewModel[];
     users?: WorkspaceUserViewModel[];

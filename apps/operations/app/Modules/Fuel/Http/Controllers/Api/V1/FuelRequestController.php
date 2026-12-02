@@ -14,6 +14,7 @@ use App\Modules\Fuel\Http\Requests\StoreMobileFuelLog;
 use App\Modules\Fuel\Http\Requests\StoreMobileFuelRequest;
 use App\Modules\Fuel\Http\Resources\V1\FuelRequestResource;
 use App\Modules\Fuel\Models\FuelRequest;
+use App\Modules\Fuel\Services\FuelStationCatalog;
 use App\Modules\HoursOfService\Enums\ShiftStatus;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Idempotency\Services\IdempotentCommandService;
@@ -27,13 +28,23 @@ use Symfony\Component\HttpFoundation\Response;
 
 final class FuelRequestController extends Controller
 {
+    /** @var list<string> */
+    private const RESOURCE_RELATIONS = [
+        'asset',
+        'job',
+        'logs',
+        'approver:id,name',
+        'verifier:id,name',
+        'supersededFrom:id,reference,po_number',
+    ];
+
     public function index(Request $request): JsonResponse
     {
         Gate::authorize('viewAny', FuelRequest::class);
 
         $fuelRequests = FuelRequest::query()
             ->visibleTo($request->user())
-            ->with(['asset', 'job', 'logs'])
+            ->with(self::RESOURCE_RELATIONS)
             ->latest()
             ->paginate(25);
 
@@ -44,7 +55,7 @@ final class FuelRequestController extends Controller
     {
         abort_unless(Gate::forUser($request->user())->allows('view', $fuelRequest), 404);
 
-        return response()->json(['data' => new FuelRequestResource($fuelRequest->load(['asset', 'job', 'logs']))]);
+        return response()->json(['data' => new FuelRequestResource($fuelRequest->load(self::RESOURCE_RELATIONS))]);
     }
 
     public function store(
@@ -65,7 +76,7 @@ final class FuelRequestController extends Controller
                     $fuel = $action->handle($request->user(), $payload);
 
                     return response()->json(
-                        ['data' => new FuelRequestResource($fuel->load(['asset', 'job', 'logs']))],
+                        ['data' => new FuelRequestResource($fuel->load(self::RESOURCE_RELATIONS))],
                         $fuel->wasRecentlyCreated ? 201 : 200,
                     );
                 },
@@ -75,7 +86,7 @@ final class FuelRequestController extends Controller
 
         $fuel = $action->handle($request->user(), $payload);
 
-        return response()->json(['data' => new FuelRequestResource($fuel->load(['asset', 'job', 'logs']))], $fuel->wasRecentlyCreated ? 201 : 200);
+        return response()->json(['data' => new FuelRequestResource($fuel->load(self::RESOURCE_RELATIONS))], $fuel->wasRecentlyCreated ? 201 : 200);
     }
 
     public function record(
@@ -116,7 +127,7 @@ final class FuelRequestController extends Controller
                     );
 
                     return response()->json(
-                        ['data' => new FuelRequestResource($fuel->load(['asset', 'job', 'logs']))],
+                        ['data' => new FuelRequestResource($fuel->load(self::RESOURCE_RELATIONS))],
                         201,
                     );
                 },
@@ -127,7 +138,7 @@ final class FuelRequestController extends Controller
 
         $fuel = $action->handle($request->user(), $fuelRequest, FuelRequestStatus::Logged, null, $request->validated());
 
-        return response()->json(['data' => new FuelRequestResource($fuel->load(['asset', 'job', 'logs']))], 201);
+        return response()->json(['data' => new FuelRequestResource($fuel->load(self::RESOURCE_RELATIONS))], 201);
     }
 
     public function withdraw(
@@ -141,7 +152,7 @@ final class FuelRequestController extends Controller
         $respond = function () use ($request, $fuelRequest, $action, $payload): JsonResponse {
             $fuel = $action->handle($request->user(), $fuelRequest, $payload['reason'] ?? null);
 
-            return response()->json(['data' => new FuelRequestResource($fuel->load(['asset', 'job', 'logs']))]);
+            return response()->json(['data' => new FuelRequestResource($fuel->load(self::RESOURCE_RELATIONS))]);
         };
         $commandId = $commands->resolveCommandId($request);
 
@@ -150,11 +161,13 @@ final class FuelRequestController extends Controller
             : $respond();
     }
 
-    public function options(Request $request, MobileFuelContexts $contexts): JsonResponse
+    public function options(Request $request, MobileFuelContexts $contexts, FuelStationCatalog $catalog): JsonResponse
     {
         Gate::authorize('viewAny', FuelRequest::class);
 
-        $assets = $contexts->assets($request->user())->orderBy('code')->get(['id', 'code', 'name', 'meter_type', 'meter_value']);
+        $assets = $contexts->assets($request->user())
+            ->orderBy('code')
+            ->get(['id', 'code', 'name', 'registration_number', 'meter_type', 'meter_value']);
         $jobs = array_values($contexts->jobs($request->user())->with(['assetAssignments' => fn ($query) => $query->active()])->latest()->get()->map(fn (DispatchJob $job): array => [
             'id' => $job->id, 'reference' => $job->reference, 'title' => $job->title,
             'operational_asset_ids' => array_values($job->assetAssignments->map(fn (DispatchAssetAssignment $assignment): int => $assignment->operational_asset_id)->all()),
@@ -166,6 +179,7 @@ final class FuelRequestController extends Controller
             'assets' => $assets,
             'jobs' => $jobs,
             'defaults' => $this->defaultContext($request, $assetIds, $jobs),
+            'station_config' => $catalog->configPayload(),
         ]]);
     }
 

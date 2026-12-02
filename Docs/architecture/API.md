@@ -258,13 +258,18 @@ requests fail without assignment or audit partial state.
 | GET | `/operations/fuel-requests` | Own/all fuel policy | 25/page |
 | POST | `/operations/fuel-requests` | `fuel.request` | Optional job/asset, quantity, diesel/gasoline, purpose, urgency (`normal`/`urgent`/`critical`), needed_by (≤30 days), current_fuel_level_percent (0–100) |
 | POST | `/operations/fuel-requests/{fuelRequest}/status` | Stage permission | status, optional reason; for `logged`: receipt **or** no_receipt_reason (+ no_receipt_note when `other`), optional receipt_number |
-| POST | `/operations/fuel-requests/{fuelRequest}/review` | `fuel.approve` (+ `fuel.forward` when `submitted`); not the requester | decision `approved`/`rejected`; reason required for rejection. Records forward + decision atomically |
+| POST | `/operations/fuel-requests/{fuelRequest}/review` | `fuel.approve` (+ `fuel.forward` when `submitted`, + `fuel.verify` for 1-step release); not self-actor | decision `approved`/`rejected`, `fuel_source` (`petron_partner`/`on_site_bowser`/`other_retail`), optional preset/custom station, `external_po_number`, `po_validity_hours` (4–168), reason (required for `rejected` and `other_retail`). Atomically releases to `verified` + generates `FPO-YYYY-NNNN` when `petron_partner` |
+| POST | `/operations/fuel-requests/{fuelRequest}/cancel` | `fuel.approve` or `fuel.verify` | required `reason`; cancels `approved`/`verified` request and permanently voids any issued PO |
+| PATCH | `/operations/fuel-requests/{fuelRequest}/po-expiry` | `fuel.verify`; not self-actor | required `reason`, `po_validity_hours` (4–168), optional `external_po_number`; extends same-branch Petron PO keeping the same `po_number` |
+| POST | `/operations/fuel-requests/{fuelRequest}/reissue` | `fuel.approve` + `fuel.verify`; not self-actor | required `reason`, new `fuel_source`/station/PO options; atomically voids old PO and creates + releases linked replacement with fresh `FPO-YYYY-NNNN` |
+| GET | `/operations/fuel-requests/{fuelRequest}/po-slip` | Fuel `view` policy (`throttle:exports`) | Zero-PII mPDF PO slip for `verified`/`logged` Petron POs (`?download=1` optional; `422` for cancelled/non-Petron) |
+| POST | `/operations/fuel-requests/{fuelRequest}/proxy-log` | `fuel.record_proxy` (`OperationsManager` only); not self-actor | required `proxy_reason` + standard multipart fuel log payload; creates audited proxy `FuelLog` (`fuel.proxy_logged`) |
 | POST | `/operations/fuel-requests/{fuelRequest}/withdraw` | Requester only, `submitted`/`forwarded` | optional reason |
 | POST | `/operations/fuel-logs/{fuelLog}/receipt-review` | `fuel.verify` | optional note; clears a pending no-receipt exception |
 | GET | `/operations/locations` | `tracking.view_all` | Latest with user, 100/page |
 | POST | `/operations/locations` | `tracking.share_own` | Asset?, coordinates, accuracy?, captured time, sharing flag |
 
-Fuel command targets supported today are `forwarded`, `approved`, `rejected`, `verified`, and `logged` (`withdrawn` is reachable only through the withdraw endpoint). The `logged` transition creates a `FuelLog` record with quantity, price per litre, total cost, odometer, hour meter, station, remarks, receipt attachment, and audit trail.
+Fuel command targets supported today are `forwarded`, `approved`, `rejected`, `verified`, and `logged` (`withdrawn` is reachable through `/withdraw`; `cancelled` through `/cancel` or `/reissue`). The `logged` transition creates strictly one `FuelLog` record (`UNIQUE(fuel_request_id)`) with quantity, derived/entered price per litre, total cost, odometer, hour meter, station, remarks, receipt attachment (or authorized bowser/no-receipt reason), soft anomaly flags, and audit trail.
 
 ### Modules 3–4: Fleet and crane/equipment management
 
@@ -504,9 +509,9 @@ The `/api/v1` prefix is composed from module- and platform-owned route files. Al
 
 ### Fuel & Telemetry
 - `GET /api/v1/fuel-requests`, `GET /api/v1/fuel-requests/{fuelRequest}`: Worker fuel requests.
-- `GET /api/v1/fuel-options`: Requestable assets/jobs plus `defaults` (active shift asset/job, else a single assignment).
+- `GET /api/v1/fuel-options`: Requestable assets (with `registration_number`), jobs, `defaults` (active shift asset/job, else a single assignment), and `station_config` (Petron branch & bowser presets, PO validity bounds).
 - `POST /api/v1/fuel-requests` (`throttle:30,1`, `X-Command-Id`): Submit with `client_request_id`, quantity, fuel type, purpose, optional urgency/needed_by/current_fuel_level_percent.
-- `POST /api/v1/fuel-requests/{fuelRequest}/logs` (`throttle:30,1`, `X-Command-Id`): Record a verified request; multipart `receipt` or `no_receipt_reason` (+ `no_receipt_note` for `other`), optional `receipt_number`.
+- `POST /api/v1/fuel-requests/{fuelRequest}/logs` (`throttle:30,1`, `X-Command-Id`): Record a verified request; multipart `receipt` or `no_receipt_reason` (+ `no_receipt_note` for `other`; auto-defaulted to `on_site_bowser` for authorized bowser requests), optional `receipt_number` and `dispensed_at`.
 - `POST /api/v1/fuel-requests/{fuelRequest}/withdraw` (`throttle:30,1`, `X-Command-Id`): Requester withdrawal while `submitted`/`forwarded`; idempotent.
 - `POST /api/v1/locations` (`throttle:location`): High-frequency GPS telemetry sharing pings (lat, lng, speed, heading, accuracy).
 - `POST /api/v1/locations/batch` (`throttle:location`): Up to 50 pings as `{ pings: [{ command_id, ...ping }] }`, used by the phone to send a backlog. Each ping is checked and stored on its own under its own `command_id` (a resend is answered from the record), and the reply lists `{ command_id, status, message }` per ping, so one refused ping never refuses the others. The request is refused whole (422) only when it is empty, over 50, or repeats or omits a `command_id`.

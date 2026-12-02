@@ -21,6 +21,8 @@ let mockAuthUser: { id: number; name: string } | null = {
     name: 'Manager Alice',
 };
 const mockPost = vi.fn();
+const mockPatch = vi.fn();
+let lastUseFormInitial: Record<string, unknown> | null = null;
 
 vi.mock('@inertiajs/react', () => {
     return {
@@ -35,6 +37,7 @@ vi.mock('@inertiajs/react', () => {
             version: null,
         }),
         useForm: (initialValues: any) => {
+            lastUseFormInitial = initialValues;
             const [data, setDataState] = useState(initialValues);
             const [errors, setErrors] = useState<Record<string, string>>({});
             const [processing, setProcessing] = useState(false);
@@ -87,7 +90,7 @@ vi.mock('@inertiajs/react', () => {
             get: vi.fn(),
             post: (...args: any[]) => mockPost(...args),
             put: vi.fn(),
-            patch: vi.fn(),
+            patch: (...args: any[]) => mockPatch(...args),
             delete: vi.fn(),
             reload: vi.fn(),
             replace: vi.fn(({ url }: { url: string }) => {
@@ -108,6 +111,7 @@ function createCapabilities(
         forward_fuel: true,
         approve_fuel: true,
         verify_fuel: true,
+        record_proxy_fuel: false,
         decide_approval: true,
         update_asset_status: true,
         safety_lockdown_asset: true,
@@ -488,7 +492,7 @@ describe('Fuel workbench (UI Phase 4)', () => {
         expect(window.location.search).not.toContain('fuel_request');
     });
 
-    it('approves inline and rejects through the confirmation modal', async () => {
+    it('approves through the Approve & release dialog and rejects through the confirmation modal', async () => {
         render(
             <FuelSurface
                 requests={createSampleRequests()}
@@ -529,11 +533,24 @@ describe('Fuel workbench (UI Phase 4)', () => {
         });
 
         fireEvent.click(
-            within(detail).getByRole('button', { name: 'Approve request' }),
+            within(detail).getByRole('button', { name: 'Approve & release…' }),
+        );
+        const approveDialog = screen.getByRole('dialog', {
+            name: 'Approve & release fuel',
+        });
+        fireEvent.click(
+            within(approveDialog).getByRole('button', {
+                name: 'Approve & release',
+            }),
         );
         expect(mockPost).toHaveBeenCalledWith(
             '/operations/fuel-requests/101/review',
-            { decision: 'approved', reason: undefined },
+            {
+                decision: 'approved',
+                fuel_source: 'on_site_bowser',
+                authorized_station_code: 'BWS-YARD',
+                authorized_station_name: 'Alibaton Balagtas Yard Tank',
+            },
             expect.objectContaining({ preserveScroll: true }),
         );
     });
@@ -785,7 +802,7 @@ describe('FuelRequestDetail', () => {
         ).toBeNull();
     });
 
-    it('decides a submitted request in one step when the reviewer can forward and approve', () => {
+    it('decides a submitted request in one step via Approve & release when the reviewer can forward, approve, and verify', () => {
         const onTransition = vi.fn();
         const onReview = vi.fn();
 
@@ -803,14 +820,44 @@ describe('FuelRequestDetail', () => {
             screen.queryByRole('button', { name: 'Forward for review' }),
         ).toBeNull();
         expect(
-            screen.getByText(/records both the forward and approval/i),
+            screen.getByText(/records the forward, approval, and release/i),
         ).toBeInTheDocument();
         fireEvent.click(
-            screen.getByRole('button', { name: 'Approve request' }),
+            screen.getByRole('button', { name: 'Approve & release…' }),
         );
 
-        expect(onReview).toHaveBeenCalledWith(101, 'approved', undefined);
+        const dialog = screen.getByRole('dialog', {
+            name: 'Approve & release fuel',
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Approve & release' }),
+        );
+
+        expect(onReview).toHaveBeenCalledWith(101, 'approved', undefined, {
+            fuel_source: 'on_site_bowser',
+            authorized_station_code: 'BWS-YARD',
+            authorized_station_name: 'Alibaton Balagtas Yard Tank',
+        });
         expect(onTransition).not.toHaveBeenCalled();
+    });
+
+    it('uses the Approve request… fallback label when reviewer has approve_fuel without verify_fuel', () => {
+        render(
+            <FuelRequestDetail
+                request={createSampleRequests()[0]}
+                capabilities={createCapabilities({ verify_fuel: false })}
+                onTransition={vi.fn()}
+                onReview={vi.fn()}
+                currentUserId={1}
+            />,
+        );
+
+        expect(
+            screen.getByText(/records both the forward and approval/i),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Approve request…' }),
+        ).toBeInTheDocument();
     });
 
     it('opens the reject modal, requires a reason, and sends it with the decision', () => {
@@ -904,6 +951,26 @@ describe('FuelRequestDetail', () => {
             screen.getByRole('button', { name: 'Verify allocation' }),
         );
         expect(onTransition).toHaveBeenCalledWith(103, 'verified');
+    });
+
+    it('keeps the requester from verifying their own approved request', () => {
+        mockAuthUser = { id: 30, name: 'Foreman Dan' };
+
+        render(
+            <FuelRequestDetail
+                request={createSampleRequests()[2]}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+                currentUserId={30}
+            />,
+        );
+
+        expect(screen.getByTestId('self-review-guard')).toHaveTextContent(
+            /another manager has to verify it/i,
+        );
+        expect(
+            screen.queryByRole('button', { name: 'Verify allocation' }),
+        ).toBeNull();
     });
 
     it('flags a no-receipt log and lets a verifier mark the exception reviewed', () => {
@@ -1323,5 +1390,539 @@ describe('Weekly summary tab and Fuel export modal (T10, F31)', () => {
         } finally {
             window.history.replaceState({}, '', '/operations?section=fuel');
         }
+    });
+});
+
+describe('Fuel partner PO, authorization inset, and source filters (Phase 1B-Web)', () => {
+    function createVerifiedPetronRequest(
+        overrides: Partial<FuelRequestViewModel> = {},
+    ): FuelRequestViewModel {
+        return {
+            ...createSampleRequests()[3],
+            id: 204,
+            reference: 'FUEL-REQ-204',
+            status: { value: 'verified', label: 'Verified' },
+            fuel_source: {
+                value: 'petron_partner',
+                label: 'Petron partner (PO)',
+                short_label: 'Petron PO',
+            },
+            authorized_station_code: 'PET-BLG',
+            authorized_station_name: 'Petron Balagtas - MacArthur Hwy',
+            po_number: 'FPO-2026-0042',
+            external_po_number: 'PO-BOOK-77',
+            po_issued_at: '2026-12-01T08:00:00Z',
+            po_expires_at: '2026-12-03T08:00:00Z',
+            is_po_expired: true,
+            superseded_from_po_number: 'FPO-2026-0041',
+            ...overrides,
+        };
+    }
+
+    it('renders the authorization inset, Print PO slip, and PO governance actions on a verified Petron PO', () => {
+        const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+        const verifiedPo = createVerifiedPetronRequest();
+
+        try {
+            window.history.replaceState({}, '', '/?view=fuel&fuel_request=204');
+
+            render(
+                <FuelSurface
+                    requests={[verifiedPo]}
+                    capabilities={createCapabilities()}
+                    currentUserId={1}
+                />,
+            );
+
+            const detail = screen.getByRole('region', {
+                name: 'Fuel request details',
+            });
+            const inset = within(detail).getByTestId(
+                'fuel-authorization-inset',
+            );
+            expect(inset).toHaveTextContent('Petron partner (PO)');
+            expect(inset).toHaveTextContent('Petron Balagtas - MacArthur Hwy');
+            expect(inset).toHaveTextContent('FPO-2026-0042');
+            expect(inset).toHaveTextContent('PO-BOOK-77');
+            expect(inset).toHaveTextContent(/Valid until/i);
+            expect(inset).toHaveTextContent('Replaces FPO-2026-0041');
+            expect(
+                within(inset).getByTestId('po-expired-cue'),
+            ).toHaveTextContent('Expired');
+            expect(
+                within(inset).getByRole('button', {
+                    name: 'Copy PO number FPO-2026-0042',
+                }),
+            ).toBeInTheDocument();
+
+            // Verified has no gold primary action.
+            expect(detail.querySelector('button.ui-btn-primary')).toBeNull();
+
+            fireEvent.click(
+                within(detail).getByRole('button', { name: 'Print PO slip' }),
+            );
+            expect(openSpy).toHaveBeenCalledWith(
+                '/operations/fuel-requests/204/po-slip',
+                '_blank',
+                'noopener,noreferrer',
+            );
+
+            // Extend expiry PATCH route
+            fireEvent.click(
+                within(detail).getByRole('button', {
+                    name: 'More request actions',
+                }),
+            );
+            expect(
+                screen.getByRole('menuitem', { name: 'Extend expiry…' }),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByRole('menuitem', {
+                    name: 'Reissue / change station…',
+                }),
+            ).toBeInTheDocument();
+            expect(
+                screen.getByRole('menuitem', { name: 'Cancel request…' }),
+            ).toBeInTheDocument();
+
+            fireEvent.click(
+                screen.getByRole('menuitem', { name: 'Extend expiry…' }),
+            );
+            const extendDialog = screen.getByRole('dialog', {
+                name: 'Extend PO FPO-2026-0042',
+            });
+            fireEvent.change(within(extendDialog).getByLabelText(/^Reason/i), {
+                target: { value: 'Truck held at port gate' },
+            });
+            fireEvent.click(
+                within(extendDialog).getByRole('button', { name: 'Update PO' }),
+            );
+            expect(mockPatch).toHaveBeenCalledWith(
+                '/operations/fuel-requests/204/po-expiry',
+                {
+                    po_validity_hours: 48,
+                    external_po_number: 'PO-BOOK-77',
+                    reason: 'Truck held at port gate',
+                },
+                expect.objectContaining({ preserveScroll: true }),
+            );
+        } finally {
+            openSpy.mockRestore();
+        }
+    });
+
+    it('wires Reissue and Cancel dialogs through FuelSurface to their backend routes', () => {
+        const verifiedPo = createVerifiedPetronRequest({
+            is_po_expired: false,
+        });
+        window.history.replaceState({}, '', '/?view=fuel&fuel_request=204');
+
+        render(
+            <FuelSurface
+                requests={[verifiedPo]}
+                capabilities={createCapabilities()}
+                currentUserId={1}
+            />,
+        );
+
+        const detail = screen.getByRole('region', {
+            name: 'Fuel request details',
+        });
+
+        // Reissue POST route
+        fireEvent.click(
+            within(detail).getByRole('button', {
+                name: 'More request actions',
+            }),
+        );
+        fireEvent.click(
+            screen.getByRole('menuitem', {
+                name: 'Reissue / change station…',
+            }),
+        );
+        const reissueDialog = screen.getByRole('dialog', {
+            name: 'Reissue / change station',
+        });
+        fireEvent.change(
+            within(reissueDialog).getByLabelText('New Petron branch'),
+            { target: { value: 'PET-PORT' } },
+        );
+        fireEvent.change(
+            within(reissueDialog).getByLabelText(/Reason for reissue/i),
+            { target: { value: 'Diverted to Manila North Harbor' } },
+        );
+        fireEvent.click(
+            within(reissueDialog).getByRole('button', {
+                name: 'Void & issue new PO',
+            }),
+        );
+        expect(mockPost).toHaveBeenCalledWith(
+            '/operations/fuel-requests/204/reissue',
+            expect.objectContaining({
+                fuel_source: 'petron_partner',
+                authorized_station_code: 'PET-PORT',
+                authorized_station_name: 'Petron R-10 / Manila North Harbor',
+                reason: 'Diverted to Manila North Harbor',
+            }),
+            expect.objectContaining({ preserveScroll: true }),
+        );
+
+        // Simulate Inertia onSuccess closing the reissue dialog, then test Cancel POST route
+        const reissueOptions = mockPost.mock.calls[0][2] as {
+            onSuccess?: () => void;
+        };
+        act(() => {
+            reissueOptions.onSuccess?.();
+        });
+
+        fireEvent.click(
+            within(detail).getByRole('button', {
+                name: 'More request actions',
+            }),
+        );
+        fireEvent.click(
+            screen.getByRole('menuitem', { name: 'Cancel request…' }),
+        );
+        const cancelDialog = screen.getByRole('dialog', {
+            name: 'Cancel PO FPO-2026-0042?',
+        });
+        fireEvent.change(within(cancelDialog).getByLabelText(/^Reason/i), {
+            target: { value: 'Shift cancelled by client' },
+        });
+        fireEvent.click(
+            within(cancelDialog).getByRole('button', {
+                name: 'Cancel authorization',
+            }),
+        );
+        expect(mockPost).toHaveBeenCalledWith(
+            '/operations/fuel-requests/204/cancel',
+            { reason: 'Shift cancelled by client' },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
+
+    it('hides PO governance actions and displays cancelled-callout and Voided cue on cancelled requests', () => {
+        const cancelledPo = createVerifiedPetronRequest({
+            status: { value: 'cancelled', label: 'Cancelled' },
+            cancelled_at: '2026-12-01T14:00:00Z',
+            cancellation_reason: 'Superseded by Petron Clark PO',
+        });
+
+        render(
+            <FuelRequestDetail
+                request={cancelledPo}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+                currentUserId={1}
+            />,
+        );
+
+        expect(screen.getByTestId('po-voided-cue')).toHaveTextContent('Voided');
+        const callout = screen.getByTestId('cancelled-callout');
+        expect(callout).toHaveTextContent('Superseded by Petron Clark PO');
+        expect(callout).toHaveTextContent(/Authorization cancelled/i);
+        expect(
+            screen.queryByRole('button', { name: 'Print PO slip' }),
+        ).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: 'More request actions' }),
+        ).toBeNull();
+    });
+
+    it('renders calm not_required bowser box and highlights Petron station mismatch in FuelLogRecord', () => {
+        const loggedBase = createSampleRequests()[4];
+        const bowserLogged: FuelRequestViewModel = {
+            ...loggedBase,
+            id: 301,
+            reference: 'FUEL-REQ-301',
+            fuel_source: {
+                value: 'on_site_bowser',
+                label: 'On-site bowser / yard',
+                short_label: 'On-site bowser',
+            },
+            authorized_station_name: 'Alibaton Balagtas Yard Tank',
+            logs: [
+                {
+                    ...loggedBase.logs![0],
+                    id: 2001,
+                    receipt_path: null,
+                    receipt_url: null,
+                    receipt_state: {
+                        value: 'not_required',
+                        label: 'Not required (bowser)',
+                    },
+                    no_receipt_reason: {
+                        value: 'on_site_bowser',
+                        label: 'On-site bowser / fuel truck',
+                    },
+                    no_receipt_note: 'Yard tank gauge log #14',
+                    requires_receipt_review: false,
+                    fuel_station: 'Alibaton Balagtas Yard Tank',
+                },
+            ],
+        };
+
+        const { rerender } = render(
+            <FuelRequestDetail
+                request={bowserLogged}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+            />,
+        );
+
+        expect(
+            screen.getByTestId('bowser-receipt-not-required'),
+        ).toHaveTextContent('On-site bowser — no retail receipt required');
+        expect(screen.queryByTestId('receipt-exception')).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: 'Mark exception reviewed' }),
+        ).toBeNull();
+        expect(screen.queryByTestId('station-mismatch-callout')).toBeNull();
+
+        const petronMismatchLogged: FuelRequestViewModel = {
+            ...loggedBase,
+            id: 302,
+            reference: 'FUEL-REQ-302',
+            fuel_source: {
+                value: 'petron_partner',
+                label: 'Petron partner (PO)',
+                short_label: 'Petron PO',
+            },
+            po_number: 'FPO-2026-0088',
+            authorized_station_name: 'Petron Balagtas - MacArthur Hwy',
+            logs: [
+                {
+                    ...loggedBase.logs![0],
+                    id: 2002,
+                    fuel_station: 'Petron Clark / Mabalacat',
+                },
+            ],
+        };
+
+        rerender(
+            <FuelRequestDetail
+                request={petronMismatchLogged}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+            />,
+        );
+
+        expect(
+            screen.getByTestId('station-mismatch-callout'),
+        ).toHaveTextContent(
+            'Authorized: Petron Balagtas - MacArthur Hwy. Logged: Petron Clark / Mabalacat.',
+        );
+        expect(screen.getByText('395 L of 400 L PO')).toBeInTheDocument();
+        expect(screen.getByText('Charge slip attached')).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Print PO slip' }),
+        ).toBeInTheDocument();
+    });
+
+    it('updates fuel_source via FilterBar select, flows it into FuelExportModal, hides empty Approved pill, and shows Expired PO pill', () => {
+        render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities()}
+                stats={{
+                    total: 12,
+                    pending: 3,
+                    approved: 0,
+                    verified: 4,
+                    expired_po: 2,
+                    logged: 4,
+                    cancelled: 1,
+                    anomalies: 0,
+                    receipt_review: 0,
+                }}
+            />,
+        );
+
+        const filters = screen.getByRole('group', { name: 'Fuel filters' });
+
+        expect(
+            within(filters).getByPlaceholderText(
+                'Reference, PO #, unit, station, job',
+            ),
+        ).toBeInTheDocument();
+
+        // Approved stage pill is hidden when approved === 0 and not active.
+        expect(
+            within(filters).queryByRole('button', { name: /^Approved/ }),
+        ).toBeNull();
+        // Expired PO and Cancelled pills are visible.
+        expect(
+            within(filters).getByRole('button', { name: 'Expired PO (2)' }),
+        ).toBeInTheDocument();
+        expect(
+            within(filters).getByRole('button', { name: 'Cancelled (1)' }),
+        ).toBeInTheDocument();
+
+        const sourceSelect = within(filters).getByRole('combobox', {
+            name: 'Fuel source',
+        });
+        expect(sourceSelect).toHaveValue('all');
+
+        fireEvent.change(sourceSelect, {
+            target: { value: 'petron_partner' },
+        });
+        expect(lastVisitUrl().searchParams.get('fuel_source')).toBe(
+            'petron_partner',
+        );
+
+        // Open export modal and confirm fuel_source flows into prefilled filters and form state.
+        fireEvent.click(
+            within(filters).getByRole('button', { name: 'Export' }),
+        );
+        const exportDialog = screen.getByRole('dialog', {
+            name: 'Export fuel records',
+        });
+        expect(exportDialog).toHaveTextContent('Petron PO');
+        expect(lastUseFormInitial?.fuel_source).toBe('petron_partner');
+    });
+
+    it('gates Record refuel (office proxy) action by record_proxy_fuel and self-actor guard, submits multipart payload, and shows proxy callout on logged record', () => {
+        const verifiedPo = createVerifiedPetronRequest({
+            is_po_expired: false,
+        });
+        window.history.replaceState({}, '', '/?view=fuel&fuel_request=204');
+
+        // 1. Without record_proxy_fuel -> hidden
+        const { rerender } = render(
+            <FuelSurface
+                requests={[verifiedPo]}
+                capabilities={createCapabilities({ record_proxy_fuel: false })}
+                currentUserId={1}
+            />,
+        );
+
+        const detail = screen.getByRole('region', {
+            name: 'Fuel request details',
+        });
+        fireEvent.click(
+            within(detail).getByRole('button', {
+                name: 'More request actions',
+            }),
+        );
+        expect(
+            screen.queryByRole('menuitem', {
+                name: 'Record refuel (office proxy)…',
+            }),
+        ).toBeNull();
+
+        // 2. With record_proxy_fuel=true but currentUserId is the requester -> hidden (BR-FUL-014)
+        rerender(
+            <FuelSurface
+                requests={[verifiedPo]}
+                capabilities={createCapabilities({ record_proxy_fuel: true })}
+                currentUserId={verifiedPo.requester.id}
+            />,
+        );
+        expect(
+            screen.queryByRole('menuitem', {
+                name: 'Record refuel (office proxy)…',
+            }),
+        ).toBeNull();
+
+        // 3. With record_proxy_fuel=true and independent manager -> shown ABOVE Cancel request…
+        rerender(
+            <FuelSurface
+                requests={[verifiedPo]}
+                capabilities={createCapabilities({ record_proxy_fuel: true })}
+                currentUserId={1}
+            />,
+        );
+
+        const menuItems = screen.getAllByRole('menuitem');
+        const labels = menuItems.map((item) => item.textContent);
+        const proxyIndex = labels.indexOf('Record refuel (office proxy)…');
+        const cancelIndex = labels.indexOf('Cancel request…');
+        expect(proxyIndex).toBeGreaterThan(-1);
+        expect(cancelIndex).toBeGreaterThan(proxyIndex);
+
+        fireEvent.click(menuItems[proxyIndex]);
+        const proxyDialog = screen.getByRole('dialog', {
+            name: 'Record refuel (office proxy)',
+        });
+
+        fireEvent.change(within(proxyDialog).getByLabelText(/Proxy reason/i), {
+            target: { value: 'Operator phone out of battery at Petron' },
+        });
+        fireEvent.change(
+            within(proxyDialog).getByLabelText(/Actual quantity \(L\)/i),
+            { target: { value: '240' } },
+        );
+        const slipFile = new File(['receipt'], 'slip.jpg', {
+            type: 'image/jpeg',
+        });
+        fireEvent.change(
+            within(proxyDialog).getByLabelText(/Receipt \/ charge slip file/i),
+            { target: { files: [slipFile] } },
+        );
+
+        fireEvent.click(
+            within(proxyDialog).getByRole('button', {
+                name: 'Record fuel log',
+            }),
+        );
+
+        expect(mockPost).toHaveBeenCalledWith(
+            '/operations/fuel-requests/204/proxy-log',
+            expect.objectContaining({
+                proxy_reason: 'Operator phone out of battery at Petron',
+                quantity_litres: '240',
+                fuel_station: 'Petron Balagtas - MacArthur Hwy',
+                receipt: slipFile,
+            }),
+            expect.objectContaining({
+                forceFormData: true,
+                preserveScroll: true,
+            }),
+        );
+
+        const proxyOptions = mockPost.mock.calls[0][2] as {
+            onSuccess?: () => void;
+        };
+        act(() => {
+            proxyOptions.onSuccess?.();
+        });
+        expect(
+            screen.queryByRole('dialog', {
+                name: 'Record refuel (office proxy)',
+            }),
+        ).toBeNull();
+
+        // 4. Logged record with is_proxy_recorded displays proxy-log-callout
+        const loggedBase = createSampleRequests()[4];
+        const proxyLoggedRequest: FuelRequestViewModel = {
+            ...loggedBase,
+            id: 205,
+            reference: 'FUEL-REQ-205',
+            logs: [
+                {
+                    ...loggedBase.logs![0],
+                    id: 2005,
+                    recorded_by: { id: 1, name: 'Manager Alice' },
+                    is_proxy_recorded: true,
+                    proxy_reason: 'Operator phone out of battery at Petron',
+                },
+            ],
+        };
+
+        render(
+            <FuelRequestDetail
+                request={proxyLoggedRequest}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+            />,
+        );
+
+        const proxyCallout = screen.getByTestId('proxy-log-callout');
+        expect(proxyCallout).toHaveTextContent(
+            'Recorded by office proxy · Manager Alice',
+        );
+        expect(proxyCallout).toHaveTextContent(
+            'Operator phone out of battery at Petron',
+        );
     });
 });

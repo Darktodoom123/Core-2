@@ -4,15 +4,21 @@ namespace App\Modules\Fuel\Actions;
 
 use App\Modules\Fuel\Enums\FuelNoReceiptReason;
 use App\Modules\Fuel\Enums\FuelRequestStatus;
+use App\Modules\Fuel\Enums\FuelSource;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
+use App\Modules\Fuel\Services\FuelAuthorizationResolver;
+use App\Modules\Fuel\Services\FuelPoNumberGenerator;
 use App\Platform\Attachments\Actions\UploadAttachmentAction;
 use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Audit\Actions\RecordAuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Shared\Assets\Models\OperationalAsset;
+use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -24,6 +30,8 @@ final class TransitionFuelRequest
         private UploadAttachmentAction $uploadAttachment,
         private CalculateFuelVarianceAndBurnRate $calculateVariance,
         private FuelNotifier $notifier,
+        private FuelAuthorizationResolver $authResolver,
+        private FuelPoNumberGenerator $poNumberGenerator,
     ) {}
 
     /**
@@ -36,10 +44,23 @@ final class TransitionFuelRequest
             FuelRequestStatus::Approved, FuelRequestStatus::Rejected => PermissionName::FuelApprove,
             FuelRequestStatus::Verified => PermissionName::FuelVerify,
             FuelRequestStatus::Logged => PermissionName::FuelRecord,
-            FuelRequestStatus::Submitted, FuelRequestStatus::Withdrawn => throw ValidationException::withMessages(['status' => 'Unsupported fuel transition.']),
+            FuelRequestStatus::Submitted, FuelRequestStatus::Withdrawn, FuelRequestStatus::Cancelled => throw ValidationException::withMessages(['status' => 'Unsupported fuel transition.']),
         };
 
-        if (! $actor->can($permission->value) || (($next === FuelRequestStatus::Approved || $next === FuelRequestStatus::Rejected) && $fuel->requester_id === $actor->id)) {
+        if (! $actor->can($permission->value)) {
+            throw new AuthorizationException;
+        }
+
+        // BR-FUL-014: requesters and submitters cannot approve, reject, or verify their own fuel requests.
+        if (in_array($next, [FuelRequestStatus::Approved, FuelRequestStatus::Rejected, FuelRequestStatus::Verified], true)
+            && $fuel->isSelfActor($actor)) {
+            throw new AuthorizationException;
+        }
+
+        // Close cross-operator logging IDOR: only the requester or a user with FuelViewAll can log.
+        if ($next === FuelRequestStatus::Logged
+            && (int) $fuel->requester_id !== (int) $actor->id
+            && ! $actor->can(PermissionName::FuelViewAll->value)) {
             throw new AuthorizationException;
         }
 
@@ -49,12 +70,12 @@ final class TransitionFuelRequest
             throw ValidationException::withMessages(['reason' => 'Give the requester a reason for declining.']);
         }
 
-        if (array_key_exists('receipt_path', $logDetails)) {
-            throw ValidationException::withMessages(['receipt' => 'Receipt paths must be generated from an uploaded file.']);
+        if ($next === FuelRequestStatus::Logged) {
+            return $this->executeFuelLogging($actor, $fuel, $reason, $logDetails);
         }
 
-        if ($next === FuelRequestStatus::Logged && ($logDetails['receipt'] ?? null) instanceof UploadedFile) {
-            return $this->handleLoggedWithReceipt($actor, $fuel, $reason, $logDetails);
+        if (array_key_exists('receipt_path', $logDetails)) {
+            throw ValidationException::withMessages(['receipt' => 'Receipt paths must be generated from an uploaded file.']);
         }
 
         return DB::transaction(function () use ($actor, $fuel, $next, $reason, $logDetails): FuelRequest {
@@ -65,36 +86,161 @@ final class TransitionFuelRequest
                 throw ValidationException::withMessages(['status' => 'The fuel request is not at the required stage.']);
             }
 
-            if ($next === FuelRequestStatus::Logged && $fuel->logs()->exists()) {
-                throw ValidationException::withMessages(['status' => 'The fuel request has already been logged.']);
-            }
-
             $before = ['status' => $fuel->status->value];
+            $now = now();
 
-            $updateData = ['status' => $next, 'decision_reason' => $reason];
+            $updateData = ['status' => $next];
+            if ($reason !== null) {
+                $updateData['decision_reason'] = $reason;
+            }
             if ($next === FuelRequestStatus::Forwarded) {
                 $updateData['reviewed_by'] = $actor->id;
-                $updateData['reviewed_at'] = now();
+                $updateData['reviewed_at'] = $now;
             } elseif ($next === FuelRequestStatus::Approved || $next === FuelRequestStatus::Rejected) {
                 $updateData['approved_by'] = $actor->id;
-                $updateData['approved_at'] = now();
+                $updateData['approved_at'] = $now;
+
+                if ($next === FuelRequestStatus::Approved && $this->hasExplicitFuelSource($logDetails)) {
+                    $resolved = $this->authResolver->resolve(
+                        payload: $logDetails,
+                        asset: $fuel->asset,
+                        reason: $reason ?? $fuel->decision_reason,
+                        ignoreRequestId: $fuel->id,
+                    );
+                    $updateData['fuel_source'] = $resolved['fuel_source'];
+                    $updateData['authorized_station_code'] = $resolved['authorized_station_code'];
+                    $updateData['authorized_station_name'] = $resolved['authorized_station_name'];
+                    $updateData['external_po_number'] = $resolved['external_po_number'];
+                }
             } elseif ($next === FuelRequestStatus::Verified) {
                 $updateData['verified_by'] = $actor->id;
-                $updateData['verified_at'] = now();
+                $updateData['verified_at'] = $now;
+
+                $validityHours = null;
+                $effectiveSource = $fuel->fuel_source;
+
+                if ($this->hasExplicitFuelSource($logDetails)) {
+                    $resolved = $this->authResolver->resolve(
+                        payload: $logDetails,
+                        asset: $fuel->asset,
+                        reason: $reason ?? $fuel->decision_reason,
+                        ignoreRequestId: $fuel->id,
+                    );
+                    $effectiveSource = $resolved['fuel_source'];
+                    $validityHours = $resolved['po_validity_hours'];
+                    $updateData['fuel_source'] = $resolved['fuel_source'];
+                    $updateData['authorized_station_code'] = $resolved['authorized_station_code'];
+                    $updateData['authorized_station_name'] = $resolved['authorized_station_name'];
+                    $updateData['external_po_number'] = $resolved['external_po_number'];
+                } elseif (array_key_exists('external_po_number', $logDetails) && $logDetails['external_po_number'] !== null) {
+                    $updateData['external_po_number'] = $this->authResolver->normalizeAndAssertExternalPo(
+                        $logDetails['external_po_number'],
+                        $fuel->id,
+                    );
+                }
+
+                if ($effectiveSource === FuelSource::PetronPartner && $fuel->po_number === null) {
+                    $validityHours ??= $this->authResolver->resolveValidityHours($logDetails['po_validity_hours'] ?? null);
+                    $updateData['po_number'] = $this->poNumberGenerator->generate();
+                    $updateData['po_issued_at'] = $now;
+                    $updateData['po_issued_by'] = $actor->id;
+                    $updateData['po_expires_at'] = $now->copy()->addHours($validityHours);
+                }
             }
 
             $fuel->update($updateData);
 
-            if ($next === FuelRequestStatus::Logged) {
-                $this->createFuelLog($actor, $fuel, $logDetails);
-                $this->updateAssetMeter($fuel, $logDetails);
+            $after = ['status' => $next->value];
+            if ($fuel->po_number !== null) {
+                $after['po_number'] = $fuel->po_number;
+            }
+            if ($fuel->fuel_source !== null) {
+                $after['fuel_source'] = $fuel->fuel_source->value;
             }
 
-            $this->audit->handle($actor, $fuel, 'fuel.status_updated', $before, ['status' => $next->value], $reason);
+            $this->audit->handle($actor, $fuel, 'fuel.status_updated', $before, $after, $reason);
             $this->notifier->statusChanged($fuel);
 
             return $fuel->refresh();
         });
+    }
+
+    /**
+     * Shared atomic fuel-logging pipeline used by both field logging
+     * (`handle` -> `Logged`) and controlled office proxy logging (`RecordProxyFuelLog`).
+     * Callers MUST enforce RBAC and ownership/BR-FUL-014 authorization beforehand.
+     *
+     * @param  array<string, mixed>  $logDetails
+     */
+    public function executeFuelLogging(
+        User $actor,
+        FuelRequest $fuel,
+        ?string $reason,
+        array $logDetails,
+        bool $isProxyRecorded = false,
+        ?string $proxyReason = null,
+    ): FuelRequest {
+        if (array_key_exists('receipt_path', $logDetails)) {
+            throw ValidationException::withMessages(['receipt' => 'Receipt paths must be generated from an uploaded file.']);
+        }
+
+        $reason = $reason !== null && trim($reason) !== '' ? trim($reason) : null;
+        $normalizedProxyReason = $isProxyRecorded && $proxyReason !== null && trim($proxyReason) !== ''
+            ? trim($proxyReason)
+            : null;
+
+        if ($isProxyRecorded && $normalizedProxyReason === null) {
+            throw ValidationException::withMessages([
+                'proxy_reason' => 'Give a reason for recording this refuel by office proxy.',
+            ]);
+        }
+
+        if (($logDetails['receipt'] ?? null) instanceof UploadedFile) {
+            return $this->handleLoggedWithReceipt(
+                $actor,
+                $fuel,
+                $reason,
+                $logDetails,
+                $isProxyRecorded,
+                $normalizedProxyReason,
+            );
+        }
+
+        return DB::transaction(function () use ($actor, $fuel, $reason, $logDetails, $isProxyRecorded, $normalizedProxyReason): FuelRequest {
+            /** @var FuelRequest $lockedFuel */
+            $lockedFuel = FuelRequest::query()->with('asset')->lockForUpdate()->findOrFail($fuel->id);
+
+            if (! $lockedFuel->status->canTransitionTo(FuelRequestStatus::Logged)) {
+                throw ValidationException::withMessages(['status' => 'The fuel request is not at the required stage.']);
+            }
+
+            if ($lockedFuel->logs()->exists()) {
+                throw ValidationException::withMessages(['status' => 'The fuel request has already been logged.']);
+            }
+
+            $before = ['status' => $lockedFuel->status->value];
+            $updateData = ['status' => FuelRequestStatus::Logged];
+            if ($reason !== null) {
+                $updateData['decision_reason'] = $reason;
+            }
+
+            $lockedFuel->update($updateData);
+            $this->createFuelLog($actor, $lockedFuel, $logDetails, $isProxyRecorded, $normalizedProxyReason);
+            $this->updateAssetMeter($lockedFuel, $logDetails);
+
+            $this->recordLogAuditEvent($actor, $lockedFuel, $before, $reason, $isProxyRecorded, $normalizedProxyReason);
+            $this->notifier->statusChanged($lockedFuel);
+
+            return $lockedFuel->refresh();
+        });
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function hasExplicitFuelSource(array $payload): bool
+    {
+        return array_key_exists('fuel_source', $payload)
+            && $payload['fuel_source'] !== null
+            && trim((string) $payload['fuel_source']) !== '';
     }
 
     /**
@@ -124,11 +270,17 @@ final class TransitionFuelRequest
      *
      * @param  array<string, mixed>  $logDetails
      */
-    private function handleLoggedWithReceipt(User $actor, FuelRequest $fuel, ?string $reason, array $logDetails): FuelRequest
-    {
+    private function handleLoggedWithReceipt(
+        User $actor,
+        FuelRequest $fuel,
+        ?string $reason,
+        array $logDetails,
+        bool $isProxyRecorded = false,
+        ?string $proxyReason = null,
+    ): FuelRequest {
         /** @var UploadedFile $receipt */
         $receipt = $logDetails['receipt'];
-        $fuelLog = DB::transaction(function () use ($actor, $fuel, $logDetails): FuelLog {
+        $fuelLog = DB::transaction(function () use ($actor, $fuel, $logDetails, $isProxyRecorded, $proxyReason): FuelLog {
             /** @var FuelRequest $lockedFuel */
             $lockedFuel = FuelRequest::query()->with('asset')->lockForUpdate()->findOrFail($fuel->id);
 
@@ -146,7 +298,7 @@ final class TransitionFuelRequest
             // Clean up any orphaned staged log left behind by an interrupted upload so Verified requests are never trapped.
             $lockedFuel->logs()->delete();
 
-            return $this->createFuelLog($actor, $lockedFuel, $logDetails);
+            return $this->createFuelLog($actor, $lockedFuel, $logDetails, $isProxyRecorded, $proxyReason);
         });
 
         $receiptAttachment = null;
@@ -154,7 +306,7 @@ final class TransitionFuelRequest
         try {
             $receiptAttachment = $this->uploadAttachment->execute($actor, $fuelLog, $receipt, 'fuel_receipt');
 
-            return DB::transaction(function () use ($actor, $fuel, $fuelLog, $receiptAttachment, $reason, $logDetails): FuelRequest {
+            return DB::transaction(function () use ($actor, $fuel, $fuelLog, $receiptAttachment, $reason, $logDetails, $isProxyRecorded, $proxyReason): FuelRequest {
                 /** @var FuelRequest $lockedFuel */
                 $lockedFuel = FuelRequest::query()->with('asset')->lockForUpdate()->findOrFail($fuel->id);
                 /** @var FuelLog $lockedLog */
@@ -166,9 +318,13 @@ final class TransitionFuelRequest
 
                 $before = ['status' => $lockedFuel->status->value];
                 $lockedLog->update(['receipt_path' => $receiptAttachment->path]);
-                $lockedFuel->update(['status' => FuelRequestStatus::Logged, 'decision_reason' => $reason]);
+                $fuelUpdateData = ['status' => FuelRequestStatus::Logged];
+                if ($reason !== null) {
+                    $fuelUpdateData['decision_reason'] = $reason;
+                }
+                $lockedFuel->update($fuelUpdateData);
                 $this->updateAssetMeter($lockedFuel, $logDetails);
-                $this->audit->handle($actor, $lockedFuel, 'fuel.status_updated', $before, ['status' => FuelRequestStatus::Logged->value], $reason);
+                $this->recordLogAuditEvent($actor, $lockedFuel, $before, $reason, $isProxyRecorded, $proxyReason);
                 $this->notifier->statusChanged($lockedFuel);
 
                 return $lockedFuel->refresh();
@@ -191,9 +347,56 @@ final class TransitionFuelRequest
         }
     }
 
+    /** @param array<string, mixed> $before */
+    private function recordLogAuditEvent(
+        User $actor,
+        FuelRequest $fuel,
+        array $before,
+        ?string $reason,
+        bool $isProxyRecorded,
+        ?string $proxyReason,
+    ): void {
+        if ($isProxyRecorded) {
+            $this->audit->handle(
+                $actor,
+                $fuel,
+                'fuel.proxy_logged',
+                $before,
+                [
+                    'status' => FuelRequestStatus::Logged->value,
+                    'reference' => $fuel->reference,
+                    'is_proxy_recorded' => true,
+                    'proxy_reason' => $proxyReason,
+                    'requester_id' => $fuel->requester_id,
+                    'recorded_by' => $actor->id,
+                    'fuel_source' => $fuel->fuel_source?->value,
+                    'po_number' => $fuel->po_number,
+                ],
+                $proxyReason,
+            );
+
+            return;
+        }
+
+        $after = ['status' => FuelRequestStatus::Logged->value];
+        if ($fuel->po_number !== null) {
+            $after['po_number'] = $fuel->po_number;
+        }
+        if ($fuel->fuel_source !== null) {
+            $after['fuel_source'] = $fuel->fuel_source->value;
+        }
+
+        $this->audit->handle($actor, $fuel, 'fuel.status_updated', $before, $after, $reason);
+    }
+
     /** @param array<string, mixed> $logDetails */
-    private function createFuelLog(User $actor, FuelRequest $fuel, array $logDetails): FuelLog
-    {
+    private function createFuelLog(
+        User $actor,
+        FuelRequest $fuel,
+        array $logDetails,
+        bool $isProxyRecorded = false,
+        ?string $proxyReason = null,
+    ): FuelLog {
         $quantityLitres = isset($logDetails['quantity_litres']) ? (float) $logDetails['quantity_litres'] : (float) $fuel->quantity_litres;
         if ($quantityLitres <= 0) {
             throw ValidationException::withMessages(['quantity_litres' => 'Fuel quantity must be greater than zero.']);
@@ -203,55 +406,219 @@ final class TransitionFuelRequest
         $hourMeter = isset($logDetails['hour_meter']) && $logDetails['hour_meter'] !== '' ? (float) $logDetails['hour_meter'] : null;
         $pricePerLitre = isset($logDetails['price_per_litre']) && $logDetails['price_per_litre'] !== '' ? (float) $logDetails['price_per_litre'] : null;
         $totalCost = isset($logDetails['total_cost']) && $logDetails['total_cost'] !== '' ? (float) $logDetails['total_cost'] : ($pricePerLitre !== null ? round($pricePerLitre * $quantityLitres, 2) : null);
-        $asset = $fuel->asset;
+        if ($pricePerLitre === null && $totalCost !== null && $quantityLitres > 0) {
+            $pricePerLitre = round($totalCost / $quantityLitres, 2);
+        }
 
+        $hasUploadedReceipt = ($logDetails['receipt'] ?? null) instanceof UploadedFile;
+        $rawNoReceiptReason = is_string($logDetails['no_receipt_reason'] ?? null) ? trim($logDetails['no_receipt_reason']) : '';
+        if (! $hasUploadedReceipt && $rawNoReceiptReason === '' && $fuel->fuel_source === FuelSource::OnSiteBowser) {
+            $logDetails['no_receipt_reason'] = FuelNoReceiptReason::OnSiteBowser->value;
+            $rawNoReceiptReason = FuelNoReceiptReason::OnSiteBowser->value;
+        }
+
+        if (! $hasUploadedReceipt) {
+            $this->assertReceiptOrException($logDetails);
+        }
+
+        $resolvedNoReceiptReason = $hasUploadedReceipt
+            ? null
+            : FuelNoReceiptReason::tryFrom($rawNoReceiptReason)?->value;
+        $resolvedNoReceiptNote = $hasUploadedReceipt
+            ? null
+            : (isset($logDetails['no_receipt_note']) && is_string($logDetails['no_receipt_note']) && trim($logDetails['no_receipt_note']) !== ''
+                ? trim($logDetails['no_receipt_note'])
+                : null);
+
+        $rawStation = isset($logDetails['fuel_station']) && is_string($logDetails['fuel_station'])
+            ? trim($logDetails['fuel_station'])
+            : '';
+        $fuelStation = $rawStation !== ''
+            ? $rawStation
+            : ($fuel->authorized_station_name ?? ($fuel->fuel_source === FuelSource::OnSiteBowser ? 'On-Site Bowser' : null));
+
+        $receiptNumber = isset($logDetails['receipt_number']) && is_string($logDetails['receipt_number']) && trim($logDetails['receipt_number']) !== ''
+            ? trim($logDetails['receipt_number'])
+            : null;
+
+        $varianceResult = $this->calculateVariance->execute($fuel, $quantityLitres, $odometerKm, $hourMeter);
+        $anomalyReasons = $varianceResult->anomalyReason !== null
+            ? explode(' | ', $varianceResult->anomalyReason)
+            : [];
+
+        $asset = $fuel->asset;
         if ($asset !== null) {
             $isOdometer = in_array($asset->meter_type, ['odometer', 'odometer_km'], true);
             $isHourMeter = in_array($asset->meter_type, ['hour_meter', 'engine_hours'], true);
 
             if ($isOdometer && $odometerKm !== null && $asset->meter_value !== null && $odometerKm < (float) $asset->meter_value) {
-                throw ValidationException::withMessages(['odometer_km' => "Odometer reading ({$odometerKm} km) cannot be less than current asset meter ({$asset->meter_value} km)."]);
+                $anomalyReasons[] = sprintf(
+                    'Meter reading (%d km) is below current asset meter (%s km)',
+                    $odometerKm,
+                    number_format((float) $asset->meter_value, 2, '.', ''),
+                );
             }
 
             if ($isHourMeter && $hourMeter !== null && $asset->meter_value !== null && $hourMeter < (float) $asset->meter_value) {
-                throw ValidationException::withMessages(['hour_meter' => "Hour meter reading ({$hourMeter} hrs) cannot be less than current asset meter ({$asset->meter_value} hrs)."]);
+                $anomalyReasons[] = sprintf(
+                    'Meter reading (%s hrs) is below current asset meter (%s hrs)',
+                    number_format($hourMeter, 2, '.', ''),
+                    number_format((float) $asset->meter_value, 2, '.', ''),
+                );
             }
         }
 
-        if (! (($logDetails['receipt'] ?? null) instanceof UploadedFile)) {
-            $this->assertReceiptOrException($logDetails);
+        // Soft Anomaly 1: PO expired at logging (with clock-skew guard on offline dispensed_at).
+        $effectiveLogTime = $this->resolveEffectiveLogTimestamp($fuel, $logDetails['dispensed_at'] ?? null);
+        if ($fuel->fuel_source === FuelSource::PetronPartner && $fuel->po_expires_at !== null && $effectiveLogTime->gt($fuel->po_expires_at)) {
+            $anomalyReasons[] = sprintf(
+                'PO expired at logging (%s expired %s)',
+                $fuel->po_number ?? $fuel->reference,
+                $fuel->po_expires_at->copy()->setTimezone('Asia/Manila')->format('M j, Y g:i A'),
+            );
         }
 
-        $varianceResult = $this->calculateVariance->execute($fuel, $quantityLitres, $odometerKm, $hourMeter);
+        // Soft Anomaly 2: Station mismatch on Petron partner PO.
+        if ($fuel->fuel_source === FuelSource::PetronPartner && $fuelStation !== null && trim($fuelStation) !== '') {
+            $normalizedLogged = $this->normalizeStation($fuelStation);
+            $normalizedAuthorized = $fuel->authorized_station_name !== null
+                ? $this->normalizeStation($fuel->authorized_station_name)
+                : '';
+            $matchesAuthorized = $normalizedAuthorized !== '' && $normalizedLogged === $normalizedAuthorized;
+            $mentionsPetron = str_contains($normalizedLogged, 'petron');
+
+            if (! $mentionsPetron || ($normalizedAuthorized !== '' && ! $matchesAuthorized)) {
+                $anomalyReasons[] = sprintf(
+                    'Station mismatch: logged "%s" instead of authorized "%s"',
+                    $fuelStation,
+                    $fuel->authorized_station_name ?? 'Petron partner station',
+                );
+            }
+        }
+
+        // Soft Anomaly 3: Source mismatch (non-bowser request claiming on-site bowser with no receipt).
+        if (
+            in_array($fuel->fuel_source, [FuelSource::PetronPartner, FuelSource::OtherRetail], true)
+            && $resolvedNoReceiptReason === FuelNoReceiptReason::OnSiteBowser->value
+        ) {
+            $anomalyReasons[] = sprintf(
+                'Source mismatch: request was authorized for %s, but log claimed on-site bowser without a receipt',
+                $fuel->fuel_source->label(),
+            );
+        }
+
+        // Soft Anomaly 4: Missing retail cost on Other retail fills.
+        if ($fuel->fuel_source === FuelSource::OtherRetail && $totalCost === null) {
+            $anomalyReasons[] = 'Missing retail cost: total cost was not recorded for an other-retail fill';
+        }
+
+        // Soft Anomaly 5: Duplicate receipt number at the same station.
+        if ($receiptNumber !== null && $this->hasDuplicateReceipt($fuel->id, $fuelStation, $receiptNumber)) {
+            $anomalyReasons[] = sprintf(
+                'Duplicate receipt: receipt %s was already logged at %s',
+                $receiptNumber,
+                $fuelStation ?? 'this station',
+            );
+        }
+
+        $isAnomaly = count($anomalyReasons) > 0;
+        $anomalyReason = $isAnomaly ? implode(' | ', $anomalyReasons) : null;
 
         return FuelLog::query()->create([
             'fuel_request_id' => $fuel->id,
             'recorded_by' => $actor->id,
+            'is_proxy_recorded' => $isProxyRecorded,
+            'proxy_reason' => $isProxyRecorded ? $proxyReason : null,
             'quantity_litres' => $quantityLitres,
             'odometer_km' => $odometerKm,
             'hour_meter' => $hourMeter,
             'price_per_litre' => $pricePerLitre,
             'total_cost' => $totalCost,
-            'fuel_station' => isset($logDetails['fuel_station']) && is_string($logDetails['fuel_station']) ? $logDetails['fuel_station'] : null,
+            'fuel_station' => $fuelStation,
             'remarks' => isset($logDetails['remarks']) && is_string($logDetails['remarks']) ? $logDetails['remarks'] : null,
             'variance_litres' => $varianceResult->varianceLitres,
             'variance_percentage' => $varianceResult->variancePercentage,
             'effective_burn_rate' => $varianceResult->effectiveBurnRate,
             'burn_rate_unit' => $varianceResult->burnRateUnit,
-            'is_anomaly' => $varianceResult->isAnomaly,
-            'anomaly_reason' => $varianceResult->anomalyReason,
+            'is_anomaly' => $isAnomaly,
+            'anomaly_reason' => $anomalyReason,
             'receipt_path' => null,
-            'receipt_number' => isset($logDetails['receipt_number']) && is_string($logDetails['receipt_number']) && trim($logDetails['receipt_number']) !== '' ? trim($logDetails['receipt_number']) : null,
-            'no_receipt_reason' => ($logDetails['receipt'] ?? null) instanceof UploadedFile ? null : FuelNoReceiptReason::tryFrom(is_string($logDetails['no_receipt_reason'] ?? null) ? $logDetails['no_receipt_reason'] : '')?->value,
-            'no_receipt_note' => ($logDetails['receipt'] ?? null) instanceof UploadedFile ? null : (isset($logDetails['no_receipt_note']) && is_string($logDetails['no_receipt_note']) && trim($logDetails['no_receipt_note']) !== '' ? trim($logDetails['no_receipt_note']) : null),
+            'receipt_number' => $receiptNumber,
+            'no_receipt_reason' => $resolvedNoReceiptReason,
+            'no_receipt_note' => $resolvedNoReceiptNote,
             'recorded_at' => now(),
         ]);
+    }
+
+    private function resolveEffectiveLogTimestamp(FuelRequest $fuel, mixed $dispensedAtInput): CarbonInterface
+    {
+        $serverNow = now();
+        if (! is_string($dispensedAtInput) || trim($dispensedAtInput) === '' || $fuel->po_issued_at === null) {
+            return $serverNow;
+        }
+
+        try {
+            $dispensedAt = Carbon::parse($dispensedAtInput);
+        } catch (\Throwable) {
+            return $serverNow;
+        }
+
+        if (
+            $dispensedAt->gte($fuel->po_issued_at->copy()->subMinutes(5))
+            && $dispensedAt->lte($serverNow->copy()->addMinutes(5))
+        ) {
+            return $dispensedAt;
+        }
+
+        return $serverNow;
+    }
+
+    private function normalizeStation(string $station): string
+    {
+        $normalized = preg_replace('/[^a-z0-9]+/', ' ', mb_strtolower(trim($station)));
+
+        return trim($normalized ?? mb_strtolower(trim($station)));
+    }
+
+    private function normalizeReceiptNumber(string $receiptNumber): string
+    {
+        $normalized = preg_replace('/[\s\-]+/', '', mb_strtoupper(trim($receiptNumber)));
+
+        return $normalized ?? mb_strtoupper(trim($receiptNumber));
+    }
+
+    private function hasDuplicateReceipt(int $currentFuelRequestId, ?string $fuelStation, string $receiptNumber): bool
+    {
+        $normalizedStation = mb_strtolower(trim($fuelStation ?? ''));
+        $normalizedReceipt = $this->normalizeReceiptNumber($receiptNumber);
+
+        $candidates = FuelLog::query()
+            ->where('fuel_request_id', '!=', $currentFuelRequestId)
+            ->whereNotNull('receipt_number')
+            ->whereRaw("LOWER(TRIM(COALESCE(fuel_station, ''))) = ?", [$normalizedStation])
+            ->get(['receipt_number']);
+
+        foreach ($candidates as $candidate) {
+            if (
+                is_string($candidate->receipt_number)
+                && $this->normalizeReceiptNumber($candidate->receipt_number) === $normalizedReceipt
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param array<string, mixed> $logDetails */
     private function updateAssetMeter(FuelRequest $fuel, array $logDetails): void
     {
-        $asset = $fuel->asset;
+        if ($fuel->operational_asset_id === null) {
+            return;
+        }
+
+        /** @var OperationalAsset|null $asset */
+        $asset = OperationalAsset::query()->lockForUpdate()->find($fuel->operational_asset_id);
         if ($asset === null) {
             return;
         }

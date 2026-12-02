@@ -2,7 +2,10 @@
 
 namespace App\Modules\Fuel\Models;
 
+use App\Modules\Fuel\Enums\FuelBurnRateUnit;
+use App\Modules\Fuel\Enums\FuelNoReceiptReason;
 use App\Modules\Fuel\Enums\FuelReceiptState;
+use App\Modules\Fuel\Enums\FuelSource;
 use App\Platform\Attachments\Models\Attachment;
 use App\Platform\Identity\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,6 +18,8 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $fuel_request_id
  * @property int $recorded_by
+ * @property bool $is_proxy_recorded
+ * @property string|null $proxy_reason
  * @property string $quantity_litres
  * @property int|null $odometer_km
  * @property string|null $hour_meter
@@ -46,6 +51,8 @@ class FuelLog extends Model
     protected $fillable = [
         'fuel_request_id',
         'recorded_by',
+        'is_proxy_recorded',
+        'proxy_reason',
         'quantity_litres',
         'odometer_km',
         'hour_meter',
@@ -78,7 +85,8 @@ class FuelLog extends Model
             'total_cost' => 'decimal:2',
             'variance_litres' => 'decimal:2',
             'variance_percentage' => 'decimal:2',
-            'effective_burn_rate' => 'decimal:2',
+            'effective_burn_rate' => 'decimal:4',
+            'is_proxy_recorded' => 'boolean',
             'is_anomaly' => 'boolean',
             'recorded_at' => 'datetime',
             'receipt_reviewed_at' => 'datetime',
@@ -126,8 +134,19 @@ class FuelLog extends Model
         return $this->belongsTo(User::class, 'recorded_by');
     }
 
+    public function isAuthorizedBowserWithoutReceipt(): bool
+    {
+        return $this->receipt_path === null
+            && $this->no_receipt_reason === FuelNoReceiptReason::OnSiteBowser->value
+            && $this->request->fuel_source === FuelSource::OnSiteBowser;
+    }
+
     public function requiresReceiptReview(): bool
     {
+        if ($this->isAuthorizedBowserWithoutReceipt()) {
+            return false;
+        }
+
         return $this->no_receipt_reason !== null && $this->receipt_reviewed_at === null;
     }
 
@@ -144,6 +163,10 @@ class FuelLog extends Model
             return FuelReceiptState::ReceiptAttached;
         }
 
+        if ($this->isAuthorizedBowserWithoutReceipt()) {
+            return FuelReceiptState::NotRequired;
+        }
+
         if ($this->no_receipt_reason !== null) {
             return $this->receipt_reviewed_at === null
                 ? FuelReceiptState::ExceptionPendingReview
@@ -155,6 +178,34 @@ class FuelLog extends Model
         }
 
         return FuelReceiptState::Missing;
+    }
+
+    public function displayBurnRate(): ?string
+    {
+        if ($this->effective_burn_rate === null) {
+            return null;
+        }
+
+        $rate = (float) $this->effective_burn_rate;
+        if ($this->burn_rate_unit === FuelBurnRateUnit::LitresPerKm->value) {
+            return $rate > 0 ? number_format(1.0 / $rate, 2, '.', '') : null;
+        }
+
+        if ($this->burn_rate_unit === FuelBurnRateUnit::LitresPerHour->value
+            || $this->burn_rate_unit === FuelBurnRateUnit::KmPerLitre->value) {
+            return number_format($rate, 2, '.', '');
+        }
+
+        return null;
+    }
+
+    public function displayBurnRateUnit(): ?string
+    {
+        if ($this->burn_rate_unit === FuelBurnRateUnit::LitresPerKm->value) {
+            return FuelBurnRateUnit::KmPerLitre->value;
+        }
+
+        return $this->burn_rate_unit;
     }
 
     /** @return BelongsTo<User, $this> */

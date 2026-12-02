@@ -6,6 +6,7 @@ use App\Modules\Fuel\Enums\FuelNoReceiptReason;
 use App\Modules\Fuel\Enums\FuelUrgency;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
+use App\Modules\Fuel\Services\FuelStationCatalog;
 use App\Platform\Attachments\Models\Attachment;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
@@ -26,6 +27,8 @@ final class FuelWorkspaceViewModel
      */
     public static function single(FuelRequest $request): array
     {
+        $catalog = app(FuelStationCatalog::class);
+
         return [
             'id' => (int) $request->getKey(),
             'reference' => $request->reference,
@@ -35,6 +38,7 @@ final class FuelWorkspaceViewModel
                 'id' => (int) $request->requester->getKey(),
                 'name' => $request->requester->name,
             ],
+            'submitted_by_id' => $request->submitted_by !== null ? (int) $request->submitted_by : null,
             'job' => $request->job === null ? null : [
                 'id' => (int) $request->job->getKey(),
                 'reference' => $request->job->reference,
@@ -74,44 +78,76 @@ final class FuelWorkspaceViewModel
                 'label' => $request->status->label(),
             ],
             'decision_reason' => $request->decision_reason,
+            'fuel_source' => $request->fuel_source === null ? null : [
+                'value' => $request->fuel_source->value,
+                'label' => $request->fuel_source->label(),
+                'short_label' => $request->fuel_source->shortLabel(),
+            ],
+            'authorized_station_code' => $request->authorized_station_code,
+            'authorized_station_name' => $request->authorized_station_name,
+            'po_number' => $request->po_number,
+            'external_po_number' => $request->external_po_number,
+            'po_issued_at' => $request->po_issued_at?->toIso8601String(),
+            'po_expires_at' => $request->po_expires_at?->toIso8601String(),
+            'is_po_expired' => $request->isPoExpired(),
+            'approved_by_name' => $request->relationLoaded('approver') ? $request->approver?->name : null,
+            'verified_by_name' => $request->relationLoaded('verifier') ? $request->verifier?->name : null,
+            'cancelled_at' => $request->cancelled_at?->toIso8601String(),
+            'cancellation_reason' => $request->cancellation_reason,
+            'superseded_from_request_id' => $request->superseded_from_request_id,
+            'superseded_from_po_number' => $request->relationLoaded('supersededFrom') ? $request->supersededFrom?->po_number : null,
+            'smart_default_fuel_source' => $catalog->smartDefaultForAsset($request->asset)->value,
             'created_at' => $request->created_at?->toIso8601String(),
             'submitted_at' => $request->created_at?->toIso8601String(),
             'reviewed_at' => $request->reviewed_at?->toIso8601String(),
             'approved_at' => $request->approved_at?->toIso8601String(),
             'verified_at' => $request->verified_at?->toIso8601String(),
             'logs' => $request->relationLoaded('logs')
-                ? $request->logs->map(static fn (FuelLog $log): array => [
-                    'id' => (int) $log->getKey(),
-                    'quantity_litres' => (string) $log->quantity_litres,
-                    'odometer_km' => $log->odometer_km,
-                    'hour_meter' => $log->hour_meter !== null ? (string) $log->hour_meter : null,
-                    'price_per_litre' => $log->price_per_litre !== null ? (string) $log->price_per_litre : null,
-                    'total_cost' => $log->total_cost !== null ? (string) $log->total_cost : null,
-                    'fuel_station' => $log->fuel_station,
-                    'remarks' => $log->remarks,
-                    'variance_litres' => $log->variance_litres !== null ? (string) $log->variance_litres : null,
-                    'variance_percentage' => $log->variance_percentage !== null ? (string) $log->variance_percentage : null,
-                    'effective_burn_rate' => $log->effective_burn_rate !== null ? (string) $log->effective_burn_rate : null,
-                    'burn_rate_unit' => $log->burn_rate_unit,
-                    'is_anomaly' => (bool) $log->is_anomaly,
-                    'anomaly_reason' => $log->anomaly_reason,
-                    'receipt_path' => $log->receipt_path,
-                    'receipt_url' => self::resolveReceiptUrl($log),
-                    'receipt_number' => $log->receipt_number,
-                    'no_receipt_reason' => $log->no_receipt_reason === null ? null : [
-                        'value' => $log->no_receipt_reason,
-                        'label' => FuelNoReceiptReason::tryFrom($log->no_receipt_reason)?->label() ?? $log->no_receipt_reason,
-                    ],
-                    'no_receipt_note' => $log->no_receipt_note,
-                    'requires_receipt_review' => $log->requiresReceiptReview(),
-                    'receipt_reviewed_at' => $log->receipt_reviewed_at?->toIso8601String(),
-                    'receipt_review_note' => $log->receipt_review_note,
-                    'recorded_by' => $log->relationLoaded('recorder') ? [
-                        'id' => (int) $log->recorder->getKey(),
-                        'name' => $log->recorder->name,
-                    ] : null,
-                    'recorded_at' => $log->recorded_at?->toIso8601String(),
-                ])->values()->all()
+                ? $request->logs->map(static function (FuelLog $log) use ($request): array {
+                    $log->setRelation('request', $request);
+                    $receiptState = $log->receiptState();
+
+                    return [
+                        'id' => (int) $log->getKey(),
+                        'quantity_litres' => (string) $log->quantity_litres,
+                        'odometer_km' => $log->odometer_km,
+                        'hour_meter' => $log->hour_meter !== null ? (string) $log->hour_meter : null,
+                        'price_per_litre' => $log->price_per_litre !== null ? (string) $log->price_per_litre : null,
+                        'total_cost' => $log->total_cost !== null ? (string) $log->total_cost : null,
+                        'fuel_station' => $log->fuel_station,
+                        'remarks' => $log->remarks,
+                        'variance_litres' => $log->variance_litres !== null ? (string) $log->variance_litres : null,
+                        'variance_percentage' => $log->variance_percentage !== null ? (string) $log->variance_percentage : null,
+                        'effective_burn_rate' => $log->effective_burn_rate !== null ? (string) $log->effective_burn_rate : null,
+                        'burn_rate_unit' => $log->burn_rate_unit,
+                        'display_burn_rate' => $log->displayBurnRate(),
+                        'display_burn_rate_unit' => $log->displayBurnRateUnit(),
+                        'is_anomaly' => (bool) $log->is_anomaly,
+                        'anomaly_reason' => $log->anomaly_reason,
+                        'receipt_path' => $log->receipt_path,
+                        'receipt_url' => self::resolveReceiptUrl($log),
+                        'receipt_number' => $log->receipt_number,
+                        'receipt_state' => [
+                            'value' => $receiptState->value,
+                            'label' => $receiptState->label(),
+                        ],
+                        'no_receipt_reason' => $log->no_receipt_reason === null ? null : [
+                            'value' => $log->no_receipt_reason,
+                            'label' => FuelNoReceiptReason::tryFrom($log->no_receipt_reason)?->label() ?? $log->no_receipt_reason,
+                        ],
+                        'no_receipt_note' => $log->no_receipt_note,
+                        'requires_receipt_review' => $log->requiresReceiptReview(),
+                        'receipt_reviewed_at' => $log->receipt_reviewed_at?->toIso8601String(),
+                        'receipt_review_note' => $log->receipt_review_note,
+                        'recorded_by' => $log->relationLoaded('recorder') ? [
+                            'id' => (int) $log->recorder->getKey(),
+                            'name' => $log->recorder->name,
+                        ] : null,
+                        'is_proxy_recorded' => (bool) $log->is_proxy_recorded,
+                        'proxy_reason' => $log->proxy_reason,
+                        'recorded_at' => $log->recorded_at?->toIso8601String(),
+                    ];
+                })->values()->all()
                 : [],
         ];
     }

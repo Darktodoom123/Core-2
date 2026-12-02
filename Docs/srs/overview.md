@@ -121,7 +121,10 @@ The role-to-permission map is in
 `apps/operations/database/seeders/RolePermissionSeeder.php`. Notable points:
 
 - The System Administrator holds every permission **except** `tracking.share_own`,
-  `sos.trigger`, `sos.respond`, `fuel.request` and `fuel.record`.
+  `sos.trigger`, `sos.respond`, `fuel.request`, `fuel.record`, and `fuel.record_proxy`.
+- The Operations Manager additionally holds `fuel.record_proxy` for audited
+  office proxy fuel logging when an operator cannot log from the phone
+  (never blanket `fuel.record`).
 - The Operator holds only own-scope and field permissions (`*.view_own`,
   `*.view_assigned`, `dispatch.respond_own`, `dispatch.update_own_status`,
   `fuel.request`, `fuel.record`,

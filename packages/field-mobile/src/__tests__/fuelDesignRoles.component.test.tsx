@@ -8,6 +8,7 @@ import {
     FuelFieldError,
 } from '../components/fuel/fuel-controls';
 import {
+    FuelAuthorizationCard,
     FuelStatusPill,
     QueuedFuelRequestItem,
 } from '../components/fuel/fuel-request-detail';
@@ -15,6 +16,7 @@ import type { QueuedFuelRequest } from '../hooks/useFuelManagement';
 import { ThemeProvider } from '../theme';
 import type { ThemeColors, ThemeMode } from '../theme';
 import { darkHudThemeColors, lightThemeColors } from '../theme/tokens';
+import type { MobileFuelRequest } from '../types/fuel';
 
 const MODES = [
     ['light', lightThemeColors],
@@ -142,5 +144,82 @@ describe.each(MODES)('Fuel design roles (%s)', (mode, theme: ThemeColors) => {
             theme.hazardRed,
         );
         expect(textColor(failed, 'Not accepted')).toBe(theme.hazardRedText);
+    });
+
+    it('renders cancelled status and PO authorization states using semantic theme tokens', async () => {
+        const base: MobileFuelRequest = {
+            id: 99,
+            reference: 'FUEL-99',
+            client_request_id: null,
+            quantity_litres: '100.00',
+            fuel_type: 'diesel',
+            purpose: 'Shift fuel',
+            status: 'verified',
+            decision_reason: null,
+            operational_asset_id: 2,
+            dispatch_job_id: null,
+            asset: {
+                id: 2,
+                code: 'CRN-2',
+                name: 'Crane',
+                meter_type: 'engine_hours',
+            },
+            job: null,
+            logs: [],
+            can_record: true,
+            fuel_source: 'petron_partner',
+            authorized_station_name: 'Petron C-5 Diego Silang / Taguig',
+            po_number: 'FPO-2026-0099',
+            created_at: '2026-09-27T00:00:00Z',
+        };
+
+        const active = await inTheme(
+            mode,
+            <>
+                <FuelStatusPill status="cancelled" />
+                <FuelAuthorizationCard request={base} />
+            </>,
+        );
+        expect(flat(active, 'fuel-status-cancelled').backgroundColor).toBe(
+            theme.hazardRedLight,
+        );
+        expect(textColor(active, 'Cancelled')).toBe(theme.hazardRedText);
+        expect(flat(active, 'fuel-authorization-card').borderColor).toBe(
+            theme.successEmerald,
+        );
+        expect(flat(active, 'fuel-po-active-header').backgroundColor).toBe(
+            theme.successEmeraldLight,
+        );
+
+        const expired = await inTheme(
+            mode,
+            <FuelAuthorizationCard
+                request={{ ...base, is_po_expired: true }}
+            />,
+        );
+        expect(flat(expired, 'fuel-authorization-card').borderColor).toBe(
+            theme.hazardRed,
+        );
+        expect(flat(expired, 'fuel-po-expired-banner').backgroundColor).toBe(
+            theme.hazardRedLight,
+        );
+
+        const cancelled = await inTheme(
+            mode,
+            <FuelAuthorizationCard
+                request={{
+                    ...base,
+                    status: 'cancelled',
+                    can_record: false,
+                    cancellation_reason: 'Superseded by new branch PO',
+                }}
+            />,
+        );
+        expect(flat(cancelled, 'fuel-authorization-card').borderColor).toBe(
+            theme.hazardRed,
+        );
+        expect(
+            flat(cancelled, 'fuel-po-cancelled-banner').backgroundColor,
+        ).toBe(theme.hazardRedLight);
     });
 });

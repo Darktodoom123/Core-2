@@ -9,6 +9,7 @@ use App\Modules\Dispatch\Models\ServiceRequest;
 use App\Modules\Dispatch\Planning\Services\PlanningAccess;
 use App\Modules\Dispatch\ViewModels\DispatchWorkspaceViewModel;
 use App\Modules\Fuel\Models\FuelRequest;
+use App\Modules\Fuel\Services\FuelStationCatalog;
 use App\Modules\Fuel\ViewModels\FuelWorkspaceViewModel;
 use App\Modules\Rental\Models\RentalReservation;
 use App\Modules\Rental\ViewModels\RentalHandoffViewModel;
@@ -103,6 +104,14 @@ final class OperationsWorkspaceViewModel
     public static function fuelRequests(Collection $requests): array
     {
         return FuelWorkspaceViewModel::collection($requests);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function fuelConfig(): array
+    {
+        return app(FuelStationCatalog::class)->configPayload();
     }
 
     /**
@@ -306,6 +315,7 @@ final class OperationsWorkspaceViewModel
             'forward_fuel' => $user->can(PermissionName::FuelForward->value),
             'approve_fuel' => $user->can(PermissionName::FuelApprove->value),
             'verify_fuel' => $user->can(PermissionName::FuelVerify->value),
+            'record_proxy_fuel' => $user->can(PermissionName::FuelRecordProxy->value),
             'decide_approval' => $user->can(PermissionName::AssignmentsApprove->value)
                 || $user->can(PermissionName::DispatchApprovePriority->value),
             'update_asset_status' => $user->can(PermissionName::FleetUpdateStatus->value) || $user->can(PermissionName::EquipmentUpdateStatus->value),

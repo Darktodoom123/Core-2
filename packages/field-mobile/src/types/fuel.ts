@@ -5,12 +5,49 @@ export type FuelStatus =
     | 'rejected'
     | 'verified'
     | 'logged'
-    | 'withdrawn';
+    | 'withdrawn'
+    | 'cancelled';
+
+export type FuelSource = 'petron_partner' | 'on_site_bowser' | 'other_retail';
+
+export type FuelReceiptState =
+    | 'receipt_attached'
+    | 'exception_pending_review'
+    | 'exception_reviewed'
+    | 'not_required'
+    | 'receipt_pruned'
+    | 'missing';
 
 export type FuelUrgency = 'normal' | 'urgent' | 'critical';
 
 export type FuelNoReceiptReason =
     'on_site_bowser' | 'vendor_no_receipt' | 'receipt_lost' | 'other';
+
+export interface FuelStationOption {
+    code: string;
+    name: string;
+}
+
+export interface FuelStationConfig {
+    partner: {
+        key: string;
+        name: string;
+    };
+    fuel_sources: {
+        value: FuelSource;
+        label: string;
+        short_label: string;
+    }[];
+    stations: {
+        petron_partner: FuelStationOption[];
+        on_site_bowser: FuelStationOption[];
+    };
+    po_validity: {
+        default_hours: number;
+        min_hours: number;
+        max_hours: number;
+    };
+}
 
 export interface FuelAsset {
     id: number;
@@ -18,6 +55,7 @@ export interface FuelAsset {
     name: string;
     meter_type: string | null;
     meter_value?: string | number | null;
+    registration_number?: string | null;
 }
 
 export interface FuelOptions {
@@ -34,6 +72,7 @@ export interface FuelOptions {
         operational_asset_id: number | null;
         dispatch_job_id: number | null;
     };
+    station_config?: FuelStationConfig;
 }
 
 export interface MobileFuelLog {
@@ -47,6 +86,9 @@ export interface MobileFuelLog {
     is_anomaly: boolean;
     anomaly_reason: string | null;
     has_receipt?: boolean;
+    receipt_pruned?: boolean;
+    receipt_state?: FuelReceiptState | null;
+    receipt_state_label?: string | null;
     receipt_number?: string | null;
     no_receipt_reason?: FuelNoReceiptReason | null;
     no_receipt_reason_label?: string | null;
@@ -54,6 +96,10 @@ export interface MobileFuelLog {
     requires_receipt_review?: boolean;
     receipt_reviewed_at?: string | null;
     receipt_review_note?: string | null;
+    display_burn_rate?: string | null;
+    display_burn_rate_unit?: string | null;
+    is_proxy_recorded?: boolean;
+    proxy_reason?: string | null;
 }
 
 export interface MobileFuelRequest {
@@ -75,8 +121,24 @@ export interface MobileFuelRequest {
     urgency?: FuelUrgency;
     needed_by?: string | null;
     current_fuel_level_percent?: number | null;
+    fuel_source?: FuelSource | null;
+    fuel_source_label?: string | null;
+    fuel_source_short_label?: string | null;
+    authorized_station_code?: string | null;
+    authorized_station_name?: string | null;
+    po_number?: string | null;
+    external_po_number?: string | null;
+    po_issued_at?: string | null;
+    po_expires_at?: string | null;
+    is_po_expired?: boolean;
+    approved_by_name?: string | null;
+    verified_by_name?: string | null;
     withdrawn_at?: string | null;
     withdrawal_reason?: string | null;
+    cancelled_at?: string | null;
+    cancellation_reason?: string | null;
+    superseded_from_request_id?: number | null;
+    superseded_from_po_number?: string | null;
     created_at: string | null;
     reviewed_at?: string | null;
     approved_at?: string | null;
@@ -103,6 +165,7 @@ export interface RecordFuelPayload {
     price_per_litre?: number;
     fuel_station?: string;
     remarks?: string;
+    dispensed_at?: string;
     receipt_number?: string;
     no_receipt_reason?: FuelNoReceiptReason;
     no_receipt_note?: string;
@@ -129,6 +192,7 @@ export interface FuelOfflineSnapshot {
     options: FuelOptions | null;
     requests: MobileFuelRequest[];
     nextPage: number | null;
+    syncedAt?: string | null;
 }
 
 export interface FuelRequestPage {
@@ -165,6 +229,13 @@ export const fuelStatusLabels: Record<FuelStatus, string> = {
     verified: 'Ready to refuel',
     logged: 'Fuel recorded',
     withdrawn: 'Withdrawn',
+    cancelled: 'Cancelled',
+};
+
+export const fuelSourceShortLabels: Record<FuelSource, string> = {
+    petron_partner: 'Petron PO',
+    on_site_bowser: 'On-site bowser',
+    other_retail: 'Other retail',
 };
 
 export const fuelUrgencyOptions: {

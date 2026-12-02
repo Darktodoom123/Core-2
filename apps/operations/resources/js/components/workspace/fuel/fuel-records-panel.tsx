@@ -12,6 +12,7 @@ import { formatCurrency, formatWhen } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import {
     burnRateVariancePercent,
+    formatDisplayBurnRate,
     formatLitres,
     meterReading,
     receiptState,
@@ -56,6 +57,14 @@ function RecordButton({
             </span>
             <span className="block font-mono text-xs text-ink-soft">
                 {record.request.reference}
+                {record.request.po_number && (
+                    <>
+                        <span aria-hidden="true">{' · '}</span>
+                        <span className="font-semibold text-ink">
+                            {record.request.po_number}
+                        </span>
+                    </>
+                )}
             </span>
         </button>
     );
@@ -94,7 +103,10 @@ export function FuelLogTable({
             </TableHeader>
             <TableBody>
                 {orderedRecords.map((record) => {
-                    const receipt = receiptState(record.log);
+                    const receipt = receiptState(
+                        record.log,
+                        record.request.fuel_source?.value,
+                    );
                     const selected = record.request.id === selectedId;
                     const needsAttention = Boolean(
                         record.log.requires_receipt_review ||
@@ -163,9 +175,7 @@ export function FuelLogTable({
 /** One line on burn-rate health, saying plainly when there is not enough data. */
 export function ConsumptionSummary({ records }: { records: FuelRecord[] }) {
     const evaluated = records.filter(
-        ({ log }) =>
-            log.effective_burn_rate !== null &&
-            log.effective_burn_rate !== undefined,
+        ({ log }) => formatDisplayBurnRate(log) !== null,
     ).length;
     const anomalies = records.filter(({ log }) => log.is_anomaly).length;
     const unevaluated = records.length - evaluated;
@@ -212,7 +222,7 @@ export function ConsumptionSummary({ records }: { records: FuelRecord[] }) {
     );
 }
 
-/** Each log's meter, burn rate and variance against the unit's baseline. */
+/** Each log's meter, burn rate and quantity variance vs requested. */
 export function FuelConsumptionTable({
     records,
     selectedId,
@@ -227,18 +237,28 @@ export function FuelConsumptionTable({
         >
             <TableHeader>
                 <TableRow hoverable={false}>
-                    <TableHead className="pl-4 sm:pl-5">Logged</TableHead>
-                    <TableHead>Unit</TableHead>
-                    <TableHead className="text-right">Received</TableHead>
-                    <TableHead>Meter</TableHead>
-                    <TableHead>Burn rate</TableHead>
-                    <TableHead>Variance</TableHead>
+                    <TableHead scope="col" className="pl-4 sm:pl-5">
+                        Logged
+                    </TableHead>
+                    <TableHead scope="col">Unit</TableHead>
+                    <TableHead scope="col" className="text-right">
+                        Received
+                    </TableHead>
+                    <TableHead scope="col">Meter</TableHead>
+                    <TableHead scope="col">Burn rate</TableHead>
+                    <TableHead scope="col">Qty vs requested</TableHead>
                 </TableRow>
             </TableHeader>
             <TableBody>
                 {records.map((record) => {
                     const { log } = record;
                     const selected = record.request.id === selectedId;
+                    const burnRateLabel = formatDisplayBurnRate(log);
+                    const variancePct =
+                        log.variance_percentage !== null &&
+                        log.variance_percentage !== undefined
+                            ? Number.parseFloat(String(log.variance_percentage))
+                            : null;
 
                     return (
                         <TableRow
@@ -276,12 +296,10 @@ export function FuelConsumptionTable({
                                 label="Burn rate"
                                 className="text-sm text-ink tabular-nums"
                             >
-                                {log.effective_burn_rate != null
-                                    ? `${log.effective_burn_rate} ${log.burn_rate_unit ?? ''}`.trim()
-                                    : 'Not evaluated'}
+                                {burnRateLabel ?? 'Not evaluated'}
                             </TableCell>
                             <TableCell
-                                label="Variance"
+                                label="Qty vs requested"
                                 className={cn(
                                     'text-sm tabular-nums',
                                     log.is_anomaly
@@ -289,8 +307,9 @@ export function FuelConsumptionTable({
                                         : 'text-ink',
                                 )}
                             >
-                                {log.variance_percentage != null
-                                    ? `${log.variance_percentage}%`
+                                {variancePct !== null &&
+                                Number.isFinite(variancePct)
+                                    ? `${variancePct > 0 ? '+' : ''}${variancePct.toFixed(1)}% vs requested`
                                     : 'Not evaluated'}
                                 {log.is_anomaly && ' · Flagged'}
                             </TableCell>

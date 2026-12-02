@@ -522,7 +522,7 @@ export class FieldApiClient {
     ): Promise<MobileFuelRequest> {
         const body = new FormData();
         Object.entries(payload).forEach(([key, value]) => {
-            if (value !== undefined) {
+            if (value !== undefined && value !== null) {
                 body.append(key, String(value));
             }
         });

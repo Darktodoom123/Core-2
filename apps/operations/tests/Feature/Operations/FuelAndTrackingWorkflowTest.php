@@ -3,6 +3,7 @@
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\Fuel\Actions\TransitionFuelRequest;
 use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
@@ -15,6 +16,7 @@ use App\Platform\Tracking\Models\LocationUpdate;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -220,6 +222,115 @@ it('prevents self-approval of fuel requests', function () {
     // Independent manager approves -> allowed
     $this->actingAs($otherManager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'approved'])->assertRedirect('/');
     expect(FuelRequest::findOrFail($id)->status)->toBe(FuelRequestStatus::Approved);
+
+    // BR-FUL-014: Requester manager attempts to verify own approved request -> forbidden
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])->assertForbidden();
+    expect($manager->can('verify', FuelRequest::findOrFail($id)))->toBeFalse();
+    expect(FuelRequest::findOrFail($id)->status)->toBe(FuelRequestStatus::Approved);
+
+    // Independent manager verifies -> allowed
+    $this->actingAs($otherManager, 'web')->post("/operations/fuel-requests/{$id}/status", ['status' => 'verified'])->assertRedirect('/');
+    expect(FuelRequest::findOrFail($id)->status)->toBe(FuelRequestStatus::Verified);
+});
+
+it('blocks cross-operator fuel logging IDOR via web status transition and API while preserving decision reason', function () {
+    Storage::fake('private');
+
+    $owner = fieldUser(RoleName::CraneOperator);
+    $otherOperator = fieldUser(RoleName::CraneOperator);
+    $otherOperator->givePermissionTo('fuel.record');
+    $manager = fieldUser(RoleName::OperationsManager);
+    $manager->givePermissionTo('fuel.record');
+
+    $fuel = submitFieldFuelRequest($owner, [
+        'quantity_litres' => 100,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Cross-operator IDOR guard test',
+    ]);
+
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'forwarded'])->assertRedirect('/');
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", [
+        'status' => 'approved',
+        'reason' => 'Approved for NLEX delivery',
+    ])->assertRedirect('/');
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'verified'])->assertRedirect('/');
+
+    // decision_reason must survive approved -> verified when no new reason is sent.
+    expect($fuel->refresh()->decision_reason)->toBe('Approved for NLEX delivery');
+
+    // Cross-operator logging attempt via API -> 403 Forbidden
+    actingAsFieldApp($otherOperator)->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", [
+        'quantity_litres' => 100,
+        'no_receipt_reason' => 'on_site_bowser',
+    ])->assertForbidden();
+
+    // Cross-operator logging attempt via web /status -> 403 Forbidden (even if direct action is invoked)
+    expect($otherOperator->can('record', $fuel))->toBeFalse();
+    expect(fn () => app(TransitionFuelRequest::class)->handle(
+        $otherOperator,
+        $fuel,
+        FuelRequestStatus::Logged,
+        null,
+        ['quantity_litres' => 100, 'no_receipt_reason' => 'on_site_bowser'],
+    ))->toThrow(AuthorizationException::class);
+
+    // Also block via web route if a non-owner lacks FuelViewAll (e.g., an office-web user with only FuelRecord)
+    $webRecorderOnly = User::factory()->create(['is_active' => true]);
+    $webRecorderOnly->givePermissionTo('fuel.record');
+    $this->actingAs($webRecorderOnly, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", [
+        'status' => 'logged',
+        'quantity_litres' => 100,
+        'no_receipt_reason' => 'on_site_bowser',
+    ])->assertForbidden();
+
+    // Owner logs with receipt and total_cost only (no price_per_litre, no reason) -> succeeds,
+    // preserves original approval decision_reason, and derives price_per_litre.
+    actingAsFieldApp($owner)->post("/api/v1/fuel-requests/{$fuel->id}/logs", [
+        'quantity_litres' => 80,
+        'total_cost' => 5240.00,
+        'receipt' => UploadedFile::fake()->image('receipt.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    $fuel->refresh();
+    $log = FuelLog::query()->where('fuel_request_id', $fuel->id)->sole();
+    expect($fuel->status)->toBe(FuelRequestStatus::Logged)
+        ->and($fuel->decision_reason)->toBe('Approved for NLEX delivery')
+        ->and((float) $log->price_per_litre)->toBe(65.50)
+        ->and((float) $log->total_cost)->toBe(5240.00);
+});
+
+it('enforces upper numeric bounds on fuel log inputs on web and mobile API', function () {
+    $owner = fieldUser(RoleName::CraneOperator);
+    $manager = fieldUser(RoleName::OperationsManager);
+    $manager->givePermissionTo('fuel.record');
+
+    $fuel = FuelRequest::query()->create([
+        'reference' => 'FUEL-BOUNDS-01',
+        'requester_id' => $owner->id,
+        'quantity_litres' => 100,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Numeric bounds validation',
+        'status' => FuelRequestStatus::Verified,
+    ]);
+
+    $oversizedPayload = [
+        'quantity_litres' => 100,
+        'odometer_km' => 10000000,
+        'hour_meter' => 1000000.00,
+        'price_per_litre' => 100000.00,
+        'total_cost' => 100000000.00,
+        'no_receipt_reason' => 'on_site_bowser',
+    ];
+
+    actingAsFieldApp($owner)
+        ->postJson("/api/v1/fuel-requests/{$fuel->id}/logs", $oversizedPayload)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['odometer_km', 'hour_meter', 'price_per_litre', 'total_cost']);
+
+    $this->actingAs($manager, 'web')
+        ->postJson("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'logged', ...$oversizedPayload])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['odometer_km', 'hour_meter', 'price_per_litre', 'total_cost']);
 });
 
 it('prevents skipped stages in fuel request workflow', function () {

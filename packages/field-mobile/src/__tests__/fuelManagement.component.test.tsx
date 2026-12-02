@@ -15,7 +15,11 @@ import { FuelScreen } from '../screens/FuelScreen';
 import { ApiClientError } from '../services/apiClient';
 import { durableAttachmentStorage } from '../services/durableAttachmentStorage';
 import { emptyFuelDraft } from '../storage/fuelDraftStore';
-import type { FuelDraft, FuelDraftStore } from '../storage/fuelDraftStore';
+import type {
+    FuelDraft,
+    FuelDraftStore,
+    FuelLogDraft,
+} from '../storage/fuelDraftStore';
 import { lightThemeColors } from '../theme/tokens';
 import type {
     FuelApi,
@@ -117,6 +121,7 @@ function setup(initial: MobileFuelRequest[] = []) {
         }),
     };
     const drafts = new Map<number, FuelDraft>();
+    const logDrafts = new Map<string, FuelLogDraft>();
     const offlineCache = new Map<number, FuelOfflineSnapshot>();
     const store: FuelDraftStore = {
         read: jest.fn(async (id) => drafts.get(id) ?? null),
@@ -136,10 +141,21 @@ function setup(initial: MobileFuelRequest[] = []) {
                     },
                     requests: [...initial],
                     nextPage: null,
+                    syncedAt: '2026-09-07T04:15:00Z',
                 },
         ),
         writeOfflineSnapshot: jest.fn(async (id, snapshot) => {
             offlineCache.set(id, structuredClone(snapshot));
+        }),
+        saveFuelLogDraft: jest.fn(async (actorId, requestId, value) => {
+            logDrafts.set(`${actorId}:${requestId}`, structuredClone(value));
+        }),
+        loadFuelLogDraft: jest.fn(
+            async (actorId, requestId) =>
+                logDrafts.get(`${actorId}:${requestId}`) ?? null,
+        ),
+        clearFuelLogDraft: jest.fn(async (actorId, requestId) => {
+            logDrafts.delete(`${actorId}:${requestId}`);
         }),
     };
 
@@ -265,7 +281,7 @@ function setup(initial: MobileFuelRequest[] = []) {
         }
     });
 
-    return { api, store, drafts, commandOutbox, syncQueue };
+    return { api, store, drafts, logDrafts, commandOutbox, syncQueue };
 }
 
 async function renderFuelScreen({
@@ -494,8 +510,8 @@ it('records actual liters and engine hours only for a verified request', async (
     expect(
         screen.queryByRole('button', { name: 'Record refueling' }),
     ).toBeNull();
-    expect(screen.getByText(/Requested 50\.00 L diesel/)).toBeTruthy();
-    // Plain title; the long server reference is a small detail line.
+    expect(screen.getByText(/Up to 50\.00 L diesel · CRN-2/)).toBeTruthy();
+    // Plain title fallback when no PO/station is assigned; server reference is a small detail line.
     expect(screen.getByText('Approved request')).toBeTruthy();
     // Frame 39: what was received first; the rest behind More details.
     expect(screen.getByText('What you received')).toBeTruthy();
@@ -545,6 +561,7 @@ it('records actual liters and engine hours only for a verified request', async (
         10,
         {
             quantity_litres: 49,
+            dispensed_at: expect.any(String),
             hour_meter: 100.5,
             no_receipt_reason: 'on_site_bowser',
         },
@@ -588,7 +605,11 @@ it('uploads a selected receipt from the canonical Fuel Management screen', async
     await waitFor(() =>
         expect(api.recordFuel).toHaveBeenCalledWith(
             10,
-            { quantity_litres: 49, hour_meter: 100.5 },
+            {
+                quantity_litres: 49,
+                dispensed_at: expect.any(String),
+                hour_meter: 100.5,
+            },
             expect.objectContaining({
                 uri: expect.stringContaining('/attachments/actor_3/'),
                 name: expect.stringContaining('fuel-receipt.jpg'),
@@ -662,6 +683,7 @@ it('shows an attached receipt with retake and remove, and requires a note for "O
             10,
             {
                 quantity_litres: 49,
+                dispensed_at: expect.any(String),
                 hour_meter: 100.5,
                 no_receipt_reason: 'other',
                 no_receipt_note: 'Pump printer offline',
@@ -1252,5 +1274,169 @@ describe('Fuel, UX v2 (frame 9)', () => {
                 'Request fuel',
             ),
         ).toBeTruthy();
+    });
+});
+
+describe('Fuel Phase 1B screen integration', () => {
+    it('allows cold-offline fuel requesting without cached options and displays the offline OR tip', async () => {
+        const { api, store, commandOutbox, syncQueue } = setup();
+        (store.readOfflineSnapshot as jest.Mock).mockResolvedValueOnce(null);
+
+        const screen = await renderFuelScreen({
+            api,
+            store,
+            commandOutbox,
+            syncQueue,
+            isOnline: false,
+        });
+
+        await waitFor(() =>
+            expect(
+                screen.getByRole('button', { name: 'Request fuel' }),
+            ).toBeEnabled(),
+        );
+        expect(
+            screen.getByText(
+                'Photograph your OR now; attach from gallery once approved or call dispatch.',
+            ),
+        ).toBeTruthy();
+
+        await fireEvent.press(
+            screen.getByRole('button', { name: 'Request fuel' }),
+        );
+        await fireEvent.changeText(
+            screen.getByLabelText('Requested quantity (liters)'),
+            '75',
+        );
+        await fireEvent.changeText(
+            screen.getByLabelText('Purpose'),
+            'Cold offline diesel top-up',
+        );
+        await fireEvent.press(
+            screen.getByRole('button', { name: 'Submit fuel request' }),
+        );
+
+        await waitFor(() =>
+            expect(commandOutbox.enqueueSubmitFuelRequest).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    quantity_litres: 75,
+                    purpose: 'Cold offline diesel top-up',
+                }),
+            ),
+        );
+        expect(api.createFuelRequest).not.toHaveBeenCalled();
+    });
+
+    it('routes cancelled requests under Finished and displays station, PO, reissue, and expired cues in list items', async () => {
+        const { api, store, commandOutbox, syncQueue } = setup([
+            {
+                ...request,
+                id: 61,
+                reference: 'FUEL-61',
+                status: 'verified',
+                can_record: true,
+                fuel_source: 'petron_partner',
+                fuel_source_short_label: 'Petron PO',
+                authorized_station_name: 'Petron C-5 Diego Silang / Taguig',
+                po_number: 'FPO-2026-0043',
+                superseded_from_po_number: 'FPO-2026-0042',
+                is_po_expired: true,
+            },
+            {
+                ...request,
+                id: 62,
+                reference: 'FUEL-62',
+                status: 'cancelled',
+                can_record: false,
+                po_number: 'FPO-2026-0042',
+                cancellation_reason: 'Wrong Petron branch',
+            },
+        ]);
+
+        const screen = await renderFuelScreen({
+            api,
+            store,
+            commandOutbox,
+            syncQueue,
+            isOnline: true,
+        });
+
+        const verifiedRow = await screen.findByTestId('fuel-view-request-61');
+        expect(verifiedRow).toHaveTextContent(
+            /Petron C-5 Diego Silang \/ Taguig · FPO-2026-0043/,
+        );
+        expect(verifiedRow).toHaveTextContent(/Replaces FPO-2026-0042/);
+        expect(verifiedRow).toHaveTextContent(/Expired PO/);
+
+        const sequence = screen
+            .getAllByTestId(/^(fuel-section-|fuel-view-request-)/)
+            .map((node) =>
+                String(node.props.testID)
+                    .replace('fuel-section-', '')
+                    .replace('fuel-view-request-', 'FUEL-'),
+            );
+        expect(sequence.indexOf('FUEL-61')).toBeLessThan(
+            sequence.indexOf('Finished'),
+        );
+        expect(sequence.indexOf('FUEL-62')).toBeGreaterThan(
+            sequence.indexOf('Finished'),
+        );
+    });
+
+    it('restores a saved fuel log draft on open and clears it after recording', async () => {
+        const { api, store, logDrafts, commandOutbox, syncQueue } = setup([
+            {
+                ...request,
+                id: 71,
+                reference: 'FUEL-71',
+                status: 'verified',
+                can_record: true,
+                fuel_source: 'on_site_bowser',
+                authorized_station_name: 'Taguig Yard Bowser #1',
+            },
+        ]);
+        logDrafts.set('3:71', {
+            quantity: '64',
+            meter: '210.5',
+            cost: '',
+            station: 'Taguig Yard Bowser #1',
+            receiptNumber: 'BWS-77',
+            remarks: '',
+            noReceiptReason: 'on_site_bowser',
+            noReceiptNote: '',
+            receipt: null,
+        });
+
+        const screen = await renderFuelScreen({
+            api,
+            store,
+            commandOutbox,
+            syncQueue,
+            isOnline: true,
+        });
+
+        await fireEvent.press(
+            await screen.findByTestId('fuel-view-request-71'),
+        );
+        await fireEvent.press(
+            screen.getByRole('button', { name: 'Record refueling' }),
+        );
+
+        await waitFor(() =>
+            expect(screen.getByLabelText('Actual quantity').props.value).toBe(
+                '64',
+            ),
+        );
+        expect(screen.getByLabelText('Engine hours').props.value).toBe('210.5');
+        expect(screen.getByTestId('fuel-bowser-sheet-input').props.value).toBe(
+            'BWS-77',
+        );
+
+        await fireEvent.press(screen.getByTestId('fuel-save-log-button'));
+
+        await waitFor(() =>
+            expect(store.clearFuelLogDraft).toHaveBeenCalledWith(3, 71),
+        );
+        expect(logDrafts.has('3:71')).toBe(false);
     });
 });

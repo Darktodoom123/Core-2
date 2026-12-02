@@ -23,7 +23,7 @@ final class ReviewFuelReceiptException
 
         return DB::transaction(function () use ($actor, $log, $note): FuelLog {
             /** @var FuelLog $locked */
-            $locked = FuelLog::query()->lockForUpdate()->findOrFail($log->id);
+            $locked = FuelLog::query()->with('request')->lockForUpdate()->findOrFail($log->id);
 
             if (! $locked->requiresReceiptReview()) {
                 throw ValidationException::withMessages(['receipt' => 'This fuel log has no receipt exception waiting for review.']);

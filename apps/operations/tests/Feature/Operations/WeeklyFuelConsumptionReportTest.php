@@ -215,3 +215,83 @@ it('enforces RBAC authorization for weekly fuel consumption export requests', fu
         'format' => 'csv',
     ])->assertForbidden();
 });
+
+it('does not dilute average_price_per_litre with unpriced bowser logs and reports priced vs unpriced litres', function () {
+    $manager = createWeeklyReportUser(RoleName::OperationsManager);
+    $driver = createWeeklyReportUser(RoleName::CraneOperator);
+
+    $truck = OperationalAsset::query()->create([
+        'code' => 'TRK-PRICE-01',
+        'name' => 'Pricing Check Truck',
+        'kind' => 'truck',
+        'status' => AssetStatus::ReadyForService,
+        'meter_type' => 'odometer_km',
+        'meter_value' => 20000,
+        'baseline_burn_rate' => 4.00,
+        'burn_rate_unit' => FuelBurnRateUnit::KmPerLitre->value,
+    ]);
+
+    $now = Carbon::parse('2026-12-01 10:00:00');
+    Carbon::setTestNow($now);
+
+    // Log 1: Commercial station fill — 100 L at PHP 65.00/L = PHP 6,500.00
+    $pricedRequest = FuelRequest::query()->create([
+        'reference' => 'FUEL-PRC-1',
+        'requester_id' => $driver->id,
+        'operational_asset_id' => $truck->id,
+        'quantity_litres' => 100.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Station fill',
+        'status' => FuelRequestStatus::Logged,
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $pricedRequest->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 100.00,
+        'price_per_litre' => 65.00,
+        'total_cost' => 6500.00,
+        'effective_burn_rate' => 0.2500,
+        'burn_rate_unit' => FuelBurnRateUnit::LitresPerKm->value,
+        'recorded_at' => $now,
+    ]);
+
+    // Log 2: On-site bowser fill — 300 L with null cost (unpriced)
+    $unpricedRequest = FuelRequest::query()->create([
+        'reference' => 'FUEL-PRC-2',
+        'requester_id' => $driver->id,
+        'operational_asset_id' => $truck->id,
+        'quantity_litres' => 300.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'On-site bowser top-up',
+        'status' => FuelRequestStatus::Logged,
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $unpricedRequest->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 300.00,
+        'price_per_litre' => null,
+        'total_cost' => null,
+        'no_receipt_reason' => 'on_site_bowser',
+        'recorded_at' => $now->copy()->addHours(2),
+    ]);
+
+    $report = app(GenerateWeeklyFuelConsumptionSummary::class)->execute($manager, $now);
+
+    // Total consumed = 400 L (100 priced + 300 unpriced), spend = 6500 -> avg price = 65.00 (NOT 16.25!)
+    expect($report['summary']['total_litres_consumed'])->toBe(400.00)
+        ->and($report['summary']['priced_litres'])->toBe(100.00)
+        ->and($report['summary']['unpriced_litres'])->toBe(300.00)
+        ->and($report['summary']['total_spend'])->toBe(6500.00)
+        ->and($report['summary']['average_price_per_litre'])->toBe(65.00)
+        ->and($report['by_asset'][0]['burn_rate_unit'])->toBe('km/L')
+        ->and($report['by_asset'][0]['average_burn_rate'])->toBe(4.00);
+
+    // When only unpriced logs exist, average_price_per_litre is null.
+    $pricedRequest->delete();
+    $unpricedOnlyReport = app(GenerateWeeklyFuelConsumptionSummary::class)->execute($manager, $now);
+    expect($unpricedOnlyReport['summary']['priced_litres'])->toBe(0.00)
+        ->and($unpricedOnlyReport['summary']['unpriced_litres'])->toBe(300.00)
+        ->and($unpricedOnlyReport['summary']['average_price_per_litre'])->toBeNull();
+
+    Carbon::setTestNow();
+});

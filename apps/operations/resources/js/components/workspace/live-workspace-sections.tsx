@@ -11,6 +11,7 @@ import type {
     ApprovalViewModel,
     ArchivedJobViewModel,
     AssetViewModel,
+    FuelConfigViewModel,
     FuelRequestStatsViewModel,
     FuelRequestViewModel,
     GptRecommendationViewModel,
@@ -34,6 +35,7 @@ export function LiveWorkspaceSection({
     fuelRequestsTotal,
     fuelRequestsStats,
     fuelRequestsPagination,
+    fuelConfig,
     locations,
     approvals,
     capabilities,
@@ -61,6 +63,7 @@ export function LiveWorkspaceSection({
     fuelRequestsTotal?: number;
     fuelRequestsStats?: FuelRequestStatsViewModel;
     fuelRequestsPagination?: PaginationMeta;
+    fuelConfig?: FuelConfigViewModel;
     locations: LocationUpdateViewModel[];
     approvals: ApprovalViewModel[];
     capabilities: WorkspaceCapabilities;
@@ -101,6 +104,7 @@ export function LiveWorkspaceSection({
                     total={fuelRequestsTotal}
                     stats={fuelRequestsStats}
                     pagination={fuelRequestsPagination}
+                    fuelConfig={fuelConfig}
                 />
             );
         case 'tracking':
