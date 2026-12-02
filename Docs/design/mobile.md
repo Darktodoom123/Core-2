@@ -324,8 +324,7 @@ The launcher grid is the approved home-screen pattern. The home screen is
 - Out of scope: Sales Delivery and any sales, CRM, billing, or rental-contract
   tile. Rental Handover is in scope: it records the condition evidence when a
   rental unit goes out or comes back. The office checks the rental out and
-  back in (`rental.checkout`, `rental.return`); the operator does not. The older concept image
-  `mobile-operator-home-tile-refinement.png` predates this decision.
+  back in (`rental.checkout`, `rental.return`); the operator does not.
 
 ## Dark HUD mode
 

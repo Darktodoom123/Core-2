@@ -1,16 +1,22 @@
 # Core Transaction 2 — Product Design
 
-**Last updated:** 2026-11-29  
-**Authority:** Canonical product and interface design specification; web UI in `apps/operations/` follows **Penpot `v3 · All screens — prototype` (Web v3, Slices 0–10)** as specified in the active section below. The native Android field client follows [mobile.md](mobile.md), which extends this file and takes precedence for native-specific decisions.
+**Last updated:** 2026-12-02  
+**Authority:** Canonical product and web interface design specification for Core Transaction 2 (`apps/operations/`), aligned to **Penpot `v3 · All screens — prototype` (Web v3)** and verified against the implemented codebase and SRS. The native Android field client follows [mobile.md](mobile.md), which extends this file and takes precedence for native-specific decisions.
+
+## Scope and precedence
+
+When sources disagree for the web operations workspace, resolve them in this order:
+
+1. Safety and regulatory guardrails (DOLE-OSHC 9.0h warning / 10.0h cap, safety lockouts, emergency SOS rules in [Docs/srs/](../srs/README.md)).
+2. Implemented server behavior, migrations, manifests, and passing tests (Laravel is authoritative for permissions, validation, state transitions, concurrency, and audit).
+3. This document for web visual design, layout patterns, components, and interaction rules (and [mobile.md](mobile.md) for the native Android field client).
+4. Penpot `v3 · All screens — prototype` boards for visual direction.
 
 ## Experience direction
 
-Core Transaction 2 should feel like a dependable operations instrument: decisive, accountable, calm, information-rich, and safety-conscious. It is light-first for bright dispatch offices and outdoor field use.
+Core Transaction 2 should feel like a dependable operations instrument: decisive, accountable, calm, information-rich, and safety-conscious. It is light-first for bright dispatch offices and outdoor field use, with mapped dark-mode parity.
 
-Core 1 is an external upstream system and is not designed or built in this
-repository. Core 2 interfaces present the operational processing of service
-and rental handoffs; they must not imitate or claim Core 1 customer-facing
-CRM, sales, rental-contract, billing, or project-management screens.
+Core 1 is an external upstream system and is not designed or built in this repository. Core 2 interfaces present the operational processing of inbound Service and Rental handoffs; they must not imitate or claim Core 1 customer-facing CRM, sales, rental-contract, billing, or commercial project-management screens.
 
 Avoid decorative dashboard card grids, purple gradients, sparkle/AI branding, sci-fi control rooms, neon maps, ornamental motion, and language suggesting GPT automatically applied a decision.
 
@@ -25,592 +31,363 @@ Avoid decorative dashboard card grids, purple gradients, sparkle/AI branding, sc
 
 ## Information architecture
 
-The operational backbone is built upon the **5 Main Operational Business Modules**:
+The operational backbone covers the **5 Main Operational Business Modules**:
 
-1. **Dispatch Job and Scheduling (Real-Time Activation)** (including Project Planning)
+1. **Dispatch Job and Scheduling (Real-Time Activation)** (including Resource Coverage / Project Planning)
 2. **Assign Driver/Operator and Equipment** (incorporating Hours of Service [HoS] compliance)
 3. **Fleet Management** (incorporating Driver Vehicle Inspection Reports [DVIR])
-4. **Crane and Equipment Management** (crane readiness, permits including load test certificates, inspections and maintenance; lift load data and load-chart checks are out of scope, see [FR-CEQ-010](../srs/m4-crane-equipment.md))
-5. **Fuel Management** (bowsers, logs, and anomaly detection)
+4. **Crane and Equipment Management** (crane readiness, permits including load test certificates, inspections, and maintenance; lift load data and load-chart checks are out of scope, see [FR-CEQ-010](../srs/m4-crane-equipment.md))
+5. **Fuel Management** (Petron POs, bowsers, logs, receipt review, and variance/anomaly detection)
 
-Tracking, reports, administration, audit, notifications, attachments, and GPT assistance are shared platform services rather than separate business modules. Upstream Core 1 transactions flow in via 2 inbound flows (Service and Rental); Core 2 does not receive or fulfill sale handoffs. Navigation is permission-filtered, but Laravel remains authoritative. See [Top-level modules](../architecture/modules.md) and [Core 1 involvement in Core 2](../README.md).
+Tracking, reports, administration, audit, notifications, attachments, SOS, and GPT advice are shared platform services rather than separate business modules. Upstream Core 1 transactions arrive via 2 inbound flows (Service and Rental); Core 2 does not receive or fulfill sale handoffs. Navigation is permission-filtered, and Laravel remains authoritative. See [modules](../architecture/modules.md) and [external system boundaries and roles](../srs/overview.md).
 
-Service and rental handoffs use one shared Dispatch Workspace and one
-shared dispatch execution backbone. They all use the same scheduling,
-personnel and asset availability, qualification, conflict, assignment,
-approval, activation, tracking, and field-progression patterns. Rental
-records add source-specific requirements and completion evidence, but
-they are not a separate dispatch product or separate field execution shells.
-Core 2 receives these operational handoffs from Core 1 and does not recreate
-the originating commercial transaction. Authorized users may also use manual
-intake for Service or Rental when a Core 1 handoff is not yet available.
-Manual intake creates a clearly labelled draft operational dispatch with
-`manual_intake` provenance; it does not create a commercial transaction. A
-later Core 1 handoff must be linked or reconciled instead of creating a
-duplicate dispatch.
+### Roles and client split
 
-- The office **New dispatch** action opens an incoming-work queue. Core 1 source
-  metadata routes each item to the Service or Rental workflow without
-  asking the user to choose among those categories.
-- **Create direct dispatch** is the explicit fallback for work without a Core 1
-  handoff. It creates a manual operational draft and preserves
-  `manual_intake` provenance.
-- **Review unmatched handoffs** is a separate review action, not another
-  dispatch source. Queue rows show the source label, source reference, client,
-  status, and the next review action.
-- Incoming-work rows use pressed state, 44px touch targets, concise
-  descriptions, and source-specific color only as a supporting cue.
-  Authorization, source lifecycle, duplicate checks, readiness, and audit
-  remain server-authoritative.
-  See the [dispatch intake source graph](./Diagrams/dispatch-intake-source-graph.md).
+Core 2 defines exactly three software roles ([roles](../srs/overview.md)):
 
-- Office roles use dense schedules, tables, maps with list alternatives, and review rails.
-- The routed dispatch schedule board opens with explicit **Day**, **Week**, and
-  **Month** planning views. Day provides selected-date navigation, date-overlap
-  filtering, and a 7 AM–5 PM hourly timeline; Week provides a seven-day
-  resource grid; Month provides a six-row calendar with job counts and conflict
-  indicators. A year view remains future scope for higher-level planning and
-  reporting rather than dispatch execution.
-- Drivers and operators prioritize today's assigned work, job status, safety checks, location, fuel, and sync state.
-- For mobile-crane driver assignments, the field client has no in-app route
-  (Drive mode was removed on 2026-09-27). Directions open the phone's maps app,
-  which must not be treated as safe for the assigned crane: heavy-transit routes
-  come from dispatch in the job's site notes.
-- Selecting a heavy-crane asset for a Driver assignment changes the assignment
-  summary and field copy to identify the crane. Driving access alone never
-  unlocks crane-operation controls; those controls are permission- and
-  assignment-gated.
-- There is no Technician role. Operations Managers handle inspections, maintenance tasks, blocking defects and release evidence on the web, so those screens are built for the office layout above ([roles](../srs/overview.md)).
+- **System Administrator (`system_administrator`)**: Web workspace oversight, user/access/credential/SOS-contact management, AI governance, audit trail, archived dispatches, and read-only SOS viewing. Does not receive `Assign` or `Reports` in the sidebar, and cannot acknowledge/resolve SOS or proxy-log fuel.
+- **Operations Manager (`operations_manager`)**: Full web operations workspace — daily triage, dispatch scheduling and activation, operator assignment and coverage planning, unified fleet/crane readiness, inspections/maintenance/release evidence, fuel release and logging, 7-tab reports hub, and active SOS response.
+- **Operator (`crane_operator`)**: Native Android field app only (`packages/field-mobile`, governed by [mobile.md](mobile.md) and [mobile-lifecycle-v1.1.md](../prds/mobile-prd/mobile-lifecycle-v1.1.md)). Web sign-in is rejected and `EnsureWebWorkspaceRole` terminates any Operator web session.
 
-The current routed workspace and richer prototype are separate implementations.
-The richer role-adaptive experience is the canonical target and will be
-progressively connected to live, typed Laravel data on the existing Inertia
-route.
+There is no Technician role (Operations Managers handle inspections, maintenance, blocking defects, and release evidence on the web) and no Rigger role or crew slot (crews are staffed by unified Operators).
+
+### Shared dispatch intake and field execution contracts
+
+- **Shared Dispatch Workspace**: Service and Rental handoffs share one Dispatch Workspace and execution backbone. Rental records add checkout/return evidence requirements without creating a separate dispatch shell.
+- **Incoming work vs. direct dispatch**: Core 1 handoffs arrive read-only in **Dispatch → Incoming** with source metadata routing them to Service or Rental ([FR-DSP-001](../srs/m1-dispatch.md)). Core 2 does not automatically detect duplicates against manual drafts and states this explicitly. When no Core 1 handoff exists yet, authorized office users open **New direct dispatch** (`F01`), creating a manual operational draft with `manual_intake` UI provenance (`manual` source type in persistence) that can be linked or reconciled later. See the [dispatch intake source graph](./Diagrams/dispatch-intake-source-graph.md).
+- **Heavy-crane driver field flow (native client, carried over by [mobile.md](mobile.md))**:
+  - In-app Drive mode was removed from the field client on 2026-09-27; job cards open the phone's maps app via **Directions** ([mobile-lifecycle-v1.1.md](../prds/mobile-prd/mobile-lifecycle-v1.1.md), change log item 6). Consumer map directions must never be treated as heavy-crane route clearance; heavy-transit routes come from dispatch site notes.
+  - **Park and secure**: Arrival is distinct from readiness to operate; require explicit parked-and-secured confirmation before exposing crane setup or operation actions.
+  - **Crane setup mode**: Show site context, setup/exclusion hazards, and required safety checks; keep operation controls blocked until all prerequisites pass.
+  - Driving access alone never unlocks crane-operation controls; those controls remain permission- and assignment-gated.
 
 ## Visual foundations
 
-- **Typeface:** Instrument Sans, weights 400, 500, and 600 (web). The native
-  field client uses the Android system font; see [mobile.md](mobile.md).
-- **Scale:** 0.75rem metadata, 0.875rem secondary UI, 1rem body, 1.125rem section heading, 1.5rem page heading.
-- **Spacing:** 4px base; common steps 4, 8, 12, 16, 24, and 32px.
-- **Radii:** 8px controls and rows, 12px cards and selection panels. 16px is for existing workspaces only; new surfaces don't use it.
-- **Row height:** 40px on desktop (`h-row`, `--spacing-row`) and 48px on touch (`h-row-touch`, `--spacing-row-touch`) for list, candidate and table rows.
-- **Motion:** 150–250ms ease-out for state change only; instant under reduced-motion preference.
-- **Icons:** One consistent Lucide vocabulary (web). The native field client
-  uses its own icon wrapper; see [mobile.md](mobile.md).
+Canonical CSS tokens live in `apps/operations/resources/css/app.css` and font loading lives in `apps/operations/resources/views/app.blade.php` (`@fonts`) and `apps/operations/vite.config.ts`. The native Android client uses Android system typography and its own token file; see [mobile.md](mobile.md).
+
+### Typography
+
+- **UI typeface:** **Instrument Sans**, self-hosted via `@fonts` (Bunny Fonts, Latin normal weights `400`, `500`, `600`, `700`, with `'Instrument Sans fallback'` metric-override fallback in `--font-sans`; `font-synthesis: none`; `font-variant-numeric: tabular-nums` globally on `body`).
+- **Monospace:** System `ui-monospace` (`font-mono`) for dispatch references, PO numbers, asset/employee codes, coordinates, request IDs, and checksums.
+- **Scale (web):**
+
+  | Role | Size / Line height | Weight | Usage |
+  | :--- | :--- | :--- | :--- |
+  | Metadata / captions | `0.75rem` (12px) | 400–500 | Timestamps, secondary references, pill badges |
+  | Secondary UI / table cells | `0.875rem` (14px) | 400–600 | Controls, table cells, filters, sidebar items |
+  | Section card title | `0.9375rem`–`1rem` (15–16px) | 600 | `SectionCardHeader` titles (`15px`), body copy (`16px`) |
+  | Panel / modal / hero heading | `1.25rem`–`1.5rem` (20–24px) | 600–700 | `DetailPanel`, `Modal`, `TodayHero` (`24px`), `Error` (`24px`) |
+  | Workspace page `<h1>` | `1.25rem` mobile / `1.75rem` (`28px` / `34px`) `>=640px` | 600–700 | Open-canvas page title in `LiveWorkspaceShell` |
+
+- **Sentence case** for every label, tab, heading, section label, table column header, and toast. Do not use uppercase tracked eyebrow labels on new or updated web surfaces. Labels shared with server exports or permit types change on both sides together.
 
 ### Color roles
 
-- White/cool blue-gray: canvas and surfaces.
-- Graphite: primary text; slate: secondary text.
-- Gold `#FFBF00`: brand, primary action, selection, and current
-  navigation across web and field mobile (plus focus in mobile; see Web redesign v3 below for web's neutral `focus-ring`).
-- Warning and conflict states use semantic orange/amber tokens, distinct from
-  brand gold, with explicit state text and icons. Use readable dark-orange text
-  on light warning surfaces and pale orange text in dark mode.
-- Cobalt: optional informational or data-series accent, not the primary brand.
-- Red: blocked, critical, or destructive. Red fills that carry white text,
-  such as the emergency strip, use `danger-solid`. In dark mode the `danger`
-  red is lightened so red text reads on dark surfaces, and white text on it
-  would fall below 4.5:1.
-- Green: confirmed, available, or synchronized.
+Shared across web and field mobile (native token overrides live in [mobile.md](mobile.md)):
 
-The shared gold family replaces the previous yellow, amber, and orange palette
-in both clients. `#FFBF00` is the primary accent; supporting tints and darker
-tones preserve readable text, borders, and focus states. Status badges pair
-their color with explicit text and an icon; cobalt remains informational.
+- **Cool neutral canvas & white sheets:** Canvas (`#EDF0F4`) and flat sidebar share cool slate ground so elevated white `#FFFFFF` section cards read as crisp sheets. Graphite (`#0F172A`) carries primary ink; slate (`#475569` / `#64748B`) carries secondary and muted ink.
+- **Brand gold (`#FFBF00`):** Primary brand accent and **at most one primary CTA per screen** (`variant="primary"` — demoted to `secondary` in the page header whenever the Today hero card or a docked detail panel owns the primary action). Active web sidebar navigation uses a **zero-gold** white raised pill with an ink indicator (`#0F172A` / `#F8FAFC`). Selected table rows use soft amber tint (`#FEF3C7`) with a `1px` inset border (`#B45309`) and **no left accent bar**.
+- **Neutral keyboard focus ring (web):** `--color-focus-ring` is `#0F172A` in light mode and `#F8FAFC` in `.dark` (`2px solid`, `2px` offset, `>= 3:1` non-text contrast per WCAG 2.2 SC 1.4.11). Do not use gold focus outlines on web inputs or buttons.
+- **Warning (semantic orange/amber):** Distinct from brand gold (`#B54708` / `#FEF0C7` / `#7A2E0E` light; `#FB923C` / `#FDBA74` dark). Always pair with explicit state text and an icon or distinct indicator.
+- **Cobalt (`--color-info` / `--color-accent`):** Informational accents, action links (`--color-brand-link`), active progress bars (DOLE-OSHC meter), and data series — never the primary brand CTA.
+- **Crimson (`--color-danger` / `--color-danger-solid`):** Blocked, critical, or destructive states. Solid crimson (`bg-danger-solid`: `#B42318` light / `#BB0916` dark, `#912018`/`#991B1B` final 30s) is **strictly reserved** for active SOS surfaces (`SosTopStrip`, SOS incident banner, SOS acknowledge actions) and Class C destructive confirmations (`variant="danger"`). White ink on solid danger requires `danger-solid` (never lightened dark-mode `--color-danger`). Commercial `Emergency` dispatch priority pills use warning-tinted soft surfaces with danger border so they never visually mimic an active life-safety SOS.
+- **Green (`--color-success`):** Confirmed, available, or synchronized states. **Green-pill discipline on operational logs:** Read-only compliance and operational log views (`Reports` Inspections & maintenance, Hours, SOS history; `Fleet` inspections; `Assign` shift history; `Audit trail`) render normal/passed states as calm text or neutral surfaces without `#DCFAE6` green pill clutter.
 
-## Layout patterns
+### Web token reference (`apps/operations/resources/css/app.css`)
 
-- Web uses a 232px sidebar and flexible workspace (see [Web redesign v2](#web-redesign-v2)).
-- Guided dispatch uses request context, decision workspace, and review rail.
-- Schedules and maps use dense tables/rails instead of card grids.
-- Manager surfaces collapse from two columns at tablet widths.
-- Below 768px, field workflows become full-screen mobile layouts.
-- Mobile targets are at least 44px and keep safety/sync state visible.
-- Responsive web and the focused React Native field application are parallel
-  capstone workstreams. They share interaction language and state vocabulary,
-  but native field workflows may use platform-appropriate navigation. Native
-  typography, touch targets, tiles, dark HUD mode, and Android behavior are
-  defined in [mobile.md](mobile.md).
+Dark mode toggles `.dark` and `data-theme="dark"` on `<html>` via `public/js/theme-init.js` and `lib/use-theme.ts` (`localStorage['core2-theme-preference']`: `light | dark | system`, default `light`) using `@custom-variant dark`.
 
-### Heavy-crane driver mobile flow
+| Role / CSS Variable | Light (`:root`) | Dark (`.dark`) | Usage |
+| :--- | :--- | :--- | :--- |
+| `--surface-0` / `--color-canvas` | `#edf0f4` | `#0b1220` | Page canvas ground |
+| `--surface-1` / `--color-surface` | `#ffffff` | `#162033` | Section cards, panels, modals, drawers, `.ui-filter-well` |
+| `--surface-2` / `--color-surface-subtle` | `#f5f7fa` | `#1a263b` | Subtle bands, secondary button hover |
+| `--surface-3` | `#ffffff` | `#1c283e` | Floating overlay surface step |
+| `--surface-inset` / `--color-surface-inset` | `#e2e7ed` | `#0f172a` | `SegmentedTabs` track, recessed inset cards (darker than `--surface-1` in dark mode) |
+| `--color-rail` | `#edf0f4` | `#0f172a` | `232px` flat sidebar |
+| `--color-ink` / `--color-ink-soft` / `--color-muted` | `#0f172a` / `#475569` / `#64748b` | `#f8fafc` / `#cbd5e1` / `#94a3b8` | Primary, secondary, muted text |
+| `--color-line` / `--border-raised` | `#dce2e9` | `#253247` | Card, panel, and drawer `1px` border |
+| `--color-divider` | `#eef1f4` | `#253247` | Row and section dividers |
+| `--color-line-strong` / `--color-border-control` | `#b3b8be` / `#7a8494` | `#3b4b63` / `#3b4b63` | Structural lines; inputs & secondary buttons (`>= 3:1` light) |
+| `--color-focus-ring` | `#0f172a` | `#f8fafc` | Keyboard `focus-visible` ring (`2px`, `2px` offset) |
+| `--color-brand` / `-hover` / `-active` | `#ffbf00` / `#f2b500` / `#e5ac00` | `#ffbf00` / `#f2b500` / `#e5ac00` | Primary gold button fill |
+| `--color-brand-edge` / `-contrast` / `-strong` / `-soft` | `#9a7200` / `#1a1300` / `#6b4e00` / `#fff3c4` | `#ffbf00` / `#0f172a` / `#ffd54f` / `rgb(255 191 0 / 0.16)` | Primary edge, ink on gold, strong text, soft tint |
+| `--color-row-selected` / `-border` | `#fef3c7` / `#b45309` | `rgb(255 191 0 / 0.11)` / `#f59e0b` | Selected table row tint & `1px` inset border |
+| `--color-pill-neutral` / `--color-neutral-fg` | `#e4e7ec` / `#475467` | `#1e293b` / `#cbd5e1` | Neutral status pills (`>= 9:1` dark contrast) |
+| `--color-disabled-bg` / `-border` / `-fg` | `#f5f7fa` / `#c4ccd6` / `#667085` | `#1e293b` / `#334155` / `#94a3b8` | Disabled and locked (`aria-disabled`) buttons |
+| `--color-brand-link` / `--color-info` / `-strong` / `-soft` | `#175cd3` / `#175cd3` / `#1849a9` / `#e0edff` | `#60a5fa` / `#60a5fa` / `#93c5fd` / `rgb(59 130 246 / 0.18)` | Links, info status, HoS meter |
+| `--color-success` / `-strong` / `-soft` / `-edge` | `#067647` / `#054f31` / `#dcfae6` / `#abefc6` | `#22c55e` / `#86efac` / `rgb(34 197 94 / 0.16)` / `#15803d` | Success states |
+| `--color-toast-success-bg` / `-fg` / `-border` | `#ecfdf3` / `#054f31` / `#abefc6` | `#112c1d` / `#86efac` / `#22c55e` | `SuccessToast` banner |
+| `--color-warning` / `-strong` / `-soft` / `-edge` | `#b54708` / `#7a2e0e` / `#fef0c7` / `#d97706` | `#fb923c` / `#fdba74` / `rgb(249 115 22 / 0.18)` / `#f59e0b` | Warning / conflict / delayed states |
+| `--color-danger` / `-strong` / `-soft` / `-edge` / `-row` | `#b42318` / `#912018` / `#fee4e2` / `#d92d20` / `#fef3f2` | `#f87171` / `#fca5a5` / `rgb(239 68 68 / 0.18)` / `#ef4444` / `rgb(187 9 22 / 0.16)` | Blocked / critical / stale / active SOS row tint |
+| `--color-danger-solid` / `--color-sos-final` / `-contrast` | `#b42318` / `#912018` / `#ffffff` | `#bb0916` / `#991b1b` / `#ffffff` | Solid crimson SOS & Class C confirm buttons |
+| `--scrim` / `--scrim-drawer` | `rgb(15 23 42 / 0.45)` / `rgb(15 23 42 / 0.4)` | `rgb(2 6 23 / 0.68)` / `rgb(2 6 23 / 0.6)` | Zero-blur modal and drawer scrims |
 
-- **Drive mode:** Removed from the field client on 2026-09-27; job cards offer
-  **Directions** to the phone's maps app instead (see
-  [mobile-lifecycle-v1.1.md](../prds/mobile-prd/mobile-lifecycle-v1.1.md),
-  change log item 6). Kept for reference if in-app routing returns: use a compact route card on the assigned-work screen and open
-  the full map for deliberate review. Show the current position, destination,
-  site gate or staging area, ETA, and route freshness. If routing data supports
-  them, surface heavy-vehicle constraints such as clearance, weight, access,
-  or turning restrictions; do not invent restrictions that the server has not
-  provided.
-- While the crane is moving, keep instructions glanceable and voice- or
-  haptic-friendly. Do not require typing or map panning to advance the job.
-- **Park and secure:** Arrival is not the same as readiness to operate. Require
-  an explicit parked-and-secured confirmation before exposing crane setup or
-  operation actions.
-- **Crane setup mode:** After the vehicle is secured, show the site map, setup
-  point, work zone, exclusion area, hazards, and required safety checks. Keep
-  operation controls blocked until all blocking prerequisites are confirmed.
-- If one person has both driver and operator responsibilities, the mode switch
-  must be explicit. If responsibilities are split, expose setup/operation
-  surfaces only to the authorized role.
-- Offline or stale maps must be labeled with their last-synced time and must not
-  imply that the server accepted a status change. Provide a synchronized list
-  alternative for map information.
+### Elevation, borders, spacing, radii, and z-index
 
-### Assignment workspace flow
+- **Border + elevation reconciliation:** Section sheets combine a subtle `1px` structural border (`--border-raised` / `--color-line`) with calibrated zero-spread `#101828` elevation shadows (matching Penpot v3 boards) so cards stay legible on low-contrast office monitors and in dark mode. Do not add decorative borders or shadows to non-sheet containers inside a card.
+- **Elevation ladder (`app.css`):**
+  - `elevation-1` (`--shadow-card`): `0 1px 2px 0 rgb(16 24 40 / 0.06)` (dark: `0 2px 10px 0 rgb(0 0 0 / 0.28)`) — resting `SectionCard` sheets.
+  - `elevation-2` (`--shadow-panel`): `0 4px 10px 0 rgb(16 24 40 / 0.08), 0 1px 3px 0 rgb(16 24 40 / 0.06)` (dark: `0 4px 14px 0 rgb(0 0 0 / 0.36), 0 1px 3px 0 rgb(0 0 0 / 0.28)`) — docked `DetailPanel` (`.detail-panel-docked`) and elevated `SectionCard elevation={2}` focal cards.
+  - `elevation-3` (`--shadow-hero` / `--shadow-raise-3`): `0 12px 28px 0 rgb(16 24 40 / 0.14), 0 2px 6px 0 rgb(16 24 40 / 0.06)` (dark `--shadow-hero`: `0 12px 28px 0 rgb(0 0 0 / 0.48), 0 2px 6px 0 rgb(0 0 0 / 0.32)`; `--shadow-raise-3`: `0 8px 24px -4px rgb(0 0 0 / 0.45)`) — `TodayHero`, slide-over `Drawer` (combined with `--shadow-edge-left`), `NotificationCenterPopover`, and `RowActions` menus.
+  - `elevation-4` (`--shadow-modal`): `0 24px 40px 0 rgb(16 24 40 / 0.2)` (dark: `0 16px 36px -6px rgb(0 0 0 / 0.55)`) — `Modal` dialogs and `CommandPaletteModal`.
+  - `--shadow-control` / `--shadow-seg-active`: `0 1px 2px 0 rgb(16 24 40 / 0.06)` — primary buttons and active `SegmentedTabs` pill.
+  - `--shadow-up-2`: `0 -2px 8px -2px rgb(15 23 42 / 0.06)` (dark: `0 -2px 8px rgb(0 0 0 / 0.32)`) — sticky `SectionCardFooter`.
+- **Spacing:** `4px` base (`4, 8, 12, 16, 24, 32px`).
+- **Radii:** `8px` (`rounded-lg`) controls, buttons, inputs, and segmented tracks; `12px` (`rounded-xl`) cards, docked panels, drawers, and modals; `rounded-full` status pills. Do not use `16px` (`rounded-2xl`) on new web surfaces.
+- **Row heights & touch targets:**
+  - Single-line table/list rows: `40px` desktop (`h-row`, `--spacing-row`) and `48px` on coarse pointers (`h-row-touch`, `--spacing-row-touch`).
+  - Two-line list rows (title + facts, e.g. Dispatch list / Also waiting): `56–72px`.
+  - Interactive web touch targets: at least `44px × 44px` (`max-md:min-h-11`, `[@media(pointer:coarse)]:min-h-11`, `.touch-target-web`) on phones (`<768px`) and coarse pointers. (Native Android uses `48dp` / `52dp` / `56dp`; see [mobile.md](mobile.md).)
+- **Panel & drawer widths:** Docked `DetailPanel` = `25rem` (`400px`); `Drawer` = `--drawer-w` (`26rem` / `416px`) or `--drawer-w-wide` (`32rem` / `512px`), full width on phones (`<768px`).
+- **Z-index stacking scale (`app.css` & workspace layers):**
 
-This describes the current app. v2 replaces it with "Assign on one page" in
-[Web redesign v2](#web-redesign-v2).
+  | Layer | Z-Index | Token / Class | Surfaces |
+  | :--- | :---: | :--- | :--- |
+  | Skip links | `70` | `z-[70]` | `Skip to active SOS`, `Skip to workspace` |
+  | Active SOS strip | `60` | `--z-sos` | `SosTopStrip` (always reachable above every modal, drawer, and popover) |
+  | Above-modal pickers / fullscreen map | `55` | `z-[55]` / `zIndex: 55` | `DateTimePicker` popover (may open inside a modal), fullscreen `LiveTrackingMap` |
+  | Modal dialogs & menus | `50` | `--z-modal` | `Modal` (Classes A/B/C, `TempPasswordDialog`, `CommandPaletteModal`, `DvirWalkaroundModal`), `UserAccountMenu` |
+  | Success toast | `45` | `--z-toast` | `SuccessToast` (portaled to `body`; hidden and paused while any `[data-modal-dialog="true"]` is open) |
+  | Notifications popover | `42` / `41` | `z-[42]` / `z-[41]` | `NotificationCenterPopover` panel (`42`) and mobile scrim (`41`) |
+  | Overlay drawers & row menus | `40` | `--z-drawer` | `Drawer` (`HelpDrawer`, `DetailPanel` overlay/sheet, `A04` AI drawer), `RowActions` menu |
+  | Mobile navigation drawer | `38` / `35` | `z-[38]` / `z-[35]` | Mobile `<840px` `WorkspaceSidebar` (`38`) and scrim (`35`) |
+  | Chrome | `30` | `--z-sidebar` / `--z-header` | Desktop sidebar, sticky mobile header |
+  | Table headers & selected rows | `1` | `z-[1]` | Sticky `.ui-table-sticky-head`, selected `TableRow` |
+  | Map canvas | `0` | `.maplibre-map` | Isolated stacking context containing internal markers (`50–120`) and controls (`2–5`) |
 
-- Dispatch detail hands off to a focused setup workspace that keeps the job
-  reference, schedule, site, and version visible while resources are selected.
-- The setup sequence is explicit: review dispatch, assign eligible resources,
-  then activate dispatch after the server readiness check passes.
-- The progress map remains visible, but only the active stage is expanded.
-  Completed and next stages are compact summaries that expose their status and
-  one clear route into the next review or action.
-- Resource selection and the save action stay together in a left work area and
-  persistent review rail; current assignments and activation blockers remain
-  visible without competing with the selection task. Activation details stay
-  collapsed until the user opens the readiness review or the assignment is
-  ready for activation.
+- **Icons:** `lucide-react` with `vector-effect: non-scaling-stroke` (`app.css`) keeping a crisp `2px` stroke across sizes. Domain exceptions are limited to `ApplicationLogo`, the 5 custom fleet category icons (`fleet-asset-category-icon.tsx`), and MapLibre marker SVGs.
+- **Motion:** `120–250ms` transitions for state changes only; global `@media (prefers-reduced-motion: reduce)` collapses animations/transitions to `0.01ms` (`LiveWorkspaceShell` also wraps with `<MotionConfig reducedMotion="user">`). No decorative loops.
+- **Artwork & illustrations:** Auth split pages (`AuthShell`) render the real crane-site photograph `apps/operations/public/images/auth-hero-crane.png`; Error pages (`pages/error.tsx`) and empty states (`EmptyState`) use soft-tinted Lucide icon tiles. No illustration renders on SOS routes or while an SOS incident is active. *(The legacy `components/ui/v3-illustration.tsx` + 11 SVGs in `public/images/illustrations/` have zero production call sites; a separate layered-diorama illustration system was proposed on 2026-11-23 but is unapproved and unbuilt.)*
 
-### Live tracking
+## Navigation
 
-In v2, tracking moves off Today onto its own **Live tracking** screen, opened
-from Fleet and from the tracking status on Today. It uses one compact
-equipment workspace, with a narrow unit list beside a larger map on desktop and
-a Map/List switch on phones. Search, asset type, assigned jobsite, and
-attention filters apply to the list and map together. Assigned jobsite is job
-context, not proof of a unit's GPS position. When the tracking service is
-offline, a single notice says so and the list stays usable.
+Server-built navigation (`OperationsWorkspaceViewModel::navigation()`) is permission-filtered and authoritative; UI visibility never replaces Laravel policies.
 
-The heading is **Live tracking** (the current app calls it **Field tracking**). A summary reports unit and freshness counts;
-feed connection state is separate from whether equipment reports are fresh.
-**Needs attention** includes delayed, stale, or offline reports and active SOS.
-It must not imply a machine-health or maintenance diagnosis.
+### Sidebar structure by role
 
-Rows lead with asset ID or personnel name, then equipment identity, assigned
-jobsite when known, freshness, and report age. Selecting a unit synchronizes its
-map marker and detail summary. Units without coordinates remain inspectable.
-Captured and received timestamps have distinct labels, and old coordinates are
-identified as last reported locations rather than current positions.
+| Role | Visible flat items (no heading) | Under visible `Administration` heading |
+| :--- | :--- | :--- |
+| **Operations Manager** | `Today` (`overview`), `Dispatch` (`dispatch`), `Assign` (`assign`), `Fleet` (`assets`), `Fuel` (`fuel`), `Reports` (`reports`), `SOS incidents` (`sos`) | — |
+| **System Administrator** | `Today` (`overview`), `Dispatch` (`dispatch`), `Fleet` (`assets`), `Fuel` (`fuel`), `Archived dispatches` (`archive`), `SOS incidents` (`sos`, view-only) | `Users & access` (`users`), `AI advice` (`gpt-recommendations`), `Audit trail` (`audit`) |
+| **Operator** | None — web sign-in refused; operators use the native field app | — |
 
-Overlapping markers expose the number of units and let the operator choose each
-unit, even at identical coordinates. SOS priority determines both grouping and
-the rendered anchor, keeping the urgent state with its group marker. Large
-result sets retain visible cluster counts and selected-member state; an SOS
-overlay opens a synchronized chooser for the units beneath it. Zoom and fit
-controls stay accessible; secondary controls are grouped under **Map options**.
-Map attribution, provider restrictions, and the synchronized list fallback
-remain.
+- **Unified modules in the sidebar:**
+  - **Fleet** (`?view=assets`) unifies vehicles (`truck`/`vehicle`) and cranes & equipment (`crane`/`mobile_crane`/`tower_crane`/`equipment`) behind `All | Vehicles | Cranes & equipment` scope tabs ([BR-AST-001](../srs/m3-fleet.md)), plus **Live tracking** (`/?view=assets&asset_view=map`).
+  - **Reports** (`?view=reports`, Operations Manager only; `hidden_for: SystemAdministrator` per Open Issue D3) unifies `Job reports` (completion records), operational logs, summaries, and `Exports` into one 7-tab hub. System Administrators access exports from **Audit trail**.
+  - **Assign** (`?view=assign`, Operations Manager only; `hidden_for: SystemAdministrator`) houses `Operators` (`M15`) and `Coverage plans` (`M19`). Administrators can still assign crew from an individual dispatch detail page.
+  - **SOS incidents** (`?view=sos`) is always visible for users with `sos.view` with **no sidebar count badge** — active emergency urgency belongs exclusively to `SosTopStrip` ([FR-SOS-002](../srs/shared-services.md)).
+- **Shell chrome (`LiveWorkspaceShell`, `WorkspaceSidebar`):**
+  - Desktop (`>=840px`): fixed `232px` flat `#EDF0F4` (dark `#0F172A`) rail with `64px` `Alibaton / Core 2` header, `Search or jump` (`Ctrl K`) button opening `CommandPaletteModal` (`F20`, backed by permission-filtered `GET /operations/search`, [IF-UI-004](../srs/interfaces.md)), zero-gold white `.ui-sidebar-active-pill` with `3px` `--color-ink` left bar, and pinned `SidebarAccount` footer (`My account`, Light/Dark/System theme switch, `Sign out`).
+  - Narrow screens (`<840px`): slide-in focus-trapped `<aside role="dialog" aria-modal="true">` drawer (`z-[38]`, scrim `z-[35]`), `Escape` dismissal, focus restoration to `#mobileMenuButton`, and `inert` on main content.
+  - **Sidebar count badges:** Shown only when `count > 0` (capped at `99+`) on three items: `Dispatch` (neutral — pending approvals), `Fleet` (neutral — dispatch-blocking assets), and `Fuel` (warning tint + dot — `submitted`/`forwarded` requests). All other items (`Today`, `Assign`, `Reports`, `Archived dispatches`, `SOS incidents`, `Users & access`, `AI advice`, `Audit trail`) are unbadged.
+- **Open-canvas page header:** On desktop (`>=840px`), the page title, optional back/breadcrumb control (`M14`), freshness status (shown only when stale or refreshing), at most one primary CTA, contextual Help drawer trigger (`?`, `H01`), and Notifications bell popover sit directly on `--color-canvas` with no boxed white top bar. Below `840px`, it becomes a sticky `64px` bar. *(On `/account`, dispatch detail, and `403`, the Notifications bell is omitted.)*
+- **Sticky SOS top strip (`SosTopStrip`):** Rendered on every authenticated web page via shared `sos_strip` Inertia prop whenever an unresolved SOS incident (`active`, `escalated`, or `acknowledged`) exists, mirroring `data-has-sos="true"` onto `<html>` so `<840px` mobile offsets (`--sos-strip-offset: 44px`) and fixed popovers (`DateTimePicker`) stay clear of the strip. Pins at `--z-sos: 60` (`--sos-strip-h` on `<html>`): `40px` tall on desktop while unacknowledged, collapsing to `24px` once all active incidents are acknowledged (`44px` on `<840px`). Enters `bg-sos-final` with a white inset ring and pulsing icon (static ring under reduced motion) in the final 30s of the 180s escalation window ([BR-SOS-005](../srs/shared-services.md)). White `Open SOS` pill uses fixed `#912018` ink (`8.32:1` contrast) in both themes. Supports `Alt+S` and `Skip to active SOS`, and bypasses unsaved-draft navigation guards (`isSosNavigationUrl`).
 
-The interaction references are Trackunit Manager's equipment map and Cat
-VisionLink's assigned-jobsite organization, adapted to the existing Core 2
-visual system and supported telemetry. Do not add synthetic weather, health,
-utilization, or movement claims to fill the interface.
+## Layout archetypes and hierarchy rules
 
-## Web redesign v2
+Rather than stamping every page with a permanent `400px` right column, Web v3 matches each surface to one of seven layout archetypes while sharing tokens, focus rings, dialog classes, and `SosTopStrip` rules:
 
-**Status:** target design, approved 2026-11-12, implemented across all Operations Manager and System Administrator surfaces (2026-11-13 through 2026-11-19). Built:
+| # | Archetype | Desktop structure (`>=1024px` / `>=1280px`) | Web screens |
+| :-: | :--- | :--- | :--- |
+| **1** | **Command Briefing** | Priority action stream (`1fr`) + status/agenda rail (`388px` Manager / `416px` Admin) | Manager Today (`M01`), Admin Today (`A01`) |
+| **2** | **Operational Triage Queue** | Table (`1fr`) + `400px` (`25rem`) docked `DetailPanel` (`Esc` closes & restores row focus; overlay `<1024px`, full sheet `<768px`) | Dispatch List/In Progress/History (`M02`/`T03`/`T04`), Incoming Work (`M03`), Assign Operators (`M15`), Fuel Requests/Logs (`M07`/`T09`), Reports → Job Reports & SOS History (`M08`/`M09s`), Users & Access → Accounts (`A02`, `27rem` dock) |
+| **3** | **Master-Detail Workbench** | Split list + multi-tab operational workspace (SOS: `~30–40%` left rail + wide detail; Fleet: wide `1fr` table + `412px` 7-tab `FleetDetailPane`) | Fleet (`M05`, `T05–T08`), SOS Incidents (`M12`/`T12`) |
+| **4** | **Spatial / Temporal Canvas** | Full-bleed schedule grid, timeline, or MapLibre map + collapsible/on-demand inspector | Dispatch Schedule Day/Week/Month (`T01`/`T02`), Coverage Plans (`M19`), Live Tracking (`M16`) |
+| **5** | **Full-Width Actionable Registry** | `100%`-width grouped table/ordered list with inline actions + focused Class A/B dialogs | Personnel Credentials (`A03`), SOS Contacts (`A21`), Reports → Inspections/Hours/Summaries (`M09i`/`M09h`/`M09b`/`M09f`) |
+| **6** | **Investigative Table + Overlay / Modal Detail** | `100%`-width multi-column table + on-demand overlay drawer (`Drawer` / `DetailPanel overlay`) or centered detail modal (`<Modal size="lg">`) | Archived Dispatches (`A06`, overlay drawer), AI Advice (`A04`, telemetry/pending + `32rem` drawer), Audit Trail (`A05`, `<Modal size="lg">`) |
+| **7** | **Dedicated Task Workspace** | Purpose-built full-page composition (2-column command/form/settings, builder + queue, or split auth/error card) | Dispatch Detail & Assign (`M14`/`M04`), Direct Dispatch (`F01`), Reports → Exports (`M09`), Notifications (`M13`), Account (`M10`), Auth (`M00`) & Error (`M18`) |
 
-- Shell and navigation (2026-11-13): 232px sidebar, page header with SOS badge, notifications bell, single primary action, Fleet / Cranes & equipment split, and Records → Completion records / Reports (Operations Manager) or Archived dispatches (System Administrator; Open Issue D3 resolved 2026-11-19 — admin exports stay on Audit trail).
-- Today for both roles (`M01`): Do now, Today's agenda, Readiness bars, `"Handled today"` (`IF-UI-005`, actor-scoped), and `"View hours"` read-only HoS modal (`FR-HOS-006`, backed by `GET /operations/operators/{user}/current-shift`).
-- Command palette (`F20`, `Ctrl K`, `IF-UI-004`) backed by permission-filtered `GET /operations/search`, and authenticated 403 `M18` No access inside the v2 shell (`2026-11-19`).
-- Dispatch (`M02`, `M03`, `M14`, `M21–M26`): docked 400px panel on Schedule and Incoming work (`lg:grid-cols-[minmax(0,1fr)_25rem]`), status chips separate from readiness chips, seven-step tracker, one List / Day / Week / Month control, read-only Core 1 fields and duplicate note on Incoming work, `"New dispatch"` in the page header, `"AI suggestion"` heading (`BR-AI-001`), and `F07` Cancel dispatch modal (`2026-11-19`).
-- Assign & Coverage (`M15`, `M04`, `M19–M20`, `F12–F17`): People & assets and Coverage plans tabs, `F15` Confirm baseline confirmation dialog, and `F16` Phase impact preview (`FR-PLN-002` / `BR-PLN-001`) with required change reason (`2026-11-19`).
-- Fleet & Cranes & equipment (`M05–M06`, `T05–T08`, `F03–F06`, `F09`): blocker/warning strips with inline fixes, dedicated top-level `DVIR` tab (`T06`) with 4 filter chips, `F06` Change status modal, and `F09` break-glass safety lockdown dialog (`2026-11-19`).
-- Fuel (`M07`, `T09–T10`, `F08`, `F31`): `F08` Reject fuel request modal (`BR-FUL-013` reason enforced server-side), `T10` Weekly summary tab wired to `GET /operations/reports/weekly-fuel-summary`, and capability-gated `F31` Fuel export modal (`2026-11-19`).
-- Completion records, Reports, Account, SOS incidents, Archived dispatches, Notifications, AI advice, Audit trail, and Users & access on v2 surfaces; unused legacy v1 dashboard JSX files removed (`2026-11-19`).
-- **Feedback after an action (2026-11-21):** Success on a list or form shows the success toast
-  (top right, soft green, one line, Dismiss button, `role="status"`). It stays at least
-  5 s plus 60 ms per word and pauses while hovered or focused (WCAG 2.2.1). The
-  changed row or status pill must also update, so the toast is never the only
-  feedback. On a record's own page (dispatch detail) use the inline status banner
-  under the header instead. Errors and warnings stay inline. After a dialog
-  closes, focus returns to its trigger, or to `main` if the trigger is gone.
-- **Coverage timeline:** Week, Month and Quarter each show four intervals; a gold
-  "Today" line marks the current date; maintenance bars are striped, not colour
-  only; a Table view lists every phase and allocation with dates.
-- **Deliberate web-over-Penpot alignments (2026-11-19):** Toast `Undo` is omitted on audited state-machine mutations (`BR-AUD-001`); Dispatch data-entry flows (`F10`, `F11`, `F18`, `F19`) and Account profile/password forms (`F21`, `F23`) remain inline (`F24`/`F25` remain modals); export queued status (`F33`) stays inline inside `JobReportExportDialog` / `ExportsSurface` (no nested modals); CSS `oklch` tokens and `.dark` theme remain active.
+### Declutter and hierarchy rules
 
-Screens are in Penpot, project "Core-2 Product Design":
+- **One gold primary button per screen:** On Today, the `Next decision` hero owns the primary gold CTA while header `New dispatch` stays secondary. Whenever a docked panel owns the primary gold action, demote the page header CTA to secondary. Export, empty-state shortcuts, and secondary entry points stay secondary.
+- **Say each action once:** When a detail header's primary action fixes the first blocker, drop the duplicate button from the blocker strip and toolbar.
+- **No repeated or developer copy:** Do not repeat the page `<h1>` as a visible sub-header (use `sr-only` `<h2>` when needed), do not repeat empty filler text across every row (use `—`), and place long operational caveats inside a `<details>` disclosure.
+- **Lead rows with meaning, not IDs:** Fuel requests lead with purpose and completion records lead with job title; generated codes sit underneath in small monospace text.
+- **Triage tables sit in a raised card:** Wrap the filter bar and table in one `elevation-1` `SectionCard` with `overflow-clip` (never `overflow-hidden`, which breaks sticky docked panels) so short lists end cleanly on the `#EDF0F4` canvas.
+- **Status and readiness are separate:** Status pills carry only real server lifecycle states ([BR-DSP-021](../srs/m1-dispatch.md)). Missing crew, overlaps, or expired permits appear as separate warning/blocker readiness chips with an icon — never invented lifecycle statuses.
+- **Unrecorded is not empty or ready:** Missing telemetry, locations, or commitments render as `"Not recorded"` (`<StatusBadge status="unknown" />`, neutral slate with dashed border and hollow ring), never as `"Ready"` or proof of availability.
 
-- **Core-2 · Web — Operations Manager**, pages "1 · Start here" (index and
-  how to play the flows), "2 · Design system" (tokens and components),
-  "3 · Screens & dialogs" and "4 · Loading, empty & error states" (S08–S14,
-  which no button leads to). Page 3 holds everything that can be clicked, so
-  the flow "Redesign v2 — Operations Manager" plays end to end: screens
-  M00–M26 (M19 coverage record, M20 fill coverage, M21–M26 AI suggestion
-  states), the new-dispatch form F01–F02, dialogs F03–F19 as pop-up
-  overlays, error and saving variants F10e, F18e and F09s, tabs T01–T12 and
-  sign-in states S01–S07.
-- **Core-2 · Web — System Administrator**, pages "1 · Start here" and
-  "2 · Screens & dialogs": screens A00–A21 (A21 is Users & access → SOS
-  contacts, [FR-SOS-003](../srs/shared-services.md)), dialogs AF01–AF15 as
-  pop-up overlays, and the detail screens AF04, AF08 and AF09. The shared
-  tabs, states and AI suggestion states in the Manager file apply to both
-  roles, with the role's own sidebar.
-- **Core-2 · Shared components** is the component library the files use.
+## Web surfaces
 
-In both web files, "Old app (before v2) — reference only" shows the current
-app for comparison, and the Manager file's "Archive — pilot" page is a
-superseded draft. Neither is a source.
+### Auth (`M00`) and Error pages (`M18`)
 
-The brand is unchanged: Instrument Sans, gold `#FFBF00`, graphite ink, and the
-color roles above. v2 changes structure, density and flow so that each screen
-shows less text, less empty space and one clear next action.
+- **Auth (`pages/auth/`):** Split shell (`lg:grid-cols-[minmax(0,1fr)_432px]`) with `public/images/auth-hero-crane.png` on the left and a centered form column on the right. Covers **Sign in** (`/login`, username-first, single-announcement `id="auth-error"` `role="alert"`, flash `InlineNotice`), **Two-step challenge** (`/login/challenge`, 6-digit OTP, 45s resend cooldown, optional 30-day trusted device), **Forgot password** (`/forgot-password`), **Reset password** (`/reset-password/{token}`, pre-validated expired-link state + 12-char strict password hint), and **Email verification** (`/verify-email`).
+- **Error (`pages/error.tsx`):** Production handler (`bootstrap/app.php`) renders Inertia error pages for `403`, `404`, `429`, `500`, and `503` (`419` redirects back with a warning flash). Authenticated non-operator `403` renders inside `LiveWorkspaceShell` (`No access` + `Go to Today`); all other statuses render a centered `30rem` card with soft-tinted Lucide icon tile, copyable Reference ID, and static emergency contact fallback notice on `500`/`503`.
 
-### Navigation
+### Today (`M01` / `A01`)
 
-The sidebar follows the five business modules, with a home screen first.
+- **Operations Manager (`M01`, `/?view=overview`):**
+  - Left column (`1fr`): `Next decision` hero card (`TodayHero`, `elevation-3`, `24px` title, single gold primary CTA, `Skip` cycling, available-crane strip) → quieter `Also waiting` sheet (active SOS deduplicated whenever `SosTopStrip` is active; actions needing a reason end with `…`) → collapsed-by-default `Handled today` disclosure (actor-scoped, [IF-UI-005](../srs/interfaces.md)) and read-only `View hours` HoS modal (`GET /operations/operators/{user}/current-shift`, [FR-HOS-006](../srs/m2-assignment.md)).
+  - Right rail (`388px`): `Today's dispatches` short agenda with `"now"` marker, and single-bar `Readiness` card (`Fleet →` opens `/?view=assets`).
+- **System Administrator (`A01`, `/?view=overview`):**
+  - Fixed-viewport desktop layout (`1fr` + `416px` rail): `DoNowList` (open SOS view-only, missing credentials, suspended accounts, AI proposals), 6-subsystem `SystemHealthPanel` (`Database`, `Cache`, `Dispatch outbox`, `Background jobs`, `Tracking service`, `Live updates`, collapsed behind `Show details` when healthy), `AiGovernancePanel`, and `RecentAuditPanel`.
 
-| Group          | Operations Manager                                       | System Administrator                             |
-| :------------- | :------------------------------------------------------- | :----------------------------------------------- |
-| (top)          | Today, Dispatch, Assign, Fleet, Cranes & equipment, Fuel | Today, Dispatch, Fleet, Cranes & equipment, Fuel |
-| Records        | Completion records, Reports, SOS incidents               | Archived dispatches, SOS incidents               |
-| Administration | —                                                        | Users & access, AI advice, Audit trail           |
+### Dispatch (`M02`, `M03`, `T01–T04`, `F01`, `M14`, `M04`, `F07`)
 
-- **SOS incidents** lives as an unbadged item under **Records** for users with `sos.view`, giving Operations Managers triage + web-only resolved/cancelled incident history ([FR-SOS-002](../srs/shared-services.md), [BR-SOS-006](../srs/shared-services.md)) and System Administrators read-only history, while the sticky `SosTopStrip` (`Alt+S`) exclusively owns active red emergency urgency. Emergency escalation contacts remain in **Users & access → SOS contacts** ([FR-SOS-003](../srs/shared-services.md)).
+- **Dispatch Desk (`/?view=dispatch`):** Four scope tabs (`Incoming`, `Schedule`, `In progress`, `History`) and `List | Day | Week | Month` schedule views (`Day`: 7 AM–5 PM hourly timeline with date-overlap filtering; `Week`: 7-day resource grid; `Month`: 6-row calendar with job counts and conflict indicators). `@container`-responsive `DeskJobTable` and wrapping `DeskToolbar` keep filters usable beside docked panels.
+- **Incoming work (`M03`):** Displays read-only Core 1 request details and the non-duplicate-detection notice ([FR-DSP-001](../srs/m1-dispatch.md)), with `New direct dispatch` opening `F01`.
+- **Direct dispatch (`F01`, `/?view=dispatch&dispatch_create=1`):** Two-column layout (`640px` form + `488px` `"How dispatches progress"` guide rail + sticky action bar) creating a `manual_intake` draft, protected by a Class B discard dialog.
+- **Dispatch Detail (`M14`) & Assign on one page (`M04`, `/operations/dispatch-jobs/{id}`):**
+  - Overview (`2/3 + 1/3`) shows 3-line readiness checks (crew, equipment, before activation per [FR-DSP-021](../srs/m1-dispatch.md)), timeline, site pin (`F19`), requirements (`F18`), and collapsed `"Suggested"` / expanded `"AI suggestion"` panel ([BR-AI-001](../srs/shared-services.md)).
+  - **Assign crew & equipment** switches into the `M04` picker on the same page (`#assignment-summary`, `#crew-candidates`, `#equipment-candidates`, `#dispatch-context`, `#dispatch-details` deep-link straight into assign mode). Crane and operator candidates show server eligibility reasons ([FR-ASG-002](../srs/m2-assignment.md)). Saving assignments and activating dispatch remain separate actions.
+  - **Cancel (`F07`)** explains `"All crew and equipment assignments end now."` and requires break-glass confirmation when active in the field; Admin **Force-abort** uses Class C `BreakGlassDialog` ([FR-DSP-040](../srs/m1-dispatch.md)).
 
-- **Fleet** lists trucks and vehicles only; **Cranes & equipment** lists
-  cranes, tower cranes and equipment ([BR-AST-001](../srs/m3-fleet.md)).
-  The current app combines them on one "Fleet & Equipment" page.
-- **Assign** opens People & assets for a chosen day
-  ([FR-DSP-051](../srs/m1-dispatch.md)) and the coverage plans
-  ([FR-PLN-001](../srs/m1-dispatch.md)). Assigning crew to one job still starts
-  from that dispatch.
-- System Administrators have no Assign item even though they hold the
-  assignment permissions. Day-to-day assigning is the manager's work; an
-  administrator can still assign from a dispatch's detail page.
-- The sidebar is 232px, holds a search field at the top and the signed-in
-  account at the bottom. Navigation counts are small neutral badges; Fuel and
-  Users & access use the warning tint when something waits.
-- The page header carries the title, a short subtitle, a compact red SOS badge
-  while an incident is open, the notifications bell and at most one primary
-  action. There is no separate top bar and no stacked warning strips.
+### Assign and Coverage Plans (`M15`, `T14–T16`, `M19`, `M20`)
 
-### Today
+- **Scope (`/?view=assign`):** Two tabs (`Operators · N`, `Coverage plans`) plus `Fleet availability →` link.
+- **Operators (`M15`, [FR-DSP-051](../srs/m1-dispatch.md)):** 3-group roster (`Needs attention (blocked)`, `Ready to assign`, `On leave / vacation`) with `#EMP-{id} · Operator` labels, non-PII `400px` docked inspector featuring a cobalt DOLE-OSHC 10h meter (`bg-info`), and `Open full` launching `OperatorDetailModal` (`T14` Qualifications & licences, `T15` Leave & schedule, `T16` Hours & dispatches from `/operations/hos-shifts`).
+- **Coverage plans (`M19`/`M20`, [FR-PLN-001](../srs/m1-dispatch.md), [FR-PLN-002](../srs/m1-dispatch.md), [BR-PLN-001](../srs/m1-dispatch.md)):** Week, Month, and Quarter timelines each show four intervals with a gold `"Today"` marker, striped maintenance bars (not color-only), and a Table view listing phases and allocations with dates. Includes `F15` Confirm baseline, `F16` Phase impact preview with required change reason, and `M20` `CoverageForm` weekly shift matrix.
 
-Today replaces the dashboard. It is a single screen with no page scroll at
-1440 × 1000.
+### Unified Fleet (`M05`, `T05–T08`) and Live Tracking (`M16`)
 
-- **Do now** lists what needs a person, most urgent first: SOS, readiness
-  blockers, schedule conflicts, decisions waiting (fuel, AI), hours past the
-  9 h warning, then anomalies. Each row has an icon, a one-line title, one
-  line of facts, an age or deadline, and one action. Actions that need a
-  reason (reject, cancel) end with "…" and ask for it.
-- The right column holds today's dispatches as a short agenda with a "now"
-  marker, and readiness figures as labelled bars.
-- System Administrators see the same pattern with platform health, accounts
-  missing credentials, AI proposals and recent audit activity. They can view
-  an SOS but not acknowledge or resolve it ([BR-SOS-006](../srs/shared-services.md)).
+- **Fleet (`/?view=assets`):** Unified scope tabs (`All | Vehicles | Cranes & equipment`), wide left table (`1fr`) + `412px` docked `FleetDetailPane` with 7 tabs (`Overview`, `Readiness`, `Inspections`, `Work orders`, `Permits`, `DVIR`, plus `Trips` when tracking is permitted). Blocker/warning strips show inline fixes ([FR-FLT-001](../srs/m3-fleet.md)).
+  - **DVIR & safety actions:** `DvirWalkaroundModal` (`<Modal size="xl">`, optional 4-angle walkaround copy per [FR-DVR-002](../srs/m3-fleet.md)), 4 DVIR filter chips, post-repair work-order release stepper with Class C managerial override ([BR-AST-005](../srs/m3-fleet.md)), Class C break-glass safety lockdown (`F09`, [FR-AST-005](../srs/m3-fleet.md)), Class B document removal (`T08`), and fleet-wide history logs (`asset_view=dvir|inspections|maintenance`).
+- **Live tracking (`M16`, `/?view=assets&asset_view=map`):** Reached via Fleet `Show map` or Command Palette (`Ctrl K`). Desktop places the MapLibre + Stadia basemap canvas on the left (`1fr`) with a collapsible `22rem` synchronized unit list on the right (Map/List toggle on phones). Freshness segments (`All | Fresh | Delayed | Stale | Offline`) and search filter map and list together; 15-second fallback polling updates positions.
+  - Feed connection state stays separate from telemetry freshness; an offline tracking service displays a single notice while keeping the unit list usable.
+  - Rows lead with asset ID or personnel name, equipment identity, assigned jobsite when known (context only, never proof of GPS position), freshness, and report age. Units without coordinates remain inspectable; captured and received timestamps have distinct labels, and old coordinates read as last reported locations.
+  - Overlapping markers show cluster counts and an interactive chooser (even at identical coordinates); SOS priority determines cluster grouping and anchor. Secondary map toggles sit under **Map options**; map/tile/WebGL failure preserves the synchronized list alternative. Stadia Free is development-only; paid provider configuration is required for production. Do not add synthetic weather, health, utilization, or movement claims.
 
-### Layout patterns
+### Fuel (`M07`, `T09–T10`, `F08`, `F31`)
 
-- **List with docked panel (operational triage queues).** For high-churn queues
-  (Dispatch list, Incoming work, Fuel requests/logs, Completion records), lists
-  start at full width and open the selected item beside the list (400px docked
-  panel on desktop, never covering queue columns, dismissing on `Escape`). Low-frequency
-  registries and multi-tab domain workbenches use purpose-matched layouts instead
-  of a blanket `400px` dock (see [Layout archetypes](#layout-archetypes-7-purpose-built-patterns)).
-  The selected row uses a raised surface with a clear left edge indicator.
-- **Status and readiness are separate.** The status chip shows only a real
-  lifecycle status ([BR-DSP-021](../srs/m1-dispatch.md)). Missing crew,
-  overlaps and other problems are readiness chips with a warning or blocker
-  icon beside it, never a status of their own.
-- **Status tracker.** The dispatch panel and detail show the seven-step
-  lifecycle: Draft, Scheduled, Dispatched, En route, Arrived, Working,
-  Completed.
-- **Readiness in three lines:** crew, equipment, and what is checked at
-  activation ([FR-DSP-021](../srs/m1-dispatch.md)).
-- **Blockers and fixes.** An asset screen lists each blocker with the action
-  that fixes it ([FR-FLT-001](../srs/m3-fleet.md)), coloured by whether it
-  blocks or only warns.
-- **Assign on one page.** Crane and operator are chosen on the same screen.
-  Every candidate row says why it can or cannot be picked, using the server's
-  eligibility reasons ([FR-ASG-002](../srs/m2-assignment.md)). Saving the
-  assignment and activating the dispatch stay separate actions.
-- **Read-only sources.** Core 1 requests and completion records are marked
-  read-only. Incoming work states that Core 2 does not detect duplicates
-  ([FR-DSP-001](../srs/m1-dispatch.md)).
-- **Break-glass.** Force-abort and safety lockdown use a dedicated dialog that
-  lists the consequences and requires a reason, with a solid red confirm
-  button.
-- **AI is a suggestion.** The card is called "AI suggestion" everywhere (the
-  administrator's governance page stays "AI advice"). It says whether it was
-  requested or automatic, never saves anything itself, and "Review & apply"
-  opens the normal picker ([BR-AI-001](../srs/shared-services.md)). Stale or
-  failed suggestions say so and offer a refresh, never an old answer.
-- **Unrecorded is not empty.** Missing locations, delays or commitments are
-  shown as "not recorded", never as proof of a position or of availability.
+- **Surface (`/?view=fuel`):** `Requests`, `Logs`, and `Weekly summary` (`T10`, wired to `GET /operations/reports/weekly-fuel-summary`) inside a raised `elevation-1` `SectionCard` with `400px` docked `DetailPanel` on row selection.
+- **Request lifecycle & filters ([BR-FUL-010](../srs/m5-fuel.md), [FR-FUL-003](../srs/m5-fuel.md)):** Covers all 8 statuses (`submitted`, `forwarded`, `approved`, `rejected`, `verified`, `logged`, `withdrawn`, `cancelled`) plus `expired_po` and `fuel_source` (`petron_partner`, `on_site_bowser`, `other_retail`) filters.
+- **One-step release & Petron POs ([BR-FUL-012](../srs/m5-fuel.md), [FR-FUL-004](../srs/m5-fuel.md)):** Reviewers holding `fuel.forward` + `fuel.approve` + `fuel.verify` execute **Approve & release…** in one dialog (smart-defaulting `fuel_source` by asset mobility, issuing monotonic `FPO-YYYY-NNNN` PO numbers with 4–168h expiry and optional external PO cross-reference; standalone `Verify allocation` remains for split-role flows). Verified requests expose **Print PO slip** (zero-PII mPDF) and `More` actions: **Extend expiry…**, **Reissue / change station…**, **Record refuel (office proxy)…** (Operations Manager only, [BR-FUL-023](../srs/m5-fuel.md)), and **Cancel request…**. **Reject** (`F08`) lives in `More` with server-enforced reason ([BR-FUL-013](../srs/m5-fuel.md)).
+- **Receipts & variance ([BR-FUL-022](../srs/m5-fuel.md)):** Distinguishes `Bowser (not required)`, `Charge slip attached` / `Receipt attached`, `Receipt archived`, `No receipt, needs review`, and `No receipt, reviewed`, plus station-mismatch and office-proxy callouts. Variance badges surface `km/L` (road vehicles) or `L/hr` (cranes) alongside `Qty vs requested` (`>= +15%` soft anomaly banner). Capability-gated `F31` Fuel export queues CSV/PDF reports.
 
-### Density and type
+### Reports Hub (`M08`, `M09*`)
 
-- Two-line list rows (identifier above title, or title above facts) are
-  56–72px; single-line table rows keep `h-row` (40px).
-- Card titles are 15–16px semibold; page titles 26px semibold.
-- Small section labels inside cards are drawn in Penpot as uppercase tracked
-  text. Build them in sentence case, per the surface rules below.
+- **Operations Manager only (`/?view=reports`):** 7 URL-synced (`?report=`) tabs:
+  1. `Job reports` (`M08`, read-only completion records with docked `400px` panel)
+  2. `Inspections & maintenance` (`M09i` Field DVIRs, `M09w` Workshop inspections, `M09m` Maintenance)
+  3. `Hours` (`M09h`, DOLE-OSHC shift history)
+  4. `SOS incidents` (`M09s`, read-only history with docked panel)
+  5. `Asset weekly` (`M09b`)
+  6. `Fuel summary` (`M09f`)
+  7. `Exports` (`M09`, 2-column builder + queue supporting 7 operational datasets, or 8 when `audit.view` exposes `system_audit`)
 
-### Implemented v2 patterns with their SRS entries
+### SOS Incidents (`M12`/`T12`), Notifications (`M13`), and Account (`M10`)
 
-- Search or jump (Ctrl K): [IF-UI-004](../srs/interfaces.md).
-- "Handled today" list on Today: [IF-UI-005](../srs/interfaces.md).
-- "View hours" from Today to an operator's shift: [FR-HOS-006](../srs/m2-assignment.md).
+- **SOS incidents (`/?view=sos`):** `Active` triage and web-only `History` (`All` / `Resolved` / `False alarms` with synchronized List/Map plotting 30-day trigger locations per [FR-SOS-002](../srs/shared-services.md) and [BR-SOS-008](../srs/shared-services.md)). Operations Managers acknowledge, coordinate, resolve, or mark false alarm ([BR-SOS-003](../srs/shared-services.md), [BR-SOS-006](../srs/shared-services.md)); System Administrators inspect read-only.
+- **Notifications (`/?view=notifications`):** Header bell popover shows up to 6 items (`All` / `Unread`); full page (`880px` feed + `256px` aside) filters by category tabs only (`All`, `Safety`, `Dispatch`, `Fuel`, `System` — no search input) grouped under `Safety · Needs you`, `Dispatch`, `Fuel`, and `System`. Rows use calm secondary actions while `SosTopStrip` owns emergency urgency.
+- **Account (`/account`, `/settings`, `?tab=profile|security|activity`):** `max-w-5xl` 2-column settings layout (`240px` left rail + multi-card content) covering Profile (modal `F21` + inline phone + 2-step Change email), Security (password update, two-step verification locked `Enforced` for Admins, trusted devices hidden for Admins), and Sign-in Activity (sessions + revoke + history).
 
-## Web redesign v3
+### Administration (`A02`–`A06`, `A21`)
 
-**Status:** implemented across Operations Manager and System Administrator surfaces (2026-11-22).
+- **Users & access (`/?view=users`):** Keyboard-navigable `Accounts` (`A02`, `1fr` table + `27rem` docked inspector on `xl:`, `Create account` + `TempPasswordDialog`, Class B Suspend/Reset/Change role), `Personnel credentials` (`A03`, full-width compliance matrix), and `SOS contacts` (`A21`, encrypted E.164 escalation contacts with priority reorder per [FR-SOS-003](../srs/shared-services.md) and manual-escalation notice per [BR-SOS-005](../srs/shared-services.md)).
+- **AI advice (`/?view=gpt-recommendations`):** Telemetry KPIs, pending recommendations, 90-day paginated history, circuit-breaker Pause (`PauseAiDialog`) / Resume, and `32rem` wide `Drawer` detail. Admin Accept is hidden (`!isAdmin`).
+- **Audit trail (`/?view=audit`):** Server-filtered `@container`-responsive table (`When`, `What happened`, `Details` on phones; `Who` at `@md`, `Record` at `@lg`), zero `#DCFAE6` green pills, `<Modal size="lg">` before/after diff inspector, `"Show everything from this request"` (`request_id`) filter, and `#audit-exports-heading` (`Recent exports`) CSV/PDF queue.
+- **Archived dispatches (`/?view=archive`):** Full-width table (loaded 100 sample) + `DetailPanel mode="overlay"` slide-over + Class A `StandardDialog` restore (`focusCancel`, optional reason).
 
-v3 keeps the v2 information architecture while unifying visual tokens, dialog safety, empty/error states, and cross-screen behavior:
+## Component, overlay, and surface rules
 
-- **Surface ladder and neutral focus (`resources/css/app.css`):** Canvas ground (`#edf0f4`), sunken filter/bar surface (`#f5f7fa`), and white sheets (`#ffffff`) paired with a 3:1 control border (`#7a8494`) and neutral keyboard focus ring (`--color-focus-ring`: `#0f172a` light / `#f8fafc` dark). Gold (`#ffbf00`) is reserved for brand accents, at most one primary button per region, active sidebar navigation, and selected row edge/tint.
-- **Shared primitives and X1–X10 rules:** `DetailLayoutContainer` (which allocates the `25rem` docked column only when a docked panel is open, leaving zero permanent blank column at rest) and `DetailPanel` (`400px` docked panel with responsive overlay/sheet modes and `Escape` dismissal without blocking the `40px` SOS strip), focusable locked controls (`aria-disabled="true"` with plain-language reason), unified export dialog flow with inline queued notice (no nested modal or transient toast), submit-time validation with error summary focus management, unified `UtilizationMeter`, and flat `V3Illustration` empty/auth/error artwork (`v3-illustration.tsx`).
-- **Standardized dialog classes (`dialog-classes.tsx`) and SOS non-interference:**
-    - **Class A (`StandardDialog`):** standard confirmation with primary gold verb and optional safe Cancel autofocus (`focusCancel`, e.g. archive dispatch restore).
-    - **Class B (`DestructiveDialog`):** destructive confirmation (`Suspend account`, `Reset password`, `Change role`, `Reject proposal`, `Pause AI advice`, `Remove credential`, `Deactivate contact`, `End assignment`, `Discard direct dispatch draft`, `Leave dispatch without assigning`) with autofocus on the safe `"Keep …"` / `"Stay …"` / `"Cancel"` button.
-    - **Class C (`BreakGlassDialog`):** high-consequence break-glass actions (`Force-abort` per `FR-DSP-040`, safety lockdown per `FR-AST-005`, maintenance override release per `BR-AST-005`, active field cancel) requiring typed record ID confirmation, a required reason, red top edge, and audit warning.
-    - **Non-dismissable reveal (`TempPasswordDialog`):** blocks Esc/backdrop dismissal until the user copies the one-time temporary password or ticks `"I've saved it"`.
-    - **SOS strip & modal layer isolation:** sticky SOS alert strip (`z-[70]`) renders above modal/popover backdrops (`DateTimePicker` `z-[55]` + top offset, `NotificationCenterPopover` `z-[55]`/`z-[54]`, `SuccessToast` `z-[55]` + SOS offset) and is never obstructed by `DvirWalkaroundModal` (`<Modal size="xl">`, optional 4-angle copy per `FR-DVR-002`) or blocked by unsaved-draft navigation guards (`isSosNavigationUrl`).
-- **Role & surface completion:** Auth/OTP/error screens (`Login`, `TwoFactor`, `Error`), 5-module top sidebar alignment (`Today`, `Dispatch`, `Assign`, `Fleet` [`asset_scope=fleet`], `Cranes & equipment` [`asset_scope=equipment`], `Fuel`) alongside shared `Live tracking` discoverability (`Today -> Open map` -> `/?view=assets&asset_view=map` with header `Live tracking` / `Live positions` + `Search or jump` -> `Live tracking`), Manager and Admin `Today` (5-subsystem health strip), `Dispatch` (`List`/`Day`/`Week`/`Month`/History/Incoming/Detail, `"AI suggestion"` toggle), `Assign` (`People & assets`, `Coverage plans`), `Fleet` & `Cranes & equipment` (`Free in window`, DVIR, release stepper, Trips), `Fuel` (stage-first with `Withdrawn`, verify before log, Reject in More, Weekly summary, Export), `Approvals` (`<h2>` section heading under shell `<h1>`), `Completion records` & `Exports`, `Account` link-list + unified Change email, and Admin (`Users & access` with keyboard-navigable `Accounts`, `Personnel credentials`, and `SOS contacts` tabs + priority reordering, `AI advice` without Admin Accept, `Audit trail` with `Recent exports` anchor, and `Archived dispatches` with on-demand slide-over detail and Class A restore), plus unbadged `Records -> SOS incidents` (`Active` triage + web-only `History` tabs for resolved and cancelled incidents per `FR-SOS-002` / `BR-SOS-006`).
+### General component rules
 
-### Layout archetypes (7 purpose-built patterns)
-
-Instead of stamping every screen with a permanent `400px` right panel, v3 matches each surface to one of seven layout archetypes while sharing the same tokens, focus rings, dialog classes, and `40px` SOS strip rules:
-
-|   #   | Archetype                                   | Desktop Structure (`≥1024px`)                                                                                                                 | Screens                                                                                                                                                                                                         |
-| :---: | :------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1** | **Command Briefing**                        | Priority action stream (`1fr`) + compact status/agenda rail (`25rem`)                                                                         | Manager Today (`M01`), Admin Today (`A01`)                                                                                                                                                                      |
-| **2** | **Operational Triage Queue**                | `100%`-width table at rest → docks `400px` `DetailPanel` on selection (`Esc` closes & restores row focus)                                     | Dispatch List / In Progress / History (`M02`/`T03`/`T04`), Incoming Work (`M03`), Fuel Requests & Logs (`M07`/`T09`), Completion Records (`M08`)                                                                |
-| **3** | **Wide Domain Workbench**                   | Compact left list rail (`~30–35%`) + wide multi-tab/map workspace (`~65–70%`)                                                                 | Fleet & Cranes (`M05`/`M06`), SOS Incidents (`T12`/`M12`)                                                                                                                                                       |
-| **4** | **Spatial / Temporal Canvas**               | Full-bleed schedule grid, timeline, or MapLibre map + on-demand inspector                                                                     | Dispatch Schedule Day / Week / Month (`T01`/`T02`), Coverage Record (`M19`), Live Tracking (`M16`)                                                                                                              |
-| **5** | **Full-Width Actionable Registry**          | `100%`-width grouped table/ordered list with inline actions + focused Class A/B dialogs (no docked panel)                                     | Personnel Credentials (`A03`), SOS Contacts (`A21`), Assign → People & Assets (`M15`), Coverage Plans List (`M19L`)                                                                                             |
-| **6** | **Investigative Table + Slide-Over Drawer** | `100%`-width multi-column table + on-demand dismissible right overlay drawer (`Esc` closes; stays below SOS strip)                            | Archived Dispatches (`A06`), Users & Access → Accounts (`A02`), AI Advice (`A04`), Audit Trail (`A05`)                                                                                                          |
-| **7** | **Dedicated Task Workspace**                | Record command (`2/3 + 1/3`), staged allocation picker, centered form (`640px`), builder + queue, summary tables, feed, or settings link-list | Dispatch Detail (`M14`), Assign (`M04`) & Fill Coverage (`M20`), New Dispatch (`F01`), Exports (`M09`), Weekly Summaries (`T10`/`M09b`), Notifications (`M13`), Account (`M10`/`T11`/`T13`), Auth & Error pages |
-
-### Declutter and hierarchy rules (2026-11-23)
-
-- **One gold button per screen.** On Today it goes to the first Do now action, so the header's "New dispatch" is secondary there. Export, empty-state shortcuts and duplicate entry points stay secondary.
-- **Say each action once.** When the Fleet detail header's gold action fixes the first blocker, the blocker strip drops that row's button, and the toolbar drops "Change status…" when the gold action is the status change.
-- **No repeated or developer text.** Do not repeat the page title in a sub-header (keep it as a screen-reader-only `h2`), do not repeat the same empty value on every row (show "—"), and move caveats into a `details` disclosure.
-- **Lead rows with meaning, not IDs.** Fuel requests lead with the purpose and completion records with the job title; generated references sit underneath in small mono text.
-- **Triage queue tables sit in a raised card.** On Fuel and Completion records the filter bar and table share one `elevation-1` card on the canvas, so a short list ends with an edge instead of trailing into empty grey. The card uses `overflow-clip`, not `overflow-hidden`, so the docked detail panel stays sticky.
-- **Sentence case** for every label, tab, title and toast. Labels that the server also sends (export column headers, permit type names) change on both sides together.
-
-### Layered depth, elevation, and Penpot v3 fidelity (2026-11-23)
-
-- **Layered surface ladder & multi-stop elevation (`resources/css/app.css`):**
-    - `--surface-0` (`#edf0f4` light / `#0b1120` dark): canvas ground.
-    - `--surface-inset` (`#e6eaf0` light / `#090e1a` dark) + `--shadow-inset-well`: recessed filter wells (`FilterBar`, `.ui-filter-well`), search inputs, segmented controls, and progress meter tracks.
-    - `--surface-1` (`#ffffff` light / `#0f172a` dark) + `--border-raised` (`#dce2e9`) + `--hl-top`: raised section sheets (`SectionCard`).
-    - `--surface-2` (`#f8fafc` light / `#162033` dark): table header bands, docked inspector headers, and raised interactive sub-cards.
-    - `--surface-3` (`#ffffff` light / `#1d2a40` dark): floating menus, popovers, drawers, and modals.
-    - **Calibrated elevation ladder (`elevation-1..4` / `--shadow-raise-1..4`):**
-        - `elevation-1`: quiet resting section sheets (`0 1px 2px rgba(15,23,42,0.06), 0 2px 6px -1px rgba(15,23,42,0.05)`).
-        - `elevation-2`: primary focal cards (`Today` Hero Focus Card, `DispatchDetail` readiness card, `FleetDetailPane` workbench stage) and docked `DetailPanel` (`0 1px 2px rgba(15,23,42,0.07), 0 6px 16px -4px rgba(15,23,42,0.09)`).
-        - `elevation-3`: slide-over drawers, command palette, and overflow menus (`0 4px 8px -2px rgba(15,23,42,0.10), 0 16px 32px -6px rgba(15,23,42,0.14)`).
-        - `elevation-4`: modal dialogs and emergency SOS banner (`0 8px 16px -4px rgba(15,23,42,0.14), 0 24px 48px -12px rgba(15,23,42,0.22)`).
-    - **Border + elevation reconciliation:** Section cards use a subtle 1px structural edge (`--border-raised`) plus calibrated `elevation-1`/`elevation-2` so sheets remain distinct on both low-contrast office monitors and in dark mode (where lightness steps carry the primary separation). Penpot frames approximate negative-spread CSS shadows with zero-spread two-stop drops (`spread: 0`) because Penpot's SVG renderer does not support negative shadow spread.
-- **Normalized z-index scale:** `--z-sidebar: 30`, `--z-header: 30`, `--z-drawer: 40`, `--z-toast: 45`, `--z-modal: 50`, `--z-sos: 60`. `SuccessToast` portals to `document.body` inside `role="region" aria-label="Notifications"` at `--z-toast` (`45`) and suppresses/pauses while any modal dialog (`--z-modal`, `50`) is open so toasts never float over modal backdrops.
-- **Open-canvas page header (`LiveWorkspaceShell`, `DispatchDetailHeader`):** On desktop (`≥840px`), the page title, subtitle, and actions sit directly on `--color-canvas` without a white boxed top bar, so elevated section cards float as distinct sheets beneath it. Freshness text (`Updated HH:MM · Refresh`) appears only when data is stale or actively refreshing.
-- **Today Hero Focus Card (`M01` / `A01`):** The first urgent `Do now` item renders as a step-2 `Next decision · 1 of N` Hero Focus Card (`data-focus-card="true"`, `elevation-2`, 3px gold top accent bar, category pill, `22px` title, single gold primary CTA, `Skip` cycling button, and available-crane strip), while remaining items sit in a quieter `Also waiting` sheet below. Active SOS urgency is deduplicated from `Do now` whenever `SosTopStrip` is active, and `Handled today` starts collapsed by default.
-- **Shared `DetailPanel` (`DS4`) and `RowActions` (`A03`):**
-    - All four operational triage queues (`M02` Dispatch review, `M03` Incoming work, `M07` Fuel request, `M08` Completion records) share `DetailPanel` (`--surface-2` header band, directional left shadow `.detail-panel-docked`, sticky footer with `--shadow-up-2`, single primary CTA + `More` overflow).
-    - Table rows never show inline solid red `Delete` buttons alongside `Edit`; destructive row actions live inside the accessible WAI-ARIA APG `RowActions` (`...`) overflow menu (`components/ui/row-actions.tsx`) and open a Class B `DestructiveDialog`.
-    - Unrecorded availability or telemetry uses `<StatusBadge status="unknown" />` (`"Not recorded"`, neutral slate with dashed 3:1 border and hollow ring dot), never a green `"Ready"` pill.
-
-### Illustration system (proposed, not implemented)
-
-**Status:** proposed on 2026-11-23 by a three-role panel (art director, UX designer, front-end engineer), and not yet approved or built. Today's art is the 11 flat SVGs in `apps/operations/public/images/illustrations/`. They are rendered as decorative `<img>` by `components/ui/v3-illustration.tsx`, use hardcoded hex colours, and don't follow dark mode. The direction below replaces them so the art doesn't look flat.
-
-**Style: sheet-lit site dioramas.**
-
-- **Layers:** each piece is three layers (background, subject, ground) on a rounded base that matches the layered-sheet UI. Nothing floats on an ellipse shadow.
-- **Light:** one key light from the top left. Every shape has a lit, mid and shadow face. Cast shadows are sharp, low-opacity shapes with a soft edge built from two stacked layers, not a blur filter. Metal on medium and hero art gets a thin highlight edge.
-- **Colour:** four base colours (slate, cobalt, construction orange, gold), each with lit, mid and shadow steps calculated from its token. Shadow steps lean slightly cool. Green and red appear only as small status details.
-- **SOS red:** art never uses SOS or alert red. Orange is the construction colour only and must stay clearly distinct from SOS red.
-- **Texture:** one shared grain tile at 6–9% opacity. Halftone dots go on shadow faces in medium and hero art only. Far layers fade toward the canvas colour.
-- **Viewpoint:** spot and medium art is isometric. Hero art uses a low three-quarter view with a horizon. Flat side views are not used.
-- **Lines:** shapes are filled, not outlined. Strokes are used only for cables, crane lattice and rebar, in the neighbouring shadow colour, never black.
-- **Gold:** exactly one focal detail per piece, under 5% of the area. Error and offline art has no gold.
-- **Local detail:** rebar-topped columns, hollow-block walls, barricades, cones, corrugated-roof barracks, acacia trees, and a Metro Manila skyline. A jeepney appears in hero art only.
-- **People:** they appear only in the login and first-run hero art. They are small and faceless, wear correct safety gear, and vary in skin tone and gender. People never appear in error or SOS art.
-- **Dark mode:** dark mode swaps colour tokens and adds one dusk overlay layer. There is no second file.
-- **Readability check:** each piece must still read as one object when shown at 96px in greyscale.
-
-**Motifs (large / empty state).**
-
-| Area                        | Large (header or first run)                         | Empty state                                              |
-| :-------------------------- | :-------------------------------------------------- | :------------------------------------------------------- |
-| Dispatch and scheduling     | Mobile crane on outriggers over a half-built frame  | Job tickets on a clipboard                               |
-| Assign + hours of service   | Boom truck with a hard hat on the seat              | Cab clock on a base                                      |
-| Fleet + DVIR                | Truck cab with the inspection clipboard on its door | Four corner cones around an empty slab                   |
-| Cranes and equipment        | Crawler crane with lattice boom                     | Crane hook resting on a pallet                           |
-| Fuel                        | Fuel bowser with hose reel                          | Nozzle hung on the bowser                                |
-| Login                       | Three-quarter crane-site scene                      | —                                                        |
-| Today                       | First run: early-morning site with no people        | "Nothing needs you": parked crane with the boom down     |
-| Errors (404, 429, 500, 503) | Lost map pin, hourglass, crane on a service stand   | The same art at spot size on phones                      |
-| Offline                     | —                                                   | Unplugged cable reel                                     |
-| Reports and exports         | —                                                   | Document tray                                            |
-| AI advice                   | —                                                   | Shown only before the first question                     |
-| SOS contacts                | —                                                   | Phone and radio in muted slate, with no red and no siren |
-
-**Placement.** Art appears only at the edges of work: empty, first-run, success, sign-in and error states. There is at most one piece per screen.
-
-- **Where it goes, by layout archetype:**
-    - Today: "all clear" and a dismissible first-run band.
-    - Triage queues: empty and success states only. A list filtered to zero rows shows text only.
-    - Workbench: empty states only, never on SOS incidents.
-    - Spatial canvas: none.
-    - Registries: empty states only.
-    - Investigative tables: empty states only, never in drawers or the audit trail.
-    - Task workspaces: the login hero at `≥1024px` and the error pages only, never on forms or dispatch detail.
-- **No-art zones:** tables and lists with rows, the schedule board, the map, forms, dialogs, drawers, toasts, stats, the sidebar, and print.
-- **Size and order:** art takes at most 25% of viewport height and 35% of content width. The order is always heading, one line of copy, the primary action, then the art. Below 768px, art drops to spot size. It is hidden in docked panels narrower than 400px. Loading shows skeletons, never art.
-- **SOS:** no art within 16px of the strip and none on SOS incident screens. While an SOS is active, all other art is hidden.
-- **Fatigue:** first-run bands can be dismissed and retire after the first action in that area. Empty-state art is full size for the first three views, then spot size. Success art shows once a day.
-- **Hiding art:** an Account setting hides decorative art, and so do reduced-data mode, print and forced-colours mode.
-- **Motion:** one fade of 200ms or less when the art appears, skipped under reduced motion. There are no loops.
-
-**Delivery (planned).**
-
-- **Component files:** each asset is a hand-written `.tsx` component that returns `<svg>`, with no new SVG build plugin. Assets load lazily with `React.lazy` inside a fixed-size box, so the page doesn't shift.
-- **Locations:** the wrapper and registry go in `resources/js/components/illustration/`. Assets go in `resources/js/assets/illustrations/{spot,medium,hero}/<area>-<subject>.tsx`. Each registry entry states its slot (empty, first-run, success, auth or error) and its size.
-- **Tokens:**
-    - The four base colours plus paper, ground, ink, shadow, highlight and grain opacity, defined as `--illo-*` tokens.
-    - Each token aliases an existing `--color-*` token and is set in both `:root` and `.dark`.
-    - Shade steps are derived in oklch.
-    - Raw hex colours in art are rejected.
-- **Texture:** grain is one shared tile pattern, and halftone is a `<pattern>`. There are no live `feTurbulence` or blur filters.
-- **Budgets (gzipped):** spot 1.5 KB, medium 3 KB, hero 10 KB. Each asset is at most 20 KB minified, and the full set of about 16 assets is about 120 KB.
-- **Accessibility:** art is decorative by default (`aria-hidden`, `focusable="false"`). An optional `title` turns it into `role="img"`. The meaning is always in the adjacent text.
-- **Migration:**
-    - `V3Illustration` stays as a wrapper, so its current call sites don't change.
-    - Assets are repainted in this order: login, errors, empty states, then the area art.
-    - The `public/` SVGs are deleted at the end.
-- **Vitest guards:**
-    - Every registry entry resolves, and each asset is used only in its declared slot.
-    - Art is decorative by default.
-    - The fixed-size box renders before the art loads.
-    - Art contains no raw colours, and all ids are unique.
-    - Each asset stays within its budget.
-    - Every token is defined in both themes.
-    - No art renders on SOS or incident routes, or while an SOS is active.
-
-**Open decisions:**
-
-- Depth level: the full layered scenes, or the UX preference of two-tone with one shadow.
-- Where to store the fatigue counters: a per-user server preference or browser storage.
-- Who produces the art.
-- Whether field mobile shares this style.
-
-## Component rules
-
-- Use explicit verb–object labels such as “Activate dispatch” and “Release asset.”
-- A panel uses border or elevation, not both decoratively.
-- Avoid nested cards; use headings, spacing, and dividers.
+- Use explicit verb–object labels (`Activate dispatch`, `Release asset`, `Approve & release…`).
+- Avoid nested cards; inside a card use headings, spacing, and flat dividers (`SectionCardBody flush`). Nesting a `SectionCard` logs a `console.error` in development (`components/ui/surface.tsx`).
 - Loading uses skeletons; empty states explain the next useful action.
-- Errors stay near the field/action and preserve entered data.
-- Disabled actions explain the unmet rule when safe to disclose.
-- Menus and dialogs escape clipping and restore focus on close.
-- **Overlays.** A detail panel docked beside its list is non-modal: it has no scrim and no focus trap, and Escape returns focus to the row. Anything that slides over the page is a modal `Drawer` (`components/ui/drawer.tsx`):
-    - It is `role="dialog"` with `aria-modal="true"`, rendered into `<body>`.
-    - The sidebar and `main` become `inert`, and the scrim (`--scrim`) covers the sidebar.
-    - Focus moves to the drawer heading, Tab stays inside, and focus returns to the trigger on close (or to `main`, never `<body>`).
-    - Widths come only from `--drawer-w` (26rem) and `--drawer-w-wide` (32rem). Drawers are full width on phones.
-- **Why the drawer is not a native `showModal()` dialog.** A native modal would make the SOS strip inert. The strip stays outside every inert region and above every overlay, and a drawer or dialog never covers or disables it.
-- **Stacking.** `Modal` also renders into `<body>`, so a confirmation opened from a drawer sits above it. Escape and Tab act only on the topmost layer (`hooks/use-overlay-stack.ts`), so the first Escape closes the confirmation and the second closes the drawer.
+- Errors stay near the field/action, preserve entered data, and manage submit-time error summary focus (`FormErrorSummary`, `useFormErrorFocus`).
+- Disabled/locked actions remain focusable (`aria-disabled="true"` via `Button locked`) and explain the unmet rule in plain language when safe to disclose.
+- Menus and dialogs escape clipping and restore focus on close (`useFocusTrap` returns focus to the trigger, or to `main[tabindex="-1"]`, never `<body>`).
+- Table rows never display inline solid-red `Delete` buttons beside `Edit`; destructive row actions live inside the WAI-ARIA APG `RowActions` (`...`) overflow menu (`components/ui/row-actions.tsx`) and open a Class B `DestructiveDialog`.
 - Confirmations name the record, consequence, and approval requirement.
 
-## Surface rules
+### Dialog classes (`components/ui/dialog-classes.tsx`)
 
-These apply to new and redesigned operations screens. Existing screens move
-over one at a time; until then they keep `Panel`.
+| Class | Component | Behavior & focus | Representative actions |
+| :--- | :--- | :--- | :--- |
+| **A — Standard** | `StandardDialog` | Primary gold confirm verb; optional `focusCancel` for cautious actions | Archive dispatch restore (`focusCancel`), Fuel approve/release/extend/reissue, SOS contact add/edit |
+| **B — Destructive** | `DestructiveDialog` | Safe button (`Keep…` / `Stay…` / `Cancel`) autofocused on left; solid danger confirm on right | Suspend account, Reset password, Change role, Reject proposal, Pause AI advice, Remove credential, Remove document, Deactivate contact, End assignment, Discard draft, Leave without assigning, Reject/cancel fuel |
+| **C — Break-glass** | `BreakGlassDialog` | Red top edge (`border-t-4 border-t-danger-solid`), impact list, required reason, typed record ID match, audit warning, safe button autofocused | Force-abort ([FR-DSP-040](../srs/m1-dispatch.md)), Safety lockdown ([FR-AST-005](../srs/m3-fleet.md)), Maintenance override release ([BR-AST-005](../srs/m3-fleet.md)), Active field cancel |
+| **Non-dismissable reveal** | `TempPasswordDialog` | Blocks Escape, backdrop click, and close button until password is copied or `"I've saved it"` is checked | One-time temporary password reveal after account creation/reset |
 
-- **Section card** (`SectionCard`, `SectionCardHeader`, `SectionCardBody`):
-    - one per section on the light canvas: a list, the selected-item panel, a summary, a settings group;
-    - white surface, 1px border, 12px radius, 1px shadow;
-    - the header has 12px by 16px padding, a 15px semibold title, an optional one-line description, and actions on the right;
-    - the card is a named region, labelled by its title.
-- **No card inside a card.** Inside a card, use flat rows with dividers (`SectionCardBody flush`), headings or spacing. Nesting a `SectionCard` logs an error in development.
-- **Context band** (`ContextBand`): a full-width white band under the page header that holds the page's subject, such as the job identity and its readiness checks. It has no radius and is a named region.
-- **Filter bar** (`FilterBar`): a `surface-subtle` tinted bar at the top of a list card that groups the controls that change that list. It is a named group and at least one row tall.
-- **Rows:**
-    - one row per job, candidate or asset, at `h-row` (40px) on desktop and `h-row-touch` (48px) on touch, with secondary facts inline;
-    - `<Table density="compact">` gives 40px header rows, tighter cells and sentence-case column headers;
-    - `<Table stack>` turns each row into a labelled block below 760px; give every `TableCell` a `label`.
-- **Headings and labels** are sentence case. Don't use uppercase tracked labels on new surfaces.
-- **Metrics:** use `Stat` for a set of comparable figures, not to box a single value. A lone value goes inline (`DataPair`) or in a section header.
-- **Gold** marks one primary action per region, the current navigation item and the selected row.
+### Overlays, stacking, and SOS non-interference
+
+- **Docked panel vs. modal drawer:**
+  - A `DetailPanel` (`components/ui/detail-panel.tsx`) docked beside its list (`>=1024px`) is non-modal (`role="region"`, no scrim, no focus trap); `Escape` closes it and returns focus to the triggering row. Below `1024px` it switches to `<Drawer width="default">`, and below `768px` to `<Drawer width="full">`.
+  - Any slide-over overlay uses `<Drawer>` (`components/ui/drawer.tsx`): `role="dialog"`, `aria-modal="true"`, portaled to `document.body` at `--z-drawer` (`40`), positioned below `--sos-strip-offset`/`--sos-strip-h`, marking `#workspace-navigation` and `#workspace-content` `inert` so `SosTopStrip` remains clickable and focusable.
+- **No native `dialog.showModal()`:** Native `<dialog>` `showModal()` enters the browser Top Layer and makes `SosTopStrip` inert. All web modals and drawers must use `<Modal>` (`components/ui/modal.tsx`) or `<Drawer>` instead.
+- **Stacking (`hooks/use-overlay-stack.ts`):** Both `<Drawer>` and `<Modal>` portal into `document.body` and register with LIFO `useOverlayLayer`. A confirmation opened from a drawer sits above it (`--z-modal: 50 > --z-drawer: 40`); the first `Escape` closes the confirmation and the second closes the drawer. `<Modal>` also exposes a focusable `Skip to SOS` link whenever `#sos-alert-strip` is present.
+
+### Feedback after an action
+
+- **List or form success (`SuccessToast`, `components/workspace/success-toast.tsx`):** Portaled to `document.body` inside `role="region" aria-label="Notifications"` at `--z-toast` (`45`) with `role="status"`. Top-right soft green one-line banner with Dismiss button; stays at least `5s + 60ms/word` (`10s` minimum with an action) and pauses on hover or focus (WCAG 2.2.1). Suppresses and pauses while any `[data-modal-dialog="true"]` is open so toasts never float over modal backdrops. Toast `Undo` is intentionally omitted on audited state-machine mutations ([BR-AUD-001](../srs/shared-services.md)). The updated row or status pill must also reflect the change so the toast is never the only feedback.
+- **Record detail pages & exports:** Use inline status banners under the header on dispatch detail pages; keep queued export status inline inside export dialogs/surfaces without nested modals. Errors and warnings always stay inline.
+
+### Surface primitives (`components/ui/surface.tsx`, `table.tsx`, `stat.tsx`)
+
+- **`SectionCard` (`SectionCardHeader`, `SectionCardBody`, `SectionCardFooter`):** One per logical section on the `#EDF0F4` canvas — white surface, `1px` `--border-raised` border, `12px` radius, `elevation-1` shadow, `12px × 16px` header with `15px` semibold title, named region via `aria-labelledby`. Never nested.
+- **`ContextBand`:** Full-width border-bottom white band under a page header holding record context; no radius, named region.
+- **`FilterBar`:** Named `role="group"` bar (`.ui-filter-well`, flat white `--surface-1` in v3) at the top of a list card, at least `h-row` (`40px`) tall.
+- **`SegmentedTabs`:** `#E2E7ED` (`--surface-inset`) rounded track with elevated white active pill (`#FFFFFF` + `#0F172A`), `aria-hidden` count badges, roving-tabindex arrow keys, and `>=44px` mobile/coarse targets.
+- **`Table`:** `<Table density="compact">` sets `40px` (`h-row`) desktop / `48px` touch rows and sentence-case headers. `<Table stack>` collapses rows into labelled blocks below `760px` viewport / `600px` (`37.5rem`) container width (`label` required on every `TableCell`).
+- **Metrics (`Stat` vs. `DataPair`):** Use `Stat` for a comparable set of figures; place a lone metric inline with `DataPair` or in a section header.
 
 ## Required states
 
-Every operational surface deliberately handles loading, empty, validation error, authorization denied, stale/concurrent update, success, disabled/safety blocked, and—where relevant—offline, queued, syncing, conflict, synchronized, live, delayed, stale, and offline telemetry.
+Every operational surface deliberately handles: **loading**, **empty**, **validation error**, **authorization denied**, **stale/concurrent update**, **success**, **disabled/safety blocked**, and — where relevant — **offline**, **queued**, **syncing**, **conflict**, **synchronized**, **live**, **delayed**, **stale**, and **offline telemetry**.
 
-The routed live workspace now implements loading skeletons, instructional empty
-states, field validation, typed success/error notices, a two-minute stale-data
-notice, explained disabled actions, and responsive navigation/detail layouts.
-The assigned field route also implements a direct `Today's work` list,
-44px-or-larger actions, text-and-icon status steps, inline consequence-specific
-confirmation, processing lockout, success announcement, recoverable errors,
-stale-version refresh, focus restoration, and a completed terminal state.
-The routed tracking surface also implements MapLibre map/list views with a
-configurable Stadia basemap, visible attribution, freshness filters, measured
-15-second polling, location sharing, and browser outbox states for queued,
-syncing, failed, conflict, and synchronized writes. Map/style/tile/WebGL
-failures preserve the synchronized list alternative. Stadia Free is limited to
-local development/evaluation; paid provider configuration is required before
-operational deployment.
-The native field client queues offline writes in an Expo SQLite outbox and
-shows queued, syncing, failed, conflict, and synchronized states.
+- **Web workspace (`apps/operations/`):** Implements loading skeletons, instructional empty states, inline field validation with error-summary focus management, typed notices, stale-version refresh and 2-minute freshness indicators, explained `aria-disabled="true"` locked actions, and responsive navigation/detail layouts. Live tracking implements MapLibre map/list views with configurable Stadia basemap, visible attribution, 15-second fallback polling, and synchronized list fallback on map/tile/WebGL failure.
+- **Native field client (`packages/field-mobile/`):** Implements the field shift workflow, offline SQLite outbox (`queued`, `syncing`, `failed`, `conflict`, `synchronized`), background/on-site location sharing, and 48–56dp touch-first safety controls. See [mobile.md](mobile.md).
+- **Telemetry freshness thresholds (`apps/operations/app/Platform/Tracking/Models/LocationUpdate.php`):**
 
-Location presentation uses the server thresholds in
-`apps/operations/app/Platform/Tracking/Models/LocationUpdate.php`: fresh within
-3 minutes, delayed until 15 minutes, stale through 30 minutes, and offline when
-reported by the client or after 30 minutes without an update. Fresh uses the
-success role, delayed the warning role, stale the critical role, and offline a
-neutral tone, each with a text label and icon.
+  | Freshness | Server rule | Semantic role | Label + icon required |
+  | :--- | :--- | :--- | :--- |
+  | **Fresh** | `<= 3 minutes` (`<= 180s`) | Success (green) | Yes |
+  | **Delayed** | `> 3` and `< 15 minutes` (`< 900s`) | Warning (orange) | Yes |
+  | **Stale** | `15–30 minutes` (`<= 1800s`) | Critical / danger (red) | Yes |
+  | **Offline** | `> 30 minutes` (`> 1800s`) or client reported offline | Neutral (slate) | Yes |
 
 ## Accessibility acceptance
 
-- Meet WCAG 2.2 AA contrast and semantics.
-- Provide complete keyboard flow, skip navigation, and visible focus.
-- Give controls accessible names/descriptions and announce async results.
-- Support reduced motion and functional layouts at 200% zoom.
-- Never rely on color alone for status or map markers.
-- Provide a synchronized list alternative to every map.
-- Preserve focus after dialogs/popovers close.
+- Meet WCAG 2.2 AA contrast (`>= 4.5:1` text, `>= 3:1` UI components and focus indicators) in both light and dark modes.
+- Provide complete keyboard flow, skip links (`Skip to active SOS`, `Skip to workspace`), roving tabindex where appropriate, and neutral high-contrast visible focus (`--color-focus-ring`).
+- Give all controls accessible names/descriptions and announce async results (`role="status"`, `role="alert"`).
+- Support `prefers-reduced-motion: reduce`, `forced-colors: active`, print styles, and functional layouts at 200% zoom.
+- Never rely on color alone for status, timelines, or map markers.
+- Provide a synchronized list alternative for every map.
+- Preserve and restore focus after dialogs, drawers, and popovers close.
 
 ## GPT presentation
 
-- Label output as a recommendation or proposal, not an action.
+- Label output as **AI suggestion** (or **AI advice** on the Administrator governance surface), never as an executed action ([BR-AI-001](../srs/shared-services.md)).
 - Show reasons, assumptions, conflicts, source freshness, and model time.
-- Separate “Accept recommendation” from “Activate dispatch.”
-- Revalidate conflicts at acceptance time.
-- Show the responsible human in history.
+- Separate reviewing/accepting a recommendation from activating a dispatch; `"Review & apply"` opens the normal assignment picker.
+- Revalidate conflicts on the server before mutation; stale or failed suggestions state so and offer refresh rather than serving stale answers.
+- Record and display the responsible human actor in audit history.
+
+## Known implementation drift (open code debt)
+
+Audited and remediated on 2026-12-02 against `apps/operations/`. Dark-mode CSS token parity (12 tokens + recessed `#0f172a` inset), Instrument Sans weight `700` + metric fallback, SOS top-strip `data-has-sos` wiring and `project-planning` migration off native `showModal()` onto `<Drawer>`/`<Modal>`, zero row left accent bars, neutral `--color-focus-ring` on inputs, `elevation={2}`, reduced-motion SOS halo, `Stale` danger alignment, `HelpDrawer`/sidebar/account `44px` targets, sentence-case labels, and `Reports` `?asset=` deep links were resolved in the 2026-12-02 remediation pass.
+
+Remaining low-risk migration debt (do not add to it; fix opportunistically):
+
+1. **Legacy surface & radius debt:** Deprecated `Panel` (`components/ui/card.tsx`) is still imported in 15 legacy files; `rounded-2xl` (`16px`) remains in `sos-response-queue.tsx`, `live-dispatch-workspace.tsx`, and `notification-center-popover.tsx`; uppercase purpose pills remain in `gpt-workspace-section.tsx:1308`.
+2. **Overlay & badge polish:** `StatusBadge` and `CanonicalStatusBadge` still default to `showDot = true, showIcon = false`; `RowActions` does not portal out of overflow-clipped containers; `user-management-workspace-section.tsx:1402` uses a custom `27rem` tablet overlay instead of `<Drawer>`; active field Cancel (`F07`) uses a custom `<Modal>` instead of `<BreakGlassDialog>`.
+3. **Duplicate triggers & unused files:** Duplicate `Export` triggers remain on `Fuel` and `Reports → Job reports`; dual primary `Resolve` buttons remain on `SOS incidents`; `Dispatch` List/Week/Incoming still reserve a `400px` placeholder at rest on `xl:`; `AdminToday` includes active SOS in `DoNowList`; `FuelExportModal` closes on submit rather than showing inline queued confirmation; unused legacy files (`V3Illustration`, `DetailLayoutContainer`, `DispatchStatusTracker`, `SosHeaderBadge`, `live-workspace-sections.tsx`) have zero production call sites; `?view=approvals`/`?view=tracking` fall back to `overview` client-side; `SECTION_FILTER_PARAMS` in `workspace-navigation.ts` omits several dispatch and fleet query params.
+
+### Visual reference credits
+
+Structural anatomy for the 2026-12-02 Web v3 alignment (recessed dark inset/divider/pill contrast hierarchy, borderless light-mode data rows, zero-gold elevated active navigation pills, and crisp modal header/subtitle/close layout — adapted strictly into Core-2 tokens and primitives) drew inspiration from:
+
+- Tanjim — Minimal Task Management List Dashboard (`https://x.com/Tanjim38/status/2000826468386136166`)
+- componest — Responsive Expandable Issue Table Component (`https://x.com/componest/status/2112057747739172953`)
+- Dilan Oktay — SaaS Subscription and Account Management Table UI (`https://x.com/DilanOktay80/status/2003911149516165308`)
+- Lynel — Invite to Project Collaboration Modal (`https://x.com/LynelSkroll/status/1998324128818872559`)
 
 ## Design QA checklist
 
-- Is the next decision visible without losing job context?
-- Are safety blocks and approvals unmistakable?
-- Does each role see only relevant navigation and data?
-- Are mobile primary actions reachable with one hand?
-- Are stale, offline, and queued states visible before action?
-- Is status understandable without color?
-- Are fixture/prototype data and live server data clearly separated during development?
+- Is the next operational decision visible without losing record context?
+- Does the screen have at most one gold primary CTA and zero duplicate actions?
+- Are safety blocks, break-glass confirmations, and active SOS unmistakable and never blocked by overlays?
+- Does each role see only relevant navigation and authorized data?
+- Are stale, offline, unrecorded, and conflict states visible before action?
+- Is every status understandable without color, in both light and dark modes?
+- Are touch targets `>= 44px` on web phones/coarse pointers (`>= 48dp` on Android)?
 
 ## Reusable design implementation prompt
 
-Use this prompt when asking an implementation agent to create or refine a CT2
-web interface. Replace the bracketed fields and include the relevant product
-documents for the workflow. For the native field client in
-`packages/field-mobile`, point the agent at [mobile.md](mobile.md) and the
-[mobile lifecycle PRD v1.1](../prds/mobile-prd/mobile-lifecycle-v1.1.md)
-instead of the web stack and token lines below.
+Use this prompt when asking an implementation agent to create or refine a Core Transaction 2 web interface. For `packages/field-mobile`, point the agent at [mobile.md](mobile.md) and [mobile-lifecycle-v1.1.md](../prds/mobile-prd/mobile-lifecycle-v1.1.md) instead.
 
 ```text
 You are implementing Core Transaction 2 (CT2), a safety-conscious operations
@@ -624,78 +401,33 @@ Required data and actions: [INPUTS, OUTPUTS, AND ACTIONS]
 Known constraints: [AUTHORIZATION, BUSINESS RULES, OR TECHNICAL LIMITS]
 
 Before editing:
-1. Read Docs/README.md, Docs/design/Design.md, and the product documents
-   relevant to the workflow.
+1. Read Docs/README.md, Docs/design/Design.md, and the relevant Docs/srs/ and
+   Docs/product/ documents.
 2. Inspect the affected Laravel route, policy, request/action, view model,
-   React components, CSS tokens, and focused tests.
-3. Treat product documents as intended behavior and migrations/application
-   code/tests as current implementation evidence.
-4. Do not copy an older or supplemental stack, state, target, palette, or
-   typeface unless the canonical documents explicitly accept it.
+   React components, CSS tokens (resources/css/app.css), and focused tests.
+3. Treat Docs/srs/ as authoritative for requirements and migrations/code/tests
+   as current implementation evidence. Do not add to known implementation drift.
 
 Required behavior:
 - Keep Laravel authoritative for permissions, validation, state transitions,
   safety rules, optimistic concurrency, transactions, and audit behavior.
-- Use explicit verb-object labels and name the record and consequence before
-  destructive, dispatch, assignment, approval, or release actions.
-- Handle loading, empty, validation error, authorization denied,
-  stale/concurrent update, success, and explained disabled/safety-blocked
-  states. Add queued, syncing, failed, conflict, synchronized, live, delayed,
-  stale, and offline states where relevant.
-- Frame GPT output as an expiring, explainable recommendation. Keep acceptance
-  separate from the real operational action and revalidate before mutation.
-- Keep live server data and fixture/prototype behavior visibly separate.
+- Use Web v3 tokens (Instrument Sans, #EDF0F4 canvas, #FFFFFF sheets, neutral
+  --color-focus-ring, at most one #FFBF00 gold primary CTA per screen, zero
+  left accent bars on rows, sentence-case labels).
+- Use standardized dialog classes (StandardDialog, DestructiveDialog,
+  BreakGlassDialog, TempPasswordDialog) and <Drawer>/<Modal> — never native
+  dialog.showModal() — so SosTopStrip remains reachable at --z-sos: 60.
+- Handle loading, empty, validation error, authorization denied, stale/conflict,
+  success, and explained aria-disabled safety-blocked states.
+- Frame GPT output as an expiring, explainable AI suggestion that opens the
+  normal picker and revalidates before mutation.
 
-Accessibility and responsive acceptance:
-- Meet WCAG 2.2 AA.
-- Preserve complete keyboard flow, visible focus, async announcements, focus
-  restoration, reduced motion, and functional 200% zoom.
-- Pair status color with text and an icon or shape.
-- Provide a synchronized list alternative for maps.
-- Keep interactive touch targets at least 44px on mobile/coarse pointers and
-  safety/sync context visible.
-
-Implementation quality:
-- Reuse established Inertia, React, TypeScript, CSS, and mobile patterns.
-- Do not invent backend fields, permissions, production integrations, or live
-  capabilities.
-- Add focused tests for externally visible authorization, validation, state,
-  conflict, audit, accessibility-critical semantics, and meaningful failures.
-- Update affected canonical documentation and feature maturity in the same
-  change.
-
-Before finishing, verify the relevant focused checks and report any check that
-could not run.
+Accessibility and verification:
+- Meet WCAG 2.2 AA in both light and dark modes (verify dark token parity).
+- Preserve keyboard flow, neutral visible focus, async announcements, focus
+  restoration, reduced motion, forced-colors, and 200% zoom.
+- Pair status color with text and an icon/shape; keep synchronized list
+  alternatives for maps; maintain >= 44px touch targets on <768px/coarse input.
+- Add focused tests covering authorization, validation, state transitions,
+  conflict handling, audit, and accessibility semantics, and verify them.
 ```
-
-## Web redesign — Penpot v3 (`v3 · All screens — prototype`, 2026-11-29, active canonical web spec)
-
-The web operations workspace (`apps/operations/`) implements **Penpot `v3 · All screens — prototype`** (Slices 0–10) while preserving all Laravel/SRS business rules, RBAC/PII privacy boundaries, live APIs, and dark-mode parity:
-
-- **Palette & typography (`resources/css/app.css`, `resources/views/app.blade.php`)**:
-    - Light-first **v3** surfaces: canvas and flat sidebar share `#EDF0F4` (`--surface-0`, `--color-rail`), cards `#FFFFFF` (`--surface-1`), subtle surface `#F5F7FA` (`--surface-2`), segmented inset `#E2E7ED` (`--surface-inset`), card/panel border `#DCE2E9` (`--color-line`), row divider `#EEF1F4` (`--color-divider`), control border `#7A8494` (`--color-border-control`, ≥ 3:1 on white), primary ink `#0F172A`, secondary `#475569`, muted `#64748B`.
-    - Zero-blur modal and drawer scrims (`--scrim: rgb(15 23 42 / 0.45)`, `--scrim-drawer: rgb(15 23 42 / 0.4)`).
-    - Brand gold `#FFBF00` (`#F2B500` hover, `#E5AC00` active, `#FFF3C4` soft tint, `#6B4E00` strong text on soft tint, `#1A1300` contrast ink) owns **at most one primary CTA per screen** (`variant="primary"` — demoted to `secondary` in the page header whenever a docked panel owns the primary gold CTA). Selected table rows use `#FEF3C7` (`--color-row-selected`) with `#B45309` inset border (`--color-row-selected-border`, no left accent bars).
-    - Keyboard focus ring: neutral high-contrast `--color-focus-ring: #0F172A` in light mode and `#F8FAFC` in `.dark` (`2px solid`, `2px` offset, ≥ 3:1 non-text contrast per WCAG 2.2 SC 1.4.11).
-    - Semantic tokens: Info `#175CD3` / `#E0EDFF` (`#1849A9`), Success `#067647` / `#DCFAE6` (`#054F31`), Warning `#B54708` / `#FEF0C7` (`#7A2E0E`), Danger `#B42318` / `#FEE4E2` (`#912018`, `#BB0916` solid in `.dark`, `#912018`/`#991B1B` final 30s) with active SOS row tint `#FEF3F2`.
-    - **Green-pill discipline on operational logs**: Read-only compliance and operational log views (`M09i`/`M09w`/`M09m` Inspections & maintenance, `M09h` Hours, `M09s` SOS incidents, `T06` Asset inspections, `T16` Operator shift history, `A05` Audit trail) render normal/passed states as calm text or neutral surfaces without `#DCFAE6` green pill clutter.
-    - **Crimson discipline**: Solid crimson (`bg-danger-solid`) is reserved strictly for active SOS surfaces (sticky SOS top strip, SOS incident banner, SOS acknowledge actions) and Class C destructive confirmations (`variant="danger"`). The white `Open SOS` pill button inside `SosTopStrip` uses fixed `#912018` ink (`8.32:1` contrast) in both light and dark modes. Commercial `Emergency` priority pills remain visually distinct from life-safety SOS.
-    - Mapped `.dark` equivalents preserve semantic roles and WCAG 2.2 AA contrast using `@custom-variant dark`.
-    - Typefaces: **Instrument Sans** (UI sans) and system monospace (`ui-monospace`) for references, IDs, coordinates, and checksums.
-- **Shell, flat sidebar, and SOS top strip**:
-    - `232px` flat `#EDF0F4` sidebar (`bg-rail`), `Search or jump (Ctrl K)` command palette trigger (`F20`), group headings (`Operations`, `Records`, `Administration`), and pinned `SidebarAccount` footer.
-    - Page header holds the title, optional breadcrumb/back control (`M14`), at most one primary action, the contextual Help drawer trigger (`?`, `H01`), and the Notifications bell popover. All interactive shell/toolbar controls maintain `>= 44px` targets at `<= 768px` (`max-md:min-h-11`) and on coarse pointers.
-    - **Sticky SOS top strip (`SosTopStrip`)**: Pinned `40px` full-width crimson strip (`--sos-strip-h` on `<html>`, `--z-sos: 60`) on every in-app page whenever an unresolved SOS incident exists, collapsing to `24px` once all active incidents are acknowledged, with `Alt+S` shortcut and `Skip to active SOS` skip link. `Records → SOS incidents` remains permanently visible without a counter badge.
-- **Core screens & responsive tables**:
-    - **Segmented controls (`SegmentedTabs`)**: `#E2E7ED` rounded track with elevated white active pill (`#FFFFFF` + `#0F172A` text), decorative `aria-hidden` count badges, roving-tabindex arrow-key support, and `>= 44px` mobile/coarse targets.
-    - **Auth (`M00`) & Error (`M18`)**: Split login/2FA shell (`public/images/auth-hero-crane.png`) with single-announcement `id="auth-error"` `role="alert"` wiring (no duplicate `sr-only` field error copy when matching `topError`); error cards with soft-tinted Lucide icon tiles, Reference ID copy, and static emergency fallback line on `500`/`503`.
-    - **Today (`M01` / `A01`)**: `Next decision` hero card (owning the single gold CTA while header `New dispatch` stays secondary), `Also waiting` queue, collapsible `Handled today` disclosure, `Today's dispatches`, and `Readiness` card (`Fleet →` opens Fleet / Live Tracking).
-    - **Notifications (`M13`)**: Category filter tabs only (`All`, `Safety`, `Dispatch`, `Fuel`, `System`; no free-text search) grouped under `Safety · Needs you`, `Dispatch`, `Fuel`, and `System`; calm secondary white row actions while the SOS strip owns emergency urgency.
-    - **Dispatch (`M02`/`M03`/`T01–T04`/`F01`/`M14`/`M04`)**: `Incoming | Schedule | In progress | History` tabs + `List | Day | Week | Month` switcher (`WeekBoard` & `MonthBoard`), `@container`-responsive `DeskJobTable` (preventing narrow-screen column collapse), wrapping `DeskToolbar` (keeping `Clear filters` visible beside docked panels), full-page `F01` Direct dispatch, and `M14` Dispatch Detail overview (`Assign crew & equipment` enters `M04` picker on the same page; `#assignment-summary`, `#crew-candidates`, `#equipment-candidates`, `#dispatch-context`, `#dispatch-details` deep-link directly into assign mode; `F07` Cancel modal with consequence copy `"All crew and equipment assignments end now."` and break-glass confirmation when in-field).
-    - **Assign (`M15`, `T14–T16`, `M19L`/`M20`)**: 2 scope tabs (`Operators · N`, `Coverage plans`) + `Fleet availability` link; 3-group full-page Operators roster (`Needs attention (blocked)`, `Ready to assign`, `On leave / vacation`) with unified `#EMP-{id} · Operator` labels, non-PII docked inspector with blue DOLE-OSHC meter (`bg-info`), and `Open full` opening `OperatorDetailModal` (`T14` Qualifications & licences, `T15` Leave & schedule, `T16` Hours & dispatches from `/operations/hos-shifts`); weekly shift matrix on `M20` `CoverageForm`.
-    - **Unified Fleet (`M05`, `T05–T08`, `M16`)**: `All | Vehicles | Cranes & equipment` tabs, zero left side accent bars, unified `Operator` copy, Class B `DestructiveDialog` for document removal (`T08`), fleet-wide history (`asset_view=dvir|inspections|maintenance`), and Live Tracking (`/?view=assets&asset_view=map`, `M16`).
-    - **Fuel (`M07`) & 7-Tab Reports Hub (`M08`, `M09i`/`M09w`/`M09m`, `M09h`, `M09s`, `M09b`, `M09f`, `M09`)**: Requests/Logs/Weekly summary on Fuel; 7 URL-synced (`?report=`) tabs on Reports (`Job reports`, `Inspections & maintenance` [Field DVIRs, Workshop inspections, Maintenance], `Hours`, read-only `SOS incidents`, `Asset weekly`, `Fuel summary`, and 7-dataset `Exports`).
-    - **Audit trail (`A05`)**: Server-filtered event log wrapped in `workspace-width-contained` with `@container`-responsive columns (`When`, `What happened`, `Details` on phones; `Who` at `@md`, `Record` at `@lg`), zero `#DCFAE6` green pills, and CSV/PDF export queue.
-
-An earlier blue/Inter component proposal was not adopted and is not part of
-the design system.

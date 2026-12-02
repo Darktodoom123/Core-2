@@ -1,0 +1,5 @@
+# Keep historical local reports and critiques out of default agent ripgrep searches
+.ai-reports/
+.ai-reports/**
+**/.impeccable/critique/
+**/.impeccable/critique/**

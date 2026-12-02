@@ -191,6 +191,6 @@ The dedicated People, Assets, and AI review journey also passes at desktop and
 phone widths with scoped Axe checks. Its deterministic advisory fixture avoids a
 live-provider dependency while backend and React tests cover request generation.
 See [verification evidence](../../.ai-reports/dispatch-workspace-rebuild-verification.md)
-and the [scoped design record](../design/dispatch-workspace/DESIGN.md).
+and [Design.md](../design/Design.md).
 The subsequent usability changes are recorded in
 [usability verification](../../.ai-reports/dispatch-usability-verification.md).

@@ -1,10 +1,10 @@
 # Operations Manager web user flow
 
-Last reviewed: 2026-10-09.
+Last reviewed: 2026-12-02.
 
 This maps the **current routed Operations workspace** for an account with the standard Operations Manager role. It covers the whole manager web journey, from sign-in and daily triage through dispatch closeout. Sections appear according to server permissions; account administration and audit history belong to other permissions. Core 1 owns commercial service, rental, and project transactions. Core 2 owns operational intake, resource coverage, assignment, safety, execution, and reporting.
 
-A redesigned navigation (v2) is approved but not built. It is summarised in [Planned v2 navigation](web-sidebar-user-flows.md#planned-v2-navigation-designed-not-built) and specified in [Design.md](../design/Design.md#web-redesign-v2). This page still describes the current app.
+The routed web workspace now implements **Web v3** navigation and design, specified in [Design.md](../design/Design.md) and mapped across both office roles in [web-sidebar-user-flows.md](web-sidebar-user-flows.md). The opening flow below reflects current Web v3 navigation labels; the historical October 2026 static audit sections further down preserve their original baseline findings (see [web-sidebar-user-flows.md](web-sidebar-user-flows.md) for current cross-section link status).
 
 ## Whole-web journey
 
@@ -13,14 +13,14 @@ flowchart TD
     A[Open web app] --> B{Authenticated, active, verified?}
     B -- No --> C[Login, challenge or recovery, email verification]
     C --> B
-    B -- Yes --> D[Operation Dashboard]
+    B -- Yes --> D[Today]
     D --> E{What needs attention?}
-    E -->|Incoming work or schedule gap| F[Dispatch workspace]
-    E -->|Unsafe or unavailable asset| G[Fleet & Equipment]
-    E -->|Fuel decision or exception| H[Fuel Management]
-    E -->|Emergency| I[SOS queue]
-    E -->|Completion record| J[Completion records]
-    E -->|Notification| K[Notification center]
+    E -->|Incoming work or schedule gap| F[Dispatch]
+    E -->|Unsafe or unavailable asset| G[Fleet]
+    E -->|Fuel decision or exception| H[Fuel]
+    E -->|Emergency| I[SOS incidents]
+    E -->|Completion record| J["Reports → Job reports"]
+    E -->|Notification| K[Notifications]
     F --> L[Prepare and activate dispatch]
     G --> L
     L --> M[Monitor field execution]
@@ -33,23 +33,23 @@ flowchart TD
     O --> D
 ```
 
-The dashboard is the daily decision hub. Its action queue prioritizes unresolved SOS incidents, dispatch-blocking assets, pending approvals, and fuel decisions. The schedule and readiness summaries link into the relevant workspace. The manager can enter any permitted section directly from navigation without following the dashboard sequence. The queue currently uses bounded workspace snapshots, so its count and empty state are **not** a complete all-records check; see the audit below.
+**Today** is the daily decision hub. Its decision stream prioritizes unresolved SOS incidents, dispatch-blocking assets, pending approvals, and fuel decisions. The schedule and readiness summaries link into the relevant workspace. The manager can enter any permitted section directly from navigation without following the Today sequence. The historical October 2026 audit below notes bounded workspace snapshot limits to keep in mind when reading counts.
 
 ## Section map and manager decisions
 
 | Web surface | Manager's question | Main path and outcome |
 | --- | --- | --- |
-| **Operation Dashboard** | What needs action now, and what is scheduled today? | Inspect action queue, schedule, fleet readiness, and tracking preview; open the relevant record. |
-| **Dispatch workspace → Incoming work** | Which service request or reserved rental delivery needs operational dispatch? | Review the source record; convert an eligible handoff, or use **Create direct dispatch** for work without an upstream record. Unmatched handoffs need review. |
-| **Dispatch workspace → Schedule** | Which jobs and resources cover the selected day or period? | Search/filter jobs; inspect schedule, requirements, conflicts and saved assignments; select a job. Use **Resource coverage** for phases, equipment reservations, crew shifts and linked dispatches. |
+| **Today** | What needs action now, and what is scheduled today? | Inspect the Next decision hero, Also waiting list, Today's dispatches agenda, and Fleet readiness; open the relevant record. |
+| **Dispatch → Incoming** | Which service request or reserved rental delivery needs operational dispatch? | Review the source record; convert an eligible handoff, or use **New direct dispatch** for work without an upstream record. Unmatched handoffs need review. |
+| **Dispatch → Schedule** | Which jobs and resources cover the selected day or period? | Search/filter jobs; inspect schedule (`List \| Day \| Week \| Month`), requirements, conflicts and saved assignments; select a job. Use **Assign → Coverage plans** for phases, equipment reservations, crew shifts and linked dispatches. |
 | **Selected dispatch → Prepare** | Are qualified people and safe assets assigned? | Set schedule and requirements; stage personnel and assets; inspect eligibility; save assignments; resolve overlaps, maintenance, inspection, credential and coverage blockers. Staged choices are not saved readiness. |
 | **Selected dispatch → Activation** | May this job start now? | Recheck the authoritative readiness state, then activate. No approval is needed for any priority. A stale version requires refresh and review. |
-| **Dispatch workspace → In progress** | What has the field actually recorded? | Monitor status events, reports, assignments and authorized shared location, with capture and receipt times. Respond to rejection, delay, safety issue or resource change through the permitted controls. |
-| **Dispatch workspace → History** | What was the recorded outcome? | Search and page through completed or cancelled dispatches and inspect their outcome. |
-| **Fleet & Equipment** | Is each vehicle or machine dispatchable? | Inspect status, DVIR evidence, blocking work and location; record inspection or maintenance action; return an asset to service only after clearance. An unsafe asset stays unavailable to assignment. |
-| **Fuel Management** | Which requests and fuel records need a decision? | **Requests**, **Fuel logs** and **Consumption** tabs. Stage chips, search and pages are applied by the server, so counts and the "1–25 of 102 requests" line cover every request. Pick a row to open it beside the list, then approve, reject (with a note) or verify there. Inspect refueling logs, anomalies and missing receipt exceptions. The requester cannot review their own request. |
-| **SOS banner and responder queue** | Is a field worker in immediate danger? | When enabled, acknowledge an incident, coordinate response, and resolve or cancel it with an audited outcome. Unacknowledged incidents escalate to company contacts at the configured deadline. |
-| **Completion records** | Is the crew's record complete and credible? | One record per job, saved when the crew completes it; there is no approval. Search and pages are applied by the server, so the "1–25 of 40 records" line covers every record. Pick a row to open it beside the list. Export permitted records from the toolbar. |
+| **Dispatch → In progress** | What has the field actually recorded? | Monitor status events, reports, assignments and authorized shared location, with capture and receipt times. Respond to rejection, delay, safety issue or resource change through the permitted controls. |
+| **Dispatch → History** | What was the recorded outcome? | Search and page through completed or cancelled dispatches and inspect their outcome. |
+| **Fleet** | Is each vehicle or machine dispatchable? | Inspect status, DVIR evidence, blocking work and location; record inspection or maintenance action; return an asset to service only after clearance. An unsafe asset stays unavailable to assignment. |
+| **Fuel** | Which requests and fuel records need a decision? | **Requests**, **Logs** and **Weekly summary** tabs. Stage chips, search and pages are applied by the server, so counts and the "1–25 of 102 requests" line cover every request. Pick a row to open it beside the list, then approve, reject (with a note) or verify there. Inspect refueling logs, anomalies and missing receipt exceptions. The requester cannot review their own request. |
+| **SOS top strip and SOS incidents** | Is a field worker in immediate danger? | When enabled, acknowledge an incident, coordinate response, and resolve or cancel it with an audited outcome. Unacknowledged incidents escalate to company contacts at the configured deadline. |
+| **Reports → Job reports** | Is the crew's record complete and credible? | One record per job, saved when the crew completes it; there is no approval. Search and pages are applied by the server, so the "1–25 of 40 records" line covers every record. Pick a row to open it beside the list. Export permitted records from **Reports → Exports**. |
 | **Notifications and account settings** | What changed, and is my account secure? | Open a notification's related work; manage profile, password, two-step sign-in, sessions and trusted devices from account settings; sign out. |
 
 ## Primary dispatch path
@@ -80,7 +80,7 @@ Field status progression, DVIR walkaround, HoS duty logging, refueling and SOS i
 
 ## Cross-cutting branches and recovery
 
-- **Project coverage:** In Schedule → Resource coverage, record the Core 1 project reference, phases, equipment and shifts; confirm the baseline; fill missing crew; open each linked dispatch. A change to a confirmed phase or allocation returns the baseline to draft; confirm it again and reconfirm crews.
+- **Project coverage:** In **Assign → Coverage plans**, record the Core 1 project reference, phases, equipment and shifts; confirm the baseline; fill missing crew; open each linked dispatch. A change to a confirmed phase or allocation returns the baseline to draft; confirm it again and reconfirm crews.
 - **Asset safety:** A critical defect or blocking maintenance prevents assignment or activation. Follow inspection → maintenance → repair → passing post-repair inspection → release before treating the asset as ready.
 - **Priority and emergency dispatch:** No approval step. They activate through the same checks as routine work.
 - **Stale, failed or incomplete data:** Refresh and review a changed job version. Dispatch search and calendar show the scope of totals and loaded pages; a failed search identifies when only a limited snapshot is visible. Missing location or report evidence remains explicitly unrecorded.
@@ -89,17 +89,17 @@ Field status progression, DVIR walkaround, HoS duty logging, refueling and SOS i
 
 ## A manager's day, end to end
 
-1. **Sign in.** Complete login and any required verification or two-step challenge. Arrive at **Operation Dashboard**; if the account is inactive or has no capabilities, resolve access through an administrator rather than attempting operational work.
-2. **Triage emergencies first.** Check the persistent SOS banner and **Manager action & exception queue**. If an SOS incident is present and SOS is enabled, acknowledge it and open the responder queue. Confirm the worker, dispatch, asset, received time and escalation deadline; record the outcome after coordination.
-3. **Clear safety blockers.** Open a blocked unit from the queue, find it in **Fleet & Equipment**, inspect the DVIR/inspection and maintenance history, and arrange repair or a different eligible asset. Do not infer that a missing item in the dashboard queue means all assets are safe.
+1. **Sign in.** Complete login and any required verification or two-step challenge. Arrive at **Today**; if the account is inactive or has no capabilities, resolve access through an administrator rather than attempting operational work.
+2. **Triage emergencies first.** Check the persistent SOS top strip and **Today** decision stream. If an SOS incident is present and SOS is enabled, acknowledge it and open **SOS incidents**. Confirm the worker, dispatch, asset, received time and escalation deadline; record the outcome after coordination.
+3. **Clear safety blockers.** Open a blocked unit from the queue, find it in **Fleet**, inspect the DVIR/inspection and maintenance history, and arrange repair or a different eligible asset. Do not infer that a missing item in the queue means all assets are safe.
 4. **Handle remaining approvals.** Only a post-activation reassignment by a user without the override permission still opens an approval. Review its requester, job, schedule, site and resource delta, then approve or reject with a reason. Managers may decide their own.
-5. **Review fuel work.** Open **Fuel Management**, find the referenced request, approve or reject it, then verify completed refueling and receipt exceptions when applicable. Review anomalies as recorded evidence, not as an automatic fraud conclusion.
-6. **Take in new work.** Open **Dispatch workspace → Incoming work**, inspect the service or reserved-delivery rental source, and check possible draft matches. Convert the eligible handoff. Use **Create direct dispatch** only when there is no upstream handoff; review unmatched handoffs separately.
-7. **Plan coverage.** In **Schedule**, select the date and job. For a long-running project, use **Resource coverage** to create phases, reserve equipment, confirm the baseline and fill shifts. Return from a linked dispatch to the selected coverage context.
+5. **Review fuel work.** Open **Fuel**, find the referenced request, approve or reject it, then verify completed refueling and receipt exceptions when applicable. Review anomalies as recorded evidence, not as an automatic fraud conclusion.
+6. **Take in new work.** Open **Dispatch → Incoming**, inspect the service or reserved-delivery rental source, and check possible draft matches. Convert the eligible handoff. Use **New direct dispatch** only when there is no upstream handoff; review unmatched handoffs separately.
+7. **Plan coverage.** In **Dispatch → Schedule**, select the date and job. For a long-running project, use **Assign → Coverage plans** to create phases, reserve equipment, confirm the baseline and fill shifts. Return from a linked dispatch to the selected coverage context.
 8. **Prepare the job.** Open the selected dispatch, review schedule and requirements, choose qualified people and safe equipment, save the assignments, then resolve any readiness blockers. If the candidate list is empty, change the schedule/resource plan or resolve the underlying credential, overlap or safety condition; do not bypass server checks.
 9. **Activate.** Review the saved readiness state. Activate only after server revalidation. On a stale version or conflicting resource, refresh and review the changed job before trying again.
 10. **Follow the field.** In **In progress**, open **Field execution** to inspect reported status, delays, the completion record, assigned resources and shared location timestamps. Missing or stale telemetry is not proof of arrival or a live position. Reassign or escalate through the permitted controls when the field rejects work or reports a blocker.
-11. **Close the loop.** Check the job's **Completion record** (ending meter, sign-off, files) on the dispatch page, and use **History** to confirm the recorded dispatch outcome. Export operational records when needed. A missing sign-off or a meter reading below the asset meter is a follow-up with the crew; it does not change the dispatch history.
+11. **Close the loop.** Check the job's **Completion record** (ending meter, sign-off, files) on the dispatch page or under **Reports → Job reports**, and use **History** to confirm the recorded dispatch outcome. Export operational records when needed from **Reports → Exports**. A missing sign-off or a meter reading below the asset meter is a follow-up with the crew; it does not change the dispatch history.
 12. **Finish the shift.** Review remaining notifications and account security as needed, then sign out.
 
 ## Screen-level paths and return routes
@@ -170,7 +170,7 @@ The standard Operations Manager role can work across dispatch, assignments, asse
 - [Current web navigation and capabilities](../../apps/operations/app/Platform/Workspace/ViewModels/OperationsWorkspaceViewModel.php)
 - [Manager role permissions](../../apps/operations/database/seeders/RolePermissionSeeder.php)
 - [Workspace section loading and navigation](../../apps/operations/resources/js/pages/workspace.tsx) and [overview data limits](../../apps/operations/app/Platform/Workspace/Http/Controllers/OperationsWorkspaceController.php)
-- [Dashboard actions](../../apps/operations/resources/js/components/dashboards/manager/manager-action-queue.tsx), [fleet selection](../../apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx), [fuel selection](../../apps/operations/resources/js/components/workspace/fuel/fuel-surface.tsx), and [notification destinations](../../apps/operations/resources/js/components/workspace/notification-center-popover.tsx)
+- [Today dashboard](../../apps/operations/resources/js/components/dashboards/today/manager-today.tsx), [Today decisions](../../apps/operations/resources/js/components/dashboards/today/today-decisions.tsx), [fleet selection](../../apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx), [fuel selection](../../apps/operations/resources/js/components/workspace/fuel/fuel-surface.tsx), and [notification destinations](../../apps/operations/resources/js/components/workspace/notification-center-popover.tsx)
 - [Dispatch desk](../../apps/operations/resources/js/components/workspace/dispatch-desk/dispatch-desk.tsx), [dispatch search recovery](../../apps/operations/resources/js/components/workspace/dispatch-desk/use-dispatch-search.ts), and [detail return path](../../apps/operations/resources/js/pages/dispatch-detail.tsx)
 - [Office dispatch workspace](dispatch-workspace.md) and [resource coverage](dispatch-project-planning.md)
 - [Requirements (SRS)](../srs/README.md) and [SOS runbook](../runbooks/field-emergency-sos.md)
