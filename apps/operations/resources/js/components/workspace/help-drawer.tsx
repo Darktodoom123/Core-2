@@ -15,9 +15,19 @@ const PAGE_HELP: Partial<Record<WorkspaceSection | 'account', string>> = {
     reports:
         'Each tab is one report for the selected week. Export… creates a file you can download from Exports.',
     sos: 'The active incident is at the top. Acknowledge it first, then follow the steps in What to do now.',
+    archive:
+        'Archived dispatches are completed or cancelled records moved out of the active desk. Select a row to inspect details or restore it with a reason.',
     users: 'Accounts, credentials and SOS contacts are managed here. Changes are recorded in the audit trail.',
+    'gpt-recommendations':
+        'Review AI advice telemetry, pending suggestions and 90-day history, or pause AI advice. Suggestions are never applied automatically.',
+    audit: 'Inspect recorded system activity, compare before and after changes, filter by request ID or queue audit exports.',
+    notifications:
+        'Filter safety, dispatch, fuel and system alerts by category. Active SOS emergencies remain pinned in the red bar at the top.',
     account: 'Your profile, password, two-step sign-in and trusted devices.',
 };
+
+const FALLBACK_PAGE_HELP =
+    'Use the sidebar or Ctrl K to open an authorized workspace screen. Ask a System Administrator if you need access to this page.';
 
 const SHORTCUTS: ReadonlyArray<[string, string]> = [
     ['Ctrl K', 'Search or jump to any screen'],
@@ -42,7 +52,7 @@ export function HelpDrawer({
     returnFocusTo,
 }: HelpDrawerProps) {
     const headingId = useId();
-    const pageHelp = (section && PAGE_HELP[section]) ?? null;
+    const pageHelp = (section && PAGE_HELP[section]) ?? FALLBACK_PAGE_HELP;
 
     return (
         <Drawer
@@ -50,8 +60,9 @@ export function HelpDrawer({
             onClose={onClose}
             aria-labelledby={headingId}
             returnFocusTo={returnFocusTo}
+            className="max-md:w-full"
         >
-            <div className="flex items-start justify-between border-b border-[#e6ecf2] px-6 pt-6 pb-[18px]">
+            <div className="flex items-start justify-between border-b border-line px-6 pt-6 pb-[18px]">
                 <div>
                     <h2
                         id={headingId}
@@ -67,7 +78,7 @@ export function HelpDrawer({
                     type="button"
                     onClick={onClose}
                     aria-label="Close help"
-                    className="-mt-1 -mr-3 flex h-9 w-9 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink"
+                    className="-mt-1 -mr-3 flex h-9 w-9 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                 >
                     <X className="h-[18px] w-[18px]" aria-hidden="true" />
                 </button>
@@ -96,7 +107,7 @@ export function HelpDrawer({
                                 className="flex h-[26px] items-center gap-4"
                             >
                                 <dt className="flex w-16 shrink-0">
-                                    <kbd className="inline-flex h-[26px] w-16 items-center rounded-lg border border-[#cbd5e1] bg-[#f1f5f9] px-2.5 font-sans text-xs font-semibold text-ink">
+                                    <kbd className="inline-flex h-[26px] w-16 items-center rounded-lg border border-line-strong bg-surface-subtle px-2.5 font-sans text-xs font-semibold text-ink">
                                         {keys}
                                     </kbd>
                                 </dt>

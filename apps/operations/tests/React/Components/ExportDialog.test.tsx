@@ -32,6 +32,8 @@ function ExportHarness({
             onDateToChange={setDateTo}
             requireDateRange={requireDateRange}
             prefilledFilters={['Status: Completed']}
+            summaryTitle="Export scope"
+            summaryItems={['Matching completion records']}
             rateLimitSeconds={rateLimitSeconds}
             onSubmit={onSubmit}
         />
@@ -48,6 +50,10 @@ describe('ExportDialog & ExportQueuedBanner', () => {
             screen.getByRole('dialog', { name: 'Export completion records' }),
         ).toBeInTheDocument();
         expect(screen.getByText('Status: Completed')).toBeInTheDocument();
+        expect(screen.getByText('Export scope')).not.toHaveClass(
+            'uppercase',
+            'tracking-wide',
+        );
         expect(
             screen.getByText('Files are deleted after 7 days.'),
         ).toBeInTheDocument();

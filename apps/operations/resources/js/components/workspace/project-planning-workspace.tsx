@@ -130,10 +130,13 @@ export function ResourceCoverageWorkspace({
         return (
             <div className="min-h-[calc(100vh-9rem)] bg-surface-subtle/50 p-5 lg:p-7">
                 <Panel className="p-8 text-center">
-                    <CalendarRange className="mx-auto size-8 text-ink-soft" />
-                    <h1 className="mt-3 text-xl font-semibold text-ink">
+                    <CalendarRange
+                        className="mx-auto size-8 text-ink-soft"
+                        aria-hidden="true"
+                    />
+                    <h2 className="mt-3 text-xl font-semibold text-ink">
                         Resource coverage is unavailable
-                    </h1>
+                    </h2>
                     <p className="mx-auto mt-2 max-w-xl text-sm text-ink-soft">
                         Refresh the dispatch workspace to load operational
                         reservations, shifts, and crew coverage.
@@ -176,6 +179,7 @@ function ProjectPlans({
     const [phaseId, setPhaseId] = useState(
         Number(initial.get('phase')) || null,
     );
+    const [phaseTrigger, setPhaseTrigger] = useState<HTMLElement | null>(null);
     const [editor, setEditor] = useState<PlanningEditor | null>(null);
 
     useEffect(() => {
@@ -235,7 +239,9 @@ function ProjectPlans({
     const select = (
         plan: ProjectPlanViewModel,
         phase: ProjectPhaseViewModel,
+        trigger?: HTMLElement | null,
     ) => {
+        setPhaseTrigger(trigger ?? null);
         setPhaseId(phase.id);
         updateContext({
             project: String(plan.id),
@@ -271,9 +277,9 @@ function ProjectPlans({
         <div className="min-h-[calc(100vh-9rem)] bg-surface-subtle/50">
             <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line bg-surface px-5 py-5 lg:px-7">
                 <div>
-                    <h1 className="text-2xl font-semibold tracking-tight text-ink">
+                    <h2 className="text-xl font-semibold text-ink">
                         Resource coverage
-                    </h1>
+                    </h2>
                     <p className="mt-1 max-w-2xl text-sm text-ink-soft">
                         Schedule operational coverage for Core 1 work. Reserve
                         equipment, generate shifts, and fill the crew required
@@ -286,10 +292,10 @@ function ProjectPlans({
                 </div>
                 {planning.can_edit && (
                     <Button
-                        variant="primary"
+                        variant="secondary"
                         onClick={() => setEditor({ type: 'project' })}
                     >
-                        <Plus className="size-4" />
+                        <Plus className="size-4" aria-hidden="true" />
                         Add coverage record
                     </Button>
                 )}
@@ -447,12 +453,15 @@ function ProjectPlans({
                                 </div>
                                 {!planning.projects.length && (
                                     <div className="p-12 text-center">
-                                        <CalendarRange className="mx-auto size-8 text-ink-soft" />
-                                        <h2 className="mt-3 font-semibold text-ink">
+                                        <CalendarRange
+                                            className="mx-auto size-8 text-ink-soft"
+                                            aria-hidden="true"
+                                        />
+                                        <h3 className="mt-3 font-semibold text-ink">
                                             {search
                                                 ? 'No matching coverage records'
                                                 : 'Start resource coverage'}
-                                        </h2>
+                                        </h3>
                                         <p className="mt-1 text-sm text-ink-soft">
                                             {search
                                                 ? 'Try another coverage name or Core 1 reference.'
@@ -551,14 +560,19 @@ function ProjectPlans({
                                             plan.phases.map((phase) => (
                                                 <div key={phase.id}>
                                                     <button
+                                                        type="button"
                                                         className={cn(
-                                                            'grid min-h-14 w-full grid-cols-[20rem_1fr] border-t border-line text-left focus-visible:outline-2 focus-visible:outline-focus-ring',
+                                                            'grid min-h-14 w-full grid-cols-[20rem_1fr] border-t border-line text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
                                                             phaseId === phase.id
                                                                 ? 'bg-row-selected'
                                                                 : 'bg-surface hover:bg-surface-subtle',
                                                         )}
-                                                        onClick={() =>
-                                                            select(plan, phase)
+                                                        onClick={(event) =>
+                                                            select(
+                                                                plan,
+                                                                phase,
+                                                                event.currentTarget,
+                                                            )
                                                         }
                                                     >
                                                         <span className="flex items-center gap-2 px-3 pl-10">
@@ -648,11 +662,14 @@ function ProjectPlans({
                                                                     dragged.current =
                                                                         null;
                                                                 }}
-                                                                className="grid min-h-10 w-full grid-cols-[20rem_1fr] border-t border-line/60 bg-surface text-left hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-focus-ring"
-                                                                onClick={() => {
+                                                                className="grid min-h-10 w-full grid-cols-[20rem_1fr] border-t border-line/60 bg-surface text-left hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
+                                                                onClick={(
+                                                                    event,
+                                                                ) => {
                                                                     select(
                                                                         plan,
                                                                         phase,
+                                                                        event.currentTarget,
                                                                     );
 
                                                                     if (
@@ -785,8 +802,10 @@ function ProjectPlans({
                     phase={selectedPhase}
                     canEdit={planning.can_edit}
                     canConfirm={planning.can_confirm}
+                    returnFocusTo={phaseTrigger}
                     onClose={() => {
                         setPhaseId(null);
+                        setPhaseTrigger(null);
                         updateContext({ phase: null });
                     }}
                     edit={setEditor}

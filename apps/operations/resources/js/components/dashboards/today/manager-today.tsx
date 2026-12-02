@@ -544,7 +544,7 @@ function HosSummaryModal({
                     <section aria-labelledby="hos-modal-history-heading">
                         <h3
                             id="hos-modal-history-heading"
-                            className="text-xs font-semibold tracking-wide text-ink-soft uppercase"
+                            className="text-xs font-semibold text-ink-soft"
                         >
                             Duty history
                         </h3>

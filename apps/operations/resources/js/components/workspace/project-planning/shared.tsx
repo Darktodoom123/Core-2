@@ -1,8 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
-import { X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button } from '@/components/ui';
+import { Modal } from '@/components/ui/modal';
 import type {
     ProjectPhaseViewModel,
     ProjectPlanViewModel,
@@ -122,93 +121,50 @@ export function Field({
         </label>
     );
 }
+export interface PlanningDialogProps {
+    open?: boolean;
+    title: string;
+    description?: string;
+    onClose: () => void;
+    size?: 'sm' | 'md' | 'lg' | 'xl';
+    icon?: ReactNode;
+    iconTone?: 'info' | 'warning' | 'danger' | 'neutral';
+    footer?: ReactNode;
+    returnFocusTo?: HTMLElement | null;
+    children: ReactNode;
+}
+
 export function Dialog({
+    open = true,
     title,
     description,
     onClose,
     size = 'sm',
     icon,
     iconTone = 'info',
+    footer,
+    returnFocusTo,
     children,
-}: {
-    title: string;
-    description: string;
-    onClose: () => void;
-    size?: 'sm' | 'md' | 'lg' | 'xl';
-    icon?: ReactNode;
-    iconTone?: 'info' | 'warning' | 'danger' | 'neutral';
-    children: ReactNode;
-}) {
-    const ref = useRef<HTMLDialogElement>(null);
+}: PlanningDialogProps) {
     const { errors } = usePage().props;
-    useEffect(() => {
-        const dialog = ref.current;
-        dialog?.showModal();
-
-        return () => dialog?.close();
-    }, []);
-
-    const widthClass =
-        size === 'xl'
-            ? 'max-w-5xl'
-            : size === 'lg'
-              ? 'max-w-2xl'
-              : size === 'md'
-                ? 'max-w-[560px]'
-                : 'max-w-[520px]';
-
-    const iconToneClass =
-        iconTone === 'danger'
-            ? 'bg-danger-soft text-danger'
-            : iconTone === 'warning'
-              ? 'bg-warning-soft text-warning-strong'
-              : iconTone === 'neutral'
-                ? 'bg-pill-neutral text-ink-soft'
-                : 'bg-info-soft text-info';
 
     return (
-        <dialog
-            ref={ref}
-            onCancel={onClose}
-            className={`m-auto max-h-[calc(100dvh-var(--sos-strip-h,0px)-2rem)] w-[calc(100%_-_2rem)] ${widthClass} overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-0 text-ink shadow-(--shadow-modal) backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[rgb(15_23_42/0.45)]`}
-            aria-labelledby="planning-dialog-title"
+        <Modal
+            open={open}
+            onClose={onClose}
+            title={title}
+            description={description}
+            size={size}
+            icon={icon}
+            iconTone={iconTone}
+            footer={footer}
+            returnFocusTo={returnFocusTo}
+            cardClassName={size === 'xl' ? 'max-w-5xl' : undefined}
+            closeButtonLabel="Close dialog"
         >
-            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-divider bg-surface px-6 py-5">
-                <div className="flex min-w-0 items-start gap-3">
-                    {icon && (
-                        <div
-                            aria-hidden="true"
-                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${iconToneClass}`}
-                        >
-                            {icon}
-                        </div>
-                    )}
-                    <div className="min-w-0">
-                        <h2
-                            id="planning-dialog-title"
-                            className="text-lg font-bold tracking-tight text-ink"
-                        >
-                            {title}
-                        </h2>
-                        <p className="mt-1 text-sm text-ink-soft">
-                            {description}
-                        </p>
-                    </div>
-                </div>
-                <Button
-                    variant="quiet"
-                    size="iconSm"
-                    aria-label="Close dialog"
-                    onClick={onClose}
-                >
-                    <X className="size-4" />
-                </Button>
-            </div>
-            <div className="p-6">
-                <Errors errors={Object.values(errors ?? {}) as string[]} />
-                {children}
-            </div>
-        </dialog>
+            <Errors errors={Object.values(errors ?? {}) as string[]} />
+            {children}
+        </Modal>
     );
 }
 export function crewCount(shift: ProjectShiftViewModel, role: Role) {

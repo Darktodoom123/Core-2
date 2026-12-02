@@ -347,14 +347,23 @@ describe('WorkspaceSidebar Penpot Calm Light specification', () => {
         const searchTrigger = screen.getByRole('button', {
             name: 'Search or jump (Ctrl K)',
         });
+        expect(searchTrigger).toHaveClass(
+            'max-md:min-h-11',
+            '[@media(pointer:coarse)]:h-11',
+        );
         fireEvent.click(searchTrigger);
         expect(onOpenPalette).toHaveBeenCalledTimes(1);
 
         // v3: Records items join the top list without a heading; Administration keeps one.
         expect(screen.queryByText('Records')).not.toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Archived dispatches' }),
-        ).toBeInTheDocument();
+        const archiveBtn = screen.getByRole('button', {
+            name: 'Archived dispatches',
+        });
+        expect(archiveBtn).toBeInTheDocument();
+        expect(archiveBtn).toHaveClass(
+            'max-md:min-h-11',
+            '[@media(pointer:coarse)]:h-11',
+        );
         expect(screen.getByText('Administration')).toHaveClass(
             'text-xs',
             'font-semibold',
@@ -591,6 +600,48 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         expect(drawer).toHaveTextContent('On this page');
         expect(drawer).toHaveTextContent('Search or jump to any screen');
         expect(drawer).toHaveTextContent('Go to the active SOS');
+        expect(drawer.innerHTML).not.toMatch(/#e6ecf2|#cbd5e1|#f1f5f9/i);
+
+        const closeHelpBtn = screen.getByRole('button', {
+            name: 'Close help',
+        });
+        expect(closeHelpBtn).toHaveClass(
+            'max-md:min-h-11',
+            'max-md:min-w-11',
+            '[@media(pointer:coarse)]:min-h-11',
+            '[@media(pointer:coarse)]:min-w-11',
+        );
+    });
+
+    it('provides contextual Help drawer copy for admin, notifications, and 403 views', () => {
+        for (const [section, expectedSnippet] of [
+            ['archive', /Archived dispatches/i],
+            ['gpt-recommendations', /AI advice/i],
+            ['audit', /request ID/i],
+            ['notifications', /Filter safety, dispatch, fuel/i],
+            [null, /authorized workspace screen/i],
+        ] as const) {
+            const { unmount } = render(
+                <LiveWorkspaceShell
+                    navigation={adminNav}
+                    section={section}
+                    stale={false}
+                    refreshing={false}
+                    onNavigate={vi.fn()}
+                    onSectionChange={vi.fn()}
+                    onRefresh={vi.fn()}
+                    onRefreshNotifications={vi.fn()}
+                >
+                    <div>Content</div>
+                </LiveWorkspaceShell>,
+            );
+
+            fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+            const drawer = screen.getByRole('dialog', { name: 'Help' });
+            expect(drawer).toHaveTextContent('On this page');
+            expect(drawer).toHaveTextContent(expectedSnippet);
+            unmount();
+        }
     });
 
     it('renders the 28px v3 page heading and demotes the header primary CTA when detailOpen is true', () => {

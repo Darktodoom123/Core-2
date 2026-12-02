@@ -42,6 +42,42 @@ const MONTH_NAMES = [
 
 const DAYS_OF_WEEK = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
+function parseCssPx(value: string): number {
+    const parsed = Number.parseFloat(value);
+
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function getSosStripOffset(): number {
+    if (typeof document === 'undefined') {
+        return 0;
+    }
+
+    const strip = document.getElementById('sos-alert-strip');
+    const isFixedStrip =
+        strip !== null && strip.dataset.sosPhase !== 'collapsed';
+    const rectHeight = isFixedStrip
+        ? Math.max(0, strip.getBoundingClientRect().height)
+        : 0;
+
+    const sosHost =
+        document.querySelector<HTMLElement>('[data-has-sos="true"]') ??
+        (isFixedStrip ? document.documentElement : null);
+
+    if (!sosHost) {
+        return rectHeight;
+    }
+
+    const styles = getComputedStyle(sosHost);
+    const stripOffset = parseCssPx(
+        styles.getPropertyValue('--sos-strip-offset'),
+    );
+    const stripHeight = parseCssPx(styles.getPropertyValue('--sos-strip-h'));
+    const cssOffset = stripOffset || stripHeight;
+
+    return Math.max(rectHeight, cssOffset);
+}
+
 // Format date into YYYY-MM-DDTHH:mm
 function toLocalISOString(date: Date, includeTime = true): string {
     const pad = (n: number) => n.toString().padStart(2, '0');
@@ -230,15 +266,7 @@ export function DateTimePicker({
         const viewportHeight = window.innerHeight;
         const viewportWidth = window.innerWidth;
         const popoverWidth = Math.min(330, Math.max(0, viewportWidth - 24));
-        const sosHost =
-            typeof document !== 'undefined'
-                ? document.querySelector<HTMLElement>('[data-has-sos="true"]')
-                : null;
-        const sosOffset = sosHost
-            ? Number.parseFloat(
-                  getComputedStyle(sosHost).getPropertyValue('--sos-strip-h'),
-              ) || 0
-            : 0;
+        const sosOffset = getSosStripOffset();
         const minTop = sosOffset + 12;
 
         const spaceBelow = viewportHeight - rect.bottom - 12;
@@ -275,7 +303,10 @@ export function DateTimePicker({
             top: Math.max(minTop, computedTop),
             left: computedLeft,
             width: popoverWidth,
-            maxHeight: Math.min(popoverHeight, viewportHeight - minTop - 12),
+            maxHeight: Math.min(
+                popoverHeight,
+                Math.max(0, viewportHeight - minTop - 12),
+            ),
         });
     };
 

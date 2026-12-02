@@ -398,15 +398,20 @@ export function DetailPanel({
             data-detail-mode={resolvedMode}
             data-detail-state={state}
             className={cn(
-                'flex flex-col overflow-hidden',
+                'flex flex-col',
                 isDocked
                     ? 'detail-panel-docked w-full shrink-0 rounded-xl border border-line bg-surface text-ink lg:w-[25rem]'
-                    : 'h-full min-h-0',
+                    : 'h-full min-h-0 overflow-hidden',
                 isDocked && className,
             )}
         >
             {dirtyBanner && (
-                <div className="border-b border-warning/30 bg-warning-soft px-4 py-2 text-xs font-medium text-warning-strong">
+                <div
+                    className={cn(
+                        'border-b border-warning/30 bg-warning-soft px-4 py-2 text-xs font-medium text-warning-strong',
+                        isDocked && 'rounded-t-xl',
+                    )}
+                >
                     {dirtyBanner}
                 </div>
             )}
@@ -416,6 +421,7 @@ export function DetailPanel({
             <header
                 className={cn(
                     'bg-surface px-5 pt-5',
+                    isDocked && !dirtyBanner && 'rounded-t-xl',
                     showActionBar ? 'pb-0' : 'border-b border-divider pb-4',
                 )}
             >
@@ -599,7 +605,7 @@ export function DetailPanel({
                                                 role="menu"
                                                 aria-label={moreButtonLabel}
                                                 onKeyDown={handleMenuKeyDown}
-                                                className="elevation-3 absolute right-0 z-50 mt-1.5 min-w-52 rounded-lg border border-border-raised bg-surface py-1 text-sm text-ink"
+                                                className="elevation-3 absolute right-0 z-(--z-drawer) mt-1.5 min-w-52 rounded-lg border border-border-raised bg-surface py-1 text-sm text-ink"
                                             >
                                                 {defaultMoreItems.map(
                                                     (item) => (
@@ -617,7 +623,7 @@ export function DetailPanel({
                                                                 item.onClick();
                                                             }}
                                                             className={cn(
-                                                                'flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
+                                                                'flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50 max-md:min-h-11 [@media(pointer:coarse)]:min-h-11',
                                                                 item.tone ===
                                                                     'danger' &&
                                                                     'text-danger-strong hover:bg-danger-soft/60',
@@ -639,7 +645,7 @@ export function DetailPanel({
                                                         )}
                                                         <div
                                                             role="presentation"
-                                                            className="px-3 py-1 text-xs font-semibold tracking-wide text-ink-soft uppercase"
+                                                            className="px-3 py-1 text-xs font-medium text-danger"
                                                         >
                                                             Break-glass
                                                         </div>
@@ -660,7 +666,7 @@ export function DetailPanel({
                                                                         );
                                                                         item.onClick();
                                                                     }}
-                                                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-danger-strong transition-colors hover:bg-danger-soft/60 focus-visible:bg-danger-soft/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
+                                                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-danger-strong transition-colors hover:bg-danger-soft/60 focus-visible:bg-danger-soft/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50 max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                                                                 >
                                                                     {item.icon}
                                                                     <span>
@@ -709,7 +715,12 @@ export function DetailPanel({
             </header>
 
             {/* Body */}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div
+                className={cn(
+                    'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+                    isDocked && !auditFooter && 'rounded-b-xl',
+                )}
+            >
                 {state === 'loading' && (
                     <div
                         role="status"
@@ -849,7 +860,12 @@ export function DetailPanel({
 
             {/* Read-only audit footer */}
             {auditFooter && (
-                <footer className="border-t border-line bg-surface-subtle/70 px-4 py-2.5 text-xs leading-5 text-ink-soft">
+                <footer
+                    className={cn(
+                        'border-t border-line bg-surface-subtle/70 px-4 py-2.5 text-xs leading-5 text-ink-soft',
+                        isDocked && 'rounded-b-xl',
+                    )}
+                >
                     {auditFooter}
                 </footer>
             )}

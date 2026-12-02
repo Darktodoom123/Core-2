@@ -609,14 +609,15 @@ export function PersonnelWorkspaceSection({
                         </TableHeader>
                         <TableBody>
                             {entries.map(({ key, user, cred }) => {
-                                const rowAccent = !cred
-                                    ? 'border-l-2 border-l-danger'
-                                    : cred.validity_status === 'expired' ||
-                                        cred.validity_status === 'revoked'
-                                      ? 'border-l-2 border-l-danger'
-                                      : cred.validity_status === 'expiring_soon'
-                                        ? 'border-l-2 border-l-warning'
-                                        : '';
+                                const rowAccent =
+                                    !cred ||
+                                    cred.validity_status === 'expired' ||
+                                    cred.validity_status === 'revoked'
+                                        ? 'bg-danger-row/60'
+                                        : cred.validity_status ===
+                                            'expiring_soon'
+                                          ? 'bg-warning-soft/35'
+                                          : '';
 
                                 return (
                                     <TableRow

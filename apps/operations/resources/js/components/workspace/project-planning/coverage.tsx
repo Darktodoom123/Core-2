@@ -514,7 +514,7 @@ export function CoverageForm({
                 ))}
             </div>
 
-            <h3 className="mt-4 text-xs font-bold tracking-wide text-ink-soft uppercase">
+            <h3 className="mt-4 text-xs font-semibold text-ink-soft">
                 Selected crew
             </h3>
             <div className="mt-2 flex min-h-12 flex-wrap gap-2 rounded-lg border border-line bg-surface-subtle/50 p-2">
@@ -724,7 +724,7 @@ export function CoverageForm({
                     </section>
                 )}
                 <Errors errors={command.errors} />
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-4">
                     <p className="text-xs text-ink-soft tabular-nums">
                         {roster.length} / {requiredPerShift} covered on{' '}
                         {shift.reference}

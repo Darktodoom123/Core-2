@@ -345,7 +345,7 @@ export function FleetQueue({
                             value={searchQuery}
                             onChange={(e) => onSearchChange(e.target.value)}
                             placeholder="Search code, name, model, plate, category…"
-                            className="h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                            className="h-9 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                         />
                     </label>
                     <FleetCategoryFilterMenu

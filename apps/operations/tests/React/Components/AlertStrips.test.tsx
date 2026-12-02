@@ -355,5 +355,58 @@ describe('describeSosEscalation & SosTopStrip phases', () => {
 
         fireEvent.keyDown(window, { key: 's', altKey: true });
         expect(onOpen).toHaveBeenCalledTimes(1);
+        expect(document.documentElement.dataset.hasSos).toBeUndefined();
+    });
+
+    it('sets data-has-sos="true" on documentElement while the top strip is rendered and cleans up when cleared or unmounted', () => {
+        const active = incident();
+        const acknowledged = incident({
+            id: 'sos-ack',
+            status: { value: 'acknowledged', label: 'Acknowledged' },
+            acknowledged_at: at(13, 46),
+        });
+
+        const { rerender, unmount } = render(
+            <SosTopStrip
+                incidents={[active]}
+                onOpen={() => undefined}
+                nowOverride={now}
+            />,
+        );
+
+        expect(document.documentElement.dataset.hasSos).toBe('true');
+
+        // Acknowledged top strip still occupies height (24px desktop / 44px mobile).
+        rerender(
+            <SosTopStrip
+                incidents={[acknowledged]}
+                onOpen={() => undefined}
+                nowOverride={now}
+            />,
+        );
+        expect(document.documentElement.dataset.hasSos).toBe('true');
+
+        // Clearing all incidents removes the attribute.
+        rerender(
+            <SosTopStrip
+                incidents={[]}
+                onOpen={() => undefined}
+                nowOverride={now}
+            />,
+        );
+        expect(document.documentElement.dataset.hasSos).toBeUndefined();
+
+        // Re-activating sets it again, and unmounting cleans it up.
+        rerender(
+            <SosTopStrip
+                incidents={[active]}
+                onOpen={() => undefined}
+                nowOverride={now}
+            />,
+        );
+        expect(document.documentElement.dataset.hasSos).toBe('true');
+
+        unmount();
+        expect(document.documentElement.dataset.hasSos).toBeUndefined();
     });
 });

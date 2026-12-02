@@ -714,7 +714,7 @@ function GenerateExportCard({ showSystemAudit }: { showSystemAudit: boolean }) {
 
             <form onSubmit={submit} className="mt-4 space-y-5" noValidate>
                 <fieldset className="space-y-2">
-                    <legend className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                    <legend className="text-xs font-semibold text-ink-soft">
                         Dataset ({datasets.length})
                     </legend>
                     <div className="space-y-1.5">
@@ -728,7 +728,7 @@ function GenerateExportCard({ showSystemAudit }: { showSystemAudit: boolean }) {
                                     className={cn(
                                         'flex cursor-pointer items-start justify-between gap-3 rounded-lg border px-3 py-2.5 transition-colors',
                                         active
-                                            ? 'border-brand bg-row-selected shadow-[inset_3px_0_0_var(--color-brand)]'
+                                            ? 'border-row-selected-border bg-row-selected'
                                             : 'border-line bg-surface hover:bg-surface-subtle/60',
                                     )}
                                 >
@@ -767,7 +767,7 @@ function GenerateExportCard({ showSystemAudit }: { showSystemAudit: boolean }) {
                 </fieldset>
 
                 <fieldset className="space-y-2">
-                    <legend className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                    <legend className="text-xs font-semibold text-ink-soft">
                         Format
                     </legend>
                     <div className="grid grid-cols-2 gap-2">
@@ -805,7 +805,7 @@ function GenerateExportCard({ showSystemAudit }: { showSystemAudit: boolean }) {
                                     className={cn(
                                         'flex items-start gap-2.5 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-45',
                                         active
-                                            ? 'border-brand bg-row-selected text-ink'
+                                            ? 'border-row-selected-border bg-row-selected text-ink'
                                             : 'border-border-control bg-surface text-ink-soft hover:bg-surface-subtle/60 hover:text-ink',
                                     )}
                                 >
@@ -959,15 +959,15 @@ function RequestExportForm({ onDone }: { onDone: () => void }) {
             <form onSubmit={submit} className="mt-4 space-y-4" noValidate>
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                        <label className="block text-xs font-semibold text-ink uppercase">
-                            Export Dataset *
+                        <label className="block text-xs font-semibold text-ink">
+                            Export dataset *
                         </label>
                         <select
                             value={form.data.export_type}
                             onChange={(e) =>
                                 form.setData('export_type', e.target.value)
                             }
-                            className="mt-1 h-11 w-full rounded-lg border border-border-control bg-surface px-3 text-sm focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-10"
+                            className="mt-1 h-11 w-full rounded-lg border border-border-control bg-surface px-3 text-sm focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-10"
                             required
                         >
                             <option value="job_reports">
@@ -999,15 +999,15 @@ function RequestExportForm({ onDone }: { onDone: () => void }) {
                     </div>
 
                     <div>
-                        <label className="block text-xs font-semibold text-ink uppercase">
-                            File Format *
+                        <label className="block text-xs font-semibold text-ink">
+                            File format *
                         </label>
                         <select
                             value={form.data.format}
                             onChange={(e) =>
                                 form.setData('format', e.target.value)
                             }
-                            className="mt-1 h-11 w-full rounded-lg border border-border-control bg-surface px-3 text-sm focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-10"
+                            className="mt-1 h-11 w-full rounded-lg border border-border-control bg-surface px-3 text-sm focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-10"
                             required
                         >
                             <option value="csv">
@@ -1030,8 +1030,8 @@ function RequestExportForm({ onDone }: { onDone: () => void }) {
                     role="group"
                     aria-label="Date range presets"
                 >
-                    <span className="mr-1 text-xs font-semibold text-ink uppercase">
-                        Date Range
+                    <span className="mr-1 text-xs font-semibold text-ink">
+                        Date range
                     </span>
                     {DATE_PRESETS.map((preset) => {
                         const range = preset.range();

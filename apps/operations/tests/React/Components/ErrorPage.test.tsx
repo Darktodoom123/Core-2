@@ -30,6 +30,9 @@ describe('ErrorPage (Penpot Calm Light standalone & in-shell)', () => {
         ).toBeNull();
 
         expect(
+            screen.getByText('Error 404'),
+        ).not.toHaveClass('uppercase', 'tracking-wider');
+        expect(
             screen.getByText(
                 'Quote this ID if you contact a System Administrator.',
             ),
@@ -90,6 +93,10 @@ describe('ErrorPage (Penpot Calm Light standalone & in-shell)', () => {
 
         expect(container.querySelector('#workspace-navigation')).not.toBeNull();
         expect(container.querySelector('.bg-danger-soft')).not.toBeNull();
+        expect(screen.getByText('Error 403')).not.toHaveClass(
+            'uppercase',
+            'tracking-wider',
+        );
         expect(screen.getByText('req-403-xyz')).toBeInTheDocument();
         expect(
             screen.getByRole('button', { name: 'Go to Today' }),

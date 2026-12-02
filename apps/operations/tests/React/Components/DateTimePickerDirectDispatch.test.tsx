@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DateTimePicker } from '@/components/ui/date-time-picker';
 import { DirectDispatchView } from '@/components/workspace/direct-dispatch/direct-dispatch-view';
 
 describe('DateTimePicker inside DirectDispatchView', () => {
@@ -134,5 +135,101 @@ describe('DateTimePicker inside DirectDispatchView', () => {
             ).not.toBeInTheDocument();
         });
         expect(onClose).not.toHaveBeenCalled();
+    });
+});
+
+describe('DateTimePicker SOS strip clearance', () => {
+    afterEach(() => {
+        delete document.documentElement.dataset.hasSos;
+        document.documentElement.style.removeProperty('--sos-strip-h');
+        document.documentElement.style.removeProperty('--sos-strip-offset');
+        vi.restoreAllMocks();
+    });
+
+    function openNearTopTrigger() {
+        render(
+            <DateTimePicker
+                id="sos-test-picker"
+                label="Scheduled start"
+                value=""
+                onChange={vi.fn()}
+            />,
+        );
+        const trigger = screen.getByRole('button', {
+            name: /Scheduled start/i,
+        });
+        vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+            top: 4,
+            bottom: 44,
+            left: 16,
+            right: 260,
+            width: 244,
+            height: 40,
+            x: 16,
+            y: 4,
+            toJSON: () => ({}),
+        } as DOMRect);
+        fireEvent.click(trigger);
+
+        return screen.getByRole('dialog', { name: 'Date and time picker' });
+    }
+
+    it('clears desktop --sos-strip-h when data-has-sos="true" is set on documentElement', () => {
+        document.documentElement.dataset.hasSos = 'true';
+        document.documentElement.style.setProperty('--sos-strip-h', '40px');
+        Object.defineProperty(window, 'innerHeight', {
+            configurable: true,
+            value: 400,
+        });
+
+        const dialog = openNearTopTrigger();
+        expect(Number.parseFloat(dialog.style.top)).toBeGreaterThanOrEqual(52);
+    });
+
+    it('prefers mobile --sos-strip-offset (44px) over --sos-strip-h (24px) when active', () => {
+        document.documentElement.dataset.hasSos = 'true';
+        document.documentElement.style.setProperty('--sos-strip-h', '24px');
+        document.documentElement.style.setProperty(
+            '--sos-strip-offset',
+            '44px',
+        );
+        Object.defineProperty(window, 'innerHeight', {
+            configurable: true,
+            value: 400,
+        });
+
+        const dialog = openNearTopTrigger();
+        expect(Number.parseFloat(dialog.style.top)).toBeGreaterThanOrEqual(56);
+    });
+
+    it('clears the measured #sos-alert-strip height even without CSS custom properties', () => {
+        const strip = document.createElement('div');
+        strip.id = 'sos-alert-strip';
+        strip.dataset.sosPhase = 'escalating';
+        vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue({
+            top: 0,
+            bottom: 44,
+            left: 0,
+            right: 390,
+            width: 390,
+            height: 44,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+        } as DOMRect);
+        document.body.appendChild(strip);
+        Object.defineProperty(window, 'innerHeight', {
+            configurable: true,
+            value: 400,
+        });
+
+        try {
+            const dialog = openNearTopTrigger();
+            expect(Number.parseFloat(dialog.style.top)).toBeGreaterThanOrEqual(
+                56,
+            );
+        } finally {
+            strip.remove();
+        }
     });
 });

@@ -118,7 +118,7 @@ export function ArchiveSurface({
                                     }
                                     placeholder="Search by reference, title, client, or reason…"
                                     aria-label="Search archived dispatches"
-                                    className="h-9 w-full rounded-lg border border-border-control bg-surface pr-10 pl-8 text-xs text-ink placeholder:text-ink-soft focus:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                                    className="h-9 w-full rounded-lg border border-border-control bg-surface pr-10 pl-8 text-xs text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                 />
                                 {searchQuery && (
                                     <button

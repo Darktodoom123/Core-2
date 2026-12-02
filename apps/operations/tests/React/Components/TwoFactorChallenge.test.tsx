@@ -7,7 +7,9 @@ describe('TwoFactorChallenge Page Component', () => {
     it('renders challenge prompt with masked email and submit button', () => {
         render(<TwoFactorChallenge email_obfuscated="ja**e@example.com" />);
 
-        expect(screen.getByText('Security Verification')).toBeInTheDocument();
+        const eyebrow = screen.getByText('Security verification');
+        expect(eyebrow).toBeInTheDocument();
+        expect(eyebrow).not.toHaveClass('uppercase', 'tracking-wider');
         expect(screen.getByText('Enter verification code')).toBeInTheDocument();
         expect(screen.getByText('ja**e@example.com')).toBeInTheDocument();
         expect(

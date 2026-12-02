@@ -159,7 +159,7 @@ export const WorkspaceSidebar = forwardRef<
                     type="button"
                     onClick={() => onOpenCommandPalette?.()}
                     aria-keyshortcuts="Control+K"
-                    className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border-control bg-surface-subtle pr-2.5 pl-2.5 text-left text-xs text-ink-soft transition-colors hover:border-ink-soft hover:text-ink [@media(pointer:coarse)]:h-11"
+                    className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border-control bg-surface-subtle pr-2.5 pl-2.5 text-left text-xs text-ink-soft transition-colors hover:border-ink-soft hover:text-ink max-md:min-h-11 [@media(pointer:coarse)]:h-11"
                 >
                     <span className="flex min-w-0 items-center gap-2">
                         <Search
@@ -283,7 +283,7 @@ function SidebarItem({
             onClick={onOpen}
             data-sidebar-active={active ? 'true' : undefined}
             className={cn(
-                'group relative flex h-9 w-full items-center gap-2 rounded-lg border pr-2 pl-2.5 text-left text-sm transition-colors [@media(pointer:coarse)]:h-11',
+                'group relative flex h-9 w-full items-center gap-2 rounded-lg border pr-2 pl-2.5 text-left text-sm transition-colors max-md:min-h-11 [@media(pointer:coarse)]:h-11',
                 active
                     ? 'ui-sidebar-active-pill font-semibold text-ink'
                     : 'border-transparent font-medium text-ink-soft hover:bg-surface/60 hover:text-ink',

@@ -67,7 +67,7 @@ export const statusClasses: Record<string, string> = {
     Live: 'bg-success-soft text-success',
     'Late ping': 'bg-warning-soft text-warning',
     Delayed: 'bg-warning-soft text-warning',
-    Stale: 'bg-warning-soft text-warning',
+    Stale: 'bg-danger-soft text-danger',
     Offline: 'bg-pill-neutral text-neutral-fg',
     Available: 'bg-success-soft text-success',
     Eligible: 'bg-success-soft text-success',
@@ -130,7 +130,7 @@ export const statusClasses: Record<string, string> = {
     expired: 'bg-danger-soft text-danger',
     fresh: 'bg-success-soft text-success',
     delayed: 'bg-warning-soft text-warning',
-    stale: 'bg-warning-soft text-warning',
+    stale: 'bg-danger-soft text-danger',
     offline: 'bg-pill-neutral text-neutral-fg',
     'Location not current':
         'border border-dashed border-warning/40 bg-warning-soft text-warning',

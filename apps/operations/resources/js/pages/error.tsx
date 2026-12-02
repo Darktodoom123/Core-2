@@ -164,7 +164,7 @@ export default function ErrorPage({
                                 />
                             </div>
 
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-danger-strong uppercase">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-danger-strong">
                                 Error 403
                             </span>
 
@@ -290,7 +290,7 @@ export default function ErrorPage({
                     <Icon className="h-6 w-6" aria-hidden="true" />
                 </div>
 
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-muted uppercase">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted">
                     Error {status}
                 </span>
 

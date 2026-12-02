@@ -419,7 +419,7 @@ export function ExportDialog({
                 {summaryItems.length > 0 && (
                     <div className="space-y-1 rounded-lg border border-line bg-surface-subtle/60 px-3 py-2.5 text-xs text-ink">
                         {summaryTitle && (
-                            <p className="font-semibold tracking-wide text-ink-soft uppercase">
+                            <p className="font-semibold text-ink-soft">
                                 {summaryTitle}
                             </p>
                         )}

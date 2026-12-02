@@ -107,8 +107,8 @@ export default function TwoFactorChallenge({
                     className="h-5 w-5 text-brand-link"
                     aria-hidden="true"
                 />
-                <span className="text-xs font-semibold tracking-wider text-brand-link uppercase">
-                    Security Verification
+                <span className="text-xs font-semibold text-brand-link">
+                    Security verification
                 </span>
             </div>
             <h1

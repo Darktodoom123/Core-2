@@ -10,8 +10,9 @@ import {
     Wrench,
     X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useId, useState, useSyncExternalStore } from 'react';
 import { Badge, Button, Input } from '@/components/ui';
+import { Drawer } from '@/components/ui/drawer';
 import type {
     ProjectPhaseViewModel,
     ProjectPlanViewModel,
@@ -30,6 +31,28 @@ import {
     updateContext,
     usePlanningMutation,
 } from './shared';
+
+function subscribePhoneViewport(callback: () => void): () => void {
+    if (typeof window === 'undefined') {
+        return () => undefined;
+    }
+
+    window.addEventListener('resize', callback);
+
+    return () => window.removeEventListener('resize', callback);
+}
+
+function getIsPhoneSnapshot(): boolean {
+    if (typeof window === 'undefined') {
+        return false;
+    }
+
+    return window.innerWidth < 768;
+}
+
+function getServerPhoneSnapshot(): boolean {
+    return false;
+}
 
 // The stored `approved` status now means the manager confirmed the baseline.
 // Older `pending` and `rejected` plans just need confirming.
@@ -53,6 +76,7 @@ export function PhasePanel({
     canConfirm,
     onClose,
     edit,
+    returnFocusTo,
 }: {
     plan: ProjectPlanViewModel;
     phase: ProjectPhaseViewModel;
@@ -60,24 +84,14 @@ export function PhasePanel({
     canConfirm: boolean;
     onClose: () => void;
     edit: (editor: PlanningEditor) => void;
+    returnFocusTo?: HTMLElement | null;
 }) {
-    const panel = useRef<HTMLDialogElement>(null);
-    useEffect(() => {
-        const dialog = panel.current;
-        const trigger =
-            document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null;
-        dialog?.showModal();
-
-        return () => {
-            dialog?.close();
-
-            if (trigger?.isConnected) {
-                trigger.focus();
-            }
-        };
-    }, []);
+    const titleId = useId();
+    const isPhone = useSyncExternalStore(
+        subscribePhoneViewport,
+        getIsPhoneSnapshot,
+        getServerPhoneSnapshot,
+    );
     const initial = new URLSearchParams(window.location.search);
     const [week, setWeek] = useState(
         initial.get('crew_week') ??
@@ -119,19 +133,23 @@ export function PhasePanel({
 
     return (
         <>
-            <dialog
-                ref={panel}
-                onCancel={onClose}
-                className="fixed top-[var(--sos-strip-h,0px)] right-0 bottom-0 left-auto m-0 h-[calc(100dvh-var(--sos-strip-h,0px))] max-h-[calc(100dvh-var(--sos-strip-h,0px))] w-full max-w-full overflow-y-auto overscroll-contain border-l border-line bg-surface p-0 text-ink shadow-xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[rgb(15_23_42/0.40)] sm:w-[30rem]"
-                aria-label={`${phase.name} phase details`}
+            <Drawer
+                open
+                onClose={onClose}
+                width={isPhone ? 'full' : 'wide'}
+                aria-labelledby={titleId}
+                returnFocusTo={returnFocusTo}
             >
-                <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface p-5">
-                    <div>
+                <div className="flex shrink-0 items-start justify-between gap-3 border-b border-divider bg-surface p-5">
+                    <div className="min-w-0">
                         <p className="text-xs font-medium text-ink-soft">
                             {plan.name} · Work reference:{' '}
                             {plan.source_reference}
                         </p>
-                        <h2 className="mt-1 text-xl font-semibold">
+                        <h2
+                            id={titleId}
+                            className="mt-1 text-xl font-semibold text-ink"
+                        >
                             {phase.name} · operating phase
                         </h2>
                         <p className="mt-1 text-xs text-ink-soft">
@@ -144,11 +162,12 @@ export function PhasePanel({
                         size="iconSm"
                         aria-label="Close phase details"
                         onClick={onClose}
+                        className="-mt-1 -mr-2 shrink-0 text-ink-soft hover:text-ink [@media(pointer:coarse)]:min-w-11"
                     >
-                        <X className="size-4" />
+                        <X className="size-4" aria-hidden="true" />
                     </Button>
                 </div>
-                <div className="space-y-5 p-5">
+                <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5">
                     <section>
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-semibold">Baseline</h3>
@@ -188,7 +207,10 @@ export function PhasePanel({
                                     disabled={command.busy}
                                     onClick={() => setConfirmOpen(true)}
                                 >
-                                    <ShieldCheck className="size-4" />
+                                    <ShieldCheck
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
                                     Confirm baseline
                                 </Button>
                             )}
@@ -211,7 +233,10 @@ export function PhasePanel({
                                         })
                                     }
                                 >
-                                    <Plus className="size-4" />
+                                    <Plus
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
                                     Reserve asset
                                 </Button>
                             )}
@@ -225,8 +250,9 @@ export function PhasePanel({
                             {phase.allocations.map((allocation) => (
                                 <button
                                     key={allocation.id}
+                                    type="button"
                                     disabled={!canEdit}
-                                    className="flex w-full items-start gap-3 rounded-lg border border-line p-3 text-left enabled:hover:bg-surface-subtle"
+                                    className="flex w-full items-start gap-3 rounded-lg border border-line p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring enabled:hover:bg-surface-subtle"
                                     onClick={() =>
                                         edit({
                                             type: 'allocation',
@@ -237,9 +263,15 @@ export function PhasePanel({
                                     }
                                 >
                                     {allocation.kind === 'maintenance' ? (
-                                        <Wrench className="mt-1 size-4 shrink-0 text-warning-strong" />
+                                        <Wrench
+                                            className="mt-1 size-4 shrink-0 text-warning-strong"
+                                            aria-hidden="true"
+                                        />
                                     ) : (
-                                        <CalendarRange className="mt-1 size-4 shrink-0 text-success-strong" />
+                                        <CalendarRange
+                                            className="mt-1 size-4 shrink-0 text-success-strong"
+                                            aria-hidden="true"
+                                        />
                                     )}
                                     <span>
                                         <span className="block text-sm font-medium">
@@ -281,7 +313,10 @@ export function PhasePanel({
                                         })
                                     }
                                 >
-                                    <Plus className="size-4" />
+                                    <Plus
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
                                     Generate shifts
                                 </Button>
                             )}
@@ -290,6 +325,7 @@ export function PhasePanel({
                             <Button
                                 size="iconSm"
                                 aria-label="Previous crew week"
+                                className="[@media(pointer:coarse)]:min-w-11"
                                 onClick={() =>
                                     chooseWeek(
                                         localValue(
@@ -298,7 +334,10 @@ export function PhasePanel({
                                     )
                                 }
                             >
-                                <ChevronLeft className="size-4" />
+                                <ChevronLeft
+                                    className="size-4"
+                                    aria-hidden="true"
+                                />
                             </Button>
                             <label className="flex-1">
                                 <span className="sr-only">
@@ -313,6 +352,7 @@ export function PhasePanel({
                             <Button
                                 size="iconSm"
                                 aria-label="Next crew week"
+                                className="[@media(pointer:coarse)]:min-w-11"
                                 onClick={() =>
                                     chooseWeek(
                                         localValue(
@@ -321,7 +361,10 @@ export function PhasePanel({
                                     )
                                 }
                             >
-                                <ChevronRight className="size-4" />
+                                <ChevronRight
+                                    className="size-4"
+                                    aria-hidden="true"
+                                />
                             </Button>
                         </div>
                         {!shifts.length && (
@@ -345,37 +388,14 @@ export function PhasePanel({
                         </div>
                     </section>
                 </div>
-            </dialog>
+            </Drawer>
             {confirmOpen && canConfirm && plan.status !== 'approved' && (
                 <Dialog
                     title="Confirm the baseline?"
                     description={`${plan.name} · ${phaseCount} ${phaseCount === 1 ? 'phase' : 'phases'} · ${reservationCount} ${reservationCount === 1 ? 'reservation' : 'reservations'}`}
                     onClose={() => setConfirmOpen(false)}
-                >
-                    <div className="space-y-4">
-                        <div className="rounded-lg border border-line bg-surface-subtle p-4">
-                            <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-                                THIS WILL
-                            </p>
-                            <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-ink">
-                                <li>
-                                    Recheck every reservation against current
-                                    bookings
-                                </li>
-                                <li>
-                                    Record you as the confirmer, with the time
-                                </li>
-                                <li>
-                                    Let shifts dispatch once their crews are
-                                    confirmed
-                                </li>
-                            </ul>
-                        </div>
-                        <p className="text-xs text-ink-soft">
-                            No second approver is needed.
-                        </p>
-                        <Errors errors={command.errors} />
-                        <div className="flex justify-end gap-2">
+                    footer={
+                        <>
                             <Button
                                 type="button"
                                 variant="secondary"
@@ -396,12 +416,40 @@ export function PhasePanel({
                                     )
                                 }
                             >
-                                <ShieldCheck className="size-4" />
+                                <ShieldCheck
+                                    className="size-4"
+                                    aria-hidden="true"
+                                />
                                 {command.busy
                                     ? 'Confirming…'
                                     : 'Confirm baseline'}
                             </Button>
+                        </>
+                    }
+                >
+                    <div className="space-y-4">
+                        <div className="rounded-lg border border-line bg-surface-subtle p-4">
+                            <p className="text-xs font-semibold text-ink-soft">
+                                This will
+                            </p>
+                            <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-ink">
+                                <li>
+                                    Recheck every reservation against current
+                                    bookings
+                                </li>
+                                <li>
+                                    Record you as the confirmer, with the time
+                                </li>
+                                <li>
+                                    Let shifts dispatch once their crews are
+                                    confirmed
+                                </li>
+                            </ul>
                         </div>
+                        <p className="text-xs text-ink-soft">
+                            No second approver is needed.
+                        </p>
+                        <Errors errors={command.errors} />
                     </div>
                 </Dialog>
             )}

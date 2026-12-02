@@ -306,7 +306,7 @@ export function UserAccountMenu({
                 <Link
                     href="/account"
                     onClick={onClose}
-                    className="group flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium text-ink transition-all duration-150 hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:outline-none active:scale-[0.99]"
+                    className="group flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium text-ink transition-all duration-150 hover:bg-surface-subtle focus-visible:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:outline-none active:scale-[0.99] max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                     role="menuitem"
                 >
                     <UserIcon
@@ -338,7 +338,7 @@ export function UserAccountMenu({
                                 tabIndex={isSelected ? 0 : -1}
                                 onClick={() => setTheme(value)}
                                 className={cn(
-                                    'relative flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors duration-150',
+                                    'relative flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors duration-150 max-md:min-h-11 [@media(pointer:coarse)]:min-h-11',
                                     'focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:outline-none',
                                     isSelected
                                         ? 'text-ink dark:text-white'
@@ -395,7 +395,7 @@ export function UserAccountMenu({
                     type="button"
                     data-action="logout"
                     onClick={handleSignOut}
-                    className="group flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium text-danger transition-all duration-150 hover:bg-danger-soft/70 hover:text-danger-strong focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:outline-none active:scale-[0.99]"
+                    className="group flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium text-danger transition-all duration-150 hover:bg-danger-soft/70 hover:text-danger-strong focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:outline-none active:scale-[0.99] max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                     role="menuitem"
                 >
                     <LogOut

@@ -320,7 +320,7 @@ export function DeskJobTable({
                             </span>
                         )}
                         {job.priority.value !== 'routine' && !missing && (
-                            <span className="text-xs font-semibold text-[#9a3412]">
+                            <span className="text-xs font-semibold text-warning-strong">
                                 {job.priority.label}
                             </span>
                         )}

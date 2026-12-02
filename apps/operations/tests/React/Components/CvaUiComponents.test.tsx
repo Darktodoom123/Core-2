@@ -21,6 +21,8 @@ import {
     TableCell,
     Modal,
     Input,
+    Textarea,
+    Select,
     Label,
     FormField,
     SectionCard,
@@ -169,6 +171,23 @@ describe('CVA UI Components & Design System', () => {
             const sosPill = screen.getByText('SOS');
             expect(sosPill).toHaveClass('bg-danger-soft', 'text-danger');
             expect(sosPill).not.toHaveClass('bg-danger-solid');
+
+            // Telemetry Stale is critical/danger (distinct from amber Delayed warning).
+            rerender(<StatusBadge status="Stale" />);
+            expect(screen.getByText('Stale')).toHaveClass(
+                'bg-danger-soft',
+                'text-danger',
+            );
+            rerender(<StatusBadge status="stale" />);
+            expect(screen.getByText('stale')).toHaveClass(
+                'bg-danger-soft',
+                'text-danger',
+            );
+            rerender(<StatusBadge status="Delayed" />);
+            expect(screen.getByText('Delayed')).toHaveClass(
+                'bg-warning-soft',
+                'text-warning',
+            );
         });
     });
 
@@ -255,6 +274,7 @@ describe('CVA UI Components & Design System', () => {
             expect(row).toHaveAttribute('data-selected-row', 'true');
             expect(row).toHaveAttribute('aria-selected', 'true');
             expect(row).toHaveClass('bg-row-selected', 'ui-table-row-selected');
+            expect(row?.className).not.toContain('inset_3px');
 
             const container = row?.closest('div');
             expect(container).toHaveClass('border-0');
@@ -528,6 +548,30 @@ describe('CVA UI Components & Design System', () => {
                 'aria-invalid',
                 'true',
             );
+        });
+
+        it('uses neutral focus-ring styling without gold borders on Input, Textarea, and Select', () => {
+            render(
+                <>
+                    <Input aria-label="Unit code" />
+                    <Textarea aria-label="Notes" />
+                    <Select aria-label="Fuel source">
+                        <option value="petron_partner">Petron PO</option>
+                    </Select>
+                </>,
+            );
+
+            for (const control of [
+                screen.getByRole('textbox', { name: 'Unit code' }),
+                screen.getByRole('textbox', { name: 'Notes' }),
+                screen.getByRole('combobox', { name: 'Fuel source' }),
+            ]) {
+                expect(control).toHaveClass(
+                    'focus-visible:outline-focus-ring',
+                    'focus-visible:border-focus-ring',
+                );
+                expect(control.className).not.toContain('focus:border-brand');
+            }
         });
     });
 

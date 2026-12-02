@@ -128,6 +128,16 @@ describe('UserAccountMenu Component', () => {
         });
 
         expect(myAccountLink).toHaveAttribute('href', '/account');
+        expect(myAccountLink).toHaveClass(
+            'max-md:min-h-11',
+            '[@media(pointer:coarse)]:min-h-11',
+        );
+        expect(
+            screen.getByRole('menuitem', { name: /Sign out/i }),
+        ).toHaveClass('max-md:min-h-11', '[@media(pointer:coarse)]:min-h-11');
+        expect(
+            screen.getByRole('menuitemradio', { name: /Light/i }),
+        ).toHaveClass('max-md:min-h-11', '[@media(pointer:coarse)]:min-h-11');
         expect(
             screen.queryByRole('menuitem', { name: /Security & 2FA/i }),
         ).not.toBeInTheDocument();

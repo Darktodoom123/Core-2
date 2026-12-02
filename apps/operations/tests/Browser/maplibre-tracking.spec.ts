@@ -146,8 +146,9 @@ test('exposes the SOS marker DOM contract without blocking marker interaction', 
     ).toContainText('SOS');
     await expect(halo).toHaveAttribute('data-sos-status', 'acknowledged');
     await expect(halo).toHaveCSS('pointer-events', 'none');
-    // Reduced motion keeps the halo alive with an opacity-only fade.
-    await expect(halo).toHaveCSS('animation-name', 'maplibre-sos-halo-fade');
+    // Reduced motion replaces the infinite halo pulse with a static high-contrast ring.
+    await expect(halo).toHaveCSS('animation-name', 'none');
+    await expect(halo).toHaveCSS('opacity', '0.9');
 
     await marker.evaluate((element) => {
         element.addEventListener('click', () =>

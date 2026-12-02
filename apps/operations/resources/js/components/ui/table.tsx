@@ -210,7 +210,7 @@ export const TableRow = forwardRef<HTMLTableRowElement, TableRowProps>(
                         'h-row [@media(pointer:coarse)]:h-row-touch',
                     hoverable && 'hover:bg-canvas',
                     selected &&
-                        'ui-table-row-selected relative z-[1] bg-row-selected [&_td:first-child]:shadow-[inset_3px_0_0_0_var(--color-brand)]',
+                        'ui-table-row-selected relative z-[1] bg-row-selected',
                     className,
                 )}
                 {...props}

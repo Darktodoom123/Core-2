@@ -115,6 +115,22 @@ export function SosTopStrip({
         incidents.length > 0 &&
         incidents.every((incident) => incident.status.value === 'acknowledged');
     const effectiveNow = nowOverride ?? now;
+    const hasTopStrip = !compact && sosStripHeight(incidents) !== '0px';
+
+    // Mirror active top-strip state onto <html> so mobile CSS overrides
+    // (--sos-strip-offset: 44px) and fixed popovers (e.g. DateTimePicker) stay clear of SOS.
+    useEffect(() => {
+        if (typeof document === 'undefined' || !hasTopStrip) {
+            return;
+        }
+
+        const root = document.documentElement;
+        root.dataset.hasSos = 'true';
+
+        return () => {
+            delete root.dataset.hasSos;
+        };
+    }, [hasTopStrip]);
 
     // Tick every second while counting down escalation, or every 15s once acknowledged.
     useEffect(() => {

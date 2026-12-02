@@ -90,6 +90,9 @@ describe('LiveTrackingMap controlled selection', () => {
         expect(selectedRow).toHaveTextContent(
             'Reported Less than a minute ago',
         );
+        expect(selectedRow.querySelector('.text-danger-strong')).not.toBeNull();
+        expect(selectedRow.querySelector('.bg-danger-strong')).not.toBeNull();
+        expect(selectedRow.querySelector('.text-warning-strong')).toBeNull();
     });
 
     it('labels an asset row with its code, name, Fleet category and operator context', () => {

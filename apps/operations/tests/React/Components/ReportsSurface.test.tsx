@@ -655,4 +655,53 @@ describe('Completion records workbench', () => {
             within(detail).getByRole('link', { name: /Open full SOS record/i }),
         ).toHaveAttribute('href', '/?view=sos&sos_incident=sos-9001-resolved');
     });
+
+    it('links Fleet assets from Inspections & maintenance using the ?asset= query parameter', async () => {
+        const fetchMock = vi.fn(async () => ({
+            ok: true,
+            json: async () => ({
+                data: [
+                    {
+                        id: 1,
+                        reference: 'DVIR-000001',
+                        inspection_type: 'pre_trip',
+                        type: 'pre_trip',
+                        status: 'passed',
+                        has_defects: false,
+                        critical_defects_count: 0,
+                        completed_at: '2026-11-20T08:00:00+08:00',
+                        received_at: '2026-11-20T08:01:00+08:00',
+                        inspector_name: 'Field Operator',
+                        photos: [],
+                        defects: [],
+                        asset: {
+                            id: 17,
+                            code: 'CRN-17',
+                            name: '50T Mobile Crane',
+                            kind: 'mobile_crane',
+                            subtype: null,
+                        },
+                    },
+                ],
+                meta: { total: 1, has_more: false, next: null },
+            }),
+        }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        try {
+            renderReports(SAMPLE);
+            fireEvent.click(
+                screen.getByRole('tab', { name: 'Inspections & maintenance' }),
+            );
+
+            const assetBtn = await screen.findByRole('button', {
+                name: 'Open CRN-17 details',
+            });
+            fireEvent.click(assetBtn);
+
+            expect(router.visit).toHaveBeenCalledWith('/?view=assets&asset=17');
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
 });

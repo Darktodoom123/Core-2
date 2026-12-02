@@ -570,12 +570,28 @@ export function LiveTrackingMap({
                                         getFleetLocationFreshnessLabel(
                                             location,
                                         );
-                                    const freshnessTone =
-                                        location.freshness_status === 'fresh'
-                                            ? 'text-success-strong'
-                                            : isMapped
+                                    const freshnessTone = !isMapped
+                                        ? 'text-ink-soft'
+                                        : location.freshness_status === 'fresh'
+                                          ? 'text-success-strong'
+                                          : location.freshness_status ===
+                                              'stale'
+                                            ? 'text-danger-strong'
+                                            : location.freshness_status ===
+                                                'delayed'
                                               ? 'text-warning-strong'
                                               : 'text-ink-soft';
+                                    const freshnessDotTone = !isMapped
+                                        ? 'bg-muted'
+                                        : location.freshness_status === 'fresh'
+                                          ? 'bg-success-strong'
+                                          : location.freshness_status ===
+                                              'stale'
+                                            ? 'bg-danger-strong'
+                                            : location.freshness_status ===
+                                                'delayed'
+                                              ? 'bg-warning-strong'
+                                              : 'bg-muted';
 
                                     return (
                                         <button
@@ -664,12 +680,7 @@ export function LiveTrackingMap({
                                                             <span
                                                                 className={cn(
                                                                     'h-1.5 w-1.5 shrink-0 rounded-full',
-                                                                    location.freshness_status ===
-                                                                        'fresh'
-                                                                        ? 'bg-success-strong'
-                                                                        : isMapped
-                                                                          ? 'bg-warning-strong'
-                                                                          : 'bg-ink-muted',
+                                                                    freshnessDotTone,
                                                                 )}
                                                                 aria-hidden="true"
                                                             />

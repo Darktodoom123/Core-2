@@ -49,7 +49,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
                 'flex min-h-11 w-full rounded-lg border bg-surface px-3.5 py-2 text-sm text-ink transition-colors duration-150 file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
                 error
                     ? 'border-danger text-danger focus-visible:outline-danger'
-                    : 'border-border-control hover:border-line-strong focus:border-brand',
+                    : 'border-border-control hover:border-line-strong focus-visible:border-focus-ring',
                 className,
             )}
             aria-invalid={Boolean(error)}
@@ -72,7 +72,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
                 'flex min-h-[88px] w-full rounded-lg border bg-surface px-3.5 py-2.5 text-sm text-ink transition-colors duration-150 placeholder:text-ink-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
                 error
                     ? 'border-danger text-danger focus-visible:outline-danger'
-                    : 'border-border-control hover:border-line-strong focus:border-brand',
+                    : 'border-border-control hover:border-line-strong focus-visible:border-focus-ring',
                 className,
             )}
             aria-invalid={Boolean(error)}
@@ -94,7 +94,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
                 'flex min-h-11 w-full rounded-lg border bg-surface px-3.5 py-2 text-sm text-ink transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
                 error
                     ? 'border-danger text-danger focus-visible:outline-danger'
-                    : 'border-border-control hover:border-line-strong focus:border-brand',
+                    : 'border-border-control hover:border-line-strong focus-visible:border-focus-ring',
                 className,
             )}
             aria-invalid={Boolean(error)}

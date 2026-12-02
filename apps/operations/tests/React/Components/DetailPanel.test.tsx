@@ -113,8 +113,12 @@ describe('DetailPanel', () => {
         fireEvent.keyDown(moreButton, { key: 'ArrowDown' });
 
         const menu = screen.getByRole('menu', { name: 'More actions' });
+        expect(menu).toHaveClass('z-(--z-drawer)');
         expect(menu.querySelector('hr')).not.toBeNull();
-        expect(screen.getByText('Break-glass')).toBeInTheDocument();
+        const breakGlassHeading = screen.getByText('Break-glass');
+        expect(breakGlassHeading).toBeInTheDocument();
+        expect(breakGlassHeading).toHaveClass('text-danger');
+        expect(breakGlassHeading).not.toHaveClass('uppercase');
 
         const items = screen.getAllByRole('menuitem');
         fireEvent.keyDown(menu, { key: 'ArrowDown' });

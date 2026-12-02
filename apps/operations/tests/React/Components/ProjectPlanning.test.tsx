@@ -94,18 +94,6 @@ beforeEach(() => {
         '',
         '/?view=dispatch&dispatch_tab=project-plans&phase=1',
     );
-    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-        configurable: true,
-        value() {
-            this.setAttribute('open', '');
-        },
-    });
-    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-        configurable: true,
-        value() {
-            this.removeAttribute('open');
-        },
-    });
     post.mockReset();
     vi.stubGlobal(
         'fetch',
@@ -130,12 +118,25 @@ beforeEach(() => {
 });
 
 describe('project planning workflow', () => {
-    it('presents planning as operational resource coverage with Core 1 context', () => {
+    it('presents planning as operational resource coverage with Core 1 context, an h2 heading, and a non-duplicate secondary add button', () => {
         render(<ResourceCoverageWorkspace planning={fixture()} assets={[]} />);
 
+        const heading = screen.getByRole('heading', {
+            name: 'Resource coverage',
+            level: 2,
+        });
+        expect(heading).toBeInTheDocument();
         expect(
-            screen.getByRole('heading', { name: 'Resource coverage' }),
-        ).toBeInTheDocument();
+            screen.queryByRole('heading', { level: 1 }),
+        ).not.toBeInTheDocument();
+
+        const addButton = screen.getByRole('button', {
+            name: 'Add coverage record',
+        });
+        expect(addButton).toBeInTheDocument();
+        expect(addButton.className).toContain('ui-btn-secondary');
+        expect(addButton.className).not.toContain('ui-btn-primary');
+
         expect(
             screen.getByRole('button', {
                 name: /Bridge project.*Work reference: CORE1-100/,
@@ -316,7 +317,7 @@ describe('project planning workflow', () => {
             />,
         );
         const panel = screen.getByRole('dialog', {
-            name: 'Lifting phase details',
+            name: 'Lifting · operating phase',
         });
 
         expect(within(panel).getByText('Not confirmed')).toBeInTheDocument();
@@ -332,7 +333,7 @@ describe('project planning workflow', () => {
         expect(
             within(modal).getByText('Bridge project · 1 phase · 1 reservation'),
         ).toBeInTheDocument();
-        expect(within(modal).getByText('THIS WILL')).toBeInTheDocument();
+        expect(within(modal).getByText('This will')).toBeInTheDocument();
         expect(
             within(modal).getByText(
                 'Recheck every reservation against current bookings',
@@ -499,7 +500,7 @@ describe('project planning workflow', () => {
             />,
         );
         const panel = screen.getByRole('dialog', {
-            name: 'Lifting phase details',
+            name: 'Lifting · operating phase',
         });
         expect(within(panel).getByText('Confirmed')).toBeInTheDocument();
         expect(

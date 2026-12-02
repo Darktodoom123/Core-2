@@ -534,7 +534,7 @@ export function FleetDetailPane({
             {/* Side by side only when the actions leave the name and position room. */}
             <div className="flex flex-col items-stretch gap-4 @3xl:flex-row @3xl:items-start @3xl:justify-between">
                 <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                    <p className="text-xs font-semibold text-ink-soft">
                         {assetCategoryLabel}
                         {asset.subtype ? ` · ${asset.subtype}` : ''}
                     </p>
@@ -894,7 +894,7 @@ export function FleetDetailPane({
 
                         <div className="grid overflow-hidden rounded-xl border border-line @xl:grid-cols-2 @xl:divide-x @xl:divide-line">
                             <div className="min-h-24 p-4">
-                                <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                                <p className="text-xs font-semibold text-ink-soft">
                                     Operator
                                 </p>
                                 {asset.active_operator ? (
@@ -965,7 +965,7 @@ export function FleetDetailPane({
                             </div>
 
                             <div className="min-h-24 border-t border-line p-4 @xl:border-t-0">
-                                <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                                <p className="text-xs font-semibold text-ink-soft">
                                     Duty
                                 </p>
                                 {asset.hos ? (
@@ -1056,7 +1056,7 @@ export function FleetDetailPane({
                                         <div>
                                             <h4
                                                 id={`duty-history-heading-${asset.id}`}
-                                                className="text-xs font-semibold tracking-wide text-ink-soft uppercase"
+                                                className="text-xs font-semibold text-ink-soft"
                                             >
                                                 Duty history
                                             </h4>
@@ -1146,7 +1146,7 @@ export function FleetDetailPane({
                                 >
                                     <h4
                                         id={`equipment-usage-heading-${asset.id}`}
-                                        className="text-xs font-semibold tracking-wide text-ink-soft uppercase"
+                                        className="text-xs font-semibold text-ink-soft"
                                     >
                                         Equipment time
                                     </h4>
@@ -1212,7 +1212,7 @@ export function FleetDetailPane({
 
                         <div className="space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                                <p className="text-xs font-semibold text-ink-soft">
                                     Latest inspections
                                 </p>
                                 <button

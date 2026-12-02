@@ -73,7 +73,7 @@ export function ProjectForm({ onClose }: { onClose: () => void }) {
                     intake. These fields describe the local coverage record.
                 </p>
                 <Errors errors={command.errors} />
-                <div className="mt-5 flex justify-end gap-2 border-t border-line pt-4">
+                <div className="mt-5 flex justify-end gap-2 border-t border-divider pt-4">
                     <Button type="button" variant="secondary" onClick={onClose}>
                         Cancel
                     </Button>
@@ -562,7 +562,7 @@ export function PhaseForm({
                 )}
                 {!isEditing && !review && (
                     <div className="mt-4 rounded-lg border border-line bg-surface-subtle p-3.5 text-xs leading-5 text-ink-soft">
-                        <p className="text-[11px] font-bold tracking-[0.06em] text-ink uppercase">
+                        <p className="text-xs font-semibold text-ink">
                             Saving will
                         </p>
                         <p className="mt-1">
@@ -588,7 +588,7 @@ export function PhaseForm({
                     </div>
                 )}
                 <Errors errors={command.errors} />
-                <div className="mt-5 flex justify-end gap-2 border-t border-line pt-4">
+                <div className="mt-5 flex justify-end gap-2 border-t border-divider pt-4">
                     <Button type="button" variant="secondary" onClick={onClose}>
                         Cancel
                     </Button>
@@ -864,8 +864,10 @@ export function AllocationForm({
                         </details>
                     </section>
                 )}
-                <div className="mt-5 flex justify-end gap-2">
-                    <Button onClick={onClose}>Cancel</Button>
+                <div className="mt-5 flex justify-end gap-2 border-t border-divider pt-4">
+                    <Button type="button" variant="secondary" onClick={onClose}>
+                        Cancel
+                    </Button>
                     <Button
                         type="submit"
                         variant="primary"
@@ -961,7 +963,7 @@ export function ShiftForm({
                     </Field>
                 </div>
                 <Errors errors={command.errors} />
-                <div className="mt-5 flex justify-end gap-2 border-t border-line pt-4">
+                <div className="mt-5 flex justify-end gap-2 border-t border-divider pt-4">
                     <Button type="button" variant="secondary" onClick={onClose}>
                         Cancel
                     </Button>

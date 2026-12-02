@@ -312,9 +312,7 @@ export function ReportsSurface({
                             onTabChange={setInspectionSubTab}
                             initialScope="all"
                             onOpenAsset={(assetId) =>
-                                router.visit(
-                                    `/?view=assets&asset_id=${assetId}`,
-                                )
+                                router.visit(`/?view=assets&asset=${assetId}`)
                             }
                         />
                     </div>
@@ -429,7 +427,7 @@ export function ReportsSurface({
                                             );
                                         }}
                                         placeholder="Job, title, crew or record text"
-                                        className="h-11 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
+                                        className="h-11 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
                                     />
                                 </label>
                                 {query.pending && (
