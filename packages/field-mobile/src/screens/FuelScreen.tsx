@@ -325,6 +325,9 @@ export function FuelScreen({
                             selected.id,
                         )}
                         logPending={fuel.pendingLogIds.includes(selected.id)}
+                        failedLog={
+                            fuel.failedLogsByRequestId[selected.id] ?? null
+                        }
                         isOnline={isOnline === true}
                         syncedAt={fuel.syncedAt}
                         onRecord={() => {

@@ -32,8 +32,11 @@ final class FuelWorkspaceViewModel
         return [
             'id' => (int) $request->getKey(),
             'reference' => $request->reference,
-            // Only the mobile API stamps a client request id, so it marks field-app submissions.
-            'submitted_via' => $request->getAttribute('client_request_id') !== null ? 'field_app' : 'web',
+            // Only the mobile API stamps a client request id (preserved across reissues via supersededFrom).
+            'submitted_via' => ($request->getAttribute('client_request_id') !== null
+                || ($request->relationLoaded('supersededFrom') && $request->supersededFrom?->getAttribute('client_request_id') !== null))
+                ? 'field_app'
+                : 'web',
             'requester' => [
                 'id' => (int) $request->requester->getKey(),
                 'name' => $request->requester->name,
@@ -89,13 +92,18 @@ final class FuelWorkspaceViewModel
             'external_po_number' => $request->external_po_number,
             'po_issued_at' => $request->po_issued_at?->toIso8601String(),
             'po_expires_at' => $request->po_expires_at?->toIso8601String(),
+            'po_validity_hours' => $request->po_validity_hours,
             'is_po_expired' => $request->isPoExpired(),
             'approved_by_name' => $request->relationLoaded('approver') ? $request->approver?->name : null,
             'verified_by_name' => $request->relationLoaded('verifier') ? $request->verifier?->name : null,
+            'po_issued_by_name' => $request->relationLoaded('poIssuer') ? $request->poIssuer?->name : null,
             'cancelled_at' => $request->cancelled_at?->toIso8601String(),
             'cancellation_reason' => $request->cancellation_reason,
             'superseded_from_request_id' => $request->superseded_from_request_id,
             'superseded_from_po_number' => $request->relationLoaded('supersededFrom') ? $request->supersededFrom?->po_number : null,
+            'superseded_by_request_id' => $request->relationLoaded('supersededBy') ? $request->supersededBy?->id : null,
+            'superseded_by_reference' => $request->relationLoaded('supersededBy') ? $request->supersededBy?->reference : null,
+            'superseded_by_po_number' => $request->relationLoaded('supersededBy') ? $request->supersededBy?->po_number : null,
             'smart_default_fuel_source' => $catalog->smartDefaultForAsset($request->asset)->value,
             'created_at' => $request->created_at?->toIso8601String(),
             'submitted_at' => $request->created_at?->toIso8601String(),
@@ -126,6 +134,7 @@ final class FuelWorkspaceViewModel
                         'anomaly_reason' => $log->anomaly_reason,
                         'receipt_path' => $log->receipt_path,
                         'receipt_url' => self::resolveReceiptUrl($log),
+                        'receipt_mime_type' => self::resolveReceiptMimeType($log),
                         'receipt_number' => $log->receipt_number,
                         'receipt_state' => [
                             'value' => $receiptState->value,
@@ -146,6 +155,7 @@ final class FuelWorkspaceViewModel
                         'is_proxy_recorded' => (bool) $log->is_proxy_recorded,
                         'proxy_reason' => $log->proxy_reason,
                         'recorded_at' => $log->recorded_at?->toIso8601String(),
+                        'dispensed_at' => $log->dispensed_at?->toIso8601String(),
                     ];
                 })->values()->all()
                 : [],
@@ -183,5 +193,20 @@ final class FuelWorkspaceViewModel
         } catch (\Throwable) {
             return "/storage/{$log->receipt_path}";
         }
+    }
+
+    public static function resolveReceiptMimeType(FuelLog $log): ?string
+    {
+        if (empty($log->receipt_path)) {
+            return null;
+        }
+
+        if ($log->relationLoaded('attachments') && $log->attachments->isNotEmpty()) {
+            $attachment = $log->attachments->firstWhere('path', $log->receipt_path) ?? $log->attachments->first();
+
+            return $attachment->mime_type;
+        }
+
+        return null;
     }
 }

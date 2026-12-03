@@ -34,7 +34,11 @@ function progressFuelRequestToVerified(User $requester, User $dispatcher, User $
     $fuel = FuelRequest::query()->latest('id')->firstOrFail();
 
     test()->actingAs($dispatcher, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'forwarded'])->assertRedirect('/');
-    test()->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'approved'])->assertRedirect('/');
+    test()->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", [
+        'status' => 'approved',
+        'fuel_source' => 'on_site_bowser',
+        'authorized_station_code' => 'BWS-YARD',
+    ])->assertRedirect('/');
     test()->actingAs($manager, 'web')->post("/operations/fuel-requests/{$fuel->id}/status", ['status' => 'verified'])->assertRedirect('/');
 
     return $fuel->fresh();

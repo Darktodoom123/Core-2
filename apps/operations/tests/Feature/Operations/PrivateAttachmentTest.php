@@ -800,3 +800,34 @@ it('prunes expired storage files strictly outside the database transaction and k
     expect(Attachment::query()->find($attachment->id))->not()->toBeNull()
         ->and(Storage::disk('private')->exists($path))->toBeTrue();
 });
+
+it('accepts WebP image uploads under the attachment file policy', function (): void {
+    $user = createAttachUser(RoleName::OperationsManager);
+    $job = DispatchJob::query()->create([
+        'reference' => 'DSP-ATT-WEBP',
+        'client' => 'WebP Client',
+        'title' => 'WebP Attachment Test',
+        'site' => 'Site A',
+        'status' => DispatchStatus::Draft,
+        'priority' => DispatchPriority::Routine,
+        'scheduled_start' => now()->addHour(),
+        'scheduled_end' => now()->addHours(4),
+        'created_by' => $user->id,
+        'version' => 1,
+    ]);
+
+    $webp = UploadedFile::fake()->image('receipt.webp');
+
+    $this->actingAs($user)
+        ->postJson('/operations/attachments', [
+            'file' => $webp,
+            'owner_type' => 'dispatch_job',
+            'owner_id' => $job->id,
+            'kind' => 'fuel_receipt',
+        ])
+        ->assertCreated();
+
+    $attachment = Attachment::query()->sole();
+    expect($attachment->mime_type)->toBe('image/webp')
+        ->and($attachment->path)->toEndWith('.webp');
+});

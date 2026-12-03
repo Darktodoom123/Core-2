@@ -56,7 +56,7 @@ final class ReviewFuelRequest
             throw ValidationException::withMessages(['reason' => 'Give the requester a reason for declining.']);
         }
 
-        return DB::transaction(function () use ($actor, $fuel, $decision, $reason, $authorization): FuelRequest {
+        return $this->authResolver->runWithExternalPoConflictGuard(fn (): FuelRequest => DB::transaction(function () use ($actor, $fuel, $decision, $reason, $authorization): FuelRequest {
             /** @var FuelRequest $locked */
             $locked = FuelRequest::query()->with('asset')->lockForUpdate()->findOrFail($fuel->id);
 
@@ -114,6 +114,9 @@ final class ReviewFuelRequest
                 'authorized_station_code' => $resolved['authorized_station_code'],
                 'authorized_station_name' => $resolved['authorized_station_name'],
                 'external_po_number' => $resolved['external_po_number'],
+                'po_validity_hours' => $resolved['fuel_source'] === FuelSource::PetronPartner
+                    ? $resolved['po_validity_hours']
+                    : null,
             ];
             if ($reason !== null) {
                 $approveUpdate['decision_reason'] = $reason;
@@ -162,6 +165,6 @@ final class ReviewFuelRequest
             $this->notifier->statusChanged($locked);
 
             return $locked->refresh();
-        });
+        }));
     }
 }

@@ -83,6 +83,7 @@ export interface MobileFuelLog {
     total_cost: string | null;
     fuel_station: string | null;
     recorded_at: string | null;
+    dispensed_at?: string | null;
     is_anomaly: boolean;
     anomaly_reason: string | null;
     has_receipt?: boolean;
@@ -133,12 +134,15 @@ export interface MobileFuelRequest {
     is_po_expired?: boolean;
     approved_by_name?: string | null;
     verified_by_name?: string | null;
+    po_issued_by_name?: string | null;
     withdrawn_at?: string | null;
     withdrawal_reason?: string | null;
     cancelled_at?: string | null;
     cancellation_reason?: string | null;
     superseded_from_request_id?: number | null;
     superseded_from_po_number?: string | null;
+    superseded_by_request_id?: number | null;
+    superseded_by_po_number?: string | null;
     created_at: string | null;
     reviewed_at?: string | null;
     approved_at?: string | null;

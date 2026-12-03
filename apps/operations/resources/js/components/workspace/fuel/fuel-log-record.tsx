@@ -19,11 +19,13 @@ function ReceiptViewer({
     url,
     reference,
     documentLabel,
+    isPdf,
     onClose,
 }: {
     url: string;
     reference: string;
     documentLabel: string;
+    isPdf: boolean;
     onClose: () => void;
 }) {
     return (
@@ -51,11 +53,19 @@ function ReceiptViewer({
             }
         >
             <div className="flex max-h-[70vh] items-center justify-center overflow-auto rounded-lg bg-surface-subtle p-2">
-                <img
-                    src={url}
-                    alt={`${documentLabel} for ${reference}`}
-                    className="max-h-[66vh] w-auto rounded object-contain"
-                />
+                {isPdf ? (
+                    <iframe
+                        src={url}
+                        title={`${documentLabel} for ${reference}`}
+                        className="h-[66vh] w-full rounded border border-line bg-surface"
+                    />
+                ) : (
+                    <img
+                        src={url}
+                        alt={`${documentLabel} for ${reference}`}
+                        className="max-h-[66vh] w-auto rounded object-contain"
+                    />
+                )}
             </div>
         </Modal>
     );
@@ -128,6 +138,9 @@ export function FuelLogRecord({
         poNumber && authorizedLitres !== null && authorizedLitres !== undefined
             ? `${formatLitres(log.quantity_litres)} of ${formatLitres(authorizedLitres)} PO`
             : formatLitres(log.quantity_litres);
+    const isPdf =
+        log.receipt_mime_type === 'application/pdf' ||
+        Boolean(log.receipt_path?.toLowerCase().endsWith('.pdf'));
 
     return (
         <div className="space-y-2 text-sm">
@@ -361,6 +374,7 @@ export function FuelLogRecord({
                     url={log.receipt_url}
                     reference={reference}
                     documentLabel={isPetron ? 'Charge slip' : 'Receipt'}
+                    isPdf={isPdf}
                     onClose={closeViewer}
                 />
             )}

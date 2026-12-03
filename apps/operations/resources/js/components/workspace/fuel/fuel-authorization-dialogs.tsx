@@ -39,7 +39,7 @@ export interface FuelApprovePayload {
 }
 
 export interface FuelExtendPoPayload {
-    po_validity_hours: number;
+    po_validity_hours?: number;
     external_po_number: string | null;
     reason: string;
 }
@@ -263,6 +263,104 @@ function FieldErrorAlert({ id, message }: { id: string; message: string }) {
     );
 }
 
+function useDialogServerErrors(serverErrors?: Record<string, string>) {
+    const [dismissedState, setDismissedState] = useState<{
+        source: Record<string, string> | undefined;
+        keys: Record<string, boolean>;
+    }>({ source: undefined, keys: {} });
+
+    const dismissedKeys =
+        dismissedState.source === serverErrors ? dismissedState.keys : {};
+
+    const activeServerError = (key: string): string | null => {
+        if (!serverErrors || dismissedKeys[key]) {
+            return null;
+        }
+
+        const value = serverErrors[key];
+
+        return typeof value === 'string' && value.trim() !== '' ? value : null;
+    };
+
+    const dismissServerError = (...keys: string[]) => {
+        if (!serverErrors) {
+            return;
+        }
+
+        setDismissedState((prev) => {
+            const base = prev.source === serverErrors ? prev.keys : {};
+            const next = { ...base };
+            let changed = false;
+
+            for (const key of keys) {
+                if (serverErrors[key] && !next[key]) {
+                    next[key] = true;
+                    changed = true;
+                }
+            }
+
+            return changed ? { source: serverErrors, keys: next } : prev;
+        });
+    };
+
+    const unmappedServerErrors = (mappedKeys: readonly string[]): string[] => {
+        if (!serverErrors) {
+            return [];
+        }
+
+        const mapped = new Set(mappedKeys);
+
+        return Object.entries(serverErrors)
+            .filter(
+                ([key, message]) =>
+                    !mapped.has(key) &&
+                    !dismissedKeys[key] &&
+                    typeof message === 'string' &&
+                    message.trim() !== '',
+            )
+            .map(([, message]) => message);
+    };
+
+    return {
+        activeServerError,
+        dismissServerError,
+        unmappedServerErrors,
+    };
+}
+
+function ServerErrorSummary({
+    errors,
+    summaryRef,
+}: {
+    errors: string[];
+    summaryRef: RefObject<HTMLDivElement | null>;
+}) {
+    if (errors.length === 0) {
+        return null;
+    }
+
+    return (
+        <div
+            ref={summaryRef}
+            tabIndex={-1}
+            role="alert"
+            className="rounded-lg border border-danger/40 bg-danger-soft/30 px-3 py-2.5 text-xs text-danger-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+        >
+            <div className="flex items-start gap-2">
+                <AlertTriangle
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                />
+                <ul className="space-y-0.5">
+                    {errors.map((message, index) => (
+                        <li key={`${index}:${message}`}>{message}</li>
+                    ))}
+                </ul>
+            </div>
+        </div>
+    );
+}
+
 function FuelSourceRadioGroup({
     idPrefix,
     name,
@@ -325,11 +423,19 @@ function FuelSourceRadioGroup({
 function PoValidityChips({
     value,
     fuelConfig,
+    allowKeepCurrent = false,
+    error = null,
+    errorId,
+    firstChipRef,
     onChange,
 }: {
-    value: number;
+    value: number | null;
     fuelConfig: FuelConfigViewModel;
-    onChange: (hours: number) => void;
+    allowKeepCurrent?: boolean;
+    error?: string | null;
+    errorId?: string;
+    firstChipRef?: RefObject<HTMLButtonElement | null>;
+    onChange: (hours: number | null) => void;
 }) {
     const {
         min_hours: min,
@@ -348,17 +454,41 @@ function PoValidityChips({
             : baseChoices;
 
     return (
-        <fieldset className="space-y-1.5">
+        <fieldset
+            className="space-y-1.5"
+            aria-describedby={error && errorId ? errorId : undefined}
+        >
             <legend className="text-xs font-medium text-ink">
                 PO validity window
             </legend>
             <div className="flex flex-wrap gap-1.5">
-                {choices.map((preset) => {
+                {allowKeepCurrent && (
+                    <button
+                        ref={firstChipRef}
+                        type="button"
+                        aria-pressed={value === null}
+                        onClick={() => onChange(null)}
+                        className={cn(
+                            'inline-flex min-h-9 items-center justify-center rounded-md border px-2.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                            value === null
+                                ? 'border-ink bg-surface-subtle font-semibold text-ink'
+                                : 'border-line bg-surface font-medium text-ink-soft hover:text-ink',
+                        )}
+                    >
+                        Keep current expiry
+                    </button>
+                )}
+                {choices.map((preset, index) => {
                     const active = value === preset.hours;
 
                     return (
                         <button
                             key={preset.hours}
+                            ref={
+                                !allowKeepCurrent && index === 0
+                                    ? firstChipRef
+                                    : undefined
+                            }
                             type="button"
                             aria-pressed={active}
                             onClick={() => onChange(preset.hours)}
@@ -374,6 +504,9 @@ function PoValidityChips({
                     );
                 })}
             </div>
+            {error && errorId && (
+                <FieldErrorAlert id={errorId} message={error} />
+            )}
         </fieldset>
     );
 }
@@ -685,6 +818,7 @@ export interface ApproveReleaseFuelDialogProps {
     fuelConfig?: FuelConfigViewModel;
     canVerify: boolean;
     busy: boolean;
+    serverErrors?: Record<string, string>;
     onClose: () => void;
     onSubmit: (payload: FuelApprovePayload) => void;
 }
@@ -701,6 +835,7 @@ function ApproveReleaseFuelDialogInner({
     fuelConfig = DEFAULT_FUEL_CONFIG,
     canVerify,
     busy,
+    serverErrors,
     onClose,
     onSubmit,
 }: ApproveReleaseFuelDialogProps) {
@@ -727,10 +862,64 @@ function ApproveReleaseFuelDialogInner({
     const [reasonError, setReasonError] = useState<string | null>(null);
 
     const customStationRef = useRef<HTMLInputElement>(null);
+    const validityFirstChipRef = useRef<HTMLButtonElement>(null);
     const externalPoRef = useRef<HTMLInputElement>(null);
     const reasonRef = useRef<HTMLTextAreaElement>(null);
+    const serverSummaryRef = useRef<HTMLDivElement>(null);
     const baseId = useId();
     const formId = `${baseId}-approve-form`;
+    const validityErrorId = `${baseId}-validity-error`;
+
+    const { activeServerError, dismissServerError, unmappedServerErrors } =
+        useDialogServerErrors(serverErrors);
+
+    const showsCustomStation =
+        fuelSource === 'other_retail' || stationCode === CUSTOM_STATION_VALUE;
+    const mappedKeys = [
+        ...(showsCustomStation ? ['authorized_station_name'] : []),
+        ...(fuelSource === 'petron_partner'
+            ? ['po_validity_hours', 'external_po_number']
+            : []),
+        ...(fuelSource === 'other_retail' ? ['reason'] : []),
+    ];
+    const unmappedErrors = unmappedServerErrors(mappedKeys);
+    const effectiveStationError =
+        stationError ?? activeServerError('authorized_station_name');
+    const effectiveValidityError = activeServerError('po_validity_hours');
+    const effectiveExternalPoError =
+        externalPoError ?? activeServerError('external_po_number');
+    const effectiveReasonError = reasonError ?? activeServerError('reason');
+
+    useEffect(() => {
+        if (!open || !serverErrors) {
+            return;
+        }
+
+        const hasAny = Object.values(serverErrors).some((msg) => Boolean(msg));
+
+        if (!hasAny) {
+            return;
+        }
+
+        if (serverSummaryRef.current) {
+            serverSummaryRef.current.focus();
+
+            return;
+        }
+
+        if (serverErrors.authorized_station_name && customStationRef.current) {
+            customStationRef.current.focus();
+        } else if (
+            serverErrors.po_validity_hours &&
+            validityFirstChipRef.current
+        ) {
+            validityFirstChipRef.current.focus();
+        } else if (serverErrors.external_po_number && externalPoRef.current) {
+            externalPoRef.current.focus();
+        } else if (serverErrors.reason && reasonRef.current) {
+            reasonRef.current.focus();
+        }
+    }, [open, serverErrors]);
 
     const presets = presetsForSource(fuelConfig, fuelSource);
 
@@ -743,6 +932,14 @@ function ApproveReleaseFuelDialogInner({
         setStationError(null);
         setExternalPoError(null);
         setReasonError(null);
+        dismissServerError(
+            'fuel_source',
+            'authorized_station_code',
+            'authorized_station_name',
+            'po_validity_hours',
+            'external_po_number',
+            'reason',
+        );
     };
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -847,6 +1044,11 @@ function ApproveReleaseFuelDialogInner({
                 className="space-y-4"
                 noValidate
             >
+                <ServerErrorSummary
+                    errors={unmappedErrors}
+                    summaryRef={serverSummaryRef}
+                />
+
                 <div className="rounded-lg border border-line bg-surface-subtle/60 px-3 py-2.5 text-xs">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
                         <span className="font-semibold text-ink">
@@ -880,7 +1082,7 @@ function ApproveReleaseFuelDialogInner({
                     presets={presets}
                     stationCode={stationCode}
                     customStationName={customStationName}
-                    stationError={stationError}
+                    stationError={effectiveStationError}
                     stationSelectLabel={{
                         petron_partner: 'Authorized Petron branch',
                         on_site_bowser: 'Authorized bowser / yard',
@@ -896,6 +1098,10 @@ function ApproveReleaseFuelDialogInner({
                     customStationRef={customStationRef}
                     onStationCodeChange={(nextCode) => {
                         setStationCode(nextCode);
+                        dismissServerError(
+                            'authorized_station_code',
+                            'authorized_station_name',
+                        );
 
                         if (nextCode !== CUSTOM_STATION_VALUE) {
                             setStationError(null);
@@ -907,6 +1113,7 @@ function ApproveReleaseFuelDialogInner({
                             ...prev,
                             customStation: true,
                         }));
+                        dismissServerError('authorized_station_name');
 
                         if (next.trim() !== '') {
                             setStationError(null);
@@ -936,14 +1143,23 @@ function ApproveReleaseFuelDialogInner({
                         <PoValidityChips
                             value={validityHours}
                             fuelConfig={fuelConfig}
-                            onChange={setValidityHours}
+                            error={effectiveValidityError}
+                            errorId={validityErrorId}
+                            firstChipRef={validityFirstChipRef}
+                            onChange={(hours) => {
+                                if (hours !== null) {
+                                    setValidityHours(hours);
+                                }
+
+                                dismissServerError('po_validity_hours');
+                            }}
                         />
 
                         <ExternalPoField
                             idPrefix={baseId}
                             hint="Optional accounting or paper PO booklet number (e.g. PO-2026-0142)."
                             value={externalPo}
-                            error={externalPoError}
+                            error={effectiveExternalPoError}
                             inputRef={externalPoRef}
                             onChange={(next) => {
                                 setExternalPo(next);
@@ -951,6 +1167,7 @@ function ApproveReleaseFuelDialogInner({
                                     ...prev,
                                     externalPo: true,
                                 }));
+                                dismissServerError('external_po_number');
 
                                 if (validateExternalPo(next) === null) {
                                     setExternalPoError(null);
@@ -974,7 +1191,7 @@ function ApproveReleaseFuelDialogInner({
                         label="Justification"
                         hint="Explain why Petron PO or an on-site bowser cannot be used for this refuel."
                         value={reason}
-                        error={reasonError}
+                        error={effectiveReasonError}
                         textareaRef={reasonRef}
                         onChange={(next) => {
                             setReason(next);
@@ -982,6 +1199,7 @@ function ApproveReleaseFuelDialogInner({
                                 ...prev,
                                 reason: true,
                             }));
+                            dismissServerError('reason');
 
                             if (next.trim() !== '') {
                                 setReasonError(null);
@@ -1009,6 +1227,7 @@ export interface ExtendFuelPoDialogProps {
     request: FuelRequestViewModel;
     fuelConfig?: FuelConfigViewModel;
     busy: boolean;
+    serverErrors?: Record<string, string>;
     onClose: () => void;
     onSubmit: (payload: FuelExtendPoPayload) => void;
 }
@@ -1024,11 +1243,15 @@ function ExtendFuelPoDialogInner({
     request,
     fuelConfig = DEFAULT_FUEL_CONFIG,
     busy,
+    serverErrors,
     onClose,
     onSubmit,
 }: ExtendFuelPoDialogProps) {
-    const [validityHours, setValidityHours] = useState(
-        fuelConfig.po_validity.default_hours || 48,
+    const initialExternalPo = (request.external_po_number ?? '').trim();
+    const [validityHours, setValidityHours] = useState<number | null>(
+        request.is_po_expired
+            ? fuelConfig.po_validity.default_hours || 48
+            : null,
     );
     const [externalPo, setExternalPo] = useState(
         request.external_po_number ?? '',
@@ -1036,26 +1259,79 @@ function ExtendFuelPoDialogInner({
     const [reason, setReason] = useState('');
     const [dirtyFields, setDirtyFields] = useState<Record<string, boolean>>({});
     const [submitted, setSubmitted] = useState(false);
+    const [validityError, setValidityError] = useState<string | null>(null);
     const [externalPoError, setExternalPoError] = useState<string | null>(null);
     const [reasonError, setReasonError] = useState<string | null>(null);
 
+    const validityFirstChipRef = useRef<HTMLButtonElement>(null);
     const externalPoRef = useRef<HTMLInputElement>(null);
     const reasonRef = useRef<HTMLTextAreaElement>(null);
+    const serverSummaryRef = useRef<HTMLDivElement>(null);
     const baseId = useId();
     const formId = `${baseId}-extend-form`;
+    const validityErrorId = `${baseId}-validity-error`;
+
+    const { activeServerError, dismissServerError, unmappedServerErrors } =
+        useDialogServerErrors(serverErrors);
+
+    const mappedKeys = ['po_validity_hours', 'external_po_number', 'reason'];
+    const unmappedErrors = unmappedServerErrors(mappedKeys);
+    const effectiveValidityError =
+        validityError ?? activeServerError('po_validity_hours');
+    const effectiveExternalPoError =
+        externalPoError ?? activeServerError('external_po_number');
+    const effectiveReasonError = reasonError ?? activeServerError('reason');
+
+    useEffect(() => {
+        if (!open || !serverErrors) {
+            return;
+        }
+
+        const hasAny = Object.values(serverErrors).some((msg) => Boolean(msg));
+
+        if (!hasAny) {
+            return;
+        }
+
+        if (serverSummaryRef.current) {
+            serverSummaryRef.current.focus();
+
+            return;
+        }
+
+        if (serverErrors.po_validity_hours && validityFirstChipRef.current) {
+            validityFirstChipRef.current.focus();
+        } else if (serverErrors.external_po_number && externalPoRef.current) {
+            externalPoRef.current.focus();
+        } else if (serverErrors.reason && reasonRef.current) {
+            reasonRef.current.focus();
+        }
+    }, [open, serverErrors]);
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         setSubmitted(true);
 
+        const externalPoChanged = externalPo.trim() !== initialExternalPo;
+        const nextValidityError =
+            validityHours === null && !externalPoChanged
+                ? 'Choose a new validity window or update the external PO number.'
+                : null;
         const nextExternalPoError = validateExternalPo(externalPo);
         const nextReasonError =
             reason.trim() === ''
                 ? 'Add a reason for extending or updating this PO.'
                 : null;
 
+        setValidityError(nextValidityError);
         setExternalPoError(nextExternalPoError);
         setReasonError(nextReasonError);
+
+        if (nextValidityError) {
+            validityFirstChipRef.current?.focus();
+
+            return;
+        }
 
         if (nextExternalPoError) {
             externalPoRef.current?.focus();
@@ -1069,12 +1345,17 @@ function ExtendFuelPoDialogInner({
             return;
         }
 
-        onSubmit({
-            po_validity_hours: validityHours,
+        const payload: FuelExtendPoPayload = {
             external_po_number:
                 externalPo.trim() !== '' ? externalPo.trim() : null,
             reason: reason.trim(),
-        });
+        };
+
+        if (validityHours !== null) {
+            payload.po_validity_hours = validityHours;
+        }
+
+        onSubmit(payload);
     };
 
     return (
@@ -1099,17 +1380,36 @@ function ExtendFuelPoDialogInner({
                 className="space-y-4"
                 noValidate
             >
+                <ServerErrorSummary
+                    errors={unmappedErrors}
+                    summaryRef={serverSummaryRef}
+                />
+
                 <PoValidityChips
                     value={validityHours}
                     fuelConfig={fuelConfig}
-                    onChange={setValidityHours}
+                    allowKeepCurrent
+                    error={effectiveValidityError}
+                    errorId={validityErrorId}
+                    firstChipRef={validityFirstChipRef}
+                    onChange={(nextHours) => {
+                        setValidityHours(nextHours);
+                        dismissServerError('po_validity_hours');
+
+                        if (
+                            nextHours !== null ||
+                            externalPo.trim() !== initialExternalPo
+                        ) {
+                            setValidityError(null);
+                        }
+                    }}
                 />
 
                 <ExternalPoField
                     idPrefix={baseId}
                     hint="Update or add the accounting paper PO reference if issued."
                     value={externalPo}
-                    error={externalPoError}
+                    error={effectiveExternalPoError}
                     inputRef={externalPoRef}
                     onChange={(next) => {
                         setExternalPo(next);
@@ -1117,6 +1417,14 @@ function ExtendFuelPoDialogInner({
                             ...prev,
                             externalPo: true,
                         }));
+                        dismissServerError('external_po_number');
+
+                        if (
+                            validityHours !== null ||
+                            next.trim() !== initialExternalPo
+                        ) {
+                            setValidityError(null);
+                        }
 
                         if (validateExternalPo(next) === null) {
                             setExternalPoError(null);
@@ -1135,11 +1443,12 @@ function ExtendFuelPoDialogInner({
                     label="Reason"
                     hint="Recorded in the audit trail for this PO update."
                     value={reason}
-                    error={reasonError}
+                    error={effectiveReasonError}
                     textareaRef={reasonRef}
                     onChange={(next) => {
                         setReason(next);
                         setDirtyFields((prev) => ({ ...prev, reason: true }));
+                        dismissServerError('reason');
 
                         if (next.trim() !== '') {
                             setReasonError(null);
@@ -1166,6 +1475,7 @@ export interface ReissueFuelPoDialogProps {
     request: FuelRequestViewModel;
     fuelConfig?: FuelConfigViewModel;
     busy: boolean;
+    serverErrors?: Record<string, string>;
     onClose: () => void;
     onSubmit: (payload: FuelReissuePayload) => void;
 }
@@ -1181,6 +1491,7 @@ function ReissueFuelPoDialogInner({
     request,
     fuelConfig = DEFAULT_FUEL_CONFIG,
     busy,
+    serverErrors,
     onClose,
     onSubmit,
 }: ReissueFuelPoDialogProps) {
@@ -1219,11 +1530,70 @@ function ReissueFuelPoDialogInner({
     >(null);
 
     const customStationRef = useRef<HTMLInputElement>(null);
+    const validityFirstChipRef = useRef<HTMLButtonElement>(null);
     const externalPoRef = useRef<HTMLInputElement>(null);
     const reasonRef = useRef<HTMLTextAreaElement>(null);
     const decisionReasonRef = useRef<HTMLTextAreaElement>(null);
+    const serverSummaryRef = useRef<HTMLDivElement>(null);
     const baseId = useId();
     const formId = `${baseId}-reissue-form`;
+    const validityErrorId = `${baseId}-reissue-validity-error`;
+
+    const { activeServerError, dismissServerError, unmappedServerErrors } =
+        useDialogServerErrors(serverErrors);
+
+    const showsCustomStation =
+        fuelSource === 'other_retail' || stationCode === CUSTOM_STATION_VALUE;
+    const mappedKeys = [
+        ...(showsCustomStation ? ['authorized_station_name'] : []),
+        ...(fuelSource === 'petron_partner'
+            ? ['po_validity_hours', 'external_po_number']
+            : []),
+        'reason',
+        ...(fuelSource === 'other_retail' ? ['decision_reason'] : []),
+    ];
+    const unmappedErrors = unmappedServerErrors(mappedKeys);
+    const effectiveStationError =
+        stationError ?? activeServerError('authorized_station_name');
+    const effectiveValidityError = activeServerError('po_validity_hours');
+    const effectiveExternalPoError =
+        externalPoError ?? activeServerError('external_po_number');
+    const effectiveReasonError = reasonError ?? activeServerError('reason');
+    const effectiveDecisionReasonError =
+        decisionReasonError ?? activeServerError('decision_reason');
+
+    useEffect(() => {
+        if (!open || !serverErrors) {
+            return;
+        }
+
+        const hasAny = Object.values(serverErrors).some((msg) => Boolean(msg));
+
+        if (!hasAny) {
+            return;
+        }
+
+        if (serverSummaryRef.current) {
+            serverSummaryRef.current.focus();
+
+            return;
+        }
+
+        if (serverErrors.authorized_station_name && customStationRef.current) {
+            customStationRef.current.focus();
+        } else if (
+            serverErrors.po_validity_hours &&
+            validityFirstChipRef.current
+        ) {
+            validityFirstChipRef.current.focus();
+        } else if (serverErrors.external_po_number && externalPoRef.current) {
+            externalPoRef.current.focus();
+        } else if (serverErrors.reason && reasonRef.current) {
+            reasonRef.current.focus();
+        } else if (serverErrors.decision_reason && decisionReasonRef.current) {
+            decisionReasonRef.current.focus();
+        }
+    }, [open, serverErrors]);
 
     const presets = presetsForSource(fuelConfig, fuelSource);
 
@@ -1242,6 +1612,14 @@ function ReissueFuelPoDialogInner({
         setStationError(null);
         setExternalPoError(null);
         setDecisionReasonError(null);
+        dismissServerError(
+            'fuel_source',
+            'authorized_station_code',
+            'authorized_station_name',
+            'po_validity_hours',
+            'external_po_number',
+            'decision_reason',
+        );
     };
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -1355,6 +1733,11 @@ function ReissueFuelPoDialogInner({
                 className="space-y-4"
                 noValidate
             >
+                <ServerErrorSummary
+                    errors={unmappedErrors}
+                    summaryRef={serverSummaryRef}
+                />
+
                 <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft/30 px-3 py-2.5 text-xs text-ink">
                     <AlertTriangle
                         className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-strong"
@@ -1384,7 +1767,7 @@ function ReissueFuelPoDialogInner({
                     presets={presets}
                     stationCode={stationCode}
                     customStationName={customStationName}
-                    stationError={stationError}
+                    stationError={effectiveStationError}
                     stationSelectLabel={{
                         petron_partner: 'New Petron branch',
                         on_site_bowser: 'New bowser / yard',
@@ -1399,6 +1782,10 @@ function ReissueFuelPoDialogInner({
                     customStationRef={customStationRef}
                     onStationCodeChange={(nextCode) => {
                         setStationCode(nextCode);
+                        dismissServerError(
+                            'authorized_station_code',
+                            'authorized_station_name',
+                        );
 
                         if (nextCode !== CUSTOM_STATION_VALUE) {
                             setStationError(null);
@@ -1410,6 +1797,7 @@ function ReissueFuelPoDialogInner({
                             ...prev,
                             customStation: true,
                         }));
+                        dismissServerError('authorized_station_name');
 
                         if (next.trim() !== '') {
                             setStationError(null);
@@ -1433,14 +1821,23 @@ function ReissueFuelPoDialogInner({
                         <PoValidityChips
                             value={validityHours}
                             fuelConfig={fuelConfig}
-                            onChange={setValidityHours}
+                            error={effectiveValidityError}
+                            errorId={validityErrorId}
+                            firstChipRef={validityFirstChipRef}
+                            onChange={(hours) => {
+                                if (hours !== null) {
+                                    setValidityHours(hours);
+                                }
+
+                                dismissServerError('po_validity_hours');
+                            }}
                         />
 
                         <ExternalPoField
                             idPrefix={baseId}
                             hint="Optional accounting reference for the replacement PO."
                             value={externalPo}
-                            error={externalPoError}
+                            error={effectiveExternalPoError}
                             inputRef={externalPoRef}
                             onChange={(next) => {
                                 setExternalPo(next);
@@ -1448,6 +1845,7 @@ function ReissueFuelPoDialogInner({
                                     ...prev,
                                     externalPo: true,
                                 }));
+                                dismissServerError('external_po_number');
 
                                 if (validateExternalPo(next) === null) {
                                     setExternalPoError(null);
@@ -1471,11 +1869,12 @@ function ReissueFuelPoDialogInner({
                     hint={`Explain why ${currentIdentifier} is being voided and replaced.`}
                     rows={2}
                     value={reason}
-                    error={reasonError}
+                    error={effectiveReasonError}
                     textareaRef={reasonRef}
                     onChange={(next) => {
                         setReason(next);
                         setDirtyFields((prev) => ({ ...prev, reason: true }));
+                        dismissServerError('reason');
 
                         if (next.trim() !== '') {
                             setReasonError(null);
@@ -1501,7 +1900,7 @@ function ReissueFuelPoDialogInner({
                         hint="Explain why a non-partner retail station is authorized on the replacement request."
                         rows={2}
                         value={decisionReason}
-                        error={decisionReasonError}
+                        error={effectiveDecisionReasonError}
                         textareaRef={decisionReasonRef}
                         onChange={(next) => {
                             setDecisionReason(next);
@@ -1509,6 +1908,7 @@ function ReissueFuelPoDialogInner({
                                 ...prev,
                                 decisionReason: true,
                             }));
+                            dismissServerError('decision_reason');
 
                             if (next.trim() !== '') {
                                 setDecisionReasonError(null);
@@ -1535,6 +1935,7 @@ export interface CancelFuelRequestDialogProps {
     open: boolean;
     request: FuelRequestViewModel;
     busy: boolean;
+    serverErrors?: Record<string, string>;
     onClose: () => void;
     onSubmit: (reason: string) => void;
 }
@@ -1549,6 +1950,7 @@ function CancelFuelRequestDialogInner({
     open,
     request,
     busy,
+    serverErrors,
     onClose,
     onSubmit,
 }: CancelFuelRequestDialogProps) {
@@ -1557,9 +1959,37 @@ function CancelFuelRequestDialogInner({
     const [submitted, setSubmitted] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const reasonRef = useRef<HTMLTextAreaElement>(null);
+    const serverSummaryRef = useRef<HTMLDivElement>(null);
     const baseId = useId();
     const formId = `${baseId}-cancel-form`;
     const fuelTypeLabel = humanize(request.fuel_type || 'fuel').toLowerCase();
+
+    const { activeServerError, dismissServerError, unmappedServerErrors } =
+        useDialogServerErrors(serverErrors);
+    const unmappedErrors = unmappedServerErrors(['reason']);
+    const effectiveError = error ?? activeServerError('reason');
+
+    useEffect(() => {
+        if (!open || !serverErrors) {
+            return;
+        }
+
+        const hasAny = Object.values(serverErrors).some((msg) => Boolean(msg));
+
+        if (!hasAny) {
+            return;
+        }
+
+        if (serverSummaryRef.current) {
+            serverSummaryRef.current.focus();
+
+            return;
+        }
+
+        if (serverErrors.reason && reasonRef.current) {
+            reasonRef.current.focus();
+        }
+    }, [open, serverErrors]);
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -1599,6 +2029,11 @@ function CancelFuelRequestDialogInner({
                 className="space-y-4"
                 noValidate
             >
+                <ServerErrorSummary
+                    errors={unmappedErrors}
+                    summaryRef={serverSummaryRef}
+                />
+
                 <div className="space-y-1 rounded-lg border border-danger/30 bg-danger-soft/20 px-3 py-2.5 text-xs text-ink">
                     <p className="font-semibold text-danger-strong">
                         This will
@@ -1629,12 +2064,13 @@ function CancelFuelRequestDialogInner({
                     label="Reason"
                     hint="Explain why this fuel authorization is being cancelled."
                     value={reason}
-                    error={error}
+                    error={effectiveError}
                     textareaRef={reasonRef}
                     borderTone="strong"
                     onChange={(next) => {
                         setReason(next);
                         setDirty(true);
+                        dismissServerError('reason');
 
                         if (next.trim() !== '') {
                             setError(null);
@@ -1718,6 +2154,7 @@ export interface RecordProxyFuelLogDialogProps {
     open: boolean;
     request: FuelRequestViewModel;
     busy: boolean;
+    serverErrors?: Record<string, string>;
     onClose: () => void;
     onSubmit: (payload: FuelProxyLogPayload) => void;
 }
@@ -1732,6 +2169,7 @@ function RecordProxyFuelLogDialogInner({
     open,
     request,
     busy,
+    serverErrors,
     onClose,
     onSubmit,
 }: RecordProxyFuelLogDialogProps) {
@@ -1774,9 +2212,13 @@ function RecordProxyFuelLogDialogInner({
     const quantityRef = useRef<HTMLInputElement>(null);
     const meterRef = useRef<HTMLInputElement>(null);
     const totalCostRef = useRef<HTMLInputElement>(null);
+    const fuelStationRef = useRef<HTMLInputElement>(null);
+    const receiptNumberRef = useRef<HTMLInputElement>(null);
     const receiptInputRef = useRef<HTMLInputElement>(null);
     const noReceiptReasonRef = useRef<HTMLSelectElement>(null);
     const noReceiptNoteRef = useRef<HTMLTextAreaElement>(null);
+    const remarksRef = useRef<HTMLTextAreaElement>(null);
+    const serverSummaryRef = useRef<HTMLDivElement>(null);
 
     const baseId = useId();
     const formId = `${baseId}-proxy-log-form`;
@@ -1794,10 +2236,13 @@ function RecordProxyFuelLogDialogInner({
     const totalCostErrorId = `${baseId}-total-cost-error`;
     const stationId = `${baseId}-fuel-station`;
     const stationHintId = `${baseId}-fuel-station-hint`;
+    const stationErrorId = `${baseId}-fuel-station-error`;
     const receiptNumberId = `${baseId}-receipt-number`;
     const receiptNumberHintId = `${baseId}-receipt-number-hint`;
+    const receiptNumberErrorId = `${baseId}-receipt-number-error`;
     const receiptFileId = `${baseId}-receipt-file`;
     const receiptFileHintId = `${baseId}-receipt-file-hint`;
+    const receiptFileErrorId = `${baseId}-receipt-file-error`;
     const noReceiptReasonId = `${baseId}-no-receipt-reason`;
     const noReceiptReasonHintId = `${baseId}-no-receipt-reason-hint`;
     const noReceiptReasonErrorId = `${baseId}-no-receipt-reason-error`;
@@ -1806,6 +2251,89 @@ function RecordProxyFuelLogDialogInner({
     const noReceiptNoteErrorId = `${baseId}-no-receipt-note-error`;
     const remarksId = `${baseId}-remarks`;
     const remarksHintId = `${baseId}-remarks-hint`;
+    const remarksErrorId = `${baseId}-remarks-error`;
+
+    const { activeServerError, dismissServerError, unmappedServerErrors } =
+        useDialogServerErrors(serverErrors);
+
+    const meterKey = isHourMeter ? 'hour_meter' : 'odometer_km';
+    const mappedKeys = [
+        'proxy_reason',
+        'quantity_litres',
+        ...(meterType ? [meterKey] : []),
+        'total_cost',
+        'fuel_station',
+        'receipt_number',
+        'receipt',
+        ...(!receiptFile ? ['no_receipt_reason'] : []),
+        ...(!receiptFile && noReceiptReason === 'other'
+            ? ['no_receipt_note']
+            : []),
+        'remarks',
+    ];
+    const unmappedErrors = unmappedServerErrors(mappedKeys);
+
+    const effectiveProxyReasonError =
+        proxyReasonError ?? activeServerError('proxy_reason');
+    const effectiveQuantityError =
+        quantityError ?? activeServerError('quantity_litres');
+    const effectiveMeterError = meterError ?? activeServerError(meterKey);
+    const effectiveTotalCostError =
+        totalCostError ?? activeServerError('total_cost');
+    const effectiveFuelStationError = activeServerError('fuel_station');
+    const effectiveReceiptNumberError = activeServerError('receipt_number');
+    const effectiveReceiptError = activeServerError('receipt');
+    const effectiveEvidenceError =
+        evidenceError ?? activeServerError('no_receipt_reason');
+    const effectiveNoReceiptNoteError =
+        noReceiptNoteError ?? activeServerError('no_receipt_note');
+    const effectiveRemarksError = activeServerError('remarks');
+
+    useEffect(() => {
+        if (!open || !serverErrors) {
+            return;
+        }
+
+        const hasAny = Object.values(serverErrors).some((msg) => Boolean(msg));
+
+        if (!hasAny) {
+            return;
+        }
+
+        if (serverSummaryRef.current) {
+            serverSummaryRef.current.focus();
+
+            return;
+        }
+
+        if (serverErrors.proxy_reason && proxyReasonRef.current) {
+            proxyReasonRef.current.focus();
+        } else if (serverErrors.quantity_litres && quantityRef.current) {
+            quantityRef.current.focus();
+        } else if (
+            (serverErrors.hour_meter || serverErrors.odometer_km) &&
+            meterRef.current
+        ) {
+            meterRef.current.focus();
+        } else if (serverErrors.total_cost && totalCostRef.current) {
+            totalCostRef.current.focus();
+        } else if (serverErrors.fuel_station && fuelStationRef.current) {
+            fuelStationRef.current.focus();
+        } else if (serverErrors.receipt_number && receiptNumberRef.current) {
+            receiptNumberRef.current.focus();
+        } else if (serverErrors.receipt && receiptInputRef.current) {
+            receiptInputRef.current.focus();
+        } else if (
+            serverErrors.no_receipt_reason &&
+            noReceiptReasonRef.current
+        ) {
+            noReceiptReasonRef.current.focus();
+        } else if (serverErrors.no_receipt_note && noReceiptNoteRef.current) {
+            noReceiptNoteRef.current.focus();
+        } else if (serverErrors.remarks && remarksRef.current) {
+            remarksRef.current.focus();
+        }
+    }, [open, serverErrors]);
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -1948,6 +2476,11 @@ function RecordProxyFuelLogDialogInner({
                 className="space-y-4"
                 noValidate
             >
+                <ServerErrorSummary
+                    errors={unmappedErrors}
+                    summaryRef={serverSummaryRef}
+                />
+
                 <div className="rounded-lg border border-line bg-surface-subtle/60 px-3 py-2.5 text-xs">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
                         <span className="font-semibold text-ink">
@@ -1996,6 +2529,7 @@ function RecordProxyFuelLogDialogInner({
                                 ...prev,
                                 proxyReason: true,
                             }));
+                            dismissServerError('proxy_reason');
 
                             if (next.trim() !== '') {
                                 setProxyReasonError(null);
@@ -2011,23 +2545,25 @@ function RecordProxyFuelLogDialogInner({
                                 );
                             }
                         }}
-                        aria-invalid={proxyReasonError ? 'true' : 'false'}
+                        aria-invalid={
+                            effectiveProxyReasonError ? 'true' : 'false'
+                        }
                         aria-describedby={
-                            proxyReasonError
+                            effectiveProxyReasonError
                                 ? `${proxyReasonHintId} ${proxyReasonErrorId}`
                                 : proxyReasonHintId
                         }
                         className={cn(
                             'w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:outline-hidden',
-                            proxyReasonError
+                            effectiveProxyReasonError
                                 ? 'border-danger focus-visible:ring-danger/30'
                                 : 'border-border-control focus-visible:border-brand focus-visible:ring-focus-ring/20',
                         )}
                     />
-                    {proxyReasonError && (
+                    {effectiveProxyReasonError && (
                         <FieldErrorAlert
                             id={proxyReasonErrorId}
-                            message={proxyReasonError}
+                            message={effectiveProxyReasonError}
                         />
                     )}
                 </div>
@@ -2061,6 +2597,7 @@ function RecordProxyFuelLogDialogInner({
                                 ...prev,
                                 quantity: true,
                             }));
+                            dismissServerError('quantity_litres');
 
                             if (validatePositiveQuantity(next) === null) {
                                 setQuantityError(null);
@@ -2073,23 +2610,23 @@ function RecordProxyFuelLogDialogInner({
                                 );
                             }
                         }}
-                        aria-invalid={quantityError ? 'true' : 'false'}
+                        aria-invalid={effectiveQuantityError ? 'true' : 'false'}
                         aria-describedby={
-                            quantityError
+                            effectiveQuantityError
                                 ? `${quantityHintId} ${quantityErrorId}`
                                 : quantityHintId
                         }
                         className={cn(
                             'min-h-11 w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink tabular-nums focus-visible:ring-2 focus-visible:outline-hidden lg:min-h-9',
-                            quantityError
+                            effectiveQuantityError
                                 ? 'border-danger focus-visible:ring-danger/30'
                                 : 'border-border-control focus-visible:border-brand focus-visible:ring-focus-ring/20',
                         )}
                     />
-                    {quantityError && (
+                    {effectiveQuantityError && (
                         <FieldErrorAlert
                             id={quantityErrorId}
-                            message={quantityError}
+                            message={effectiveQuantityError}
                         />
                     )}
                 </div>
@@ -2123,6 +2660,7 @@ function RecordProxyFuelLogDialogInner({
                                     ...prev,
                                     meter: true,
                                 }));
+                                dismissServerError('hour_meter', 'odometer_km');
 
                                 if (
                                     validateOptionalMeter(next, isHourMeter) ===
@@ -2141,23 +2679,25 @@ function RecordProxyFuelLogDialogInner({
                                     );
                                 }
                             }}
-                            aria-invalid={meterError ? 'true' : 'false'}
+                            aria-invalid={
+                                effectiveMeterError ? 'true' : 'false'
+                            }
                             aria-describedby={
-                                meterError
+                                effectiveMeterError
                                     ? `${meterHintId} ${meterErrorId}`
                                     : meterHintId
                             }
                             className={cn(
                                 'min-h-11 w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink tabular-nums focus-visible:ring-2 focus-visible:outline-hidden lg:min-h-9',
-                                meterError
+                                effectiveMeterError
                                     ? 'border-danger focus-visible:ring-danger/30'
                                     : 'border-border-control focus-visible:border-brand focus-visible:ring-focus-ring/20',
                             )}
                         />
-                        {meterError && (
+                        {effectiveMeterError && (
                             <FieldErrorAlert
                                 id={meterErrorId}
-                                message={meterError}
+                                message={effectiveMeterError}
                             />
                         )}
                     </div>
@@ -2189,6 +2729,7 @@ function RecordProxyFuelLogDialogInner({
                                 ...prev,
                                 totalCost: true,
                             }));
+                            dismissServerError('total_cost');
 
                             if (validateOptionalCost(next) === null) {
                                 setTotalCostError(null);
@@ -2201,23 +2742,25 @@ function RecordProxyFuelLogDialogInner({
                                 );
                             }
                         }}
-                        aria-invalid={totalCostError ? 'true' : 'false'}
+                        aria-invalid={
+                            effectiveTotalCostError ? 'true' : 'false'
+                        }
                         aria-describedby={
-                            totalCostError
+                            effectiveTotalCostError
                                 ? `${totalCostHintId} ${totalCostErrorId}`
                                 : totalCostHintId
                         }
                         className={cn(
                             'min-h-11 w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink tabular-nums focus-visible:ring-2 focus-visible:outline-hidden lg:min-h-9',
-                            totalCostError
+                            effectiveTotalCostError
                                 ? 'border-danger focus-visible:ring-danger/30'
                                 : 'border-border-control focus-visible:border-brand focus-visible:ring-focus-ring/20',
                         )}
                     />
-                    {totalCostError && (
+                    {effectiveTotalCostError && (
                         <FieldErrorAlert
                             id={totalCostErrorId}
-                            message={totalCostError}
+                            message={effectiveTotalCostError}
                         />
                     )}
                 </div>
@@ -2234,16 +2777,37 @@ function RecordProxyFuelLogDialogInner({
                         dispensed elsewhere.
                     </p>
                     <input
+                        ref={fuelStationRef}
                         id={stationId}
                         name="fuel_station"
                         type="text"
                         maxLength={255}
                         value={fuelStation}
-                        onChange={(event) => setFuelStation(event.target.value)}
-                        aria-invalid="false"
-                        aria-describedby={stationHintId}
-                        className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3 py-2 text-sm text-ink focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:min-h-9"
+                        onChange={(event) => {
+                            setFuelStation(event.target.value);
+                            dismissServerError('fuel_station');
+                        }}
+                        aria-invalid={
+                            effectiveFuelStationError ? 'true' : 'false'
+                        }
+                        aria-describedby={
+                            effectiveFuelStationError
+                                ? `${stationHintId} ${stationErrorId}`
+                                : stationHintId
+                        }
+                        className={cn(
+                            'min-h-11 w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:outline-hidden lg:min-h-9',
+                            effectiveFuelStationError
+                                ? 'border-danger focus-visible:ring-danger/30'
+                                : 'border-border-control focus-visible:border-brand focus-visible:ring-focus-ring/20',
+                        )}
                     />
+                    {effectiveFuelStationError && (
+                        <FieldErrorAlert
+                            id={stationErrorId}
+                            message={effectiveFuelStationError}
+                        />
+                    )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -2261,6 +2825,7 @@ function RecordProxyFuelLogDialogInner({
                         reference.
                     </p>
                     <input
+                        ref={receiptNumberRef}
                         id={receiptNumberId}
                         name="receipt_number"
                         type="text"
@@ -2269,13 +2834,31 @@ function RecordProxyFuelLogDialogInner({
                         autoCapitalize="none"
                         spellCheck={false}
                         value={receiptNumber}
-                        onChange={(event) =>
-                            setReceiptNumber(event.target.value)
+                        onChange={(event) => {
+                            setReceiptNumber(event.target.value);
+                            dismissServerError('receipt_number');
+                        }}
+                        aria-invalid={
+                            effectiveReceiptNumberError ? 'true' : 'false'
                         }
-                        aria-invalid="false"
-                        aria-describedby={receiptNumberHintId}
-                        className="min-h-11 w-full rounded-md border border-border-control bg-surface px-3 py-2 font-mono text-sm text-ink focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:min-h-9"
+                        aria-describedby={
+                            effectiveReceiptNumberError
+                                ? `${receiptNumberHintId} ${receiptNumberErrorId}`
+                                : receiptNumberHintId
+                        }
+                        className={cn(
+                            'min-h-11 w-full rounded-md border bg-surface px-3 py-2 font-mono text-sm text-ink focus-visible:ring-2 focus-visible:outline-hidden lg:min-h-9',
+                            effectiveReceiptNumberError
+                                ? 'border-danger focus-visible:ring-danger/30'
+                                : 'border-border-control focus-visible:border-brand focus-visible:ring-focus-ring/20',
+                        )}
                     />
+                    {effectiveReceiptNumberError && (
+                        <FieldErrorAlert
+                            id={receiptNumberErrorId}
+                            message={effectiveReceiptNumberError}
+                        />
+                    )}
                 </div>
 
                 <fieldset className="space-y-3 rounded-lg border border-line bg-surface-subtle/30 p-3">
@@ -2316,10 +2899,15 @@ function RecordProxyFuelLogDialogInner({
                             onChange={(event) => {
                                 const file = event.target.files?.[0] ?? null;
                                 setReceiptFile(file);
+                                dismissServerError('receipt');
 
                                 if (file) {
                                     setEvidenceError(null);
                                     setNoReceiptNoteError(null);
+                                    dismissServerError(
+                                        'no_receipt_reason',
+                                        'no_receipt_note',
+                                    );
                                 } else if (
                                     isAuthorizedBowser &&
                                     noReceiptReason === ''
@@ -2327,10 +2915,27 @@ function RecordProxyFuelLogDialogInner({
                                     setNoReceiptReason('on_site_bowser');
                                 }
                             }}
-                            aria-invalid="false"
-                            aria-describedby={receiptFileHintId}
-                            className="block min-h-11 w-full rounded-md border border-border-control bg-surface px-2.5 py-2 text-xs text-ink file:mr-3 file:rounded file:border-0 file:bg-surface-subtle file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-ink focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:min-h-9"
+                            aria-invalid={
+                                effectiveReceiptError ? 'true' : 'false'
+                            }
+                            aria-describedby={
+                                effectiveReceiptError
+                                    ? `${receiptFileHintId} ${receiptFileErrorId}`
+                                    : receiptFileHintId
+                            }
+                            className={cn(
+                                'block min-h-11 w-full rounded-md border bg-surface px-2.5 py-2 text-xs text-ink file:mr-3 file:rounded file:border-0 file:bg-surface-subtle file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-ink focus-visible:ring-2 focus-visible:outline-hidden lg:min-h-9',
+                                effectiveReceiptError
+                                    ? 'border-danger focus-visible:ring-danger/30'
+                                    : 'border-border-control focus-visible:border-brand focus-visible:ring-focus-ring/20',
+                            )}
                         />
+                        {effectiveReceiptError && (
+                            <FieldErrorAlert
+                                id={receiptFileErrorId}
+                                message={effectiveReceiptError}
+                            />
+                        )}
                         {receiptFile && (
                             <div className="flex items-center justify-between gap-2 text-xs text-ink-soft">
                                 <span className="truncate font-medium text-ink">
@@ -2340,6 +2945,7 @@ function RecordProxyFuelLogDialogInner({
                                     type="button"
                                     onClick={() => {
                                         setReceiptFile(null);
+                                        dismissServerError('receipt');
 
                                         if (receiptInputRef.current) {
                                             receiptInputRef.current.value = '';
@@ -2391,6 +2997,7 @@ function RecordProxyFuelLogDialogInner({
                                         ...prev,
                                         noReceiptReason: true,
                                     }));
+                                    dismissServerError('no_receipt_reason');
 
                                     if (next !== '') {
                                         setEvidenceError(null);
@@ -2398,6 +3005,7 @@ function RecordProxyFuelLogDialogInner({
 
                                     if (next !== 'other') {
                                         setNoReceiptNoteError(null);
+                                        dismissServerError('no_receipt_note');
                                     }
                                 }}
                                 onBlur={() => {
@@ -2411,15 +3019,17 @@ function RecordProxyFuelLogDialogInner({
                                         );
                                     }
                                 }}
-                                aria-invalid={evidenceError ? 'true' : 'false'}
+                                aria-invalid={
+                                    effectiveEvidenceError ? 'true' : 'false'
+                                }
                                 aria-describedby={
-                                    evidenceError
+                                    effectiveEvidenceError
                                         ? `${noReceiptReasonHintId} ${noReceiptReasonErrorId}`
                                         : noReceiptReasonHintId
                                 }
                                 className={cn(
                                     'min-h-11 w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:outline-hidden lg:min-h-9',
-                                    evidenceError
+                                    effectiveEvidenceError
                                         ? 'border-danger focus-visible:ring-danger/30'
                                         : 'border-border-control focus-visible:border-brand focus-visible:ring-focus-ring/20',
                                 )}
@@ -2434,10 +3044,10 @@ function RecordProxyFuelLogDialogInner({
                                     </option>
                                 ))}
                             </select>
-                            {evidenceError && (
+                            {effectiveEvidenceError && (
                                 <FieldErrorAlert
                                     id={noReceiptReasonErrorId}
-                                    message={evidenceError}
+                                    message={effectiveEvidenceError}
                                 />
                             )}
                         </div>
@@ -2479,6 +3089,7 @@ function RecordProxyFuelLogDialogInner({
                                         ...prev,
                                         noReceiptNote: true,
                                     }));
+                                    dismissServerError('no_receipt_note');
 
                                     if (next.trim() !== '') {
                                         setNoReceiptNoteError(null);
@@ -2496,24 +3107,26 @@ function RecordProxyFuelLogDialogInner({
                                     }
                                 }}
                                 aria-invalid={
-                                    noReceiptNoteError ? 'true' : 'false'
+                                    effectiveNoReceiptNoteError
+                                        ? 'true'
+                                        : 'false'
                                 }
                                 aria-describedby={
-                                    noReceiptNoteError
+                                    effectiveNoReceiptNoteError
                                         ? `${noReceiptNoteHintId} ${noReceiptNoteErrorId}`
                                         : noReceiptNoteHintId
                                 }
                                 className={cn(
                                     'w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:outline-hidden',
-                                    noReceiptNoteError
+                                    effectiveNoReceiptNoteError
                                         ? 'border-danger focus-visible:ring-danger/30'
                                         : 'border-border-control focus-visible:border-brand focus-visible:ring-focus-ring/20',
                                 )}
                             />
-                            {noReceiptNoteError && (
+                            {effectiveNoReceiptNoteError && (
                                 <FieldErrorAlert
                                     id={noReceiptNoteErrorId}
-                                    message={noReceiptNoteError}
+                                    message={effectiveNoReceiptNoteError}
                                 />
                             )}
                         </div>
@@ -2531,16 +3144,35 @@ function RecordProxyFuelLogDialogInner({
                         Optional operational notes for this refuel record.
                     </p>
                     <textarea
+                        ref={remarksRef}
                         id={remarksId}
                         name="remarks"
                         rows={2}
                         maxLength={2000}
                         value={remarks}
-                        onChange={(event) => setRemarks(event.target.value)}
-                        aria-invalid="false"
-                        aria-describedby={remarksHintId}
-                        className="w-full rounded-md border border-border-control bg-surface px-3 py-2 text-sm text-ink focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden"
+                        onChange={(event) => {
+                            setRemarks(event.target.value);
+                            dismissServerError('remarks');
+                        }}
+                        aria-invalid={effectiveRemarksError ? 'true' : 'false'}
+                        aria-describedby={
+                            effectiveRemarksError
+                                ? `${remarksHintId} ${remarksErrorId}`
+                                : remarksHintId
+                        }
+                        className={cn(
+                            'w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:outline-hidden',
+                            effectiveRemarksError
+                                ? 'border-danger focus-visible:ring-danger/30'
+                                : 'border-border-control focus-visible:border-brand focus-visible:ring-focus-ring/20',
+                        )}
                     />
+                    {effectiveRemarksError && (
+                        <FieldErrorAlert
+                            id={remarksErrorId}
+                            message={effectiveRemarksError}
+                        />
+                    )}
                 </div>
             </form>
         </StandardDialog>

@@ -93,6 +93,9 @@ export function FuelSurface({
     const { state } = query;
     const [pendingActionId, setPendingActionId] = useState<string | null>(null);
     const [actionRevision, setActionRevision] = useState(0);
+    const [serverErrors, setServerErrors] = useState<Record<string, string>>(
+        {},
+    );
     const [mobileDetail, setMobileDetail] = useState(state.selectedId !== null);
     const [exportOpen, setExportOpen] = useState(false);
     const [exportSession, setExportSession] = useState(0);
@@ -121,8 +124,10 @@ export function FuelSurface({
             window.removeEventListener('core2:fuel-export', handleOpenExport);
     }, [capabilities.export_reports]);
 
+    const canViewSummary = capabilities.view_fuel_summary !== false;
+
     useEffect(() => {
-        if (state.tab !== 'consumption') {
+        if (state.tab !== 'consumption' || !canViewSummary) {
             return;
         }
 
@@ -139,14 +144,22 @@ export function FuelSurface({
             setSummaryError(null);
 
             try {
-                const response = await fetch(
-                    '/operations/reports/weekly-fuel-summary',
-                    {
-                        signal: controller.signal,
-                        credentials: 'same-origin',
-                        headers: { Accept: 'application/json' },
-                    },
-                );
+                const params = new URLSearchParams();
+
+                if (state.fuelSource !== 'all') {
+                    params.set('fuel_source', state.fuelSource);
+                }
+
+                const qs = params.toString();
+                const summaryUrl = qs
+                    ? `/operations/reports/weekly-fuel-summary?${qs}`
+                    : '/operations/reports/weekly-fuel-summary';
+
+                const response = await fetch(summaryUrl, {
+                    signal: controller.signal,
+                    credentials: 'same-origin',
+                    headers: { Accept: 'application/json' },
+                });
 
                 if (!response.ok) {
                     throw new Error('Could not load weekly fuel summary.');
@@ -177,19 +190,28 @@ export function FuelSurface({
         void load();
 
         return () => controller.abort();
-    }, [state.tab]);
+    }, [state.tab, state.fuelSource, canViewSummary]);
 
     const counts = fuelCounts(stats, requests);
     const records = fuelRecords(requests);
     const selected =
         requests.find((request) => request.id === state.selectedId) ?? null;
-    const tab = TABS.find((item) => item.value === state.tab) ?? TABS[0];
+    const availableTabs = canViewSummary
+        ? TABS
+        : TABS.filter((item) => item.value !== 'consumption');
+    const tab =
+        availableTabs.find((item) => item.value === state.tab) ??
+        availableTabs[0];
     const filtered = query.hasFilters;
     const rows = state.tab === 'requests' ? requests.length : records.length;
 
     const visibleFilters = TAB_FILTERS[state.tab].filter((filter) => {
         if (filter === 'approved') {
             return counts.approved > 0 || state.status === 'approved';
+        }
+
+        if (filter === 'active_po') {
+            return counts.active_po > 0 || state.status === 'active_po';
         }
 
         if (filter === 'expired_po') {
@@ -202,8 +224,16 @@ export function FuelSurface({
     const post = (url: string, data: RequestPayload, id: string) => {
         router.post(url, data, {
             preserveScroll: true,
-            onStart: () => setPendingActionId(id),
-            onSuccess: () => setActionRevision((rev) => rev + 1),
+            onStart: () => {
+                setServerErrors({});
+                setPendingActionId(id);
+            },
+            onSuccess: () => {
+                setServerErrors({});
+                setActionRevision((rev) => rev + 1);
+            },
+            onError: (errors) =>
+                setServerErrors(errors as Record<string, string>),
             onFinish: () => setPendingActionId(null),
         });
     };
@@ -211,13 +241,22 @@ export function FuelSurface({
     const patch = (url: string, data: RequestPayload, id: string) => {
         router.patch(url, data, {
             preserveScroll: true,
-            onStart: () => setPendingActionId(id),
-            onSuccess: () => setActionRevision((rev) => rev + 1),
+            onStart: () => {
+                setServerErrors({});
+                setPendingActionId(id);
+            },
+            onSuccess: () => {
+                setServerErrors({});
+                setActionRevision((rev) => rev + 1);
+            },
+            onError: (errors) =>
+                setServerErrors(errors as Record<string, string>),
             onFinish: () => setPendingActionId(null),
         });
     };
 
     const select = (id: number) => {
+        setServerErrors({});
         query.selectRequest(id);
         setMobileDetail(true);
 
@@ -272,7 +311,8 @@ export function FuelSurface({
         (sum, item) => sum + (Number(item.log.quantity_litres) || 0),
         0,
     );
-    const anomalyCount = records.filter((item) => item.log.is_anomaly).length;
+    const globalAnomalyCount = counts.anomalies;
+    const isMultiPage = Boolean(pagination && pagination.last_page > 1);
     const awaitingReviewCount = counts.pending ?? 0;
 
     const list =
@@ -281,7 +321,7 @@ export function FuelSurface({
                 <FuelListSkeleton />
             ) : (
                 <>
-                    {state.tab === 'consumption' && (
+                    {state.tab === 'consumption' && canViewSummary && (
                         <WeeklyFuelSummaryPanel
                             summary={weeklySummary}
                             loading={summaryLoading}
@@ -312,11 +352,13 @@ export function FuelSurface({
             />
         ) : (
             <>
-                <WeeklyFuelSummaryPanel
-                    summary={weeklySummary}
-                    loading={summaryLoading}
-                    error={summaryError}
-                />
+                {canViewSummary && (
+                    <WeeklyFuelSummaryPanel
+                        summary={weeklySummary}
+                        loading={summaryLoading}
+                        error={summaryError}
+                    />
+                )}
                 <ConsumptionSummary records={records} />
                 <FuelConsumptionTable
                     records={records}
@@ -349,10 +391,14 @@ export function FuelSurface({
                             label: 'Fuel logs',
                             count: counts.logged,
                         },
-                        {
-                            value: 'consumption',
-                            label: 'Weekly summary',
-                        },
+                        ...(canViewSummary
+                            ? [
+                                  {
+                                      value: 'consumption' as const,
+                                      label: 'Weekly summary',
+                                  },
+                              ]
+                            : []),
                     ]}
                 />
 
@@ -362,17 +408,17 @@ export function FuelSurface({
                         <span className="font-semibold text-ink">
                             {loggedLitresTotal.toLocaleString()} L
                         </span>{' '}
-                        logged ·{' '}
+                        logged{isMultiPage ? ' (this page)' : ''} ·{' '}
                         <span
                             className={cn(
                                 'font-semibold',
-                                anomalyCount > 0
+                                globalAnomalyCount > 0
                                     ? 'text-danger-strong'
                                     : 'text-ink',
                             )}
                         >
-                            {anomalyCount} variance{' '}
-                            {anomalyCount === 1 ? 'flag' : 'flags'}
+                            {globalAnomalyCount} variance{' '}
+                            {globalAnomalyCount === 1 ? 'flag' : 'flags'}
                         </span>{' '}
                         ·{' '}
                         <span className="font-semibold text-ink">
@@ -547,6 +593,17 @@ export function FuelSurface({
                             currentUserId={currentUserId}
                             pendingActionId={pendingActionId}
                             actionRevision={actionRevision}
+                            serverErrors={serverErrors}
+                            onClearServerErrors={() => setServerErrors({})}
+                            onSelectRequest={(id, searchHint) => {
+                                if (requests.some((req) => req.id === id)) {
+                                    select(id);
+                                } else {
+                                    setServerErrors({});
+                                    setMobileDetail(true);
+                                    query.jumpToRequest(id, searchHint);
+                                }
+                            }}
                             onClose={closeDetail}
                             onTransition={(id, status, reason) =>
                                 post(
@@ -657,12 +714,23 @@ export function FuelSurface({
                                     {
                                         forceFormData: true,
                                         preserveScroll: true,
-                                        onStart: () =>
+                                        onStart: () => {
+                                            setServerErrors({});
                                             setPendingActionId(
                                                 `${id}:proxy-log`,
+                                            );
+                                        },
+                                        onSuccess: () => {
+                                            setServerErrors({});
+                                            setActionRevision((rev) => rev + 1);
+                                        },
+                                        onError: (errors) =>
+                                            setServerErrors(
+                                                errors as Record<
+                                                    string,
+                                                    string
+                                                >,
                                             ),
-                                        onSuccess: () =>
-                                            setActionRevision((rev) => rev + 1),
                                         onFinish: () =>
                                             setPendingActionId(null),
                                     },

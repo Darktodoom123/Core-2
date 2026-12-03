@@ -634,6 +634,57 @@ describe('Push Notifications Component & Integration Suite', () => {
                     );
                 }
 
+                if (url.endsWith('/api/v1/fuel-options')) {
+                    return new Response(
+                        JSON.stringify({
+                            data: {
+                                can_request: true,
+                                assets: [],
+                                jobs: [],
+                            },
+                        }),
+                        {
+                            status: 200,
+                            headers: { 'Content-Type': 'application/json' },
+                        },
+                    );
+                }
+
+                if (url.includes('/api/v1/fuel-requests')) {
+                    return new Response(
+                        JSON.stringify({
+                            data: [
+                                {
+                                    id: 505,
+                                    reference: 'FUEL-2026-0505',
+                                    client_request_id: null,
+                                    quantity_litres: '100.00',
+                                    fuel_type: 'diesel',
+                                    purpose: 'Extended PO shift refuel',
+                                    status: 'verified',
+                                    decision_reason: null,
+                                    operational_asset_id: null,
+                                    dispatch_job_id: null,
+                                    asset: null,
+                                    job: null,
+                                    logs: [],
+                                    can_record: true,
+                                    po_number: 'FPO-2026-0505',
+                                    created_at: '2026-12-01T08:00:00Z',
+                                },
+                            ],
+                            meta: {
+                                current_page: 1,
+                                last_page: 1,
+                            },
+                        }),
+                        {
+                            status: 200,
+                            headers: { 'Content-Type': 'application/json' },
+                        },
+                    );
+                }
+
                 return new Response(JSON.stringify({ data: [] }), {
                     status: 200,
                     headers: { 'Content-Type': 'application/json' },
@@ -1157,6 +1208,45 @@ describe('Push Notifications Component & Integration Suite', () => {
             expect(
                 Notifications.getLastNotificationResponseAsync,
             ).toHaveBeenCalledTimes(1);
+        });
+
+        it('navigates to Fuel Management focused on fuel_request_id when tapping fuel.po_extended notification', async () => {
+            const customFetch = createTestFetch();
+            const tokenStorage = createMockTokenStorage();
+
+            const screen = await render(
+                <App
+                    baseUrl="https://operations.core2.test"
+                    tokenStorage={tokenStorage}
+                    fetchFn={customFetch as any}
+                    networkMonitor={networkMonitor}
+                />,
+            );
+
+            await act(async () => {
+                if (responseNotificationHandler) {
+                    responseNotificationHandler({
+                        notification: {
+                            request: {
+                                content: {
+                                    data: {
+                                        event: 'fuel.po_extended',
+                                        fuel_request_id: 505,
+                                    },
+                                },
+                            },
+                        },
+                    });
+                }
+            });
+
+            expect(
+                await screen.findByTestId('fuel-management-screen'),
+            ).toBeTruthy();
+            expect(
+                await screen.findByTestId('fuel-request-detail'),
+            ).toBeTruthy();
+            expect(screen.getByText('FUEL-2026-0505')).toBeTruthy();
         });
     });
 });

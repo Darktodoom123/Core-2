@@ -22,6 +22,8 @@ final class FuelPoSlipController extends Controller
     ): Response {
         Gate::authorize('view', $fuelRequest);
 
+        $fuelRequest->refresh();
+
         $isPrintablePetronPo = $fuelRequest->fuel_source === FuelSource::PetronPartner
             && $fuelRequest->po_number !== null
             && in_array($fuelRequest->status, [FuelRequestStatus::Verified, FuelRequestStatus::Logged], true);
@@ -32,7 +34,7 @@ final class FuelPoSlipController extends Controller
             'A Petron PO slip is only available for verified or logged Petron partner requests.',
         );
 
-        // Explicitly project only non-PII user attributes (id and display name).
+        // Explicitly project only attributes with no contact/credential PII (display name and plate only).
         $fuelRequest->loadMissing([
             'requester:id,name',
             'asset:id,code,name,registration_number',
@@ -40,6 +42,7 @@ final class FuelPoSlipController extends Controller
             'approver:id,name',
             'verifier:id,name',
             'poIssuer:id,name',
+            'logs:id,fuel_request_id,dispensed_at,recorded_at,anomaly_reason',
         ]);
 
         $disposition = $request->boolean('download') ? 'attachment' : 'inline';
@@ -56,11 +59,27 @@ final class FuelPoSlipController extends Controller
             ],
         );
 
+        $isLogged = $fuelRequest->status === FuelRequestStatus::Logged;
+        $wasLoggedAfterExpiry = $isLogged
+            && $fuelRequest->po_expires_at !== null
+            && $fuelRequest->logs->contains(function ($log) use ($fuelRequest): bool {
+                if (is_string($log->anomaly_reason) && str_contains($log->anomaly_reason, 'PO expired at logging')) {
+                    return true;
+                }
+
+                $effectiveTime = $log->dispensed_at ?? $log->recorded_at;
+
+                return $effectiveTime !== null && $effectiveTime->gt($fuelRequest->po_expires_at);
+            });
+
         $title = "Fuel PO Slip {$fuelRequest->po_number}";
         $pdf = $renderer->render(
             view('reports.fuel-po-slip-pdf', [
                 'fuelRequest' => $fuelRequest,
                 'title' => $title,
+                'isExpired' => $fuelRequest->isPoExpired(),
+                'isLogged' => $isLogged,
+                'wasLoggedAfterExpiry' => $wasLoggedAfterExpiry,
             ])->render(),
             $title,
         );

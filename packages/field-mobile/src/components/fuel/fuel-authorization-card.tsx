@@ -1,5 +1,5 @@
-import React from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme';
 import type { FuelSource, MobileFuelRequest } from '../../types/fuel';
 import { Icon } from '../common/Icon';
@@ -11,14 +11,32 @@ const MONO_FONT = Platform.select({
 });
 
 export function formatFuelDate(value: string | null | undefined): string {
-    return value
-        ? new Date(value).toLocaleString(undefined, {
-              month: 'short',
-              day: 'numeric',
-              hour: 'numeric',
-              minute: '2-digit',
-          })
-        : 'Not recorded';
+    if (!value) {
+        return 'Not recorded';
+    }
+
+    const parsed = new Date(value);
+
+    if (Number.isNaN(parsed.getTime())) {
+        return 'Not recorded';
+    }
+
+    try {
+        return parsed.toLocaleString(undefined, {
+            timeZone: 'Asia/Manila',
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+        });
+    } catch {
+        return parsed.toLocaleString(undefined, {
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+        });
+    }
 }
 
 export function formatFuelSyncTime(value: string | null | undefined): string {
@@ -53,7 +71,7 @@ export function isFuelPoExpired(
     ) {
         const expiresAt = Date.parse(request.po_expires_at);
 
-        if (!Number.isNaN(expiresAt) && expiresAt < nowMs) {
+        if (!Number.isNaN(expiresAt) && expiresAt <= nowMs) {
             return true;
         }
     }
@@ -92,9 +110,35 @@ export function FuelAuthorizationCard({
     nowMs,
 }: FuelAuthorizationCardProps) {
     const { theme } = useTheme();
+    const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
+    const effectiveNowMs = nowMs ?? liveNowMs;
     const isCancelled = request.status === 'cancelled';
-    const isExpired = !isCancelled && isFuelPoExpired(request, nowMs);
+    const isExpired = !isCancelled && isFuelPoExpired(request, effectiveNowMs);
     const isHazard = isCancelled || isExpired;
+
+    useEffect(() => {
+        if (
+            nowMs !== undefined ||
+            request.status !== 'verified' ||
+            !request.po_expires_at ||
+            isExpired
+        ) {
+            return;
+        }
+
+        const tick = () => setLiveNowMs(Date.now());
+        const timer = setInterval(tick, 30_000);
+        const subscription = AppState.addEventListener('change', (state) => {
+            if (state === 'active') {
+                tick();
+            }
+        });
+
+        return () => {
+            clearInterval(timer);
+            subscription.remove();
+        };
+    }, [nowMs, request.status, request.po_expires_at, isExpired]);
 
     const borderColor = isHazard ? theme.hazardRed : theme.successEmerald;
     const headerBg = isHazard
@@ -116,7 +160,10 @@ export function FuelAuthorizationCard({
                   : ''
           }`
         : 'General use';
-    const approverName = request.approved_by_name ?? request.verified_by_name;
+    const approverName =
+        request.po_issued_by_name ??
+        request.verified_by_name ??
+        request.approved_by_name;
     const hasMeta = Boolean(
         approverName ||
         (request.po_expires_at && !isCancelled) ||
@@ -233,6 +280,18 @@ export function FuelAuthorizationCard({
                         testID="fuel-po-replaces"
                     >
                         Replaces {request.superseded_from_po_number}
+                    </Text>
+                ) : null}
+
+                {isCancelled && request.superseded_by_po_number ? (
+                    <Text
+                        style={[
+                            styles.metaText,
+                            { color: theme.textSecondary, fontWeight: '600' },
+                        ]}
+                        testID="fuel-po-replaced-by"
+                    >
+                        Replaced by {request.superseded_by_po_number}
                     </Text>
                 ) : null}
 

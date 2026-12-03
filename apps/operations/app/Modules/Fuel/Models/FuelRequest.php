@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -48,6 +49,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $po_issued_at
  * @property int|null $po_issued_by
  * @property Carbon|null $po_expires_at
+ * @property int|null $po_validity_hours
  * @property int|null $cancelled_by
  * @property Carbon|null $cancelled_at
  * @property string|null $cancellation_reason
@@ -60,6 +62,7 @@ use Illuminate\Support\Carbon;
  * @property User|null $poIssuer
  * @property User|null $canceller
  * @property FuelRequest|null $supersededFrom
+ * @property FuelRequest|null $supersededBy
  * @property Collection<int, FuelRequest> $reissuedRequests
  * @property DispatchJob|null $job
  * @property OperationalAsset|null $asset
@@ -99,6 +102,7 @@ class FuelRequest extends Model
         'po_issued_at',
         'po_issued_by',
         'po_expires_at',
+        'po_validity_hours',
         'cancelled_by',
         'cancelled_at',
         'cancellation_reason',
@@ -119,6 +123,7 @@ class FuelRequest extends Model
             'withdrawn_at' => 'datetime',
             'po_issued_at' => 'datetime',
             'po_expires_at' => 'datetime',
+            'po_validity_hours' => 'integer',
             'cancelled_at' => 'datetime',
         ];
     }
@@ -186,6 +191,12 @@ class FuelRequest extends Model
     public function reissuedRequests(): HasMany
     {
         return $this->hasMany(self::class, 'superseded_from_request_id');
+    }
+
+    /** @return HasOne<FuelRequest, $this> */
+    public function supersededBy(): HasOne
+    {
+        return $this->hasOne(self::class, 'superseded_from_request_id')->latestOfMany();
     }
 
     /** @return BelongsTo<DispatchJob, $this> */

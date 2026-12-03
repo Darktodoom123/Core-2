@@ -3,6 +3,7 @@
 namespace App\Platform\Reporting\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Fuel\Enums\FuelSource;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Reporting\Actions\GenerateDailyOperationsSummary;
@@ -10,6 +11,7 @@ use App\Platform\Reporting\Actions\GenerateWeeklyFuelConsumptionSummary;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 class OperationsSummaryController extends Controller
 {
@@ -59,7 +61,22 @@ class OperationsSummaryController extends Controller
         $dateParam = $request->query('date');
         $date = is_string($dateParam) && $dateParam !== '' ? Carbon::parse($dateParam) : null;
 
-        $summary = $action->execute($user, $date);
+        $rawFuelSource = $request->query('fuel_source');
+        $fuelSource = null;
+        if (is_string($rawFuelSource) && trim($rawFuelSource) !== '') {
+            $fuelSource = FuelSource::tryFrom(trim($rawFuelSource));
+            if ($fuelSource === null) {
+                throw ValidationException::withMessages([
+                    'fuel_source' => 'Choose a valid fuel source.',
+                ]);
+            }
+        } elseif ($rawFuelSource !== null && $rawFuelSource !== '') {
+            throw ValidationException::withMessages([
+                'fuel_source' => 'Choose a valid fuel source.',
+            ]);
+        }
+
+        $summary = $action->execute($user, $date, $fuelSource);
 
         AuditEvent::query()->create([
             'actor_id' => $user->id,

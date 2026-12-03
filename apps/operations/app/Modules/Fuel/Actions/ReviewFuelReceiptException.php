@@ -25,6 +25,11 @@ final class ReviewFuelReceiptException
             /** @var FuelLog $locked */
             $locked = FuelLog::query()->with('request')->lockForUpdate()->findOrFail($log->id);
 
+            // BR-FUL-014: requester, submitter, and log recorder cannot review receipt exceptions on their own request or log.
+            if ($locked->request->isSelfActor($actor) || (int) $locked->recorded_by === (int) $actor->id) {
+                throw new AuthorizationException;
+            }
+
             if (! $locked->requiresReceiptReview()) {
                 throw ValidationException::withMessages(['receipt' => 'This fuel log has no receipt exception waiting for review.']);
             }

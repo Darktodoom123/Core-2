@@ -51,6 +51,12 @@ export interface QueuedFuelRequest {
     createdAt: string;
 }
 
+export interface FailedFuelCommand {
+    commandId: string;
+    state: OutboxCommand['state'];
+    error: string | null;
+}
+
 export interface FuelFieldErrors {
     quantity?: string;
     purpose?: string;
@@ -155,10 +161,40 @@ function pendingIdsFor(
 ): number[] {
     return commands
         .filter(
-            (command) => command.type === type && command.state !== 'completed',
+            (command) =>
+                command.type === type &&
+                command.state !== 'completed' &&
+                !isActionableOutboxState(command.state),
         )
         .map((command) => Number(command.payload.fuel_request_id))
         .filter((id) => Number.isFinite(id));
+}
+
+function failedCommandsByRequestId(
+    commands: OutboxCommand[],
+    type: OutboxCommand['type'],
+): Record<number, FailedFuelCommand> {
+    const result: Record<number, FailedFuelCommand> = {};
+
+    for (const command of commands) {
+        if (command.type !== type || !isActionableOutboxState(command.state)) {
+            continue;
+        }
+
+        const id = Number(command.payload.fuel_request_id);
+
+        if (!Number.isFinite(id)) {
+            continue;
+        }
+
+        result[id] = {
+            commandId: command.id,
+            state: command.state,
+            error: command.error?.message ?? null,
+        };
+    }
+
+    return result;
 }
 
 export function useFuelManagement(
@@ -912,6 +948,14 @@ export function useFuelManagement(
             'withdraw_fuel_request',
         ),
         pendingLogIds: pendingIdsFor(outboxCommands, 'record_fuel_log'),
+        failedLogsByRequestId: failedCommandsByRequestId(
+            outboxCommands,
+            'record_fuel_log',
+        ),
+        failedWithdrawsByRequestId: failedCommandsByRequestId(
+            outboxCommands,
+            'withdraw_fuel_request',
+        ),
         refresh,
         loadMore,
         updateDraft,

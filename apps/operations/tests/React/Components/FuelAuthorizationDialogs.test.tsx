@@ -367,7 +367,7 @@ describe('ExtendFuelPoDialog, ReissueFuelPoDialog, and CancelFuelRequestDialog',
         is_po_expired: true,
     });
 
-    it('ExtendFuelPoDialog validates required reason and submits validity hours + external PO', () => {
+    it('ExtendFuelPoDialog defaults to 48h when expired, validates required reason, and submits validity hours + external PO', () => {
         const onSubmit = vi.fn();
 
         render(
@@ -383,6 +383,9 @@ describe('ExtendFuelPoDialog, ReissueFuelPoDialog, and CancelFuelRequestDialog',
         const dialog = screen.getByRole('dialog', {
             name: 'Extend PO FPO-2026-0042',
         });
+        expect(
+            within(dialog).getByRole('button', { name: '48h' }),
+        ).toHaveAttribute('aria-pressed', 'true');
         const reasonInput = within(dialog).getByLabelText(/^Reason/i);
         expect(reasonInput).toHaveAttribute('aria-invalid', 'false');
 
@@ -406,6 +409,123 @@ describe('ExtendFuelPoDialog, ReissueFuelPoDialog, and CancelFuelRequestDialog',
             external_po_number: 'EXT-99',
             reason: 'Truck delayed in Balagtas yard',
         });
+    });
+
+    it('ExtendFuelPoDialog defaults to Keep current expiry on an active PO, rejects empty updates, and omits po_validity_hours when only updating external PO', () => {
+        const onSubmit = vi.fn();
+        const activePetronRequest = createTruckRequest({
+            ...verifiedPetronRequest,
+            is_po_expired: false,
+            po_expires_at: '2099-12-03T12:00:00Z',
+        });
+
+        render(
+            <ExtendFuelPoDialog
+                open
+                request={activePetronRequest}
+                busy={false}
+                onClose={vi.fn()}
+                onSubmit={onSubmit}
+            />,
+        );
+
+        const dialog = screen.getByRole('dialog', {
+            name: 'Extend PO FPO-2026-0042',
+        });
+        const keepCurrentButton = within(dialog).getByRole('button', {
+            name: 'Keep current expiry',
+        });
+        expect(keepCurrentButton).toHaveAttribute('aria-pressed', 'true');
+
+        // Reason provided without changing validity or external PO -> inline validity error
+        const reasonInput = within(dialog).getByLabelText(/^Reason/i);
+        fireEvent.change(reasonInput, {
+            target: { value: 'Updating paper PO reference' },
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Update PO' }),
+        );
+
+        expect(onSubmit).not.toHaveBeenCalled();
+        expect(keepCurrentButton).toHaveFocus();
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+            'Choose a new validity window or update the external PO number.',
+        );
+
+        // Update external PO while keeping current expiry -> omits po_validity_hours
+        const externalPoInput =
+            within(dialog).getByLabelText(/External \/ paper PO/i);
+        fireEvent.change(externalPoInput, { target: { value: 'EXT-105' } });
+        expect(within(dialog).queryByRole('alert')).toBeNull();
+
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Update PO' }),
+        );
+
+        expect(onSubmit).toHaveBeenCalledWith({
+            external_po_number: 'EXT-105',
+            reason: 'Updating paper PO reference',
+        });
+    });
+
+    it('displays inline po_validity_hours and unmapped server 422 errors inside dialogs with focus', () => {
+        const activePetronRequest = createTruckRequest({
+            ...verifiedPetronRequest,
+            is_po_expired: false,
+        });
+
+        const { rerender } = render(
+            <ExtendFuelPoDialog
+                open
+                request={activePetronRequest}
+                busy={false}
+                serverErrors={{
+                    po_validity_hours:
+                        'The new validity window must extend past the current PO expiry.',
+                }}
+                onClose={vi.fn()}
+                onSubmit={vi.fn()}
+            />,
+        );
+
+        const extendDialog = screen.getByRole('dialog', {
+            name: 'Extend PO FPO-2026-0042',
+        });
+        expect(within(extendDialog).getByRole('alert')).toHaveTextContent(
+            'The new validity window must extend past the current PO expiry.',
+        );
+        expect(
+            within(extendDialog).getByRole('button', {
+                name: 'Keep current expiry',
+            }),
+        ).toHaveFocus();
+
+        // Clicking a new validity chip dismisses the server error for po_validity_hours
+        fireEvent.click(
+            within(extendDialog).getByRole('button', { name: '72h' }),
+        );
+        expect(within(extendDialog).queryByRole('alert')).toBeNull();
+
+        // Unmapped server error (status) renders top-of-form alert and focuses it
+        rerender(
+            <ExtendFuelPoDialog
+                open
+                request={activePetronRequest}
+                busy={false}
+                serverErrors={{
+                    status: 'This fuel request has already been logged.',
+                }}
+                onClose={vi.fn()}
+                onSubmit={vi.fn()}
+            />,
+        );
+
+        const summaryAlert = within(extendDialog).getByRole('alert');
+        expect(summaryAlert).toHaveAttribute('tabindex', '-1');
+        expect(summaryAlert).toHaveTextContent(
+            'This fuel request has already been logged.',
+        );
+        expect(summaryAlert).toHaveFocus();
     });
 
     it('ReissueFuelPoDialog requires reissue reason and non-Petron justification when switching to Other retail', () => {
@@ -549,10 +669,10 @@ describe('RecordProxyFuelLogDialog', () => {
             name: 'Record refuel (office proxy)',
         });
 
-        const proxyReasonInput =
-            within(dialog).getByLabelText(/Proxy reason/i);
-        const quantityInput =
-            within(dialog).getByLabelText(/Actual quantity \(L\)/i);
+        const proxyReasonInput = within(dialog).getByLabelText(/Proxy reason/i);
+        const quantityInput = within(dialog).getByLabelText(
+            /Actual quantity \(L\)/i,
+        );
         const odometerInput = within(dialog).getByLabelText(/Odometer \(km\)/i);
         const stationInput = within(dialog).getByLabelText(/Fuel station/i);
         const receiptNumberInput = within(dialog).getByLabelText(
@@ -699,5 +819,113 @@ describe('RecordProxyFuelLogDialog', () => {
             fuel_station: 'Alibaton Balagtas Yard Tank',
             no_receipt_reason: 'on_site_bowser',
         });
+    });
+
+    it('surfaces mapped and unmapped server 422 errors inside Approve, Reissue, Cancel, and Proxy Log dialogs and clears mapped field errors on edit', () => {
+        const truckRequest = createTruckRequest();
+        const { rerender } = render(
+            <ApproveReleaseFuelDialog
+                open
+                request={truckRequest}
+                canVerify
+                busy={false}
+                serverErrors={{
+                    external_po_number:
+                        'This external PO number is already used.',
+                }}
+                onClose={vi.fn()}
+                onSubmit={vi.fn()}
+            />,
+        );
+
+        const approveDialog = screen.getByRole('dialog', {
+            name: 'Approve & release fuel',
+        });
+        const extInput =
+            within(approveDialog).getByLabelText(/External \/ paper PO/i);
+        expect(extInput).toHaveAttribute('aria-invalid', 'true');
+        expect(extInput).toHaveFocus();
+        expect(within(approveDialog).getByRole('alert')).toHaveTextContent(
+            'This external PO number is already used.',
+        );
+
+        fireEvent.change(extInput, { target: { value: 'PO-NEW-1' } });
+        expect(extInput).toHaveAttribute('aria-invalid', 'false');
+        expect(within(approveDialog).queryByRole('alert')).toBeNull();
+
+        rerender(
+            <ReissueFuelPoDialog
+                open
+                request={truckRequest}
+                busy={false}
+                serverErrors={{
+                    status: 'Only verified requests can be reissued.',
+                    reason: 'Give a reason for voiding.',
+                }}
+                onClose={vi.fn()}
+                onSubmit={vi.fn()}
+            />,
+        );
+
+        const reissueDialog = screen.getByRole('dialog', {
+            name: 'Reissue / change station',
+        });
+        const reissueAlerts = within(reissueDialog).getAllByRole('alert');
+        expect(reissueAlerts[0]).toHaveTextContent(
+            'Only verified requests can be reissued.',
+        );
+        expect(reissueAlerts[0]).toHaveFocus();
+        const reissueReason =
+            within(reissueDialog).getByLabelText(/Reason for reissue/i);
+        expect(reissueReason).toHaveAttribute('aria-invalid', 'true');
+
+        fireEvent.change(reissueReason, {
+            target: { value: 'Branch closed' },
+        });
+        expect(reissueReason).toHaveAttribute('aria-invalid', 'false');
+
+        rerender(
+            <CancelFuelRequestDialog
+                open
+                request={truckRequest}
+                busy={false}
+                serverErrors={{
+                    status: 'Already logged.',
+                }}
+                onClose={vi.fn()}
+                onSubmit={vi.fn()}
+            />,
+        );
+        const cancelDialog = screen.getByRole('dialog', {
+            name: 'Cancel FUEL-REQ-202?',
+        });
+        const cancelAlert = within(cancelDialog).getByRole('alert');
+        expect(cancelAlert).toHaveTextContent('Already logged.');
+        expect(cancelAlert).toHaveFocus();
+
+        rerender(
+            <RecordProxyFuelLogDialog
+                open
+                request={createCraneRequest({
+                    status: { value: 'verified', label: 'Verified' },
+                })}
+                busy={false}
+                serverErrors={{
+                    quantity_litres: 'Fuel quantity must be greater than zero.',
+                }}
+                onClose={vi.fn()}
+                onSubmit={vi.fn()}
+            />,
+        );
+        const proxyDialog = screen.getByRole('dialog', {
+            name: 'Record refuel (office proxy)',
+        });
+        const qtyInput = within(proxyDialog).getByLabelText(
+            /Actual quantity \(L\)/i,
+        );
+        expect(qtyInput).toHaveAttribute('aria-invalid', 'true');
+        expect(qtyInput).toHaveFocus();
+        fireEvent.change(qtyInput, { target: { value: '120' } });
+        expect(qtyInput).toHaveAttribute('aria-invalid', 'false');
     });
 });

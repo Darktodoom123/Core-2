@@ -29,7 +29,7 @@ final class AttachmentFilePolicy
 
         $mimeType = $file->getMimeType();
         if (! is_string($mimeType) || ! array_key_exists($mimeType, config('attachments.mime_extensions', []))) {
-            throw new InvalidArgumentException('Unsupported file MIME type. Only JPEG, PNG, HEIC/HEIF, and PDF are allowed.');
+            throw new InvalidArgumentException('Unsupported file MIME type. Only JPEG, PNG, WebP, HEIC/HEIF, and PDF are allowed.');
         }
 
         return $mimeType;

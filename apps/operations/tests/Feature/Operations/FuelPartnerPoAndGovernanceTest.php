@@ -10,6 +10,7 @@ use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Enums\FuelSource;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
+use App\Modules\Fuel\Services\FuelAuthorizationResolver;
 use App\Modules\Fuel\Services\FuelStationCatalog;
 use App\Modules\Fuel\ViewModels\FuelWorkspaceViewModel;
 use App\Platform\Audit\Models\AuditEvent;
@@ -28,12 +29,16 @@ use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -876,4 +881,379 @@ it('issues a Petron PO on split-role approved-to-verified transition', function 
         ->and($req->po_number)->toMatch('/^FPO-\d{4}-\d{4,}$/')
         ->and($req->po_issued_by)->toBe($verifier->id)
         ->and($req->po_expires_at)->not->toBeNull();
+});
+
+it('persists po_validity_hours across split-role approval, raw status transitions, and reissue', function (): void {
+    Carbon::setTestNow(Carbon::parse('2026-12-03 09:00:00', 'Asia/Manila'));
+
+    $operator = fuelGovUser(RoleName::CraneOperator);
+    $approverOnly = User::factory()->create(['is_active' => true]);
+    $approverOnly->givePermissionTo(['fuel.view_all', 'fuel.forward', 'fuel.approve']);
+    $verifier = fuelGovUser(RoleName::OperationsManager);
+    $truck = OperationalAsset::query()->create(['code' => 'TRK-SPLIT-01', 'name' => 'Split Truck', 'kind' => 'truck', 'status' => AssetStatus::Available]);
+
+    // 1. Split-role review persists po_validity_hours=72 on Approved, then Verify inherits 72h
+    $splitReq = makeSubmittedFuelRequest($operator, $truck);
+    $this->actingAs($approverOnly, 'web')->post("/operations/fuel-requests/{$splitReq->id}/review", [
+        'decision' => 'approved',
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-BLG',
+        'po_validity_hours' => 72,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect($splitReq->refresh()->po_validity_hours)->toBe(72);
+
+    $this->actingAs($verifier, 'web')->post("/operations/fuel-requests/{$splitReq->id}/status", [
+        'status' => 'verified',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $splitReq->refresh();
+    expect($splitReq->po_validity_hours)->toBe(72)
+        ->and($splitReq->po_expires_at?->equalTo(now()->addHours(72)))->toBeTrue();
+
+    // 2. Reissue persists po_validity_hours on replacement
+    $this->actingAs($verifier, 'web')->post("/operations/fuel-requests/{$splitReq->id}/reissue", [
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-CLARK',
+        'po_validity_hours' => 96,
+        'reason' => 'Switch to Clark depot',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $replacement = FuelRequest::query()->where('superseded_from_request_id', $splitReq->id)->sole();
+    expect($replacement->po_validity_hours)->toBe(96)
+        ->and($replacement->po_expires_at?->equalTo(now()->addHours(96)))->toBeTrue();
+
+    // 3. Raw /status approved without explicit fuel_source assigns smart default (never leaves fuel_source = null)
+    $rawStatusReq = FuelRequest::query()->create([
+        'reference' => 'FUEL-RAW-01',
+        'requester_id' => $operator->id,
+        'operational_asset_id' => $truck->id,
+        'quantity_litres' => 80,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Raw status flow',
+        'status' => FuelRequestStatus::Forwarded,
+    ]);
+
+    $this->actingAs($approverOnly, 'web')->post("/operations/fuel-requests/{$rawStatusReq->id}/status", [
+        'status' => 'approved',
+        'po_validity_hours' => 36,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $rawStatusReq->refresh();
+    expect($rawStatusReq->status)->toBe(FuelRequestStatus::Approved)
+        ->and($rawStatusReq->fuel_source)->toBe(FuelSource::PetronPartner)
+        ->and($rawStatusReq->authorized_station_name)->not->toBeNull()
+        ->and($rawStatusReq->po_validity_hours)->toBe(36);
+});
+
+it('rejects ExtendFuelPo calls that shorten active expiry and preserves expiry on external-PO-only updates', function (): void {
+    Carbon::setTestNow(Carbon::parse('2026-12-03 08:00:00', 'Asia/Manila'));
+
+    $operator = fuelGovUser(RoleName::CraneOperator);
+    $manager = fuelGovUser(RoleName::OperationsManager);
+
+    $req = makeSubmittedFuelRequest($operator);
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$req->id}/review", [
+        'decision' => 'approved',
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-BLG',
+        'po_validity_hours' => 48,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $req->refresh();
+    $initialExpiry = $req->po_expires_at?->copy();
+    expect($req->po_validity_hours)->toBe(48);
+
+    // Attempting to shorten active 48h window to 12h fails with 422
+    $this->actingAs($manager, 'web')->patch("/operations/fuel-requests/{$req->id}/po-expiry", [
+        'po_validity_hours' => 12,
+        'reason' => 'Trying to shorten active PO',
+    ])->assertSessionHasErrors('po_validity_hours');
+
+    expect($req->refresh()->po_expires_at?->equalTo($initialExpiry))->toBeTrue()
+        ->and($req->po_validity_hours)->toBe(48);
+
+    // Updating only external_po_number leaves po_expires_at and po_validity_hours untouched
+    $this->actingAs($manager, 'web')->patch("/operations/fuel-requests/{$req->id}/po-expiry", [
+        'external_po_number' => 'EXT-ONLY-123',
+        'reason' => 'Record paper PO booklet reference',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $req->refresh();
+    expect($req->external_po_number)->toBe('EXT-ONLY-123')
+        ->and($req->po_expires_at?->equalTo($initialExpiry))->toBeTrue()
+        ->and($req->po_validity_hours)->toBe(48);
+
+    // Extending to 72h updates po_expires_at and po_validity_hours
+    Carbon::setTestNow(Carbon::parse('2026-12-03 10:00:00', 'Asia/Manila'));
+    $this->actingAs($manager, 'web')->patch("/operations/fuel-requests/{$req->id}/po-expiry", [
+        'po_validity_hours' => 72,
+        'reason' => 'Extended delivery window',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $req->refresh();
+    expect($req->po_validity_hours)->toBe(72)
+        ->and($req->po_expires_at?->equalTo(now()->addHours(72)))->toBeTrue();
+});
+
+it('enforces sqlite partial unique index for external_po_number and converts race conflicts to 422', function (): void {
+    $operator = fuelGovUser(RoleName::CraneOperator);
+    $manager = fuelGovUser(RoleName::OperationsManager);
+
+    $active = makeSubmittedFuelRequest($operator);
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$active->id}/review", [
+        'decision' => 'approved',
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-BLG',
+        'external_po_number' => 'EXT-RACE-001',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    // Direct DB insert bypassing PHP pre-check triggers the partial unique index
+    expect(fn () => DB::table('fuel_requests')->insert([
+        'reference' => 'FUEL-RACE-DB',
+        'requester_id' => $operator->id,
+        'quantity_litres' => 50,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Race DB check',
+        'status' => FuelRequestStatus::Verified->value,
+        'external_po_number' => '  ext-race-001 ',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]))->toThrow(UniqueConstraintViolationException::class);
+
+    // Conflict guard converts DB unique violation into clean 422 ValidationException on external_po_number
+    $resolver = app(FuelAuthorizationResolver::class);
+    $second = makeSubmittedFuelRequest($operator);
+
+    try {
+        $resolver->runWithExternalPoConflictGuard(function () use ($second): void {
+            DB::table('fuel_requests')->where('id', $second->id)->update([
+                'external_po_number' => 'EXT-RACE-001',
+            ]);
+        });
+        test()->fail('Expected ValidationException was not thrown.');
+    } catch (ValidationException $e) {
+        expect($e->errors())->toHaveKey('external_po_number');
+    }
+});
+
+it('enforces BR-FUL-014 self-action blocks on cancel and receipt exception review', function (): void {
+    $dualRole = fuelGovUser(RoleName::OperationsManager);
+    $dualRole->assignRole(RoleName::CraneOperator->value);
+    $submitterManager = fuelGovUser(RoleName::OperationsManager);
+    $independentManager = fuelGovUser(RoleName::OperationsManager);
+    $operator = fuelGovUser(RoleName::CraneOperator);
+
+    // 1. Requester cannot cancel own verified request (HTTP 403 + policy false)
+    $ownReq = makeSubmittedFuelRequest($dualRole);
+    $this->actingAs($independentManager, 'web')->post("/operations/fuel-requests/{$ownReq->id}/review", [
+        'decision' => 'approved',
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-BLG',
+    ])->assertRedirect();
+
+    expect($dualRole->can('cancel', $ownReq))->toBeFalse();
+    $this->actingAs($dualRole, 'web')->post("/operations/fuel-requests/{$ownReq->id}/cancel", [
+        'reason' => 'Self-cancelling',
+    ])->assertForbidden();
+
+    // 2. Submitter (submitted_by) cannot cancel request they submitted on behalf of an operator
+    $onBehalfReq = FuelRequest::query()->create([
+        'reference' => 'FUEL-SOD-SUB',
+        'requester_id' => $operator->id,
+        'submitted_by' => $submitterManager->id,
+        'quantity_litres' => 75,
+        'fuel_type' => 'diesel',
+        'purpose' => 'On behalf',
+        'status' => FuelRequestStatus::Verified,
+        'fuel_source' => FuelSource::PetronPartner,
+        'authorized_station_code' => 'PET-BLG',
+        'authorized_station_name' => 'Petron Balagtas - MacArthur Hwy',
+        'po_number' => 'FPO-2026-9901',
+    ]);
+    expect($submitterManager->can('cancel', $onBehalfReq))->toBeFalse();
+    $this->actingAs($submitterManager, 'web')->post("/operations/fuel-requests/{$onBehalfReq->id}/cancel", [
+        'reason' => 'Submitter self-cancel attempt',
+    ])->assertForbidden();
+
+    // 3. Requester/dual-role cannot review their own receipt exception (403)
+    actingAsFieldApp($dualRole)->postJson("/api/v1/fuel-requests/{$ownReq->id}/logs", [
+        'quantity_litres' => 100,
+        'no_receipt_reason' => 'receipt_lost',
+    ])->assertCreated();
+    $ownLog = FuelLog::query()->where('fuel_request_id', $ownReq->id)->sole();
+
+    $this->actingAs($dualRole, 'web')->post("/operations/fuel-logs/{$ownLog->id}/receipt-review", [
+        'note' => 'Self-clearing receipt exception',
+    ])->assertForbidden();
+
+    // 4. Proxy recorder (recorded_by) cannot review receipt exception on a log they recorded
+    $proxyManager = fuelGovUser(RoleName::OperationsManager);
+    $this->actingAs($proxyManager, 'web')->post("/operations/fuel-requests/{$onBehalfReq->id}/proxy-log", [
+        'proxy_reason' => 'Device battery dead',
+        'quantity_litres' => 75,
+        'no_receipt_reason' => 'vendor_no_receipt',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    $proxyLog = FuelLog::query()->where('fuel_request_id', $onBehalfReq->id)->sole();
+
+    $this->actingAs($proxyManager, 'web')->post("/operations/fuel-logs/{$proxyLog->id}/receipt-review", [
+        'note' => 'Attempting to review own proxy log exception',
+    ])->assertForbidden();
+
+    // Independent manager CAN review the proxy log's receipt exception
+    $this->actingAs($independentManager, 'web')->post("/operations/fuel-logs/{$proxyLog->id}/receipt-review", [
+        'note' => 'Verified with station SOA',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+});
+
+it('persists dispensed_at, flags >24h backdated offline timestamps, renders EXPIRED slip banner, and exposes enriched ViewModel & API fields', function (): void {
+    Carbon::setTestNow(Carbon::parse('2026-12-03 08:00:00', 'Asia/Manila'));
+
+    $operator = fuelGovUser(RoleName::CraneOperator);
+    $manager = fuelGovUser(RoleName::OperationsManager);
+
+    // 1. Mobile submission -> Approved & Released -> Reissued -> preserves submitted_via = 'field_app' & exposes superseded_by_*
+    $clientRequestId = (string) Str::uuid();
+    $mobileCreated = actingAsFieldApp($operator)->postJson('/api/v1/fuel-requests', [
+        'client_request_id' => $clientRequestId,
+        'quantity_litres' => 100,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Mobile PO test',
+    ])->assertCreated();
+    $origId = (int) $mobileCreated->json('data.id');
+
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$origId}/review", [
+        'decision' => 'approved',
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-BLG',
+        'po_validity_hours' => 4, // expires 12:00
+    ])->assertRedirect();
+
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$origId}/reissue", [
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-CLARK',
+        'po_validity_hours' => 4, // expires 12:00
+        'reason' => 'Reroute to Clark',
+    ])->assertRedirect();
+
+    $reissued = FuelRequest::query()->where('superseded_from_request_id', $origId)->sole();
+
+    // Workspace ViewModel check on both original (superseded_by) and replacement (submitted_via preserved)
+    $queryItems = app(WorkspaceFuelRequestsQuery::class)->paginate($manager, ['per_page' => 25])->getCollection();
+    $vmById = collect(FuelWorkspaceViewModel::collection($queryItems))->keyBy('id');
+
+    expect($vmById[$origId]['superseded_by_request_id'])->toBe($reissued->id)
+        ->and($vmById[$origId]['superseded_by_reference'])->toBe($reissued->reference)
+        ->and($vmById[$origId]['superseded_by_po_number'])->toBe($reissued->po_number)
+        ->and($vmById[$reissued->id]['submitted_via'])->toBe('field_app')
+        ->and($vmById[$reissued->id]['po_validity_hours'])->toBe(4)
+        ->and($vmById[$reissued->id]['po_issued_by_name'])->toBe($manager->name);
+
+    // Mobile API Resource check on original
+    actingAsFieldApp($operator)->getJson("/api/v1/fuel-requests/{$origId}")
+        ->assertOk()
+        ->assertJsonPath('data.po_issued_by_name', $manager->name)
+        ->assertJsonPath('data.superseded_by_request_id', $reissued->id)
+        ->assertJsonPath('data.superseded_by_po_number', $reissued->po_number);
+
+    // 2. Sync > 24h after PO expiry with backdated dispensed_at before expiry -> soft anomaly + persisted dispensed_at
+    Carbon::setTestNow(Carbon::parse('2026-12-04 13:00:00', 'Asia/Manila')); // 25h after 12:00 expiry
+
+    // Expired PO slip renders EXPIRED status and warning banner
+    $expiredHtml = view('reports.fuel-po-slip-pdf', [
+        'fuelRequest' => $reissued->fresh(['requester:id,name', 'asset:id,code,name,registration_number', 'job:id,reference,title', 'approver:id,name', 'verifier:id,name', 'poIssuer:id,name']),
+        'title' => "Fuel PO Slip {$reissued->po_number}",
+        'isExpired' => $reissued->fresh()->isPoExpired(),
+    ])->render();
+
+    expect($expiredHtml)
+        ->toContain('EXPIRED')
+        ->toContain('EXPIRED - DO NOT DISPENSE (Audit / Reconciliation Copy Only)');
+
+    $this->actingAs($manager, 'web')
+        ->get("/operations/fuel-requests/{$reissued->id}/po-slip")
+        ->assertOk()
+        ->assertHeader('Content-Type', 'application/pdf');
+
+    $dispensedIso = Carbon::parse('2026-12-03 11:30:00', 'Asia/Manila')->toIso8601String();
+    $logResp = actingAsFieldApp($operator)->post("/api/v1/fuel-requests/{$reissued->id}/logs", [
+        'quantity_litres' => 100,
+        'total_cost' => 6500,
+        'fuel_station' => 'Petron Clark - M.A. Roxas Hwy',
+        'dispensed_at' => $dispensedIso,
+        'receipt' => UploadedFile::fake()->image('late-sync.webp'),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    $logResp->assertJsonPath('data.logs.0.is_anomaly', true);
+    expect($logResp->json('data.logs.0.dispensed_at'))->not->toBeNull();
+
+    $savedLog = FuelLog::query()->where('fuel_request_id', $reissued->id)->sole();
+    expect($savedLog->dispensed_at)->not->toBeNull()
+        ->and($savedLog->anomaly_reason)->toContain('Backdated offline timestamp: synced more than 24 hours after PO expiry');
+
+    // ViewModel exposes receipt_mime_type and dispensed_at
+    $loggedQueryItems = app(WorkspaceFuelRequestsQuery::class)->paginate($manager, ['per_page' => 25])->getCollection();
+    $loggedVm = collect(FuelWorkspaceViewModel::collection($loggedQueryItems))->firstWhere('id', $reissued->id);
+    expect($loggedVm['logs'][0]['dispensed_at'])->not->toBeNull()
+        ->and($loggedVm['logs'][0]['receipt_mime_type'])->toBe('image/webp');
+
+    // 3. PO slip on a Logged PO fulfilled on time shows ALREADY FULFILLED (NOT EXPIRED), while one logged past expiry shows LOGGED (PAST EXPIRY)
+    $onTimeReq = makeSubmittedFuelRequest($operator);
+    Carbon::setTestNow(Carbon::parse('2026-12-03 08:00:00', 'Asia/Manila'));
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$onTimeReq->id}/review", [
+        'decision' => 'approved',
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-BLG',
+        'po_validity_hours' => 4, // expires 12:00
+    ])->assertRedirect();
+    Carbon::setTestNow(Carbon::parse('2026-12-03 10:00:00', 'Asia/Manila'));
+    actingAsFieldApp($operator)->post("/api/v1/fuel-requests/{$onTimeReq->id}/logs", [
+        'quantity_litres' => 100,
+        'total_cost' => 6500,
+        'receipt' => UploadedFile::fake()->image('ontime.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    Carbon::setTestNow(Carbon::parse('2026-12-10 10:00:00', 'Asia/Manila')); // days after expiry
+    $onTimeSlipHtml = view('reports.fuel-po-slip-pdf', [
+        'fuelRequest' => $onTimeReq->fresh(['requester:id,name', 'asset:id,code,name,registration_number', 'job:id,reference,title', 'approver:id,name', 'verifier:id,name', 'poIssuer:id,name', 'logs']),
+        'title' => "Fuel PO Slip {$onTimeReq->refresh()->po_number}",
+    ])->render();
+    expect($onTimeSlipHtml)
+        ->toContain('ALREADY FULFILLED (LOGGED) - DO NOT DISPENSE')
+        ->not->toContain('EXPIRED - DO NOT DISPENSE')
+        ->not->toContain('LOGGED (PAST EXPIRY)');
+
+    $pastExpiryReq = makeSubmittedFuelRequest($operator);
+    Carbon::setTestNow(Carbon::parse('2026-12-03 08:00:00', 'Asia/Manila'));
+    $this->actingAs($manager, 'web')->post("/operations/fuel-requests/{$pastExpiryReq->id}/review", [
+        'decision' => 'approved',
+        'fuel_source' => 'petron_partner',
+        'authorized_station_code' => 'PET-BLG',
+        'po_validity_hours' => 4, // expires 12:00
+    ])->assertRedirect();
+    Carbon::setTestNow(Carbon::parse('2026-12-03 15:00:00', 'Asia/Manila')); // logged 3h past expiry
+    actingAsFieldApp($operator)->post("/api/v1/fuel-requests/{$pastExpiryReq->id}/logs", [
+        'quantity_litres' => 100,
+        'total_cost' => 6500,
+        'receipt' => UploadedFile::fake()->image('late.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    $pastExpirySlipHtml = view('reports.fuel-po-slip-pdf', [
+        'fuelRequest' => $pastExpiryReq->fresh(['requester:id,name', 'asset:id,code,name,registration_number', 'job:id,reference,title', 'approver:id,name', 'verifier:id,name', 'poIssuer:id,name', 'logs']),
+        'title' => "Fuel PO Slip {$pastExpiryReq->refresh()->po_number}",
+    ])->render();
+    expect($pastExpirySlipHtml)
+        ->toContain('LOGGED (PAST EXPIRY)')
+        ->toContain('LOGGED PAST PO EXPIRY - ALREADY FULFILLED');
+});
+
+it('does not misclassify non-unique database QueryExceptions mentioning external_po_number as duplicate PO conflicts', function (): void {
+    $resolver = app(FuelAuthorizationResolver::class);
+    $pdoError = new PDOException('SQLSTATE[22001]: String data, right truncated: value too long for column external_po_number');
+    $pdoError->errorInfo = ['22001', 7, 'value too long for column external_po_number'];
+    $nonUnique = new QueryException('pgsql', 'update fuel_requests set external_po_number = ?', ['x'], $pdoError);
+
+    expect(fn () => $resolver->runWithExternalPoConflictGuard(static function () use ($nonUnique): never {
+        throw $nonUnique;
+    }))->toThrow(QueryException::class);
 });

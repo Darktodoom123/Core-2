@@ -70,7 +70,7 @@ function RowFlags({ request }: { request: FuelRequestViewModel }) {
             {anomaly && (
                 <span className="inline-flex items-center gap-1 font-medium whitespace-nowrap text-danger">
                     <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                    Burn-rate anomaly
+                    Flagged anomaly
                 </span>
             )}
             {receipt && (

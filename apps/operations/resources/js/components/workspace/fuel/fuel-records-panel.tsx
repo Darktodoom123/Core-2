@@ -187,7 +187,7 @@ export function ConsumptionSummary({ records }: { records: FuelRecord[] }) {
                     className="h-4 w-4 shrink-0"
                     aria-hidden="true"
                 />
-                <span>{`${anomalies} burn-rate ${anomalies === 1 ? 'anomaly' : 'anomalies'}`}</span>
+                <span>{`${anomalies} flagged ${anomalies === 1 ? 'anomaly' : 'anomalies'}`}</span>
             </p>
         );
     }
@@ -351,9 +351,40 @@ export function WeeklyFuelSummaryPanel({
         );
     }
 
-    if (error || !summary) {
+    if (error) {
+        return (
+            <div
+                role="alert"
+                className="flex items-center gap-2 border-b border-line bg-danger-soft/30 px-4 py-3 text-xs font-medium text-danger-strong sm:px-5"
+            >
+                <AlertTriangle
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                />
+                <span>{error}</span>
+            </div>
+        );
+    }
+
+    if (!summary) {
         return null;
     }
+
+    const petronCompliance = summary.summary.petron_compliance_percentage;
+    const unpricedLitres = summary.summary.unpriced_litres ?? 0;
+    const poHygiene =
+        summary.po_hygiene ??
+        (summary.summary.active_po_count !== undefined ||
+        summary.summary.expired_po_count !== undefined ||
+        summary.summary.superseded_po_count !== undefined ||
+        summary.summary.cancelled_po_count !== undefined
+            ? {
+                  active_po_count: summary.summary.active_po_count ?? 0,
+                  expired_po_count: summary.summary.expired_po_count ?? 0,
+                  superseded_po_count: summary.summary.superseded_po_count ?? 0,
+                  cancelled_po_count: summary.summary.cancelled_po_count ?? 0,
+              }
+            : null);
 
     const kpis = [
         {
@@ -413,6 +444,69 @@ export function WeeklyFuelSummaryPanel({
                     </div>
                 ))}
             </dl>
+
+            {(petronCompliance !== null && petronCompliance !== undefined) ||
+            unpricedLitres > 0 ||
+            poHygiene ? (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-line bg-surface-subtle/30 px-3 py-2 text-xs text-ink-soft tabular-nums">
+                    {petronCompliance !== null &&
+                        petronCompliance !== undefined && (
+                            <span data-testid="weekly-petron-compliance">
+                                Petron compliance:{' '}
+                                <span className="font-semibold text-ink">
+                                    {petronCompliance}%
+                                </span>
+                            </span>
+                        )}
+                    {unpricedLitres > 0 && (
+                        <span
+                            data-testid="weekly-unpriced-litres"
+                            className="text-warning-strong"
+                        >
+                            {formatLitres(unpricedLitres)} unpriced (awaiting
+                            SOA)
+                        </span>
+                    )}
+                    {poHygiene && (
+                        <span
+                            data-testid="weekly-po-hygiene"
+                            className="flex flex-wrap items-center gap-x-3 gap-y-1"
+                        >
+                            <span>
+                                Active POs:{' '}
+                                <span className="font-semibold text-ink">
+                                    {poHygiene.active_po_count}
+                                </span>
+                            </span>
+                            <span>
+                                Expired POs:{' '}
+                                <span
+                                    className={cn(
+                                        'font-semibold',
+                                        poHygiene.expired_po_count > 0
+                                            ? 'text-warning-strong'
+                                            : 'text-ink',
+                                    )}
+                                >
+                                    {poHygiene.expired_po_count}
+                                </span>
+                            </span>
+                            <span>
+                                Superseded:{' '}
+                                <span className="font-semibold text-ink">
+                                    {poHygiene.superseded_po_count}
+                                </span>
+                            </span>
+                            <span>
+                                Cancelled:{' '}
+                                <span className="font-semibold text-ink">
+                                    {poHygiene.cancelled_po_count}
+                                </span>
+                            </span>
+                        </span>
+                    )}
+                </div>
+            ) : null}
 
             {summary.by_asset.length > 0 ? (
                 <Table density="compact" stack>

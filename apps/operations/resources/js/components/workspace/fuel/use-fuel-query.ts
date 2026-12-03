@@ -35,6 +35,14 @@ export function useFuelQuery() {
         hasFilters,
         changeSearch: list.changeSearch,
         selectRequest: list.select,
+        jumpToRequest: (selectedId: number, search?: string) =>
+            list.update({
+                tab: 'requests',
+                status: 'all',
+                fuelSource: 'all',
+                search: search ?? '',
+                selectedId,
+            }),
         setPage: list.setPage,
         setStatus: (status: FuelStatusFilter) => list.update({ status }),
         setFuelSource: (fuelSource: FuelSourceFilter) =>

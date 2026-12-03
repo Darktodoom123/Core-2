@@ -1368,6 +1368,11 @@ describe('Fuel Phase 1B screen integration', () => {
         expect(verifiedRow).toHaveTextContent(/Replaces FPO-2026-0042/);
         expect(verifiedRow).toHaveTextContent(/Expired PO/);
 
+        const cancelledRow = screen.getByTestId('fuel-view-request-62');
+        expect(cancelledRow).toHaveTextContent(
+            /FPO-2026-0042 · Wrong Petron branch/,
+        );
+
         const sequence = screen
             .getAllByTestId(/^(fuel-section-|fuel-view-request-)/)
             .map((node) =>
@@ -1438,5 +1443,60 @@ describe('Fuel Phase 1B screen integration', () => {
             expect(store.clearFuelLogDraft).toHaveBeenCalledWith(3, 71),
         );
         expect(logDrafts.has('3:71')).toBe(false);
+    });
+
+    it('shows failed banner and keeps Record refueling enabled when a record_fuel_log outbox command failed or conflicted', async () => {
+        const { api, store, commandOutbox, syncQueue } = setup([
+            {
+                ...request,
+                id: 81,
+                reference: 'FUEL-81',
+                status: 'verified',
+                can_record: true,
+                fuel_source: 'petron_partner',
+                po_number: 'FPO-2026-0081',
+            },
+        ]);
+        api.recordFuel.mockRejectedValueOnce(
+            new ApiClientError('PO was already logged by office proxy.', 422, {
+                validationErrors: {
+                    fuel_request_id: ['PO was already logged by office proxy.'],
+                },
+            }),
+        );
+
+        await commandOutbox.enqueueRecordFuelLog({
+            fuel_request_id: 81,
+            details: {
+                quantity_litres: 48,
+                hour_meter: 120,
+                no_receipt_reason: 'vendor_no_receipt',
+            },
+        });
+        await syncQueue();
+
+        const screen = await renderFuelScreen({
+            api,
+            store,
+            commandOutbox,
+            syncQueue,
+            isOnline: true,
+        });
+
+        await fireEvent.press(
+            await screen.findByTestId('fuel-view-request-81'),
+        );
+
+        expect(screen.getByTestId('fuel-log-failed-banner')).toHaveTextContent(
+            /PO was already logged by office proxy\./,
+        );
+        expect(
+            screen.queryByText(
+                'Your refuel log is saved on this device and will sync automatically.',
+            ),
+        ).toBeNull();
+        expect(
+            screen.getByTestId('fuel-record-refueling-button'),
+        ).toBeEnabled();
     });
 });

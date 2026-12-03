@@ -61,7 +61,7 @@ final class ExtendFuelPo
             ? $this->authResolver->resolveValidityHours($payload['po_validity_hours'])
             : null;
 
-        return DB::transaction(function () use ($actor, $fuel, $payload, $reason, $validityHours, $hasExternalPo): FuelRequest {
+        return $this->authResolver->runWithExternalPoConflictGuard(fn (): FuelRequest => DB::transaction(function () use ($actor, $fuel, $payload, $reason, $validityHours, $hasExternalPo): FuelRequest {
             /** @var FuelRequest $locked */
             $locked = FuelRequest::query()->lockForUpdate()->findOrFail($fuel->id);
 
@@ -90,10 +90,13 @@ final class ExtendFuelPo
             $update = [];
             if ($validityHours !== null) {
                 $newExpiry = now()->addHours($validityHours);
-                if ($locked->po_issued_at !== null && $newExpiry->lte($locked->po_issued_at)) {
-                    $newExpiry = $locked->po_issued_at->copy()->addHours($validityHours);
+                if ($locked->po_expires_at !== null && $newExpiry->lte($locked->po_expires_at)) {
+                    throw ValidationException::withMessages([
+                        'po_validity_hours' => 'The new validity window must extend past the current PO expiry.',
+                    ]);
                 }
                 $update['po_expires_at'] = $newExpiry;
+                $update['po_validity_hours'] = $validityHours;
             }
 
             if ($hasExternalPo) {
@@ -121,6 +124,6 @@ final class ExtendFuelPo
             $this->notifier->poExtended($locked);
 
             return $locked->refresh();
-        });
+        }));
     }
 }

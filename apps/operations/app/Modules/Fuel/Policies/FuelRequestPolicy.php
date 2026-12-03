@@ -40,7 +40,8 @@ final class FuelRequestPolicy
 
     public function cancel(User $user, FuelRequest $fuelRequest): bool
     {
-        return $user->can(PermissionName::FuelApprove->value) || $user->can(PermissionName::FuelVerify->value);
+        return ($user->can(PermissionName::FuelApprove->value) || $user->can(PermissionName::FuelVerify->value))
+            && ! $fuelRequest->isSelfActor($user);
     }
 
     public function extendPo(User $user, FuelRequest $fuelRequest): bool

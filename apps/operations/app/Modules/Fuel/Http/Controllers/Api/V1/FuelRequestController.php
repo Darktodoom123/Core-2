@@ -35,7 +35,9 @@ final class FuelRequestController extends Controller
         'logs',
         'approver:id,name',
         'verifier:id,name',
+        'poIssuer:id,name',
         'supersededFrom:id,reference,po_number',
+        'supersededBy:id,superseded_from_request_id,reference,po_number',
     ];
 
     public function index(Request $request): JsonResponse

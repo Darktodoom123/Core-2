@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import type { QueuedFuelRequest } from '../../hooks/useFuelManagement';
+import type {
+    FailedFuelCommand,
+    QueuedFuelRequest,
+} from '../../hooks/useFuelManagement';
 import { useTheme } from '../../theme';
 import type { ThemeColors } from '../../theme/tokens';
 import { fuelSourceShortLabels, fuelStatusLabels } from '../../types/fuel';
@@ -321,7 +324,7 @@ function formatPeso(value: string | null): string {
     })}`;
 }
 
-function ExpiredPoPill() {
+export function ExpiredPoPill() {
     const { theme } = useTheme();
 
     return (
@@ -403,19 +406,26 @@ export function FuelRequestListItem({
                   ? ' · receipt awaiting office review'
                   : ''
           }`
-        : verifiedLine
-          ? verifiedLine
-          : request.needed_by &&
-              !['rejected', 'withdrawn', 'cancelled', 'verified'].includes(
-                  request.status,
-              )
-            ? `Needed by ${formatFuelDate(request.needed_by)}`
-            : [
-                  request.job?.reference,
-                  `Requested ${formatFuelDate(request.created_at)}`,
-              ]
-                  .filter(Boolean)
-                  .join(' · ');
+        : request.status === 'cancelled'
+          ? [
+                request.po_number,
+                request.cancellation_reason?.trim() || 'Cancelled by office',
+            ]
+                .filter(Boolean)
+                .join(' · ')
+          : verifiedLine
+            ? verifiedLine
+            : request.needed_by &&
+                !['rejected', 'withdrawn', 'cancelled', 'verified'].includes(
+                    request.status,
+                )
+              ? `Needed by ${formatFuelDate(request.needed_by)}`
+              : [
+                    request.job?.reference,
+                    `Requested ${formatFuelDate(request.created_at)}`,
+                ]
+                    .filter(Boolean)
+                    .join(' · ');
 
     return (
         <Pressable
@@ -577,6 +587,7 @@ export function FuelRequestDetail({
     busy,
     withdrawPending,
     logPending,
+    failedLog = null,
     isOnline = true,
     syncedAt = null,
     onRecord,
@@ -589,6 +600,7 @@ export function FuelRequestDetail({
     busy: boolean;
     withdrawPending: boolean;
     logPending: boolean;
+    failedLog?: FailedFuelCommand | null;
     isOnline?: boolean;
     syncedAt?: string | null;
     onRecord: () => void;
@@ -602,6 +614,8 @@ export function FuelRequestDetail({
     const [withdrawReason, setWithdrawReason] = useState('');
     const showAuthorizationCard =
         request.status === 'verified' || request.status === 'cancelled';
+    const isPoExpired =
+        request.status === 'verified' && isFuelPoExpired(request);
 
     return (
         <View style={fuelStyles.section} testID="fuel-request-detail">
@@ -619,14 +633,36 @@ export function FuelRequestDetail({
                         />
                     ) : null}
                     {request.status === 'verified' &&
+                    failedLog &&
+                    !logPending ? (
+                        <FuelBanner
+                            tone="danger"
+                            message={
+                                failedLog.error?.trim()
+                                    ? failedLog.error
+                                    : 'Your previous refuel log could not be accepted. Check Sync status or record again.'
+                            }
+                            testID="fuel-log-failed-banner"
+                        />
+                    ) : null}
+                    {isPoExpired && request.can_record && !logPending ? (
+                        <FuelBanner
+                            tone="warning"
+                            message="This PO has expired — do not dispense new fuel. If you already refuelled before expiry while offline, record your receipt below."
+                            testID="fuel-expired-po-record-guidance"
+                        />
+                    ) : null}
+                    {request.status === 'verified' &&
                     request.can_record &&
                     !logPending ? (
                         <FuelButton
                             title="Record refueling"
                             hint={
-                                request.fuel_source === 'on_site_bowser'
-                                    ? 'Enter litres dispensed and meter reading'
-                                    : 'Capture the receipt and litres received'
+                                isPoExpired
+                                    ? 'Only if you already refuelled before expiry (flagged for office review)'
+                                    : request.fuel_source === 'on_site_bowser'
+                                      ? 'Enter litres dispensed and meter reading'
+                                      : 'Capture the receipt and litres received'
                             }
                             primary
                             onPress={onRecord}
@@ -741,6 +777,17 @@ export function FuelRequestDetail({
                 <FuelBanner
                     tone="info"
                     message="Your refuel log is saved on this device and will sync automatically."
+                />
+            )}
+            {!showAuthorizationCard && failedLog && !logPending && (
+                <FuelBanner
+                    tone="danger"
+                    message={
+                        failedLog.error?.trim()
+                            ? failedLog.error
+                            : 'Your previous refuel log could not be accepted. Check Sync status or record again.'
+                    }
+                    testID="fuel-log-failed-banner"
                 />
             )}
 
@@ -896,6 +943,13 @@ export function FuelRequestDetail({
                                 icon="shield-check"
                                 label="PO number"
                                 value={request.po_number}
+                            />
+                        )}
+                        {request.external_po_number && (
+                            <DetailRow
+                                icon="file-text"
+                                label="External PO"
+                                value={request.external_po_number}
                             />
                         )}
                         {log.total_cost !== null && (

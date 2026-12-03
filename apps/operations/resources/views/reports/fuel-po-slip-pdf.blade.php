@@ -13,6 +13,26 @@
         : F::EMPTY;
     $stationDisplay = $fuelRequest->authorized_station_name
         .($fuelRequest->authorized_station_code ? ' ('.$fuelRequest->authorized_station_code.')' : '');
+    $poExpired = $isExpired ?? $fuelRequest->isPoExpired();
+    $poLogged = $isLogged ?? ($fuelRequest->status === \App\Modules\Fuel\Enums\FuelRequestStatus::Logged);
+    $poLoggedPastExpiry = $wasLoggedAfterExpiry ?? (
+        $poLogged
+        && $fuelRequest->po_expires_at !== null
+        && $fuelRequest->relationLoaded('logs')
+        && $fuelRequest->logs->contains(function ($log) use ($fuelRequest): bool {
+            if (is_string($log->anomaly_reason) && str_contains($log->anomaly_reason, 'PO expired at logging')) {
+                return true;
+            }
+
+            $effectiveTime = $log->dispensed_at ?? $log->recorded_at;
+
+            return $effectiveTime !== null && $effectiveTime->gt($fuelRequest->po_expires_at);
+        })
+    );
+    $statusBadgeLabel = $poExpired
+        ? 'EXPIRED'
+        : ($poLoggedPastExpiry ? 'LOGGED (PAST EXPIRY)' : strtoupper($fuelRequest->status->label()));
+    $isDangerStatus = $poExpired || $poLoggedPastExpiry;
 @endphp
 <!doctype html>
 <html lang="en">
@@ -33,12 +53,26 @@
             @endif
         </td>
         <td style="text-align:right; vertical-align:top">
-            <span class="status">{{ strtoupper($fuelRequest->status->label()) }}</span><br>
+            <span class="status"{{ $isDangerStatus ? ' style="border-color:#b42318; color:#b42318;"' : '' }}>{{ $statusBadgeLabel }}</span><br>
             <div class="muted" style="font-size:7pt; margin-top:4pt">{{ config('app.name') }}</div>
             <div class="muted" style="font-size:7pt">Times in Asia/Manila</div>
         </td>
     </tr>
 </table>
+
+@if ($poExpired)
+    <div style="margin:8pt 0; padding:6pt 8pt; border:1.5pt solid #b42318; background:#fef3f2; color:#b42318; font-weight:bold; font-size:9pt; text-align:center;">
+        EXPIRED - DO NOT DISPENSE (Audit / Reconciliation Copy Only)
+    </div>
+@elseif ($poLoggedPastExpiry)
+    <div style="margin:8pt 0; padding:6pt 8pt; border:1.5pt solid #b42318; background:#fef3f2; color:#b42318; font-weight:bold; font-size:9pt; text-align:center;">
+        LOGGED PAST PO EXPIRY - ALREADY FULFILLED · DO NOT DISPENSE (Audit / Reconciliation Copy Only)
+    </div>
+@elseif ($poLogged)
+    <div style="margin:8pt 0; padding:6pt 8pt; border:1pt solid #475467; background:#f8fafc; color:#344054; font-weight:bold; font-size:9pt; text-align:center;">
+        ALREADY FULFILLED (LOGGED) - DO NOT DISPENSE (Audit / Reconciliation Copy Only)
+    </div>
+@endif
 
 <h2>Authorization details</h2>
 <table class="facts">

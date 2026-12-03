@@ -41,6 +41,7 @@ use Illuminate\Support\Carbon;
  * @property bool $is_anomaly
  * @property string|null $anomaly_reason
  * @property Carbon|null $recorded_at
+ * @property Carbon|null $dispensed_at
  * @property FuelRequest $request
  * @property User $recorder
  */
@@ -64,6 +65,7 @@ class FuelLog extends Model
         'receipt_reviewed_at',
         'receipt_review_note',
         'recorded_at',
+        'dispensed_at',
         'price_per_litre',
         'total_cost',
         'fuel_station',
@@ -89,6 +91,7 @@ class FuelLog extends Model
             'is_proxy_recorded' => 'boolean',
             'is_anomaly' => 'boolean',
             'recorded_at' => 'datetime',
+            'dispensed_at' => 'datetime',
             'receipt_reviewed_at' => 'datetime',
         ];
     }

@@ -53,7 +53,7 @@ final class ReissueFuelPo
             ? trim($payload['decision_reason'])
             : $reason;
 
-        return DB::transaction(function () use ($actor, $fuel, $payload, $reason, $decisionReason): FuelRequest {
+        return $this->authResolver->runWithExternalPoConflictGuard(fn (): FuelRequest => DB::transaction(function () use ($actor, $fuel, $payload, $reason, $decisionReason): FuelRequest {
             // Strict lock order: lock the original fuel_requests row FIRST, before fuel_po_sequences.
             /** @var FuelRequest $original */
             $original = FuelRequest::query()->with('asset')->lockForUpdate()->findOrFail($fuel->id);
@@ -132,6 +132,9 @@ final class ReissueFuelPo
                 'po_issued_at' => $poIssuedAt,
                 'po_issued_by' => $poIssuedBy,
                 'po_expires_at' => $poExpiresAt,
+                'po_validity_hours' => $resolved['fuel_source'] === FuelSource::PetronPartner
+                    ? $resolved['po_validity_hours']
+                    : null,
                 'superseded_from_request_id' => $original->id,
             ]);
 
@@ -171,6 +174,6 @@ final class ReissueFuelPo
             $this->notifier->statusChanged($replacement);
 
             return $replacement->refresh();
-        });
+        }));
     }
 }

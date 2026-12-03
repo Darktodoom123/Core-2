@@ -5,6 +5,7 @@ use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Fuel\Enums\FuelBurnRateUnit;
 use App\Modules\Fuel\Enums\FuelRequestStatus;
+use App\Modules\Fuel\Enums\FuelSource;
 use App\Modules\Fuel\Models\FuelLog;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Platform\Identity\Enums\RoleName;
@@ -292,6 +293,134 @@ it('does not dilute average_price_per_litre with unpriced bowser logs and report
     expect($unpricedOnlyReport['summary']['priced_litres'])->toBe(0.00)
         ->and($unpricedOnlyReport['summary']['unpriced_litres'])->toBe(300.00)
         ->and($unpricedOnlyReport['summary']['average_price_per_litre'])->toBeNull();
+
+    Carbon::setTestNow();
+});
+
+it('filters weekly fuel consumption summary by fuel_source, validates invalid query, and excludes non-PO reissues from superseded_po_count', function (): void {
+    $manager = createWeeklyReportUser(RoleName::OperationsManager);
+    $driver = createWeeklyReportUser(RoleName::CraneOperator);
+
+    $now = Carbon::parse('2026-12-03 10:00:00');
+    Carbon::setTestNow($now);
+
+    // 1. Logged Petron PO request
+    $petronReq = FuelRequest::query()->create([
+        'reference' => 'FUEL-WS-PET',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 100.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Petron haul',
+        'status' => FuelRequestStatus::Logged,
+        'fuel_source' => FuelSource::PetronPartner,
+        'po_number' => 'FPO-2026-5001',
+        'authorized_station_name' => 'Petron Balagtas',
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $petronReq->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 100.00,
+        'total_cost' => 6500.00,
+        'fuel_station' => 'Petron Balagtas',
+        'recorded_at' => $now,
+    ]);
+
+    // 2. Logged On-Site Bowser request
+    $bowserReq = FuelRequest::query()->create([
+        'reference' => 'FUEL-WS-BWS',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 200.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Yard bowser',
+        'status' => FuelRequestStatus::Logged,
+        'fuel_source' => FuelSource::OnSiteBowser,
+        'authorized_station_name' => 'Alibaton Balagtas Yard Tank',
+    ]);
+    FuelLog::query()->create([
+        'fuel_request_id' => $bowserReq->id,
+        'recorded_by' => $driver->id,
+        'quantity_litres' => 200.00,
+        'no_receipt_reason' => 'on_site_bowser',
+        'recorded_at' => $now,
+    ]);
+
+    // 3. Reissued non-PO bowser request (po_number IS NULL) -> MUST NOT increment superseded_po_count
+    $bowserOrig = FuelRequest::query()->create([
+        'reference' => 'FUEL-WS-BWS-ORIG',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 80.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Superseded bowser',
+        'status' => FuelRequestStatus::Cancelled,
+        'fuel_source' => FuelSource::OnSiteBowser,
+        'po_number' => null,
+        'cancelled_at' => $now,
+        'cancelled_by' => $manager->id,
+    ]);
+    FuelRequest::query()->create([
+        'reference' => 'FUEL-WS-BWS-REPL',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 80.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Replacement bowser',
+        'status' => FuelRequestStatus::Verified,
+        'fuel_source' => FuelSource::OnSiteBowser,
+        'superseded_from_request_id' => $bowserOrig->id,
+    ]);
+
+    // 4. Reissued Petron PO request (po_number IS NOT NULL) -> MUST increment superseded_po_count
+    $petronOrig = FuelRequest::query()->create([
+        'reference' => 'FUEL-WS-PET-ORIG',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 60.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Superseded PO',
+        'status' => FuelRequestStatus::Cancelled,
+        'fuel_source' => FuelSource::PetronPartner,
+        'po_number' => 'FPO-2026-5002',
+        'cancelled_at' => $now,
+        'cancelled_by' => $manager->id,
+    ]);
+    FuelRequest::query()->create([
+        'reference' => 'FUEL-WS-PET-REPL',
+        'requester_id' => $driver->id,
+        'quantity_litres' => 60.00,
+        'fuel_type' => 'diesel',
+        'purpose' => 'Replacement PO',
+        'status' => FuelRequestStatus::Verified,
+        'fuel_source' => FuelSource::PetronPartner,
+        'po_number' => 'FPO-2026-5003',
+        'po_expires_at' => $now->copy()->addHours(24),
+        'superseded_from_request_id' => $petronOrig->id,
+    ]);
+
+    // Unfiltered endpoint check: superseded_po_count is 1 (non-PO bowser reissue excluded)
+    $allResp = $this->actingAs($manager)->getJson('/operations/reports/weekly-fuel-summary')
+        ->assertOk();
+    expect($allResp->json('data.summary.total_litres_consumed'))->toEqual(300)
+        ->and($allResp->json('data.summary.superseded_po_count'))->toBe(1)
+        ->and($allResp->json('data.summary.active_po_count'))->toBe(1);
+
+    // Filtered by fuel_source=on_site_bowser -> only 200L bowser log and 0 PO hygiene counts
+    $bowserResp = $this->actingAs($manager)->getJson('/operations/reports/weekly-fuel-summary?fuel_source=on_site_bowser')
+        ->assertOk();
+    expect($bowserResp->json('data.summary.total_litres_consumed'))->toEqual(200)
+        ->and($bowserResp->json('data.summary.logs_count'))->toBe(1)
+        ->and($bowserResp->json('data.summary.superseded_po_count'))->toBe(0)
+        ->and($bowserResp->json('data.summary.active_po_count'))->toBe(0);
+
+    // Filtered by fuel_source=petron_partner -> 100L Petron log and 1 active + 1 superseded PO
+    $petronResp = $this->actingAs($manager)->getJson('/operations/reports/weekly-fuel-summary?fuel_source=petron_partner')
+        ->assertOk();
+    expect($petronResp->json('data.summary.total_litres_consumed'))->toEqual(100)
+        ->and($petronResp->json('data.summary.logs_count'))->toBe(1)
+        ->and($petronResp->json('data.summary.superseded_po_count'))->toBe(1)
+        ->and($petronResp->json('data.summary.active_po_count'))->toBe(1);
+
+    // Invalid fuel_source returns 422
+    $this->actingAs($manager)->getJson('/operations/reports/weekly-fuel-summary?fuel_source=bogus_source')
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('fuel_source');
 
     Carbon::setTestNow();
 });

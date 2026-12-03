@@ -14,6 +14,7 @@ export type FuelStatusFilter =
     | 'pending'
     | 'approved'
     | 'verified'
+    | 'active_po'
     | 'expired_po'
     | 'logged'
     | 'cancelled'
@@ -29,6 +30,7 @@ export const TAB_FILTERS: Record<FuelTab, readonly FuelStatusFilter[]> = {
         'pending',
         'approved',
         'verified',
+        'active_po',
         'expired_po',
         'logged',
         'cancelled',
@@ -43,6 +45,7 @@ export const FILTER_LABELS: Record<FuelStatusFilter, string> = {
     pending: 'Pending review',
     approved: 'Approved',
     verified: 'Verified',
+    active_po: 'Active PO',
     expired_po: 'Expired PO',
     logged: 'Logged',
     cancelled: 'Cancelled',
@@ -210,6 +213,7 @@ export function fuelCounts(
             pending: stats.pending,
             approved: stats.approved,
             verified: stats.verified,
+            active_po: stats.active_po ?? 0,
             expired_po: stats.expired_po ?? 0,
             logged: stats.logged,
             cancelled: stats.cancelled ?? 0,
@@ -228,6 +232,13 @@ export function fuelCounts(
         ),
         approved: count((r) => r.status.value === 'approved'),
         verified: count((r) => r.status.value === 'verified'),
+        active_po: count(
+            (r) =>
+                r.status.value === 'verified' &&
+                r.fuel_source?.value === 'petron_partner' &&
+                Boolean(r.po_number) &&
+                !r.is_po_expired,
+        ),
         expired_po: count(
             (r) => r.status.value === 'verified' && Boolean(r.is_po_expired),
         ),
@@ -375,7 +386,11 @@ export function fuelSourceSummaryLine(
 }
 
 function normalizeStationText(value: string): string {
-    return value.trim().toLowerCase().replace(/\s+/g, ' ');
+    return value
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
 }
 
 /** Returns true when a Petron PO was logged at a different station than authorized. */
@@ -388,14 +403,23 @@ export function isStationMismatch(
         return false;
     }
 
-    const authorized = authorizedStationName?.trim() ?? '';
-    const logged = loggedStation?.trim() ?? '';
+    const normalizedLogged = normalizeStationText(loggedStation ?? '');
 
-    if (authorized === '' || logged === '') {
+    if (normalizedLogged === '') {
         return false;
     }
 
-    return normalizeStationText(authorized) !== normalizeStationText(logged);
+    const normalizedAuthorized = normalizeStationText(
+        authorizedStationName ?? '',
+    );
+
+    if (!normalizedLogged.includes('petron')) {
+        return true;
+    }
+
+    return (
+        normalizedAuthorized !== '' && normalizedLogged !== normalizedAuthorized
+    );
 }
 
 export function formatLitres(value: string | number | null): string {
@@ -519,6 +543,25 @@ export interface WeeklyFuelAssetSummary {
     anomaly_count: number;
 }
 
+export interface WeeklyFuelSourceSummary {
+    fuel_source: string;
+    label: string;
+    short_label: string;
+    total_litres: number;
+    priced_litres?: number;
+    unpriced_litres?: number;
+    total_cost: number;
+    logs_count: number;
+    share_percentage?: number;
+}
+
+export interface WeeklyFuelPoHygiene {
+    active_po_count: number;
+    expired_po_count: number;
+    superseded_po_count: number;
+    cancelled_po_count: number;
+}
+
 export interface WeeklyFuelSummaryData {
     week_starting: string;
     week_ending: string;
@@ -534,8 +577,15 @@ export interface WeeklyFuelSummaryData {
         logs_count: number;
         proxy_logged_count?: number;
         anomalies_count: number;
+        petron_compliance_percentage?: number | null;
+        active_po_count?: number;
+        expired_po_count?: number;
+        superseded_po_count?: number;
+        cancelled_po_count?: number;
     };
+    po_hygiene?: WeeklyFuelPoHygiene;
     by_asset: WeeklyFuelAssetSummary[];
+    by_fuel_source?: WeeklyFuelSourceSummary[];
 }
 
 export function burnRateVariancePercent(

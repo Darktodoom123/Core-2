@@ -78,7 +78,7 @@ final class TransitionFuelRequest
             throw ValidationException::withMessages(['receipt' => 'Receipt paths must be generated from an uploaded file.']);
         }
 
-        return DB::transaction(function () use ($actor, $fuel, $next, $reason, $logDetails): FuelRequest {
+        return $this->authResolver->runWithExternalPoConflictGuard(fn (): FuelRequest => DB::transaction(function () use ($actor, $fuel, $next, $reason, $logDetails): FuelRequest {
             /** @var FuelRequest $fuel */
             $fuel = FuelRequest::query()->with('asset')->lockForUpdate()->findOrFail($fuel->id);
 
@@ -100,7 +100,7 @@ final class TransitionFuelRequest
                 $updateData['approved_by'] = $actor->id;
                 $updateData['approved_at'] = $now;
 
-                if ($next === FuelRequestStatus::Approved && $this->hasExplicitFuelSource($logDetails)) {
+                if ($next === FuelRequestStatus::Approved && ($this->hasExplicitFuelSource($logDetails) || $fuel->fuel_source === null)) {
                     $resolved = $this->authResolver->resolve(
                         payload: $logDetails,
                         asset: $fuel->asset,
@@ -111,6 +111,9 @@ final class TransitionFuelRequest
                     $updateData['authorized_station_code'] = $resolved['authorized_station_code'];
                     $updateData['authorized_station_name'] = $resolved['authorized_station_name'];
                     $updateData['external_po_number'] = $resolved['external_po_number'];
+                    $updateData['po_validity_hours'] = $resolved['fuel_source'] === FuelSource::PetronPartner
+                        ? $resolved['po_validity_hours']
+                        : null;
                 }
             } elseif ($next === FuelRequestStatus::Verified) {
                 $updateData['verified_by'] = $actor->id;
@@ -132,6 +135,9 @@ final class TransitionFuelRequest
                     $updateData['authorized_station_code'] = $resolved['authorized_station_code'];
                     $updateData['authorized_station_name'] = $resolved['authorized_station_name'];
                     $updateData['external_po_number'] = $resolved['external_po_number'];
+                    $updateData['po_validity_hours'] = $effectiveSource === FuelSource::PetronPartner
+                        ? $validityHours
+                        : null;
                 } elseif (array_key_exists('external_po_number', $logDetails) && $logDetails['external_po_number'] !== null) {
                     $updateData['external_po_number'] = $this->authResolver->normalizeAndAssertExternalPo(
                         $logDetails['external_po_number'],
@@ -140,11 +146,12 @@ final class TransitionFuelRequest
                 }
 
                 if ($effectiveSource === FuelSource::PetronPartner && $fuel->po_number === null) {
-                    $validityHours ??= $this->authResolver->resolveValidityHours($logDetails['po_validity_hours'] ?? null);
+                    $validityHours ??= $this->authResolver->resolveValidityHours($logDetails['po_validity_hours'] ?? $fuel->po_validity_hours);
                     $updateData['po_number'] = $this->poNumberGenerator->generate();
                     $updateData['po_issued_at'] = $now;
                     $updateData['po_issued_by'] = $actor->id;
                     $updateData['po_expires_at'] = $now->copy()->addHours($validityHours);
+                    $updateData['po_validity_hours'] = $validityHours;
                 }
             }
 
@@ -162,7 +169,7 @@ final class TransitionFuelRequest
             $this->notifier->statusChanged($fuel);
 
             return $fuel->refresh();
-        });
+        }));
     }
 
     /**
@@ -226,7 +233,7 @@ final class TransitionFuelRequest
 
             $lockedFuel->update($updateData);
             $this->createFuelLog($actor, $lockedFuel, $logDetails, $isProxyRecorded, $normalizedProxyReason);
-            $this->updateAssetMeter($lockedFuel, $logDetails);
+            $this->updateAssetMeter($lockedFuel, $logDetails, assetAlreadyLocked: true);
 
             $this->recordLogAuditEvent($actor, $lockedFuel, $before, $reason, $isProxyRecorded, $normalizedProxyReason);
             $this->notifier->statusChanged($lockedFuel);
@@ -441,12 +448,18 @@ final class TransitionFuelRequest
             ? trim($logDetails['receipt_number'])
             : null;
 
+        // Lock the asset row before variance and meter-rollback checks so concurrent logs never evaluate stale meter values.
+        $lockedAsset = $fuel->operational_asset_id !== null
+            ? OperationalAsset::query()->lockForUpdate()->find($fuel->operational_asset_id)
+            : null;
+        $fuel->setRelation('asset', $lockedAsset);
+
         $varianceResult = $this->calculateVariance->execute($fuel, $quantityLitres, $odometerKm, $hourMeter);
         $anomalyReasons = $varianceResult->anomalyReason !== null
             ? explode(' | ', $varianceResult->anomalyReason)
             : [];
 
-        $asset = $fuel->asset;
+        $asset = $lockedAsset;
         if ($asset !== null) {
             $isOdometer = in_array($asset->meter_type, ['odometer', 'odometer_km'], true);
             $isHourMeter = in_array($asset->meter_type, ['hour_meter', 'engine_hours'], true);
@@ -468,14 +481,26 @@ final class TransitionFuelRequest
             }
         }
 
-        // Soft Anomaly 1: PO expired at logging (with clock-skew guard on offline dispensed_at).
-        $effectiveLogTime = $this->resolveEffectiveLogTimestamp($fuel, $logDetails['dispensed_at'] ?? null);
-        if ($fuel->fuel_source === FuelSource::PetronPartner && $fuel->po_expires_at !== null && $effectiveLogTime->gt($fuel->po_expires_at)) {
-            $anomalyReasons[] = sprintf(
-                'PO expired at logging (%s expired %s)',
-                $fuel->po_number ?? $fuel->reference,
-                $fuel->po_expires_at->copy()->setTimezone('Asia/Manila')->format('M j, Y g:i A'),
-            );
+        // Soft Anomaly 1: PO expired at logging (with clock-skew & >24h backdate guard on offline dispensed_at).
+        $serverNow = now();
+        $dispensedAt = $this->parseDispensedAt($logDetails['dispensed_at'] ?? null);
+        $effectiveLogTime = $this->resolveEffectiveLogTimestamp($fuel, $dispensedAt, $serverNow);
+        if ($fuel->fuel_source === FuelSource::PetronPartner && $fuel->po_expires_at !== null) {
+            if ($effectiveLogTime->gt($fuel->po_expires_at)) {
+                $anomalyReasons[] = sprintf(
+                    'PO expired at logging (%s expired %s)',
+                    $fuel->po_number ?? $fuel->reference,
+                    $fuel->po_expires_at->copy()->setTimezone('Asia/Manila')->format('M j, Y g:i A'),
+                );
+            }
+
+            if (
+                $dispensedAt !== null
+                && $serverNow->gt($fuel->po_expires_at->copy()->addHours(24))
+                && $dispensedAt->lte($fuel->po_expires_at)
+            ) {
+                $anomalyReasons[] = 'Backdated offline timestamp: synced more than 24 hours after PO expiry';
+            }
         }
 
         // Soft Anomaly 2: Station mismatch on Petron partner PO.
@@ -546,20 +571,27 @@ final class TransitionFuelRequest
             'receipt_number' => $receiptNumber,
             'no_receipt_reason' => $resolvedNoReceiptReason,
             'no_receipt_note' => $resolvedNoReceiptNote,
-            'recorded_at' => now(),
+            'recorded_at' => $serverNow,
+            'dispensed_at' => $dispensedAt,
         ]);
     }
 
-    private function resolveEffectiveLogTimestamp(FuelRequest $fuel, mixed $dispensedAtInput): CarbonInterface
+    private function parseDispensedAt(mixed $dispensedAtInput): ?Carbon
     {
-        $serverNow = now();
-        if (! is_string($dispensedAtInput) || trim($dispensedAtInput) === '' || $fuel->po_issued_at === null) {
-            return $serverNow;
+        if (! is_string($dispensedAtInput) || trim($dispensedAtInput) === '') {
+            return null;
         }
 
         try {
-            $dispensedAt = Carbon::parse($dispensedAtInput);
+            return Carbon::parse($dispensedAtInput);
         } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function resolveEffectiveLogTimestamp(FuelRequest $fuel, ?Carbon $dispensedAt, CarbonInterface $serverNow): CarbonInterface
+    {
+        if ($dispensedAt === null || $fuel->po_issued_at === null) {
             return $serverNow;
         }
 
@@ -611,14 +643,16 @@ final class TransitionFuelRequest
     }
 
     /** @param array<string, mixed> $logDetails */
-    private function updateAssetMeter(FuelRequest $fuel, array $logDetails): void
+    private function updateAssetMeter(FuelRequest $fuel, array $logDetails, bool $assetAlreadyLocked = false): void
     {
         if ($fuel->operational_asset_id === null) {
             return;
         }
 
         /** @var OperationalAsset|null $asset */
-        $asset = OperationalAsset::query()->lockForUpdate()->find($fuel->operational_asset_id);
+        $asset = $assetAlreadyLocked && $fuel->relationLoaded('asset')
+            ? $fuel->asset
+            : OperationalAsset::query()->lockForUpdate()->find($fuel->operational_asset_id);
         if ($asset === null) {
             return;
         }

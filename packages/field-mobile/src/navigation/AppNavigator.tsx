@@ -1237,7 +1237,10 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
             }
 
             // Fuel decisions open the request in Fuel Management, not Dispatch.
-            if (event === 'fuel.status_changed') {
+            if (
+                event === 'fuel.status_changed' ||
+                event === 'fuel.po_extended'
+            ) {
                 const fuelRequestId = Number(data.fuel_request_id);
 
                 setFuelFocusRequestId(

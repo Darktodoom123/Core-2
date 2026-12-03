@@ -46,7 +46,9 @@ verified (0 logs) ──────office reissues──────▶ cancell
   `decision_reason` is preserved across subsequent `verified` and `logged`
   transitions.
 - **BR-FUL-014** · Implemented — The requester (or `submitted_by` actor) cannot
-  approve, reject, verify, extend, reissue, or proxy-log their own request.
+  approve, reject, verify, cancel (post-approval), extend, reissue, or
+  proxy-log their own request; neither the requester, `submitted_by` actor, nor
+  the `recorded_by` actor may perform receipt-exception review on that log.
 - **BR-FUL-015** · Implemented — Only the requester may withdraw, and only
   while `submitted` or `forwarded`. `withdrawn` is terminal; withdrawal is
   audited and idempotent.
@@ -75,9 +77,10 @@ verified (0 logs) ──────office reissues──────▶ cancell
   `po_expires_at` (default 48h, configurable 4–168h), and optional
   `external_po_number` (active-unique cross-reference for paper PO booklets or
   Core 3 POs). Operators view an offline-capable digital PO pass in the field
-  app; office users can print a zero-PII mPDF PO slip
-  (`GET /operations/fuel-requests/{fuelRequest}/po-slip`, `verified`/`logged`
-  Petron POs only, audited).
+  app; office users can print a no contact/credential PII mPDF PO slip (display
+  name and plate only) (`GET /operations/fuel-requests/{fuelRequest}/po-slip`,
+  `verified`/`logged` Petron POs only, audited; displays an `EXPIRED` banner on
+  expired POs).
 - **BR-FUL-017** · Implemented — Cancelling an `approved` or `verified` request
   (`CancelFuelRequest`) permanently voids any issued `po_number` (never nulled
   or recycled) and blocks logging and PO slip printing.

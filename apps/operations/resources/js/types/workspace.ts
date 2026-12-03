@@ -637,6 +637,7 @@ export interface FuelLogViewModel {
     anomaly_reason?: string | null;
     receipt_path: string | null;
     receipt_url?: string | null;
+    receipt_mime_type?: string | null;
     receipt_number?: string | null;
     receipt_state?: {
         value: FuelReceiptStateValue | string;
@@ -657,6 +658,7 @@ export interface FuelLogViewModel {
     is_proxy_recorded?: boolean;
     proxy_reason?: string | null;
     recorded_at: string | null;
+    dispensed_at?: string | null;
 }
 
 export interface FuelRequestViewModel {
@@ -712,13 +714,18 @@ export interface FuelRequestViewModel {
     external_po_number?: string | null;
     po_issued_at?: string | null;
     po_expires_at?: string | null;
+    po_validity_hours?: number | null;
     is_po_expired?: boolean;
     approved_by_name?: string | null;
     verified_by_name?: string | null;
+    po_issued_by_name?: string | null;
     cancelled_at?: string | null;
     cancellation_reason?: string | null;
     superseded_from_request_id?: number | null;
     superseded_from_po_number?: string | null;
+    superseded_by_request_id?: number | null;
+    superseded_by_reference?: string | null;
+    superseded_by_po_number?: string | null;
     smart_default_fuel_source?: FuelSourceValue;
     created_at?: string | null;
     submitted_at?: string | null;
@@ -1135,6 +1142,7 @@ export interface WorkspaceCapabilities {
         accepted_mime_types: string[];
     };
     view_asset_reports: boolean;
+    view_fuel_summary?: boolean;
     export_reports: boolean;
     manage_notifications: boolean;
     view_archive: boolean;

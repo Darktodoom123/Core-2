@@ -1,4 +1,5 @@
 import {
+    act,
     cleanup,
     fireEvent,
     render,
@@ -11,6 +12,7 @@ import { FuelLogForm } from '../components/fuel/fuel-log-form';
 import {
     FuelAuthorizationCard,
     FuelRequestDetail,
+    isFuelPoExpired,
 } from '../components/fuel/fuel-request-detail';
 import type { FuelDraftStore, FuelLogDraft } from '../storage/fuelDraftStore';
 import { lightThemeColors } from '../theme/tokens';
@@ -218,6 +220,11 @@ describe('FuelAuthorizationCard and FuelRequestDetail PO Pass', () => {
             /EXPIRED — DO NOT DISPENSE/,
         );
         expect(
+            screen.getByTestId('fuel-expired-po-record-guidance'),
+        ).toHaveTextContent(
+            /This PO has expired — do not dispense new fuel\. If you already refuelled before expiry while offline, record your receipt below\./,
+        );
+        expect(
             StyleSheet.flatten(
                 screen.getByTestId('fuel-authorization-card').props.style,
             ).borderColor,
@@ -227,8 +234,71 @@ describe('FuelAuthorizationCard and FuelRequestDetail PO Pass', () => {
             name: 'Record refueling',
         });
         expect(recordBtn).toBeEnabled();
+        expect(recordBtn.props.accessibilityHint).toBe(
+            'Only if you already refuelled before expiry (flagged for office review)',
+        );
         await fireEvent.press(recordBtn);
         expect(onRecord).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats exact expiry timestamp (expiresAt === nowMs) as expired', () => {
+        const expiryIso = '2026-12-02T08:00:00.000Z';
+        const expiryMs = Date.parse(expiryIso);
+
+        expect(
+            isFuelPoExpired(
+                {
+                    ...baseRequest,
+                    is_po_expired: false,
+                    po_expires_at: expiryIso,
+                },
+                expiryMs - 1,
+            ),
+        ).toBe(false);
+        expect(
+            isFuelPoExpired(
+                {
+                    ...baseRequest,
+                    is_po_expired: false,
+                    po_expires_at: expiryIso,
+                },
+                expiryMs,
+            ),
+        ).toBe(true);
+    });
+
+    it('prefers po_issued_by_name over verified_by_name and approved_by_name, and flips open PO pass to EXPIRED on live tick', async () => {
+        jest.useFakeTimers();
+        const startMs = Date.parse('2026-12-03T08:00:00.000Z');
+        jest.setSystemTime(startMs);
+
+        try {
+            const screen = await render(
+                <FuelAuthorizationCard
+                    request={{
+                        ...baseRequest,
+                        is_po_expired: false,
+                        po_expires_at: '2026-12-03T08:00:25.000Z',
+                        approved_by_name: 'Approver One',
+                        verified_by_name: 'Verifier Two',
+                        po_issued_by_name: 'Issuer Three',
+                    }}
+                />,
+            );
+
+            expect(screen.getByText('Approved by Issuer Three')).toBeTruthy();
+            expect(screen.getByTestId('fuel-po-active-header')).toBeTruthy();
+
+            await act(async () => {
+                jest.advanceTimersByTime(30_000);
+            });
+
+            expect(
+                screen.getByTestId('fuel-po-expired-banner'),
+            ).toHaveTextContent(/EXPIRED — DO NOT DISPENSE/);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     it('shows VOID / CANCELLED — DO NOT DISPENSE with cancellation reason and hides Record refueling for cancelled requests', async () => {
@@ -240,6 +310,7 @@ describe('FuelAuthorizationCard and FuelRequestDetail PO Pass', () => {
                     can_record: false,
                     cancelled_at: '2026-12-01T08:45:00Z',
                     cancellation_reason: 'Driver rerouted to South yard',
+                    superseded_by_po_number: 'FPO-2026-0099',
                 }}
                 busy={false}
                 withdrawPending={false}
@@ -256,6 +327,9 @@ describe('FuelAuthorizationCard and FuelRequestDetail PO Pass', () => {
         ).toHaveTextContent(/VOID \/ CANCELLED — DO NOT DISPENSE/);
         expect(screen.getByTestId('fuel-po-number')).toHaveTextContent(
             'FPO-2026-0043',
+        );
+        expect(screen.getByTestId('fuel-po-replaced-by')).toHaveTextContent(
+            'Replaced by FPO-2026-0099',
         );
         expect(screen.getByTestId('fuel-po-cancel-reason')).toHaveTextContent(
             'Driver rerouted to South yard',
@@ -340,6 +414,8 @@ describe('FuelAuthorizationCard and FuelRequestDetail PO Pass', () => {
         );
 
         expect(screen.getByText('FPO-2026-0055')).toBeTruthy();
+        expect(screen.getByText('External PO')).toBeTruthy();
+        expect(screen.getByText('PET-EXT-88')).toBeTruthy();
         expect(screen.getByText('5.00 km/L')).toBeTruthy();
         expect(screen.getByText('BWS-2026-041')).toBeTruthy();
         expect(
@@ -716,5 +792,32 @@ describe('Station-aware <30s FuelLogForm', () => {
             expect(store.clearFuelLogDraft).toHaveBeenCalledWith(9, 101),
         );
         expect(logDrafts.has('9:101')).toBe(false);
+    });
+
+    it('shows expired PO warning banner and Expired PO pill inside FuelLogForm when PO is expired', async () => {
+        const screen = await render(
+            <FuelLogForm
+                request={{
+                    ...baseRequest,
+                    is_po_expired: true,
+                    po_expires_at: '2026-12-02T08:00:00Z',
+                }}
+                busy={false}
+                isOnline
+                outboxReady
+                onSave={jest.fn(async () => true)}
+                onCancel={jest.fn()}
+            />,
+        );
+
+        expect(
+            screen.getByTestId('fuel-log-expired-po-warning'),
+        ).toHaveTextContent(
+            /PO expired - recording will be flagged for office review unless dispensed before expiry\./,
+        );
+        expect(screen.getByTestId('fuel-expired-po-pill')).toHaveTextContent(
+            /Expired PO/,
+        );
+        expect(screen.queryByTestId('fuel-status-verified')).toBeNull();
     });
 });

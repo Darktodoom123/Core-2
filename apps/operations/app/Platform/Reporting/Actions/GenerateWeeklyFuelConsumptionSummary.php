@@ -13,13 +13,16 @@ use Carbon\CarbonInterface;
 class GenerateWeeklyFuelConsumptionSummary
 {
     /** @return array<string, mixed> */
-    public function execute(User $user, ?CarbonInterface $date = null): array
+    public function execute(User $user, ?CarbonInterface $date = null, ?FuelSource $fuelSource = null): array
     {
         $targetDate = $date ?? now();
         $startOfWeek = $targetDate->copy()->startOfWeek();
         $endOfWeek = $targetDate->copy()->endOfWeek();
 
-        $visibleRequestIds = FuelRequest::query()->visibleTo($user)->select('id');
+        $visibleRequestIds = FuelRequest::query()
+            ->visibleTo($user)
+            ->when($fuelSource !== null, static fn ($q) => $q->where('fuel_source', $fuelSource->value))
+            ->select('id');
 
         $logsQuery = FuelLog::query()
             ->with(['request.asset', 'request.job', 'recorder'])
@@ -30,6 +33,7 @@ class GenerateWeeklyFuelConsumptionSummary
 
         $totalLitresRequested = (float) FuelRequest::query()
             ->visibleTo($user)
+            ->when($fuelSource !== null, static fn ($q) => $q->where('fuel_source', $fuelSource->value))
             ->whereIn('id', $logs->pluck('fuel_request_id'))
             ->sum('quantity_litres');
 
@@ -236,7 +240,7 @@ class GenerateWeeklyFuelConsumptionSummary
             return $item;
         }, $stationStats);
 
-        $poHygiene = $this->poHygieneCounts($user, $startOfWeek, $endOfWeek);
+        $poHygiene = $this->poHygieneCounts($user, $startOfWeek, $endOfWeek, $fuelSource);
 
         $netVarianceLitres = round($totalLitresConsumed - $totalLitresRequested, 2);
         $netVariancePercentage = $totalLitresRequested > 0
@@ -279,7 +283,7 @@ class GenerateWeeklyFuelConsumptionSummary
     /**
      * @return array{active_po_count: int, expired_po_count: int, superseded_po_count: int, cancelled_po_count: int}
      */
-    private function poHygieneCounts(User $user, CarbonInterface $startOfWeek, CarbonInterface $endOfWeek): array
+    private function poHygieneCounts(User $user, CarbonInterface $startOfWeek, CarbonInterface $endOfWeek, ?FuelSource $fuelSource = null): array
     {
         $nowSql = now()->toDateTimeString();
         $weekStartSql = $startOfWeek->toDateTimeString();
@@ -294,6 +298,7 @@ class GenerateWeeklyFuelConsumptionSummary
          */
         $row = FuelRequest::query()
             ->visibleTo($user)
+            ->when($fuelSource !== null, static fn ($q) => $q->where('fuel_source', $fuelSource->value))
             ->toBase()
             ->selectRaw('
                 COUNT(CASE WHEN status = ?
@@ -308,6 +313,7 @@ class GenerateWeeklyFuelConsumptionSummary
                     AND po_expires_at <= ?
                 THEN 1 END) AS expired_po_count,
                 COUNT(CASE WHEN status = ?
+                    AND po_number IS NOT NULL
                     AND cancelled_at BETWEEN ? AND ?
                     AND EXISTS (
                         SELECT 1 FROM fuel_requests AS replacement

@@ -7,7 +7,7 @@ import {
     Printer,
     Smartphone,
 } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
     DestructiveDialog,
@@ -70,6 +70,9 @@ export interface FuelRequestDetailProps {
     /** Incremented by the parent on Inertia mutation success to dismiss open dialogs. */
     actionRevision?: number;
     currentUserId?: number | null;
+    serverErrors?: Record<string, string>;
+    onClearServerErrors?: () => void;
+    onSelectRequest?: (requestId: number, searchHint?: string) => void;
     /** Shown as a close button in the panel header when given. */
     onClose?: () => void;
 }
@@ -108,9 +111,13 @@ export function FuelRequestDetail({
     pendingActionId = null,
     actionRevision = 0,
     currentUserId,
+    serverErrors,
+    onClearServerErrors,
+    onSelectRequest,
     onClose,
 }: FuelRequestDetailProps) {
     const userId = useCurrentUserId(currentUserId);
+    const [nowMs, setNowMs] = useState(() => Date.now());
     const [dialogState, setDialogState] = useState<{
         kind: ActiveFuelDialog;
         revision: number;
@@ -118,7 +125,12 @@ export function FuelRequestDetail({
     const [rejectReason, setRejectReason] = useState('');
     const [rejectInteracted, setRejectInteracted] = useState(false);
     const [rejectError, setRejectError] = useState<string | null>(null);
+    const [dismissedRejectServer, setDismissedRejectServer] = useState<{
+        source: Record<string, string> | undefined;
+        reason: boolean;
+    }>({ source: undefined, reason: false });
     const reasonRef = useRef<HTMLTextAreaElement>(null);
+    const rejectSummaryRef = useRef<HTMLDivElement>(null);
     const baseId = useId();
 
     const activeDialog: ActiveFuelDialog | null =
@@ -126,11 +138,59 @@ export function FuelRequestDetail({
             ? dialogState.kind
             : null;
 
+    const rejectServerErrors =
+        activeDialog === 'reject' ? serverErrors : undefined;
+    const rejectReasonDismissed =
+        dismissedRejectServer.source === rejectServerErrors &&
+        dismissedRejectServer.reason;
+    const serverRejectReasonError =
+        rejectServerErrors && !rejectReasonDismissed
+            ? rejectServerErrors.reason || null
+            : null;
+    const effectiveRejectReasonError = rejectError ?? serverRejectReasonError;
+    const rejectUnmappedErrors = rejectServerErrors
+        ? Object.entries(rejectServerErrors)
+              .filter(
+                  ([key, message]) =>
+                      key !== 'reason' &&
+                      typeof message === 'string' &&
+                      message.trim() !== '',
+              )
+              .map(([, message]) => message)
+        : [];
+
+    useEffect(() => {
+        if (activeDialog !== 'reject' || !rejectServerErrors) {
+            return;
+        }
+
+        const hasAny = Object.values(rejectServerErrors).some((msg) =>
+            Boolean(msg),
+        );
+
+        if (!hasAny) {
+            return;
+        }
+
+        if (rejectSummaryRef.current) {
+            rejectSummaryRef.current.focus();
+
+            return;
+        }
+
+        if (rejectServerErrors.reason && reasonRef.current) {
+            reasonRef.current.focus();
+        }
+    }, [activeDialog, rejectServerErrors]);
+
     const openDialog = (kind: ActiveFuelDialog) => {
+        onClearServerErrors?.();
+
         if (kind === 'reject') {
             setRejectReason('');
             setRejectInteracted(false);
             setRejectError(null);
+            setDismissedRejectServer({ source: undefined, reason: false });
         }
 
         setDialogState({ kind, revision: actionRevision });
@@ -163,7 +223,8 @@ export function FuelRequestDetail({
             (request.submitted_by_id !== null &&
                 request.submitted_by_id !== undefined &&
                 userId === request.submitted_by_id));
-    const canCancel = capabilities.approve_fuel || capabilities.verify_fuel;
+    const canCancel =
+        (capabilities.approve_fuel || capabilities.verify_fuel) && !isRequester;
     const canExtendPo = capabilities.verify_fuel && !isRequester;
     const canReissue =
         capabilities.approve_fuel && capabilities.verify_fuel && !isRequester;
@@ -174,7 +235,46 @@ export function FuelRequestDetail({
     const isPetronPo =
         request.fuel_source?.value === 'petron_partner' &&
         Boolean(request.po_number);
-    const hasAuthorization = Boolean(request.fuel_source || request.po_number);
+    const isPoExpired =
+        Boolean(request.is_po_expired) ||
+        (status === 'verified' &&
+            isPetronPo &&
+            typeof request.po_expires_at === 'string' &&
+            Date.parse(request.po_expires_at) <= nowMs);
+
+    useEffect(() => {
+        if (
+            status !== 'verified' ||
+            !isPetronPo ||
+            typeof request.po_expires_at !== 'string'
+        ) {
+            return;
+        }
+
+        const expiresAt = Date.parse(request.po_expires_at);
+
+        if (!Number.isFinite(expiresAt)) {
+            return;
+        }
+
+        const remaining = expiresAt - Date.now();
+
+        if (remaining <= 0 || remaining > 86_400_000 * 7) {
+            return;
+        }
+
+        const timer = window.setTimeout(
+            () => setNowMs(Date.now()),
+            remaining + 1,
+        );
+
+        return () => window.clearTimeout(timer);
+    }, [status, isPetronPo, request.po_expires_at]);
+    const hasAuthorization = Boolean(
+        request.fuel_source ||
+        request.po_number ||
+        request.superseded_by_request_id,
+    );
 
     const rejectFormId = `${baseId}-reject-form`;
     const reasonId = `${baseId}-reason`;
@@ -218,10 +318,12 @@ export function FuelRequestDetail({
             return;
         }
 
+        onClearServerErrors?.();
         setDialogState(null);
         setRejectReason('');
         setRejectInteracted(false);
         setRejectError(null);
+        setDismissedRejectServer({ source: undefined, reason: false });
     };
 
     const submitReject = (event: FormEvent) => {
@@ -382,7 +484,7 @@ export function FuelRequestDetail({
 
         moreActions = verifiedMore;
         actionNote =
-            isPetronPo && request.is_po_expired
+            isPetronPo && isPoExpired
                 ? 'This PO has expired. Extend its expiry or reissue before the operator refuels.'
                 : 'Ready to refuel. The operator logs the fuel received in the field app.';
     } else if (status === 'logged' && isPetronPo) {
@@ -467,8 +569,7 @@ export function FuelRequestDetail({
                                         />
                                         Voided
                                     </span>
-                                ) : request.is_po_expired &&
-                                  status === 'verified' ? (
+                                ) : isPoExpired && status === 'verified' ? (
                                     <span
                                         data-testid="po-expired-cue"
                                         className="inline-flex items-center gap-1 text-xs font-semibold text-warning-strong"
@@ -515,10 +616,11 @@ export function FuelRequestDetail({
                                     <Fact label="Validity">
                                         <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
                                             <span>
-                                                Valid until{' '}
-                                                {formatWhen(
-                                                    request.po_expires_at,
-                                                )}
+                                                {isCancelled
+                                                    ? `Voided (was valid until ${formatWhen(request.po_expires_at)})`
+                                                    : isPoExpired
+                                                      ? `Expired ${formatWhen(request.po_expires_at)}`
+                                                      : `Valid until ${formatWhen(request.po_expires_at)}`}
                                             </span>
                                         </span>
                                     </Fact>
@@ -533,6 +635,26 @@ export function FuelRequestDetail({
                                                 }
                                             </span>
                                         </span>
+                                    </Fact>
+                                )}
+                                {request.superseded_by_request_id && (
+                                    <Fact label="Replaced by">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                onSelectRequest?.(
+                                                    request.superseded_by_request_id as number,
+                                                    request.superseded_by_po_number ??
+                                                        request.superseded_by_reference ??
+                                                        undefined,
+                                                )
+                                            }
+                                            className="inline-flex items-center gap-1 rounded-sm font-mono font-medium text-ink underline underline-offset-2 hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                                        >
+                                            {request.superseded_by_po_number ??
+                                                request.superseded_by_reference ??
+                                                `Request #${request.superseded_by_request_id}`}
+                                        </button>
                                     </Fact>
                                 )}
                             </dl>
@@ -671,7 +793,12 @@ export function FuelRequestDetail({
                                         request.authorized_station_name
                                     }
                                     authorizedLitres={request.quantity_litres}
-                                    canReviewReceipt={capabilities.verify_fuel}
+                                    canReviewReceipt={
+                                        capabilities.verify_fuel &&
+                                        !isRequester &&
+                                        (userId === null ||
+                                            log.recorded_by?.id !== userId)
+                                    }
                                     reviewPending={
                                         pendingActionId ===
                                         `log:${log.id}:receipt-review`
@@ -738,6 +865,9 @@ export function FuelRequestDetail({
                 fuelConfig={fuelConfig}
                 canVerify={capabilities.verify_fuel}
                 busy={isPending('approved')}
+                serverErrors={
+                    activeDialog === 'approve' ? serverErrors : undefined
+                }
                 onClose={closeDialog}
                 onSubmit={(payload) => {
                     decide('approved', payload.reason, payload);
@@ -749,6 +879,9 @@ export function FuelRequestDetail({
                 request={request}
                 fuelConfig={fuelConfig}
                 busy={isPending('po-expiry')}
+                serverErrors={
+                    activeDialog === 'extend' ? serverErrors : undefined
+                }
                 onClose={closeDialog}
                 onSubmit={(payload) => {
                     onExtendPo?.(request.id, payload);
@@ -760,6 +893,9 @@ export function FuelRequestDetail({
                 request={request}
                 fuelConfig={fuelConfig}
                 busy={isPending('reissue')}
+                serverErrors={
+                    activeDialog === 'reissue' ? serverErrors : undefined
+                }
                 onClose={closeDialog}
                 onSubmit={(payload) => {
                     onReissue?.(request.id, payload);
@@ -770,6 +906,9 @@ export function FuelRequestDetail({
                 open={activeDialog === 'proxy-log'}
                 request={request}
                 busy={isPending('proxy-log')}
+                serverErrors={
+                    activeDialog === 'proxy-log' ? serverErrors : undefined
+                }
                 onClose={closeDialog}
                 onSubmit={(payload) => {
                     onProxyLog?.(request.id, payload);
@@ -780,6 +919,9 @@ export function FuelRequestDetail({
                 open={activeDialog === 'cancel'}
                 request={request}
                 busy={isPending('cancelled')}
+                serverErrors={
+                    activeDialog === 'cancel' ? serverErrors : undefined
+                }
                 onClose={closeDialog}
                 onSubmit={(cancelReason) => {
                     onCancel?.(request.id, cancelReason);
@@ -805,6 +947,31 @@ export function FuelRequestDetail({
                     className="space-y-4"
                     noValidate
                 >
+                    {rejectUnmappedErrors.length > 0 && (
+                        <div
+                            ref={rejectSummaryRef}
+                            tabIndex={-1}
+                            role="alert"
+                            className="rounded-lg border border-danger/40 bg-danger-soft/30 px-3 py-2.5 text-xs text-danger-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        >
+                            <div className="flex items-start gap-2">
+                                <AlertTriangle
+                                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                    aria-hidden="true"
+                                />
+                                <ul className="space-y-0.5">
+                                    {rejectUnmappedErrors.map(
+                                        (message, index) => (
+                                            <li key={`${index}:${message}`}>
+                                                {message}
+                                            </li>
+                                        ),
+                                    )}
+                                </ul>
+                            </div>
+                        </div>
+                    )}
+
                     <div className="space-y-1 rounded-lg border border-danger/30 bg-danger-soft/20 px-3 py-2.5 text-xs text-ink">
                         <p className="font-semibold text-danger-strong">
                             This will
@@ -843,6 +1010,10 @@ export function FuelRequestDetail({
                             onChange={(event) => {
                                 const next = event.target.value;
                                 setRejectReason(next);
+                                setDismissedRejectServer({
+                                    source: rejectServerErrors,
+                                    reason: true,
+                                });
 
                                 if (next.trim() !== '') {
                                     setRejectError(null);
@@ -859,19 +1030,23 @@ export function FuelRequestDetail({
                                 }
                             }}
                             aria-invalid={
-                                rejectError !== null ? 'true' : 'false'
+                                effectiveRejectReasonError !== null
+                                    ? 'true'
+                                    : 'false'
                             }
                             aria-describedby={
-                                rejectError ? `${hintId} ${errorId}` : hintId
+                                effectiveRejectReasonError
+                                    ? `${hintId} ${errorId}`
+                                    : hintId
                             }
                             className={cn(
                                 'w-full rounded-md border bg-surface px-3 py-2 text-sm text-ink focus-visible:ring-2 focus-visible:outline-hidden',
-                                rejectError
+                                effectiveRejectReasonError
                                     ? 'border-danger focus-visible:ring-danger/30'
                                     : 'border-line-strong focus-visible:border-focus-ring focus-visible:ring-focus-ring/20',
                             )}
                         />
-                        {rejectError && (
+                        {effectiveRejectReasonError && (
                             <p
                                 id={errorId}
                                 role="alert"
@@ -881,7 +1056,7 @@ export function FuelRequestDetail({
                                     className="h-3 w-3 shrink-0"
                                     aria-hidden="true"
                                 />
-                                {rejectError}
+                                {effectiveRejectReasonError}
                             </p>
                         )}
                     </div>

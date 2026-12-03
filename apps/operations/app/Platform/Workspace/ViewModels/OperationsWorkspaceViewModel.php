@@ -339,6 +339,9 @@ final class OperationsWorkspaceViewModel
                 'accepted_mime_types' => array_keys(config('attachments.mime_extensions', [])),
             ],
             'view_asset_reports' => AssetWeeklyReportBuilder::canView($user),
+            'view_fuel_summary' => $user->can(PermissionName::FuelReport->value)
+                || $user->can(PermissionName::FuelViewAll->value)
+                || $user->can(PermissionName::ReportsViewAll->value),
             'export_reports' => $user->can(PermissionName::ReportsExport->value),
             'manage_notifications' => true,
             'view_archive' => $user->can(PermissionName::ArchiveManage->value),

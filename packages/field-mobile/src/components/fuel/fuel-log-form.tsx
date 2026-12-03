@@ -16,7 +16,9 @@ import type {
 } from '../../types/fuel';
 import type { PhotoAttachment } from '../attachments/PhotoAttachmentPicker';
 import { Icon } from '../common/Icon';
+import { isFuelPoExpired } from './fuel-authorization-card';
 import {
+    FuelBanner,
     FuelButton,
     FuelConnectionPill,
     FuelField,
@@ -26,7 +28,7 @@ import {
     FuelUnitField,
     fuelStyles,
 } from './fuel-controls';
-import { FuelStatusPill } from './fuel-request-detail';
+import { ExpiredPoPill, FuelStatusPill } from './fuel-request-detail';
 
 type LogFieldErrors = Partial<
     Record<'receipt' | 'quantity' | 'meter' | 'cost' | 'note', string>
@@ -138,6 +140,7 @@ export function FuelLogForm({
     onCancel: () => void;
 }) {
     const { theme } = useTheme();
+    const poExpired = isFuelPoExpired(request);
     const fuelSource = request.fuel_source ?? null;
     const isPetron = fuelSource === 'petron_partner';
     const isBowser = fuelSource === 'on_site_bowser';
@@ -516,6 +519,13 @@ export function FuelLogForm({
                 Record refueling
             </Text>
             <FuelConnectionPill online={isOnline} />
+            {poExpired ? (
+                <FuelBanner
+                    tone="warning"
+                    message="PO expired - recording will be flagged for office review unless dispensed before expiry."
+                    testID="fuel-log-expired-po-warning"
+                />
+            ) : null}
 
             <View
                 style={[
@@ -528,7 +538,11 @@ export function FuelLogForm({
                 ]}
             >
                 <View style={{ flex: 1, gap: 6 }}>
-                    <FuelStatusPill status="verified" />
+                    {poExpired ? (
+                        <ExpiredPoPill />
+                    ) : (
+                        <FuelStatusPill status="verified" />
+                    )}
                     <Text
                         style={[styles.reference, { color: theme.textPrimary }]}
                         testID="fuel-log-context-header"

@@ -28,6 +28,11 @@ final class CancelFuelRequest
             throw new AuthorizationException;
         }
 
+        // BR-FUL-014: requesters and submitters cannot cancel their own fuel requests.
+        if ($fuel->isSelfActor($actor)) {
+            throw new AuthorizationException;
+        }
+
         $trimmedReason = $reason !== null ? trim($reason) : '';
         if ($trimmedReason === '') {
             throw ValidationException::withMessages([

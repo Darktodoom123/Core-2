@@ -6,6 +6,8 @@ use App\Modules\Fuel\Enums\FuelRequestStatus;
 use App\Modules\Fuel\Enums\FuelSource;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Shared\Assets\Models\OperationalAsset;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Validation\ValidationException;
 
 final class FuelAuthorizationResolver
@@ -172,5 +174,45 @@ final class FuelAuthorizationResolver
         }
 
         return $hours;
+    }
+
+    /**
+     * Execute a database callback while converting concurrent active external PO
+     * unique-index violations into a clean 422 validation error.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    public function runWithExternalPoConflictGuard(callable $callback): mixed
+    {
+        try {
+            return $callback();
+        } catch (UniqueConstraintViolationException|QueryException $exception) {
+            if ($this->isExternalPoUniqueViolation($exception)) {
+                throw ValidationException::withMessages([
+                    'external_po_number' => 'This external PO number is already assigned to another active fuel request.',
+                ]);
+            }
+
+            throw $exception;
+        }
+    }
+
+    private function isExternalPoUniqueViolation(QueryException $exception): bool
+    {
+        $sqlState = is_array($exception->errorInfo) ? (string) ($exception->errorInfo[0] ?? '') : '';
+        $message = $exception->getMessage();
+        $isUniqueViolation = $exception instanceof UniqueConstraintViolationException
+            || $sqlState === '23505'
+            || ($sqlState === '23000' && (str_contains($message, 'UNIQUE constraint failed') || str_contains($message, 'Duplicate entry')));
+
+        if (! $isUniqueViolation) {
+            return false;
+        }
+
+        return str_contains($message, 'fuel_requests_active_external_po_unique')
+            || str_contains($message, 'external_po_number');
     }
 }

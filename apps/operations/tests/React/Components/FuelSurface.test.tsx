@@ -9,6 +9,10 @@ import {
 } from '@testing-library/react';
 import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    isStationMismatch,
+    readFuelUrl,
+} from '@/components/workspace/fuel/fuel-helpers';
 import { FuelRequestDetail } from '@/components/workspace/fuel/fuel-request-detail';
 import { FuelSurface } from '@/components/workspace/fuel/fuel-surface';
 import type {
@@ -733,7 +737,7 @@ describe('Fuel workbench (UI Phase 4)', () => {
                 capabilities={createCapabilities()}
             />,
         );
-        expect(screen.getByText('1 burn-rate anomaly')).toBeInTheDocument();
+        expect(screen.getByText('1 flagged anomaly')).toBeInTheDocument();
     });
 
     it('moves between pages on the server', () => {
@@ -1448,7 +1452,7 @@ describe('Fuel partner PO, authorization inset, and source filters (Phase 1B-Web
             expect(inset).toHaveTextContent('Petron Balagtas - MacArthur Hwy');
             expect(inset).toHaveTextContent('FPO-2026-0042');
             expect(inset).toHaveTextContent('PO-BOOK-77');
-            expect(inset).toHaveTextContent(/Valid until/i);
+            expect(inset).toHaveTextContent(/Expired /i);
             expect(inset).toHaveTextContent('Replaces FPO-2026-0041');
             expect(
                 within(inset).getByTestId('po-expired-cue'),
@@ -1928,5 +1932,437 @@ describe('Fuel partner PO, authorization inset, and source filters (Phase 1B-Web
         expect(proxyCallout).toHaveTextContent(
             'Operator phone out of battery at Petron',
         );
+    });
+});
+
+describe('Fuel web fixes (U1-U6, B3, B5, NEW-2, NEW-3)', () => {
+    it('surfaces 422 server errors inside active dialogs via FuelSurface onError and clears on close/reopen', () => {
+        window.history.replaceState({}, '', '/?view=fuel&fuel_request=101');
+
+        render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities()}
+                currentUserId={1}
+            />,
+        );
+
+        const detail = screen.getByRole('region', {
+            name: 'Fuel request details',
+        });
+
+        // Open Reject dialog and trigger server 422 via Inertia onError
+        fireEvent.click(
+            within(detail).getByRole('button', {
+                name: 'More request actions',
+            }),
+        );
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Reject…' }));
+
+        const rejectDialog = screen.getByRole('dialog', {
+            name: 'Reject 150 L diesel?',
+        });
+        fireEvent.change(within(rejectDialog).getByLabelText(/^Reason/i), {
+            target: { value: 'Duplicate' },
+        });
+        fireEvent.click(
+            within(rejectDialog).getByRole('button', {
+                name: 'Reject request',
+            }),
+        );
+
+        const rejectOptions = mockPost.mock.calls[0][2] as {
+            onError?: (errors: Record<string, string>) => void;
+        };
+        act(() => {
+            rejectOptions.onError?.({
+                status: 'This request is already Approved.',
+            });
+        });
+
+        const alert = within(rejectDialog).getByRole('alert');
+        expect(alert).toHaveTextContent('This request is already Approved.');
+        expect(alert).toHaveFocus();
+
+        // Closing and reopening clears stale server errors
+        fireEvent.click(
+            within(rejectDialog).getByRole('button', { name: 'Cancel' }),
+        );
+        fireEvent.click(
+            within(detail).getByRole('button', {
+                name: 'More request actions',
+            }),
+        );
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Reject…' }));
+        const reopened = screen.getByRole('dialog', {
+            name: 'Reject 150 L diesel?',
+        });
+        expect(within(reopened).queryByRole('alert')).toBeNull();
+    });
+
+    it('supports active_po filter chip and URL parsing', () => {
+        window.history.replaceState(
+            {},
+            '',
+            '/?view=fuel&fuel_status=active_po',
+        );
+        expect(readFuelUrl(window.location.href).status).toBe('active_po');
+
+        window.history.replaceState({}, '', '/?view=fuel');
+        render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities()}
+                stats={{
+                    total: 10,
+                    pending: 2,
+                    approved: 1,
+                    verified: 3,
+                    active_po: 2,
+                    expired_po: 1,
+                    logged: 4,
+                    cancelled: 0,
+                    anomalies: 0,
+                    receipt_review: 0,
+                }}
+            />,
+        );
+
+        const activePoBtn = screen.getByRole('button', {
+            name: 'Active PO (2)',
+        });
+        expect(activePoBtn).toBeInTheDocument();
+        fireEvent.click(activePoBtn);
+        expect(lastVisitUrl().searchParams.get('fuel_status')).toBe(
+            'active_po',
+        );
+    });
+
+    it('enforces self-cancel and self-receipt-review guards and renders Replaced by jump link + Validity states', () => {
+        const onSelectRequest = vi.fn();
+        const activePo: FuelRequestViewModel = {
+            ...createSampleRequests()[3],
+            id: 401,
+            reference: 'FUEL-REQ-401',
+            requester: { id: 1, name: 'Manager Alice' },
+            status: { value: 'verified', label: 'Verified' },
+            fuel_source: {
+                value: 'petron_partner',
+                label: 'Petron partner (PO)',
+                short_label: 'Petron PO',
+            },
+            po_number: 'FPO-2026-0401',
+            po_expires_at: '2099-12-10T10:00:00Z',
+            is_po_expired: false,
+        };
+
+        // Self-actor cannot cancel their own verified PO
+        const { rerender } = render(
+            <FuelRequestDetail
+                request={activePo}
+                capabilities={createCapabilities()}
+                currentUserId={1}
+                onTransition={vi.fn()}
+            />,
+        );
+        expect(
+            screen.getByTestId('fuel-authorization-inset'),
+        ).toHaveTextContent(/Valid until/i);
+        expect(
+            screen.queryByRole('button', { name: 'More request actions' }),
+        ).toBeNull();
+
+        // Self-recorder cannot click Mark exception reviewed
+        const selfLogged: FuelRequestViewModel = {
+            ...createSampleRequests()[4],
+            id: 402,
+            logs: [
+                {
+                    ...createSampleRequests()[4].logs![0],
+                    id: 9001,
+                    receipt_path: null,
+                    receipt_url: null,
+                    no_receipt_reason: {
+                        value: 'vendor_no_receipt',
+                        label: 'Vendor gave no receipt',
+                    },
+                    requires_receipt_review: true,
+                    recorded_by: { id: 1, name: 'Manager Alice' },
+                },
+            ],
+        };
+        rerender(
+            <FuelRequestDetail
+                request={selfLogged}
+                capabilities={createCapabilities()}
+                currentUserId={1}
+                onTransition={vi.fn()}
+                onReviewReceipt={vi.fn()}
+            />,
+        );
+        expect(
+            screen.queryByRole('button', { name: 'Mark exception reviewed' }),
+        ).toBeNull();
+        expect(
+            screen.getByText('Waiting for the office to review it.'),
+        ).toBeInTheDocument();
+
+        // Cancelled PO shows Voided (was valid until ...) and clickable Replaced by button
+        const cancelledReplaced: FuelRequestViewModel = {
+            ...activePo,
+            id: 403,
+            requester: { id: 10, name: 'Operator Bob' },
+            status: { value: 'cancelled', label: 'Cancelled' },
+            cancelled_at: '2026-12-01T14:00:00Z',
+            superseded_by_request_id: 404,
+            superseded_by_reference: 'FUEL-REQ-404',
+            superseded_by_po_number: 'FPO-2026-0404',
+        };
+        rerender(
+            <FuelRequestDetail
+                request={cancelledReplaced}
+                capabilities={createCapabilities()}
+                currentUserId={1}
+                onTransition={vi.fn()}
+                onSelectRequest={onSelectRequest}
+            />,
+        );
+        const inset = screen.getByTestId('fuel-authorization-inset');
+        expect(inset).toHaveTextContent(/Voided \(was valid until /i);
+        const jumpBtn = within(inset).getByRole('button', {
+            name: 'FPO-2026-0404',
+        });
+        fireEvent.click(jumpBtn);
+        expect(onSelectRequest).toHaveBeenCalledWith(404, 'FPO-2026-0404');
+    });
+
+    it('uses global anomalies count and (this page) in ribbon, and wires Weekly summary fuel_source, error banner, PO hygiene, and view_fuel_summary gate', async () => {
+        const { unmount } = render(
+            <FuelSurface
+                requests={createSampleRequests()}
+                capabilities={createCapabilities({ view_fuel_summary: false })}
+                stats={{
+                    total: 30,
+                    pending: 2,
+                    approved: 1,
+                    verified: 2,
+                    logged: 25,
+                    anomalies: 4,
+                    receipt_review: 0,
+                }}
+                pagination={{
+                    current_page: 1,
+                    last_page: 2,
+                    per_page: 25,
+                    total: 30,
+                }}
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                (_, node) =>
+                    node?.tagName === 'P' &&
+                    /395 L\s+logged \(this page\) ·\s+4 variance flags/i.test(
+                        node.textContent ?? '',
+                    ),
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('tab', { name: 'Weekly summary' }),
+        ).toBeNull();
+        unmount();
+
+        // Now enable view_fuel_summary and test fuel_source query param + PO hygiene + error banner
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce({
+                ok: true,
+                json: async () => ({
+                    data: {
+                        week_starting: '2026-11-16',
+                        week_ending: '2026-11-22',
+                        summary: {
+                            total_litres_requested: 500,
+                            total_litres_consumed: 545,
+                            unpriced_litres: 120,
+                            net_variance_litres: 45,
+                            net_variance_percentage: 9,
+                            total_spend: 35425,
+                            average_price_per_litre: 65,
+                            logs_count: 2,
+                            anomalies_count: 1,
+                            petron_compliance_percentage: 82.5,
+                        },
+                        po_hygiene: {
+                            active_po_count: 3,
+                            expired_po_count: 1,
+                            superseded_po_count: 2,
+                            cancelled_po_count: 1,
+                        },
+                        by_asset: [],
+                    },
+                }),
+            })
+            .mockResolvedValueOnce({
+                ok: false,
+                json: async () => ({}),
+            });
+        vi.stubGlobal('fetch', fetchMock);
+
+        try {
+            window.history.replaceState(
+                {},
+                '',
+                '/?view=fuel&fuel_tab=consumption&fuel_status=logged&fuel_source=petron_partner',
+            );
+
+            render(
+                <FuelSurface
+                    requests={[createSampleRequests()[4]]}
+                    capabilities={createCapabilities({
+                        view_fuel_summary: true,
+                    })}
+                />,
+            );
+
+            const summary = await screen.findByTestId('weekly-fuel-summary');
+            expect(fetchMock).toHaveBeenCalledWith(
+                '/operations/reports/weekly-fuel-summary?fuel_source=petron_partner',
+                expect.objectContaining({ credentials: 'same-origin' }),
+            );
+            expect(
+                within(summary).getByTestId('weekly-petron-compliance'),
+            ).toHaveTextContent('Petron compliance: 82.5%');
+            expect(
+                within(summary).getByTestId('weekly-unpriced-litres'),
+            ).toHaveTextContent('120 L unpriced (awaiting SOA)');
+            expect(
+                within(summary).getByTestId('weekly-po-hygiene'),
+            ).toHaveTextContent(
+                'Active POs: 3Expired POs: 1Superseded: 2Cancelled: 1',
+            );
+
+            // Change fuel_source -> triggers refetch and renders error alert on failure
+            fireEvent.change(
+                screen.getByRole('combobox', { name: 'Fuel source' }),
+                { target: { value: 'on_site_bowser' } },
+            );
+
+            await waitFor(() => {
+                expect(
+                    screen.getByText('Could not load weekly fuel summary.'),
+                ).toBeInTheDocument();
+            });
+            expect(
+                screen
+                    .getByText('Could not load weekly fuel summary.')
+                    .closest('[role="alert"]'),
+            ).not.toBeNull();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('renders PDF receipts in an accessible iframe and normalizes station punctuation identically to backend', () => {
+        const pdfRequest: FuelRequestViewModel = {
+            ...createSampleRequests()[4],
+            fuel_source: {
+                value: 'petron_partner',
+                label: 'Petron partner (PO)',
+                short_label: 'Petron PO',
+            },
+            logs: [
+                {
+                    ...createSampleRequests()[4].logs![0],
+                    receipt_path: 'receipts/slip.pdf',
+                    receipt_url: '/operations/attachments/55/download',
+                    receipt_mime_type: 'application/pdf',
+                },
+            ],
+        };
+
+        render(
+            <FuelRequestDetail
+                request={pdfRequest}
+                capabilities={createCapabilities()}
+                onTransition={vi.fn()}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'View charge slip' }),
+        );
+        const dialog = screen.getByRole('dialog', {
+            name: 'Charge slip for FUEL-REQ-105',
+        });
+        const iframe = within(dialog).getByTitle(
+            'Charge slip for FUEL-REQ-105',
+        );
+        expect(iframe.tagName).toBe('IFRAME');
+        expect(iframe).toHaveAttribute(
+            'src',
+            '/operations/attachments/55/download',
+        );
+        expect(iframe).not.toHaveAttribute('scrolling', 'no');
+
+        // Punctuation parity with TransitionFuelRequest::normalizeStation
+        expect(
+            isStationMismatch(
+                'petron_partner',
+                'Petron Balagtas - MacArthur Hwy',
+                'Petron Balagtas, MacArthur Hwy',
+            ),
+        ).toBe(false);
+        expect(
+            isStationMismatch('petron_partner', null, 'Shell Balagtas'),
+        ).toBe(true);
+        expect(isStationMismatch('petron_partner', null, 'Petron C-5')).toBe(
+            false,
+        );
+    });
+
+    it('reloads with cleared status filter and search hint when jumping to a superseded_by replacement not in the current list', () => {
+        window.history.replaceState(
+            null,
+            '',
+            '/operations?section=fuel&fuel_status=cancelled&fuel_request=901',
+        );
+        const cancelledOnly: FuelRequestViewModel[] = [
+            {
+                ...createSampleRequests()[0],
+                id: 901,
+                reference: 'FUEL-OLD-901',
+                status: { value: 'cancelled', label: 'Cancelled' },
+                fuel_source: {
+                    value: 'petron_partner',
+                    label: 'Petron partner (PO)',
+                    short_label: 'Petron PO',
+                },
+                po_number: 'FPO-2026-0901',
+                superseded_by_request_id: 902,
+                superseded_by_reference: 'FUEL-NEW-902',
+                superseded_by_po_number: 'FPO-2026-0902',
+            },
+        ];
+
+        render(
+            <FuelSurface
+                requests={cancelledOnly}
+                capabilities={createCapabilities()}
+            />,
+        );
+
+        const jumpButton = screen.getByRole('button', {
+            name: 'FPO-2026-0902',
+        });
+        fireEvent.click(jumpButton);
+
+        const [jumpedUrl] = (router.get as ReturnType<typeof vi.fn>).mock
+            .calls[0];
+        const parsed = new URL(jumpedUrl, 'http://localhost');
+        expect(parsed.searchParams.get('fuel_status')).toBeNull();
+        expect(parsed.searchParams.get('fuel_request')).toBe('902');
+        expect(parsed.searchParams.get('fuel_search')).toBe('FPO-2026-0902');
     });
 });

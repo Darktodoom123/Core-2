@@ -18,6 +18,7 @@ use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Gpt\Models\GptRecommendation;
+use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Models\JobReport;
@@ -785,4 +786,23 @@ it('OperationsWorkspaceViewModel normalizes scalar resource IDs and filters empt
         ->and($item['proposed_assets'][0]['operational_asset_id'])->toBe($truck->id)
         ->and($item['proposed_assets'][0]['asset_code'])->toBe('TRK-SCALAR')
         ->and($item['proposed_assets'][0]['name'])->toBe('Volvo FH16');
+});
+
+it('exposes view_fuel_summary capability for fuel.report, fuel.view_all, and reports.view_all holders', function (): void {
+    $manager = User::factory()->create();
+    $manager->syncRoles([RoleName::OperationsManager->value]);
+
+    $operator = User::factory()->create();
+    $operator->syncRoles([RoleName::CraneOperator->value]);
+
+    $fuelReporter = User::factory()->create();
+    $fuelReporter->givePermissionTo([PermissionName::FuelReport->value]);
+
+    $reportsViewer = User::factory()->create();
+    $reportsViewer->givePermissionTo([PermissionName::ReportsViewAll->value]);
+
+    expect(OperationsWorkspaceViewModel::capabilities($manager)['view_fuel_summary'])->toBeTrue()
+        ->and(OperationsWorkspaceViewModel::capabilities($fuelReporter)['view_fuel_summary'])->toBeTrue()
+        ->and(OperationsWorkspaceViewModel::capabilities($reportsViewer)['view_fuel_summary'])->toBeTrue()
+        ->and(OperationsWorkspaceViewModel::capabilities($operator)['view_fuel_summary'])->toBeFalse();
 });
