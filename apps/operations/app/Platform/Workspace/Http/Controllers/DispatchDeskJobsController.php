@@ -24,6 +24,7 @@ final class DispatchDeskJobsController extends Controller
             'per_page' => $page->perPage(),
             'attention_total' => $query->attentionCount($request->user(), $countFilters),
             'needs_assignment_total' => $query->needsAssignmentCount($request->user(), $countFilters),
+            'desk_counts' => $query->counts($request->user()),
         ]);
     }
 }

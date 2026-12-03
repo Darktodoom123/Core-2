@@ -1,4 +1,5 @@
-import { Check, Copy } from 'lucide-react';
+import { Link } from '@inertiajs/react';
+import { AlertTriangle, Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { LocationLabel } from '@/components/location/location-label';
@@ -234,6 +235,51 @@ export function JobReportDetail({
             className="lg:w-full"
         >
             <div className="space-y-4 text-sm">
+                {report.meter_flag && (
+                    <section
+                        aria-label="Meter reading warning"
+                        className="rounded-lg border border-warning/40 bg-warning-soft px-3.5 py-3 text-xs text-ink"
+                    >
+                        <p className="inline-flex items-center gap-1.5 font-semibold text-warning-strong">
+                            <AlertTriangle
+                                className="h-3.5 w-3.5 shrink-0"
+                                aria-hidden="true"
+                            />
+                            Meter below current
+                        </p>
+                        <p className="mt-1 leading-5 text-ink">
+                            Kept on the record;{' '}
+                            <span className="font-semibold">
+                                {report.meter_flag.asset_code}
+                            </span>{' '}
+                            stayed at{' '}
+                            <span className="font-semibold tabular-nums">
+                                {report.meter_flag.current_meter_value.toLocaleString()}
+                                {meterUnit(report.meter_flag.meter_type)
+                                    ? ` ${meterUnit(report.meter_flag.meter_type)}`
+                                    : ''}
+                            </span>
+                            . Check {report.meter_flag.asset_code}&apos;s meter
+                            history in Fleet, or ask{' '}
+                            {report.author?.name ?? 'the operator'} to re-submit
+                            a corrected reading from the field app.
+                        </p>
+                        <div className="mt-2.5 flex flex-wrap gap-3">
+                            <Link
+                                href={`/?view=assets&asset=${report.meter_flag.asset_id}`}
+                                className="font-semibold text-brand-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            >
+                                Open {report.meter_flag.asset_code} in Fleet →
+                            </Link>
+                            <Link
+                                href={`/?view=reports&report=asset&asset_id=${report.meter_flag.asset_id}`}
+                                className="font-semibold text-brand-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            >
+                                View asset weekly →
+                            </Link>
+                        </div>
+                    </section>
+                )}
                 <dl>
                     <Fact label="Filed by">
                         {report.author?.name ?? 'Unknown'},{' '}

@@ -15,6 +15,7 @@ use App\Platform\Safety\Models\SosIncident;
 use App\Platform\Safety\Models\SosIncidentRecipient;
 use App\Platform\Safety\Services\SosIncidentContextResolver;
 use App\Platform\Safety\Services\SosRecipientResolver;
+use App\Platform\Safety\Services\SosReferenceGenerator;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -27,6 +28,7 @@ final class TriggerSosIncident
         private readonly SosIncidentContextResolver $context,
         private readonly SosRecipientResolver $recipients,
         private readonly RecordAuditEvent $audit,
+        private readonly SosReferenceGenerator $references,
     ) {}
 
     /** @param array<string, mixed> $data */
@@ -76,6 +78,7 @@ final class TriggerSosIncident
             $receivedAt = now();
             $incident = SosIncident::query()->create([
                 'id' => (string) Str::uuid(),
+                'reference' => $this->references->generate(),
                 'command_id' => $commandId,
                 'reporter_id' => $worker->id,
                 'dispatch_job_id' => $context['job']?->id,

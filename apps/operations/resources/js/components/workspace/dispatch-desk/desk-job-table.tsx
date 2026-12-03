@@ -10,7 +10,13 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ReadinessCheck } from '@/components/dispatch-detail/next-action';
-import { Button, EmptyState, Skeleton } from '@/components/ui';
+import {
+    Button,
+    EmptyState,
+    PriorityBadge,
+    ReadinessChip,
+    Skeleton,
+} from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
 import { cn } from '@/lib/utils';
@@ -320,9 +326,10 @@ export function DeskJobTable({
                             </span>
                         )}
                         {job.priority.value !== 'routine' && !missing && (
-                            <span className="text-xs font-semibold text-warning-strong">
-                                {job.priority.label}
-                            </span>
+                            <PriorityBadge
+                                priority={job.priority.value}
+                                label={job.priority.label}
+                            />
                         )}
                         {approvalIds.has(job.id) && (
                             <span className="text-xs font-semibold text-info">
@@ -330,9 +337,7 @@ export function DeskJobTable({
                             </span>
                         )}
                         {overlapIds.has(job.id) && (
-                            <span className="text-xs font-semibold text-warning">
-                                Overlap
-                            </span>
+                            <ReadinessChip tone="warning" label="Overlap" />
                         )}
                         {variant === 'schedule' && job.latest_delay && (
                             <Link

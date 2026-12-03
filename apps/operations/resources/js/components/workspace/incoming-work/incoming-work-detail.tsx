@@ -2,9 +2,13 @@ import { router, useForm } from '@inertiajs/react';
 import { ArrowLeft, Plus, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { Button, DateTimePicker, DetailPanel } from '@/components/ui';
+import {
+    Button,
+    DateTimePicker,
+    DetailPanel,
+    PriorityBadge,
+} from '@/components/ui';
 import type { DetailPanelPrimaryAction } from '@/components/ui/detail-panel';
-import { cn } from '@/lib/utils';
 import type {
     RentalDispatchHandoffViewModel,
     ServiceRequestViewModel,
@@ -282,18 +286,7 @@ function PriorityText({
 }: {
     priority: ServiceRequestViewModel['priority'];
 }) {
-    return (
-        <span
-            className={cn(
-                'text-xs font-semibold',
-                priority.value === 'emergency' && 'text-danger',
-                priority.value === 'priority' && 'text-[#9a3412]',
-                priority.value === 'routine' && 'font-medium text-ink-soft',
-            )}
-        >
-            {priority.label}
-        </span>
-    );
+    return <PriorityBadge priority={priority.value} label={priority.label} />;
 }
 
 function OrderPanel({
@@ -353,7 +346,7 @@ function OrderPanel({
                         ? [{ id: 'cancel', label: 'Cancel', onClick: onCancel }]
                         : undefined
                 }
-                className="lg:w-full xl:min-h-[808px]"
+                className="lg:w-full"
             >
                 {children}
             </DetailPanel>

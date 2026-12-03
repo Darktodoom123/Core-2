@@ -16,6 +16,7 @@ final class SosIncidentResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'reference' => $this->reference,
             'status' => $this->status->value,
             'category' => $this->category->value,
             'category_label' => $this->category->label(),

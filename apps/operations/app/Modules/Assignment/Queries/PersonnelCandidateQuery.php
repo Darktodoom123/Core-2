@@ -6,9 +6,11 @@ use App\Modules\Assignment\Data\CandidatePage;
 use App\Modules\Assignment\Http\Requests\ListDispatchCandidatesRequest;
 use App\Modules\Assignment\Services\DispatchResourceEligibility;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\HoursOfService\Support\OperatorHosSummaryBuilder;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 final class PersonnelCandidateQuery
 {
@@ -32,8 +34,12 @@ final class PersonnelCandidateQuery
             page: $filters->page(),
         );
 
-        $data = collect($results->items())
-            ->map(fn (User $user): ?array => $this->assess($user, $job, $filters))
+        /** @var Collection<int, User> $pageUsers */
+        $pageUsers = collect($results->items());
+        $hosByUser = OperatorHosSummaryBuilder::forUsers($pageUsers);
+
+        $data = $pageUsers
+            ->map(fn (User $user): ?array => $this->assess($user, $job, $filters, $hosByUser[(int) $user->getKey()] ?? null))
             ->filter()
             ->sortBy([
                 ['eligible', 'desc'],
@@ -52,9 +58,11 @@ final class PersonnelCandidateQuery
     private function eligiblePage(DispatchJob $job, ListDispatchCandidatesRequest $filters): CandidatePage
     {
         $eligible = [];
-        $this->query($job, $filters)->reorder('users.id')->chunkById(100, function ($users) use ($job, $filters, &$eligible): void {
+        $this->query($job, $filters)->reorder('users.id')->chunkById(100, function (Collection $users) use ($job, $filters, &$eligible): void {
+            /** @var Collection<int, User> $users */
+            $hosByUser = OperatorHosSummaryBuilder::forUsers($users);
             foreach ($users as $user) {
-                $candidate = $this->assess($user, $job, $filters);
+                $candidate = $this->assess($user, $job, $filters, $hosByUser[(int) $user->getKey()] ?? null);
                 if ($candidate !== null && $candidate['eligible']) {
                     $eligible[] = $candidate;
                 }
@@ -66,8 +74,11 @@ final class PersonnelCandidateQuery
         return CandidatePage::fromEvaluated($eligible, $job, $filters->perPage(), $filters->page());
     }
 
-    /** @return array<string, mixed>|null */
-    private function assess(User $user, DispatchJob $job, ListDispatchCandidatesRequest $filters): ?array
+    /**
+     * @param  array<string, mixed>|null  $hosSummary
+     * @return array<string, mixed>|null
+     */
+    private function assess(User $user, DispatchJob $job, ListDispatchCandidatesRequest $filters, ?array $hosSummary = null): ?array
     {
         $assignmentType = $filters->type() === 'driver'
             ? 'driver'
@@ -76,13 +87,60 @@ final class PersonnelCandidateQuery
             return null;
         }
 
+        $evaluation = $this->eligibility->personnel($user, $assignmentType, $job);
+        $warnings = $this->warnings($hosSummary, $evaluation['credential']);
+
         return [
             'id' => (int) $user->getKey(),
             'name' => $user->name,
             'assignment_type' => $assignmentType,
             'assignment_label' => $this->eligibility->personnelAssignmentLabel($assignmentType),
-            ...$this->eligibility->personnel($user, $assignmentType, $job),
+            ...$evaluation,
+            'hos_summary' => $hosSummary,
+            'warnings' => $warnings,
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $hosSummary
+     * @param  array{kind: string|null, label: string, status: string, expires_at: string|null, expires_soon: bool}  $credential
+     * @return list<array{code: string, severity: 'warning'|'danger', message: string}>
+     */
+    private function warnings(?array $hosSummary, array $credential): array
+    {
+        $warnings = [];
+
+        if ($hosSummary !== null) {
+            $hoursElapsed = number_format((float) $hosSummary['hours_elapsed'], 1);
+            $capHours = (int) $hosSummary['limit_cap_hours'];
+            if ((bool) $hosSummary['dole_limit_reached']) {
+                $warnings[] = [
+                    'code' => 'hos_cap_reached_10h',
+                    'severity' => 'danger',
+                    'message' => sprintf('At %s h of %d h DOLE-OSHC shift cap today.', $hoursElapsed, $capHours),
+                ];
+            } elseif ((bool) $hosSummary['dole_warning']) {
+                $warnings[] = [
+                    'code' => 'hos_warning_9h',
+                    'severity' => 'warning',
+                    'message' => sprintf('At %s h of %d h DOLE-OSHC shift limit today (9 h warning).', $hoursElapsed, $capHours),
+                ];
+            }
+        }
+
+        if ($credential['status'] === 'valid' && $credential['expires_soon']) {
+            $warnings[] = [
+                'code' => 'credential_expiring_soon',
+                'severity' => 'warning',
+                'message' => sprintf(
+                    '%s expires %s (within 30 days).',
+                    $credential['label'],
+                    $credential['expires_at'] ?? 'soon',
+                ),
+            ];
+        }
+
+        return $warnings;
     }
 
     /** @return Builder<User> */

@@ -18,8 +18,10 @@ export function useReportQuery() {
         searchDraft: list.searchDraft,
         pending: list.pending,
         changeSearch: list.changeSearch,
+        toggleMeterFlagged: () =>
+            list.update({ meterFlagged: !list.state.meterFlagged }),
         selectReport: list.select,
         setPage: list.setPage,
-        clearSearch: () => list.update({ search: '' }),
+        clearSearch: () => list.update({ search: '', meterFlagged: false }),
     };
 }

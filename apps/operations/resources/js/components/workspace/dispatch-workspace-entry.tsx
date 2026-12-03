@@ -14,6 +14,10 @@ type DispatchWorkspaceEntryProps = ComponentProps<
 > & {
     planning?: ProjectPlanningViewModel | null;
     incomingTotal?: number;
+    deskCounts?: {
+        in_progress: number;
+        needs_attention: number;
+    };
     pendingViewSwitch?: DispatchDeskView | null;
     onConsumePendingViewSwitch?: () => void;
     onDetailOpenChange?: (open: boolean) => void;

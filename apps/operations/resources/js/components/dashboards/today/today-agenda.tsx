@@ -7,7 +7,7 @@ import {
     partitionTodayJobs,
 } from '@/components/dashboards/manager/manager-dashboard-model';
 import type { TodayDispatches } from '@/components/dashboards/manager/use-today-dispatches';
-import { Button, Skeleton } from '@/components/ui';
+import { Button, ReadinessChip, Skeleton } from '@/components/ui';
 import {
     CanonicalStatusBadge,
     statusTones,
@@ -105,7 +105,7 @@ export function TodayAgenda({
                     <button
                         type="button"
                         onClick={onOpenSchedule}
-                        className="inline-flex items-center text-[13px] font-semibold text-brand-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11"
+                        className="inline-flex min-h-7 items-center rounded-xs text-[13px] font-semibold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                     >
                         Schedule →
                     </button>
@@ -231,18 +231,19 @@ function AgendaItem({
                         {rowSubtitle(job)}
                     </span>
                 </span>
-                <span className="self-start pt-1">
+                <span className="flex flex-wrap items-center justify-end gap-1.5 self-start pt-1">
                     {sos ? (
                         <span className="inline-flex h-[22px] items-center gap-[5px] rounded-full bg-danger-soft px-2.5 text-xs font-semibold text-danger">
                             <span className="h-1.5 w-1.5 rounded-full bg-danger" />
                             SOS
                         </span>
-                    ) : overlap ? (
-                        <span className="pt-[3px] text-xs font-semibold text-warning">
-                            Overlap
-                        </span>
                     ) : (
-                        <CanonicalStatusBadge status={job.status} />
+                        <>
+                            <CanonicalStatusBadge status={job.status} />
+                            {overlap && (
+                                <ReadinessChip tone="warning" label="Overlap" />
+                            )}
+                        </>
                     )}
                 </span>
             </Link>

@@ -4,6 +4,7 @@ namespace App\Platform\Safety\ViewModels;
 
 use App\Platform\Geocoding\Services\PlaceNameResolver;
 use App\Platform\Safety\Enums\SosResolutionCode;
+use App\Platform\Safety\Models\SosEmergencyContact;
 use BackedEnum;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -33,6 +34,7 @@ final class SafetyWorkspaceViewModel
 
             return [
                 'id' => (string) $incident->getKey(),
+                'reference' => $incident->getAttribute('reference'),
                 'category' => [
                     'value' => $category,
                     'label' => self::sosEnumLabel($incident, 'category', $category),
@@ -78,6 +80,23 @@ final class SafetyWorkspaceViewModel
                 'can_cancel' => $canRespond && in_array($status, ['active', 'escalated', 'acknowledged'], true),
             ];
         })->values()->all();
+    }
+
+    /**
+     * Zero-phone read-only escalation contact roster for active SOS views (FR-SOS-003 / BR-SOS-007).
+     * Never exposes `phone_e164` or `phone_hash`.
+     *
+     * @param  Collection<int, SosEmergencyContact>  $contacts
+     * @return list<array{id: int, name: string, role_label: string, escalation_order: int}>
+     */
+    public static function escalationContacts(Collection $contacts): array
+    {
+        return array_values($contacts->map(static fn (SosEmergencyContact $contact): array => [
+            'id' => (int) $contact->getKey(),
+            'name' => (string) $contact->name,
+            'role_label' => (string) $contact->role_label,
+            'escalation_order' => (int) $contact->escalation_order,
+        ])->all());
     }
 
     private static function sosRelation(Model $model, string $relation): ?Model

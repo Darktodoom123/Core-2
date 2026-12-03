@@ -3,6 +3,8 @@
 use App\Modules\Dispatch\Enums\DispatchPriority;
 use App\Modules\Dispatch\Enums\DispatchStatus;
 use App\Modules\Dispatch\Models\DispatchJob;
+use App\Modules\HoursOfService\Enums\ShiftStatus;
+use App\Modules\HoursOfService\Models\OperatorShift;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Shared\Assets\Enums\AssetStatus;
@@ -161,4 +163,71 @@ it('shows the assigned asset subtype and recorded jib length from the equipment 
         ->assertJsonPath('data.data.0.asset_assignments.0.subtype', 'tower crane')
         ->assertJsonPath('data.data.0.asset_assignments.0.capacity', '50 t')
         ->assertJsonPath('data.data.0.asset_assignments.0.jib_length_meters', 72);
+});
+
+it('surfaces active-shift HoS summaries, expiring credentials, and advisory warnings while preserving BR-ASG-001 eligibility', function () {
+    $dispatcher = assignmentWorkspaceUser(RoleName::OperationsManager, 'Dispatcher');
+    $job = assignmentWorkspaceJob($dispatcher, 'CON-5401');
+
+    $cappedOperator = assignmentWorkspaceUser(RoleName::CraneOperator, 'At-Cap Operator');
+    $cappedOperator->personnelProfile()->create(['availability_status' => 'available']);
+    $cappedOperator->personnelCredentials()->create([
+        'kind' => 'operator_certification',
+        'credential_number' => 'OP-EXP-SOON',
+        'credential_type' => 'mobile_crane',
+        'issued_at' => now()->subYear(),
+        'expires_at' => now()->addDays(12),
+        'status' => 'active',
+    ]);
+    OperatorShift::query()->create([
+        'user_id' => $cappedOperator->id,
+        'status' => ShiftStatus::ACTIVE,
+        'started_at' => now()->subHours(10),
+        'operating_minutes' => 600,
+        'driving_minutes' => 0,
+        'standby_minutes' => 0,
+        'break_minutes' => 0,
+    ]);
+
+    $warnedOperator = assignmentWorkspaceUser(RoleName::CraneOperator, 'Nine-Hour Operator');
+    $warnedOperator->personnelProfile()->create(['availability_status' => 'available']);
+    $warnedOperator->personnelCredentials()->create([
+        'kind' => 'operator_certification',
+        'credential_number' => 'OP-LONG-VALID',
+        'credential_type' => 'mobile_crane',
+        'issued_at' => now()->subYear(),
+        'expires_at' => now()->addMonths(6),
+        'status' => 'active',
+    ]);
+    OperatorShift::query()->create([
+        'user_id' => $warnedOperator->id,
+        'status' => ShiftStatus::ACTIVE,
+        'started_at' => now()->subHours(9),
+        'operating_minutes' => 552,
+        'driving_minutes' => 0,
+        'standby_minutes' => 0,
+        'break_minutes' => 0,
+    ]);
+
+    $this->actingAs($dispatcher)
+        ->get("/operations/dispatch-jobs/{$job->id}")
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('dispatch-detail')
+            ->loadDeferredProps('dispatch-candidates', fn (Assert $deferred) => $deferred
+                ->has('personnel_candidates.data', 2)
+                ->where('personnel_candidates.data.0.name', 'At-Cap Operator')
+                ->where('personnel_candidates.data.0.eligible', true)
+                ->where('personnel_candidates.data.0.credential.expires_soon', true)
+                ->where('personnel_candidates.data.0.hos_summary.dole_limit_reached', true)
+                ->where('personnel_candidates.data.0.hos_summary.hours_elapsed', 10)
+                ->where('personnel_candidates.data.0.warnings.0.code', 'hos_cap_reached_10h')
+                ->where('personnel_candidates.data.0.warnings.1.code', 'credential_expiring_soon')
+                ->where('personnel_candidates.data.1.name', 'Nine-Hour Operator')
+                ->where('personnel_candidates.data.1.eligible', true)
+                ->where('personnel_candidates.data.1.credential.expires_soon', false)
+                ->where('personnel_candidates.data.1.hos_summary.dole_warning', true)
+                ->where('personnel_candidates.data.1.hos_summary.dole_limit_reached', false)
+                ->where('personnel_candidates.data.1.warnings.0.code', 'hos_warning_9h'))
+        );
 });

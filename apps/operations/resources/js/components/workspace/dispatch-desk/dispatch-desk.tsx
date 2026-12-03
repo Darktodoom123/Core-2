@@ -179,6 +179,7 @@ export function DispatchDesk({
     serviceRequests,
     rentalHandoffs,
     incomingTotal = 0,
+    deskCounts,
     assets = [],
     approvals = [],
     users = [],
@@ -686,12 +687,16 @@ export function DispatchDesk({
                                 value === 'incoming'
                                     ? incomingCount
                                     : value === 'in-progress'
-                                      ? initialJobs.filter((job) =>
-                                            EXECUTION_STATUSES.includes(
-                                                job.status
-                                                    .value as (typeof EXECUTION_STATUSES)[number],
-                                            ),
-                                        ).length || undefined
+                                      ? (search.page?.desk_counts
+                                            ?.in_progress ??
+                                            deskCounts?.in_progress ??
+                                            initialJobs.filter((job) =>
+                                                EXECUTION_STATUSES.includes(
+                                                    job.status
+                                                        .value as (typeof EXECUTION_STATUSES)[number],
+                                                ),
+                                            ).length) ||
+                                        undefined
                                       : undefined,
                         }))}
                     />
@@ -954,7 +959,7 @@ export function DispatchDesk({
                             ) : isMonthBoard ? null : (
                                 <aside
                                     aria-label="Dispatch detail"
-                                    className="detail-panel-docked hidden min-h-[808px] flex-col items-center justify-center rounded-xl border border-line bg-surface px-10 text-center xl:flex"
+                                    className="detail-panel-docked hidden flex-col items-center justify-center rounded-xl border border-line bg-surface px-10 py-16 text-center xl:flex"
                                 >
                                     <p className="text-base font-bold text-ink">
                                         Select a dispatch
@@ -1036,7 +1041,7 @@ export function DispatchDesk({
                                 <div
                                     data-surface-card=""
                                     data-elevation="1"
-                                    className="elevation-1 flex min-w-0 flex-col overflow-clip rounded-xl border border-line bg-surface xl:min-h-[808px]"
+                                    className="elevation-1 flex min-w-0 flex-col overflow-clip rounded-xl border border-line bg-surface"
                                 >
                                     <DeskToolbar
                                         view={state.view}
@@ -1175,7 +1180,7 @@ export function DispatchDesk({
                                 // v3 M02b: the docked panel stays, waiting for a selection.
                                 <aside
                                     aria-label="Dispatch detail"
-                                    className="detail-panel-docked hidden min-h-[808px] flex-col items-center justify-center rounded-xl border border-line bg-surface px-10 text-center xl:flex"
+                                    className="detail-panel-docked hidden flex-col items-center justify-center rounded-xl border border-line bg-surface px-10 py-16 text-center xl:flex"
                                 >
                                     <p className="text-base font-bold text-ink">
                                         Select a dispatch

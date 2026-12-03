@@ -130,8 +130,14 @@ export function LiveWorkspaceShell({
         label: string;
         onClick?: (event: React.MouseEvent<Element>) => void;
     };
-    /** v3 M14: a small trail above the title ("Dispatch / DSP-2026-0103"). */
-    breadcrumb?: string;
+    /** v3 M14/M04: a small trail above the title — either plain text or interactive breadcrumb segments. */
+    breadcrumb?:
+        | string
+        | Array<{
+              label: string;
+              href?: string;
+              onClick?: (event: React.MouseEvent<Element>) => void;
+          }>;
     /** Pages that do not load notifications leave the bell out rather than show it empty. */
     showNotifications?: boolean;
     /** Exposes Live tracking inside Command Palette when tracking is permitted. */
@@ -309,7 +315,7 @@ export function LiveWorkspaceShell({
                         href="#sos-alert-strip"
                         className="sr-only z-[70] rounded-lg bg-ink px-4 py-3 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
                     >
-                        Skip to active SOS
+                        Go to active SOS
                     </a>
                 )}
 
@@ -387,11 +393,84 @@ export function LiveWorkspaceShell({
                             </Link>
                         )}
                         <div className="relative min-w-0 flex-1 py-1.5 min-[840px]:flex min-[840px]:min-h-10 min-[840px]:flex-col min-[840px]:justify-center min-[840px]:py-0">
-                            {breadcrumb && (
-                                <p className="truncate text-xs text-ink-soft min-[840px]:absolute min-[840px]:-top-4 min-[840px]:left-0">
-                                    {breadcrumb}
-                                </p>
-                            )}
+                            {breadcrumb &&
+                                (typeof breadcrumb === 'string' ? (
+                                    <p className="truncate text-xs text-ink-soft min-[840px]:absolute min-[840px]:-top-4 min-[840px]:left-0">
+                                        {breadcrumb}
+                                    </p>
+                                ) : (
+                                    <nav
+                                        aria-label="Breadcrumb"
+                                        className="min-[840px]:absolute min-[840px]:-top-4 min-[840px]:left-0"
+                                    >
+                                        <ol className="flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
+                                            {breadcrumb.map((item, index) => {
+                                                const isLast =
+                                                    index ===
+                                                    breadcrumb.length - 1;
+                                                const hasAction =
+                                                    Boolean(item.href) ||
+                                                    Boolean(item.onClick);
+
+                                                return (
+                                                    <li
+                                                        key={`${item.label}-${index}`}
+                                                        className="inline-flex min-w-0 items-center gap-1.5"
+                                                    >
+                                                        {index > 0 && (
+                                                            <span
+                                                                aria-hidden="true"
+                                                                className="text-ink-soft/70 select-none"
+                                                            >
+                                                                /
+                                                            </span>
+                                                        )}
+                                                        {item.href ? (
+                                                            <Link
+                                                                href={item.href}
+                                                                onClick={
+                                                                    item.onClick
+                                                                }
+                                                                aria-current={
+                                                                    isLast &&
+                                                                    breadcrumb.length >
+                                                                        1
+                                                                        ? 'page'
+                                                                        : undefined
+                                                                }
+                                                                className="truncate rounded-xs text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                                            >
+                                                                {item.label}
+                                                            </Link>
+                                                        ) : item.onClick ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={
+                                                                    item.onClick
+                                                                }
+                                                                className="truncate rounded-xs text-ink-soft underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                                            >
+                                                                {item.label}
+                                                            </button>
+                                                        ) : (
+                                                            <span
+                                                                aria-current={
+                                                                    isLast &&
+                                                                    !hasAction
+                                                                        ? 'page'
+                                                                        : undefined
+                                                                }
+                                                                className="truncate font-medium text-ink"
+                                                            >
+                                                                {item.label}
+                                                            </span>
+                                                        )}
+                                                    </li>
+                                                );
+                                            })}
+                                        </ol>
+                                    </nav>
+                                ))}
                             <div className="flex flex-wrap items-baseline gap-x-[26px] gap-y-1">
                                 <h1 className="text-xl leading-tight font-bold text-ink sm:text-[28px] sm:leading-[34px]">
                                     {title}
@@ -455,7 +534,7 @@ export function LiveWorkspaceShell({
                                     onClick={primaryAction.onClick}
                                     aria-expanded={primaryAction.ariaExpanded}
                                     aria-controls={primaryAction.ariaControls}
-                                    className="gap-2 pr-[27px] pl-3.5"
+                                    className="gap-2 px-4"
                                 >
                                     {PrimaryIcon && (
                                         <PrimaryIcon

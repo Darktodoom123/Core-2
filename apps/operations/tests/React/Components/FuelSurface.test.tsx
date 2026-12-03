@@ -820,7 +820,9 @@ describe('FuelRequestDetail', () => {
             screen.queryByRole('button', { name: 'Forward for review' }),
         ).toBeNull();
         expect(
-            screen.getByText(/records the forward, approval, and release/i),
+            screen.getByText(
+                /Releases fuel to the operator in one step\. Recorded in the audit trail\./i,
+            ),
         ).toBeInTheDocument();
         fireEvent.click(
             screen.getByRole('button', { name: 'Approve & release…' }),
@@ -853,7 +855,9 @@ describe('FuelRequestDetail', () => {
         );
 
         expect(
-            screen.getByText(/records both the forward and approval/i),
+            screen.getByText(
+                /Forwards and approves this request in one step\. Recorded in the audit trail\./i,
+            ),
         ).toBeInTheDocument();
         expect(
             screen.getByRole('button', { name: 'Approve request…' }),

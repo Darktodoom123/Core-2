@@ -4,7 +4,6 @@ import {
     ChevronLeft,
     ChevronRight,
     KeyRound,
-    PhoneCall,
     Plus,
     RefreshCw,
     Search,
@@ -13,7 +12,7 @@ import {
     X,
 } from 'lucide-react';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import type { FormEvent } from 'react';
 import {
     Button,
     DestructiveDialog,
@@ -32,7 +31,7 @@ import {
     TableRow,
     TempPasswordDialog,
 } from '@/components/ui';
-import { SectionCard } from '@/components/ui/surface';
+import { SectionCard, SegmentedTabs } from '@/components/ui/surface';
 import { useEscapeClose } from '@/hooks/use-escape-close';
 import { cn } from '@/lib/utils';
 import type {
@@ -1880,7 +1879,7 @@ function AccountManagementSection({ canViewAudit }: { canViewAudit: boolean }) {
                     }
                 }}
                 title="Change account role?"
-                consequence="Applies at next sign-in; sessions are revoked on role change."
+                consequence="Role changes immediately. Active web sessions, mobile tokens, and trusted devices end now, and the user must sign in again."
                 confirmLabel={actionPending ? 'Saving role…' : 'Change role'}
                 safeLabel="Keep current role"
                 busy={actionPending}
@@ -2023,9 +2022,6 @@ export function UserManagementWorkspaceSection({
     const [activeView, setView] = useState<UserAdminView>(() =>
         initialUsersView(canConfigureSos),
     );
-    const visibleViews: UserAdminView[] = canConfigureSos
-        ? ['accounts', 'credentials', 'sos-contacts']
-        : ['accounts', 'credentials'];
 
     // Keep the address in step so a reload or shared link opens the same tab.
     const setActiveView = (view: UserAdminView) => {
@@ -2041,108 +2037,25 @@ export function UserManagementWorkspaceSection({
         window.history.replaceState(window.history.state, '', url);
     };
 
-    const handleViewKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-        const currentIndex = visibleViews.indexOf(activeView);
-        let nextView: UserAdminView | null = null;
-
-        if (event.key === 'ArrowRight') {
-            nextView = visibleViews[(currentIndex + 1) % visibleViews.length];
-        } else if (event.key === 'ArrowLeft') {
-            nextView =
-                visibleViews[
-                    (currentIndex - 1 + visibleViews.length) %
-                        visibleViews.length
-                ];
-        } else if (event.key === 'Home') {
-            nextView = visibleViews[0];
-        } else if (event.key === 'End') {
-            nextView = visibleViews[visibleViews.length - 1];
-        }
-
-        if (nextView) {
-            event.preventDefault();
-            setActiveView(nextView);
-            document.getElementById(`users-${nextView}-tab`)?.focus();
-        }
-    };
+    const userAdminTabs: Array<{ value: UserAdminView; label: string }> = [
+        { value: 'accounts', label: 'Accounts' },
+        { value: 'credentials', label: 'Personnel credentials' },
+        ...(canConfigureSos
+            ? [{ value: 'sos-contacts' as const, label: 'SOS contacts' }]
+            : []),
+    ];
 
     return (
         <div>
             {canManage && (
-                <div className="border-b border-line bg-surface px-4 sm:px-5 lg:px-7">
-                    <div
-                        className="mx-auto -mb-px flex max-w-[1600px] flex-wrap gap-1"
-                        role="tablist"
-                        aria-label="User administration views"
-                    >
-                        <button
-                            id="users-accounts-tab"
-                            type="button"
-                            role="tab"
-                            aria-selected={activeView === 'accounts'}
-                            aria-controls="users-accounts-panel"
-                            tabIndex={activeView === 'accounts' ? 0 : -1}
-                            onClick={() => setActiveView('accounts')}
-                            onKeyDown={handleViewKeyDown}
-                            className={cn(
-                                'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
-                                activeView === 'accounts'
-                                    ? 'border-brand font-semibold text-ink'
-                                    : 'border-transparent font-medium text-ink-soft hover:text-ink',
-                            )}
-                        >
-                            <UserRound className="h-4 w-4" aria-hidden="true" />
-                            Accounts
-                        </button>
-                        <button
-                            id="users-credentials-tab"
-                            type="button"
-                            role="tab"
-                            aria-selected={activeView === 'credentials'}
-                            aria-controls="users-credentials-panel"
-                            tabIndex={activeView === 'credentials' ? 0 : -1}
-                            onClick={() => setActiveView('credentials')}
-                            onKeyDown={handleViewKeyDown}
-                            className={cn(
-                                'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
-                                activeView === 'credentials'
-                                    ? 'border-brand font-semibold text-ink'
-                                    : 'border-transparent font-medium text-ink-soft hover:text-ink',
-                            )}
-                        >
-                            <ShieldCheck
-                                className="h-4 w-4"
-                                aria-hidden="true"
-                            />
-                            Personnel credentials
-                        </button>
-                        {canConfigureSos && (
-                            <button
-                                id="users-sos-contacts-tab"
-                                type="button"
-                                role="tab"
-                                aria-selected={activeView === 'sos-contacts'}
-                                aria-controls="users-sos-contacts-panel"
-                                tabIndex={
-                                    activeView === 'sos-contacts' ? 0 : -1
-                                }
-                                onClick={() => setActiveView('sos-contacts')}
-                                onKeyDown={handleViewKeyDown}
-                                className={cn(
-                                    'inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
-                                    activeView === 'sos-contacts'
-                                        ? 'border-brand font-semibold text-ink'
-                                        : 'border-transparent font-medium text-ink-soft hover:text-ink',
-                                )}
-                            >
-                                <PhoneCall
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                />
-                                SOS contacts
-                            </button>
-                        )}
-                    </div>
+                <div className="mx-auto max-w-[1600px] px-4 pt-1 pb-2 sm:px-5 lg:px-7">
+                    <SegmentedTabs<UserAdminView>
+                        label="User administration views"
+                        value={activeView}
+                        onChange={setActiveView}
+                        idPrefix="users"
+                        options={userAdminTabs}
+                    />
                 </div>
             )}
             <div className="mx-auto max-w-[1600px] p-4 sm:p-5 lg:p-7">
@@ -2159,9 +2072,9 @@ export function UserManagementWorkspaceSection({
                     <>
                         {activeView === 'accounts' ? (
                             <div
-                                id="users-accounts-panel"
+                                id="users-panel-accounts"
                                 role="tabpanel"
-                                aria-labelledby="users-accounts-tab"
+                                aria-labelledby="users-tab-accounts"
                                 tabIndex={0}
                             >
                                 <AccountManagementSection
@@ -2170,9 +2083,9 @@ export function UserManagementWorkspaceSection({
                             </div>
                         ) : activeView === 'credentials' ? (
                             <div
-                                id="users-credentials-panel"
+                                id="users-panel-credentials"
                                 role="tabpanel"
-                                aria-labelledby="users-credentials-tab"
+                                aria-labelledby="users-tab-credentials"
                                 tabIndex={0}
                             >
                                 <PersonnelWorkspaceSection
@@ -2183,9 +2096,9 @@ export function UserManagementWorkspaceSection({
                             </div>
                         ) : canConfigureSos ? (
                             <div
-                                id="users-sos-contacts-panel"
+                                id="users-panel-sos-contacts"
                                 role="tabpanel"
-                                aria-labelledby="users-sos-contacts-tab"
+                                aria-labelledby="users-tab-sos-contacts"
                                 tabIndex={0}
                             >
                                 <SosContactsSection />

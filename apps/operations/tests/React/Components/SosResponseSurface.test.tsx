@@ -556,6 +556,71 @@ describe('SOS response queue tabs & closed incident history', () => {
             ),
         ).toBeInTheDocument();
     });
+    it('renders What to do now with Acknowledge first, zero-phone company emergency contacts, SOS reference, and a single Resolve incident CTA', () => {
+        const active = createIncident({
+            reference: 'SOS-2026-0014',
+            acknowledged_at: null,
+        });
+        const contacts = [
+            {
+                id: 1,
+                name: 'Engr. Victor Santos',
+                role_label: 'Safety Director',
+                escalation_order: 1,
+            },
+            {
+                id: 2,
+                name: 'Elena Morales',
+                role_label: 'Operations Manager',
+                escalation_order: 2,
+            },
+        ];
+
+        const { rerender, container } = render(
+            <SosIncidentDetail
+                incident={active}
+                escalationContacts={contacts}
+            />,
+        );
+
+        expect(screen.getByText(/Emergency SOS-2026-0014/)).toBeInTheDocument();
+        const whatToDo = screen.getByRole('region', { name: 'What to do now' });
+        const steps = within(whatToDo).getAllByRole('listitem');
+        expect(steps.length).toBeGreaterThanOrEqual(2);
+        expect(steps[0]).toHaveTextContent(
+            /Acknowledge first to take ownership and stop escalation/i,
+        );
+        expect(
+            screen.getByRole('heading', { name: 'Company emergency contacts' }),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Engr. Victor Santos')).toBeInTheDocument();
+        expect(screen.getAllByText('Number saved')).toHaveLength(2);
+        // Zero tel: links on company emergency contacts (worker Call button only).
+        const telLinks = Array.from(container.querySelectorAll('a[href^="tel:"]'));
+        expect(telLinks).toHaveLength(1);
+        expect(telLinks[0]).toHaveTextContent(/Call /);
+
+        // Once acknowledged, only a single Resolve incident button opens the F39 modal (no duplicate inline form).
+        rerender(
+            <SosIncidentDetail
+                incident={createIncident({
+                    reference: 'SOS-2026-0014',
+                    status: { value: 'acknowledged', label: 'Acknowledged' },
+                    acknowledged_at: '2026-09-10T08:01:00Z',
+                    acknowledged_by: { id: 9, name: 'Elena Morales', phone: null },
+                    can_acknowledge: false,
+                    can_resolve: true,
+                })}
+                escalationContacts={contacts}
+            />,
+        );
+        expect(
+            screen.getAllByRole('button', { name: /resolve incident/i }),
+        ).toHaveLength(1);
+        expect(
+            screen.queryByRole('heading', { name: 'Resolve emergency' }),
+        ).not.toBeInTheDocument();
+    });
 });
 describe('SosResponseQueue deep links', () => {
     it('opens the history tab on the incident named by ?sos_incident=', () => {

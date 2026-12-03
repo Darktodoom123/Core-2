@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Check, TriangleAlert, Truck, UserCheck } from 'lucide-react';
+import { Check, TriangleAlert, Truck } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Button, Modal } from '@/components/ui';
 import { buttonVariants } from '@/components/ui/button';
@@ -176,17 +176,13 @@ export function ActivationBlockedBanner({
                     <Link
                         href="/?view=assets"
                         className={buttonVariants({
-                            variant: 'primary',
+                            variant: 'secondary',
                             size: 'lg',
                         })}
                     >
                         <Truck className="h-4 w-4" aria-hidden="true" />
                         Open Fleet
                     </Link>
-                    <Button variant="secondary" size="lg" onClick={onAssign}>
-                        <UserCheck className="h-4 w-4" aria-hidden="true" />
-                        Go to Assign
-                    </Button>
                     <Button variant="secondary" size="lg" onClick={onClose}>
                         Close
                     </Button>

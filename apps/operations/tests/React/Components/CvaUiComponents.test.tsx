@@ -3,6 +3,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
     Button,
+    ActionLink,
     Card,
     CardHeader,
     CardTitle,
@@ -12,6 +13,10 @@ import {
     Panel,
     Badge,
     StatusBadge,
+    PriorityBadge,
+    ReadinessChip,
+    FuelUrgencyBadge,
+    SegmentedTabs,
     Stat,
     Table,
     TableHeader,
@@ -600,6 +605,76 @@ describe('CVA UI Components & Design System', () => {
             );
             expect(document.documentElement.getAttribute('data-theme')).toBe(
                 'light',
+            );
+        });
+    });
+
+    describe('Phase 3 Accessibility & Visual Hygiene Primitives', () => {
+        it('renders non-color-only PriorityBadge, ReadinessChip, FuelUrgencyBadge, and lowercase offline StatusBadge', () => {
+            const { container } = render(
+                <div>
+                    <PriorityBadge priority="emergency" />
+                    <PriorityBadge priority="priority" />
+                    <PriorityBadge priority="routine" />
+                    <ReadinessChip tone="ready" label="Ready" />
+                    <ReadinessChip tone="warning" label="Overlap" />
+                    <FuelUrgencyBadge urgency="normal" />
+                    <FuelUrgencyBadge urgency="urgent" />
+                    <FuelUrgencyBadge urgency="critical" />
+                    <StatusBadge status="offline" />
+                </div>,
+            );
+
+            expect(screen.getByText('Emergency')).toHaveClass(
+                'bg-warning-soft',
+                'border-danger',
+            );
+            expect(screen.getByText('Priority')).toHaveClass('bg-warning-soft');
+            expect(screen.getByText('Ready').querySelector('svg')).not.toBeNull();
+            expect(
+                screen.getByText('Overlap').querySelector('svg'),
+            ).not.toBeNull();
+            expect(screen.queryByText('Normal')).not.toBeInTheDocument();
+            expect(screen.getByText('Urgent')).toHaveClass('bg-warning-soft');
+            expect(screen.getByText('Critical')).toHaveClass('bg-danger-soft');
+            const offlinePill = screen.getByText('offline');
+            expect(
+                offlinePill.querySelector('.rounded-none'),
+            ).toBeInTheDocument();
+            expect(container.querySelector('.text-\\[\\#9a3412\\]')).toBeNull();
+        });
+
+        it('enforces coarse pointer sizing on icon buttons, Cobalt ActionLink, and symmetric SegmentedTabs padding', () => {
+            render(
+                <div>
+                    <Button size="iconSm" aria-label="Close">
+                        ×
+                    </Button>
+                    <ActionLink onClick={vi.fn()}>Review →</ActionLink>
+                    <SegmentedTabs
+                        label="Views"
+                        value="a"
+                        onChange={vi.fn()}
+                        options={[
+                            { value: 'a', label: 'Alpha', count: 3 },
+                            { value: 'b', label: 'Beta' },
+                        ]}
+                    />
+                </div>,
+            );
+
+            const closeBtn = screen.getByRole('button', { name: 'Close' });
+            expect(closeBtn.className).toContain(
+                '[@media(pointer:coarse)]:min-w-11',
+            );
+            const actionLink = screen.getByRole('button', { name: 'Review →' });
+            expect(actionLink.className).toContain('text-brand-link');
+            expect(actionLink.className).toContain('min-h-7');
+            const alphaTab = screen.getByRole('tab', { name: /Alpha/ });
+            expect(alphaTab.className).toContain('px-3.5');
+            expect(alphaTab.className).not.toContain('pr-[21px]');
+            expect(alphaTab.className).toContain(
+                '[@media(pointer:coarse)]:min-w-11',
             );
         });
     });

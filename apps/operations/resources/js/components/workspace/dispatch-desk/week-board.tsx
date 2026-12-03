@@ -248,7 +248,7 @@ export function WeekBoard({
     return (
         <section
             aria-label="Week board"
-            className="flex min-h-[808px] min-w-0 flex-col overflow-clip rounded-xl border border-line bg-surface shadow-(--shadow-card)"
+            className="flex min-w-0 flex-col overflow-clip rounded-xl border border-line bg-surface shadow-(--shadow-card)"
         >
             {toolbar}
             {pageNote && (

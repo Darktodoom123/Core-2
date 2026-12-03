@@ -122,7 +122,7 @@ export function AssignWorkspace({
 
     return (
         <div className="min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-2.5 sm:px-5 lg:px-7">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-1 pb-3 sm:px-5 lg:px-7">
                 <div className="flex flex-wrap items-center gap-3">
                     <SegmentedTabs<'people' | 'coverage'>
                         label="Assign"

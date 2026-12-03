@@ -87,7 +87,7 @@ describe('Modal focus return & v3 SOS safety', () => {
         expect(backdrop.className).not.toContain('backdrop-blur');
     });
 
-    it('adds a Skip to SOS link first in DOM when #sos-alert-strip is active without stealing initial focus', () => {
+    it('adds a Go to active SOS link first in DOM when #sos-alert-strip is active without stealing initial focus', () => {
         const onSkipToSos = vi.fn();
 
         render(
@@ -112,7 +112,7 @@ describe('Modal focus return & v3 SOS safety', () => {
             screen.getByRole('button', { name: 'Confirm release' }),
         ).toHaveFocus();
 
-        const skipLink = screen.getByRole('link', { name: 'Skip to SOS' });
+        const skipLink = screen.getByRole('link', { name: 'Go to active SOS' });
         expect(skipLink).toHaveAttribute('href', '#sos-alert-strip');
 
         fireEvent.click(skipLink);

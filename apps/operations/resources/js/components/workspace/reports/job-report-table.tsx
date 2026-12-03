@@ -1,4 +1,4 @@
-import { CheckCircle2, FileCheck, SearchX } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileCheck, SearchX } from 'lucide-react';
 import { Button, EmptyState, Skeleton } from '@/components/ui';
 import {
     Table,
@@ -75,11 +75,22 @@ export function JobReportTable({
                                         {report.job?.title ??
                                             reportReference(report)}
                                     </span>
-                                    {report.job?.title && (
-                                        <span className="mt-0.5 block font-mono text-xs text-ink-soft">
-                                            {reportReference(report)}
-                                        </span>
-                                    )}
+                                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                        {report.job?.title && (
+                                            <span className="font-mono text-xs text-ink-soft">
+                                                {reportReference(report)}
+                                            </span>
+                                        )}
+                                        {report.meter_flag && (
+                                            <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning-strong">
+                                                <AlertTriangle
+                                                    className="h-3 w-3 shrink-0"
+                                                    aria-hidden="true"
+                                                />
+                                                Meter below current
+                                            </span>
+                                        )}
+                                    </span>
                                 </button>
                             </TableCell>
                             {!panelOpen && (

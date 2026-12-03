@@ -1,5 +1,6 @@
 import {
     AlarmClock,
+    CheckCircle2,
     Clock3,
     MapPin,
     MoreHorizontal,
@@ -12,29 +13,34 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button, InlineNotice, StatusBadge } from '@/components/ui';
 import { SectionCard } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
-import type { PlaceViewModel, SosIncidentViewModel } from '@/types/workspace';
+import type {
+    PlaceViewModel,
+    SosEscalationContactSummary,
+    SosIncidentViewModel,
+} from '@/types/workspace';
 import { SosAcknowledgeControl } from './sos-acknowledge-control';
 import {
+    escalationSecondsUntilDue,
     formatSosAge,
+    formatSosClock,
+    formatSosReference,
     formatSosTimestamp,
     humanizeSosValue,
     SOS_ESCALATED_COPY,
 } from './sos-helpers';
 import { SosLocationSummary } from './sos-location-summary';
-import {
-    SosFalseAlarmDialog,
-    SosResolutionForm,
-    SosResolveModal,
-} from './sos-resolution-form';
+import { SosFalseAlarmDialog, SosResolveModal } from './sos-resolution-form';
 import { useSosPlaceName } from './use-sos-place-name';
 
 interface SosIncidentDetailProps {
     incident: SosIncidentViewModel | null;
+    escalationContacts?: SosEscalationContactSummary[];
     hideLocationMap?: boolean;
 }
 
 export function SosIncidentDetail({
     incident,
+    escalationContacts = [],
     hideLocationMap = false,
 }: SosIncidentDetailProps) {
     const [moreOpen, setMoreOpen] = useState(false);
@@ -178,7 +184,8 @@ export function SosIncidentDetail({
                                         : 'text-white/85',
                                 )}
                             >
-                                Emergency {incident.id.slice(0, 8)} · Received{' '}
+                                Emergency {formatSosReference(incident)} ·
+                                Received{' '}
                                 {formatSosTimestamp(incident.received_at)}
                                 {!isClosed && (
                                     <>
@@ -327,6 +334,90 @@ export function SosIncidentDetail({
                         )
                     )}
                 </div>
+
+                {!isClosed && !isAdminViewOnly && (
+                    <section
+                        aria-labelledby="sos-what-to-do-heading"
+                        className="border-b border-line bg-surface-subtle/60 px-4 py-3.5 md:px-5"
+                    >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3
+                                id="sos-what-to-do-heading"
+                                className="text-sm font-semibold text-ink"
+                            >
+                                What to do now
+                            </h3>
+                            {awaitingAcknowledgement && (
+                                <span className="text-xs font-medium text-ink-soft">
+                                    Resolve after you acknowledge.
+                                </span>
+                            )}
+                        </div>
+                        <ol className="mt-2 space-y-1.5 text-sm text-ink">
+                            <li className="flex items-start gap-2">
+                                {awaitingAcknowledgement ? (
+                                    <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-danger-soft text-xs font-bold text-danger-strong tabular-nums">
+                                        1
+                                    </span>
+                                ) : (
+                                    <CheckCircle2
+                                        className="mt-0.5 h-5 w-5 shrink-0 text-success-strong"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                <span
+                                    className={cn(
+                                        awaitingAcknowledgement
+                                            ? 'font-semibold text-ink'
+                                            : 'text-ink-soft',
+                                    )}
+                                >
+                                    {awaitingAcknowledgement
+                                        ? 'Acknowledge first to take ownership and stop escalation.'
+                                        : `Acknowledged${incident.acknowledged_by ? ` by ${incident.acknowledged_by.name}` : ''} — escalation stopped.`}
+                                </span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                                <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-pill-neutral text-xs font-semibold text-ink tabular-nums">
+                                    2
+                                </span>
+                                <span>
+                                    Contact {incident.worker.name} by phone or
+                                    site radio to confirm safety and exact
+                                    location.
+                                </span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                                <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-pill-neutral text-xs font-semibold text-ink tabular-nums">
+                                    3
+                                </span>
+                                <span>
+                                    No answer? Call company escalation contact
+                                    #1
+                                    {escalationContacts[0]
+                                        ? ` (${escalationContacts[0].name})`
+                                        : ''}{' '}
+                                    from your company directory.
+                                </span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                                <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-pill-neutral text-xs font-semibold text-ink tabular-nums">
+                                    4
+                                </span>
+                                <span
+                                    className={cn(
+                                        !awaitingAcknowledgement &&
+                                            'font-semibold text-ink',
+                                    )}
+                                >
+                                    {incident.asset
+                                        ? `Secure ${incident.asset.code} if hazardous, then close the incident with Resolve incident.`
+                                        : 'Secure the site and equipment if hazardous, then close the incident with Resolve incident.'}
+                                </span>
+                            </li>
+                        </ol>
+                    </section>
+                )}
 
                 {incident.note && (
                     <div className="border-b border-line px-4 py-3 md:px-5">
@@ -523,11 +614,60 @@ export function SosIncidentDetail({
                 )}
             </SectionCard>
 
-            {incident.can_resolve ? (
+            {!isClosed && (
                 <SectionCard className="p-4 md:p-5">
-                    <SosResolutionForm incident={incident} />
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                            <h3 className="text-base font-semibold text-ink">
+                                Company emergency contacts
+                            </h3>
+                            <p className="mt-1 text-xs text-ink-soft">
+                                Escalation order 1 → N. Saved phone numbers are
+                                encrypted and never displayed in Core 2.
+                            </p>
+                        </div>
+                    </div>
+                    {escalationContacts.length > 0 ? (
+                        <ol className="mt-3 divide-y divide-line rounded-lg border border-line">
+                            {escalationContacts.map((contact) => (
+                                <li
+                                    key={contact.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
+                                >
+                                    <div className="flex min-w-0 items-center gap-2.5">
+                                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-pill-neutral text-xs font-semibold text-ink tabular-nums">
+                                            #{contact.escalation_order}
+                                        </span>
+                                        <div className="min-w-0">
+                                            <p className="truncate font-semibold text-ink">
+                                                {contact.name}
+                                            </p>
+                                            <p className="truncate text-xs text-ink-soft">
+                                                {contact.role_label}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <span className="inline-flex shrink-0 items-center rounded-full bg-surface-subtle px-2.5 py-0.5 text-xs font-medium text-ink-soft ring-1 ring-line">
+                                        Number saved
+                                    </span>
+                                </li>
+                            ))}
+                        </ol>
+                    ) : (
+                        <p className="mt-3 rounded-lg bg-warning-soft p-3 text-sm text-warning-strong">
+                            No company emergency contacts are configured. Reach
+                            your site supervisor or safety director through the
+                            company directory.
+                        </p>
+                    )}
+                    <p className="mt-3 text-xs text-ink-soft">
+                        Call contacts from your phone or the company directory.
+                        Core 2 never contacts public authorities automatically.
+                    </p>
                 </SectionCard>
-            ) : !isClosed && isAdminViewOnly ? (
+            )}
+
+            {!isClosed && isAdminViewOnly && (
                 <InlineNotice
                     tone="info"
                     title="View only for System Administrators"
@@ -536,7 +676,7 @@ export function SosIncidentDetail({
                     status. Only Operations Managers can acknowledge, resolve,
                     or cancel active incidents.
                 </InlineNotice>
-            ) : null}
+            )}
 
             {incident.can_resolve && Boolean(incident.acknowledged_at) && (
                 <SosResolveModal
@@ -635,13 +775,6 @@ function LiveAge({ value }: { value: string }) {
     return <span>{formatSosAge(value, now)}</span>;
 }
 
-function formatClock(totalSeconds: number): string {
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-
-    return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
-
 function AcknowledgementCountdown({
     dueAt,
     escalatedAt,
@@ -656,7 +789,7 @@ function AcknowledgementCountdown({
         return null;
     }
 
-    const remaining = Math.round((due - now) / 1000);
+    const remaining = escalationSecondsUntilDue(due, now);
     const overdue = remaining <= 0;
 
     return (
@@ -675,9 +808,9 @@ function AcknowledgementCountdown({
             <AlarmClock className="h-4 w-4" aria-hidden="true" />
             {overdue
                 ? escalatedAt
-                    ? `Escalated · unacknowledged for ${formatClock(-remaining)} past deadline`
-                    : `Acknowledgement overdue by ${formatClock(-remaining)}`
-                : `Acknowledge within ${formatClock(remaining)}`}
+                    ? `Escalated · unacknowledged for ${formatSosClock(-remaining)} past deadline`
+                    : `Acknowledgement overdue by ${formatSosClock(-remaining)}`
+                : `Acknowledge within ${formatSosClock(remaining)}`}
         </p>
     );
 }

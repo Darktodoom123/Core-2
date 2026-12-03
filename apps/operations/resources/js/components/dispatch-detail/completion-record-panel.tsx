@@ -65,6 +65,50 @@ export function CompletionRecordPanel({
                 />
             </div>
             <div className="space-y-3 px-4 py-3 sm:px-5">
+                {record.meter_flag && (
+                    <div
+                        role="note"
+                        className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-2.5 text-xs text-ink"
+                    >
+                        <p className="inline-flex items-center gap-1.5 font-semibold text-warning-strong">
+                            <AlertTriangle
+                                className="h-3.5 w-3.5 shrink-0"
+                                aria-hidden="true"
+                            />
+                            Meter below current
+                        </p>
+                        <p className="mt-1 leading-5 text-ink">
+                            Kept on the record;{' '}
+                            <span className="font-semibold">
+                                {record.meter_flag.asset_code}
+                            </span>{' '}
+                            stayed at{' '}
+                            <span className="font-semibold tabular-nums">
+                                {record.meter_flag.current_meter_value.toLocaleString()}
+                                {meterUnit(record.meter_flag.meter_type)
+                                    ? ` ${meterUnit(record.meter_flag.meter_type)}`
+                                    : ''}
+                            </span>
+                            . Check its meter history in Fleet, or ask{' '}
+                            {record.author?.name ?? 'the operator'} to re-submit
+                            a corrected reading from the field app.
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-3">
+                            <a
+                                href={`/?view=assets&asset=${record.meter_flag.asset_id}`}
+                                className="font-semibold text-brand-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            >
+                                Open {record.meter_flag.asset_code} in Fleet →
+                            </a>
+                            <a
+                                href={`/?view=reports&report=asset&asset_id=${record.meter_flag.asset_id}`}
+                                className="font-semibold text-brand-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                            >
+                                View asset weekly →
+                            </a>
+                        </div>
+                    </div>
+                )}
                 <dl className="divide-y divide-line">
                     <DataPair
                         label="Ending meter"

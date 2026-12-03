@@ -67,7 +67,6 @@ export function DispatchDetailHeader({
                 )}
             </div>
             <h2 className="mt-2 text-[22px] leading-[27px] font-bold text-ink">
-                <span className="sr-only">{job.reference} </span>
                 {job.title}
             </h2>
             <p className="mt-[5px] text-[13px] leading-4 text-ink-soft">

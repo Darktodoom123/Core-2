@@ -9,7 +9,11 @@ import {
 } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { DestructiveDialog, DetailPanel } from '@/components/ui';
+import {
+    DestructiveDialog,
+    DetailPanel,
+    FuelUrgencyBadge,
+} from '@/components/ui';
 import type {
     DetailPanelMoreAction,
     DetailPanelPrimaryAction,
@@ -277,8 +281,8 @@ export function FuelRequestDetail({
 
         if (status === 'submitted') {
             actionNote = capabilities.verify_fuel
-                ? 'Approving records the forward, approval, and release steps in the audit trail.'
-                : 'Approving records both the forward and approval steps in the audit trail.';
+                ? 'Releases fuel to the operator in one step. Recorded in the audit trail.'
+                : 'Forwards and approves this request in one step. Recorded in the audit trail.';
         }
     } else if (status === 'submitted' && capabilities.forward_fuel) {
         primaryAction = {
@@ -409,17 +413,11 @@ export function FuelRequestDetail({
                 flags={
                     <>
                         {urgency && urgency.value !== 'normal' && (
-                            <span
+                            <FuelUrgencyBadge
                                 data-testid="fuel-urgency-badge"
-                                className={cn(
-                                    'text-xs font-semibold',
-                                    urgency.value === 'critical'
-                                        ? 'text-danger'
-                                        : 'text-warning-strong',
-                                )}
-                            >
-                                {urgency.label}
-                            </span>
+                                urgency={urgency.value}
+                                label={urgency.label}
+                            />
                         )}
                         {request.submitted_via === 'field_app' && (
                             <span className="inline-flex items-center gap-1 text-xs text-ink-soft">

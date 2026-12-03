@@ -47,7 +47,7 @@ function ReferenceIdBlock({ requestId }: { requestId: string }) {
                     <span className="text-xs font-medium text-ink-soft">
                         Reference ID{' '}
                     </span>
-                    <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-xs font-semibold text-ink select-all">
+                    <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-xs font-semibold [overflow-wrap:anywhere] break-all text-ink select-all">
                         {requestId}
                     </code>
                 </div>

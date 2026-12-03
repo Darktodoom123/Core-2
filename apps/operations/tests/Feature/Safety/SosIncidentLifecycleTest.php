@@ -230,6 +230,64 @@ it('keeps company emergency contact phones encrypted and does not expose them in
         ->assertOk()->assertJsonMissing(['phone_e164' => '+15550000001']);
 });
 
+it('assigns monotonic SOS-YYYY-NNNN references and preserves reference on idempotent replay', function (): void {
+    $worker1 = safetyUser(RoleName::CraneOperator);
+    $worker2 = safetyUser(RoleName::CraneOperator);
+    $commandId = (string) Str::uuid();
+
+    $first = triggerSafety($worker1, ['command_id' => $commandId])->assertCreated();
+    $replay = triggerSafety($worker1, ['command_id' => $commandId])->assertOk();
+    app('auth')->forgetGuards();
+    $second = triggerSafety($worker2)->assertCreated();
+
+    $year = now()->year;
+    expect($first->json('data.reference'))->toBe(sprintf('SOS-%d-0001', $year))
+        ->and($replay->json('data.reference'))->toBe($first->json('data.reference'))
+        ->and($second->json('data.reference'))->toBe(sprintf('SOS-%d-0002', $year));
+});
+
+it('shares zero-phone active company emergency contacts with SOS viewers without exposing phone_e164 or phone_hash', function (): void {
+    $manager = safetyUser(RoleName::OperationsManager);
+    $admin = safetyUser(RoleName::SystemAdministrator);
+
+    SosEmergencyContact::query()->create([
+        'name' => 'Engr. Victor Santos',
+        'role_label' => 'Safety Director',
+        'phone_e164' => '+639171234567',
+        'phone_hash' => hash_hmac('sha256', '+639171234567', (string) config('app.key')),
+        'escalation_order' => 1,
+        'is_active' => true,
+    ]);
+    SosEmergencyContact::query()->create([
+        'name' => 'Inactive Contact',
+        'role_label' => 'Former Supervisor',
+        'phone_e164' => '+639179999999',
+        'phone_hash' => hash_hmac('sha256', '+639179999999', (string) config('app.key')),
+        'escalation_order' => 2,
+        'is_active' => false,
+    ]);
+
+    foreach ([$manager, $admin] as $viewer) {
+        $response = test()->actingAs($viewer)
+            ->get('/?view=sos')
+            ->assertOk();
+
+        $page = $response->viewData('page');
+        $contacts = $page['props']['sosEmergencyContacts'] ?? [];
+
+        expect($contacts)->toHaveCount(1)
+            ->and($contacts[0])->toMatchArray([
+                'name' => 'Engr. Victor Santos',
+                'role_label' => 'Safety Director',
+                'escalation_order' => 1,
+            ])
+            ->and(array_keys($contacts[0]))->toEqual(['id', 'name', 'role_label', 'escalation_order'])
+            ->and($response->getContent())->not()->toContain('+639171234567')
+            ->and($response->getContent())->not()->toContain('phone_e164')
+            ->and($response->getContent())->not()->toContain('phone_hash');
+    }
+});
+
 it('returns deliberate call and SMS actions only for a validated configured number', function (): void {
     config([
         'sos.local_emergency_label' => 'Duty officer',

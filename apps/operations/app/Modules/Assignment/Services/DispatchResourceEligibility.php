@@ -32,7 +32,7 @@ final class DispatchResourceEligibility
      *     reasons: list<string>,
      *     availability: array{value: string, label: string},
      *     account_status: array{value: string, label: string},
-     *     credential: array{kind: string|null, label: string, status: string, expires_at: string|null},
+     *     credential: array{kind: string|null, label: string, status: string, expires_at: string|null, expires_soon: bool},
      *     schedule_conflicts: list<array{id: int, reference: string, scheduled_start: string|null, scheduled_end: string|null}>,
      *     already_assigned: bool
      * }
@@ -244,7 +244,7 @@ final class DispatchResourceEligibility
         };
     }
 
-    /** @return array{kind: string|null, label: string, status: string, expires_at: string|null} */
+    /** @return array{kind: string|null, label: string, status: string, expires_at: string|null, expires_soon: bool} */
     private function credential(User $user, string $assignmentType, DispatchJob $job): array
     {
         $kind = match ($assignmentType) {
@@ -259,6 +259,7 @@ final class DispatchResourceEligibility
                 'label' => 'No credential required',
                 'status' => 'not_required',
                 'expires_at' => null,
+                'expires_soon' => false,
             ];
         }
 
@@ -266,7 +267,8 @@ final class DispatchResourceEligibility
             ->where('kind', $kind)
             ->sortByDesc(static fn (PersonnelCredential $credential): string => $credential->expires_at?->toDateString() ?? '9999-12-31')
             ->values();
-        $scheduledDate = $job->scheduled_start?->toDateString() ?? now()->toDateString();
+        $referenceAt = $job->scheduled_start ?? now();
+        $scheduledDate = $referenceAt->toDateString();
         $valid = $credentials->first(static fn (PersonnelCredential $credential): bool => $credential->status === 'active'
             && ($credential->issued_at === null || $credential->issued_at->toDateString() <= $scheduledDate)
             && ($credential->expires_at === null || $credential->expires_at->toDateString() >= $scheduledDate));
@@ -281,12 +283,13 @@ final class DispatchResourceEligibility
                 'label' => $label,
                 'status' => 'valid',
                 'expires_at' => $valid->expires_at?->toDateString(),
+                'expires_soon' => $valid->expiresSoon($referenceAt),
             ];
         }
 
         $latest = $credentials->first();
         if (! $latest instanceof PersonnelCredential) {
-            return ['kind' => $kind, 'label' => $label, 'status' => 'missing', 'expires_at' => null];
+            return ['kind' => $kind, 'label' => $label, 'status' => 'missing', 'expires_at' => null, 'expires_soon' => false];
         }
 
         $status = match (true) {
@@ -300,6 +303,7 @@ final class DispatchResourceEligibility
             'label' => $label,
             'status' => $status,
             'expires_at' => $latest->expires_at?->toDateString(),
+            'expires_soon' => false,
         ];
     }
 

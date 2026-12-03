@@ -184,18 +184,15 @@ describe('CanonicalStatusBadge', () => {
         expect(screen.queryByTestId('status-badge-ping')).toBeNull();
     });
 
-    it('exposes accessible semantics (role="status" and aria-label)', () => {
+    it('omits role="status" on static table badges to avoid live-region spam while rendering semantic icons by default', () => {
         const status: StatusViewModel<CanonicalStatusValue> = {
             value: 'scheduled',
             label: 'Scheduled',
         };
 
         const { container } = render(<CanonicalStatusBadge status={status} />);
-        expect(container.firstChild).toHaveAttribute('role', 'status');
-        expect(container.firstChild).toHaveAttribute(
-            'aria-label',
-            'Status: Scheduled',
-        );
+        expect(container.firstChild).not.toHaveAttribute('role', 'status');
+        expect(screen.getByTestId('status-badge-icon')).toBeInTheDocument();
     });
 
     it('hides the indicator dot when showDot is false', () => {

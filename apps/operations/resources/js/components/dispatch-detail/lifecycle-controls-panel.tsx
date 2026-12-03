@@ -863,7 +863,7 @@ export function LifecycleControlsPanel({
                             <div className="border-t border-line pt-4">
                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                     <div className="min-w-0">
-                                        <p className="text-xs font-semibold tracking-wide text-danger uppercase">
+                                        <p className="text-xs font-semibold text-danger">
                                             Break-glass
                                         </p>
                                         <p className="mt-0.5 text-xs text-ink-soft">

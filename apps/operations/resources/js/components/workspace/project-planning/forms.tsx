@@ -37,7 +37,7 @@ export function ProjectForm({ onClose }: { onClose: () => void }) {
     return (
         <Dialog
             title="Add resource coverage record"
-            description="Record the operational schedule and resource coverage for Core 1 work. This local record does not create or update a Core 1 project. Manual intake remains valid when no handoff reference is available."
+            description="Record the operational schedule and resource coverage for this project."
             onClose={onClose}
         >
             <form
@@ -67,11 +67,17 @@ export function ProjectForm({ onClose }: { onClose: () => void }) {
                         ),
                     )}
                 </div>
-                <p className="mt-3 text-xs leading-5 text-ink-soft">
-                    Enter the originating Core 1 reference when you have one; a
-                    manual work reference is also supported for operational
-                    intake. These fields describe the local coverage record.
-                </p>
+                <details className="mt-3 text-xs leading-5 text-ink-soft">
+                    <summary className="cursor-pointer font-medium text-ink-soft hover:text-ink">
+                        About coverage records
+                    </summary>
+                    <p className="mt-1">
+                        This local record does not create or update a Core 1
+                        project. Enter the originating Core 1 reference when you
+                        have one; manual work references remain valid for
+                        operational intake.
+                    </p>
+                </details>
                 <Errors errors={command.errors} />
                 <div className="mt-5 flex justify-end gap-2 border-t border-divider pt-4">
                     <Button type="button" variant="secondary" onClick={onClose}>

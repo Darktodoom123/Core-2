@@ -1723,7 +1723,7 @@ export function LiveDispatchWorkspace({
                                         <button
                                             type="button"
                                             onClick={() => setShowIntake(true)}
-                                            className="font-bold text-brand-strong hover:underline"
+                                            className="inline-flex min-h-7 items-center rounded-xs font-bold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                                         >
                                             Stage drafts →
                                         </button>
@@ -3058,7 +3058,7 @@ function DispatchLifecycleStepper({
         }
 
         return activeStepIndex === 1
-            ? 'Assign crew & fleet'
+            ? 'Assign crew & equipment'
             : 'Awaiting allocation';
     }, [personnelCount, assetCount, activeStepIndex]);
 
@@ -3767,7 +3767,7 @@ function DispatchDetails({
                                         job.id,
                                         returnTo,
                                     )}
-                                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand-strong hover:underline"
+                                    className="inline-flex min-h-7 items-center gap-1 rounded-xs text-xs font-semibold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                                 >
                                     Manage assignments →
                                 </Link>

@@ -163,3 +163,31 @@ it('shows a direct dispatch picked for a late local hour on that local day in th
     $response = $this->getJson('/operations/dispatch-desk/jobs?'.$nextManilaDay)->assertOk();
     expect(array_column($response->json('jobs'), 'id'))->not->toContain($job->id);
 });
+
+it('returns server desk_counts including accepted jobs in in_progress and shares sidebar badges on subpages', function (): void {
+    $user = deskJobsUser();
+    $accepted = deskJobsFixture($user, ['status' => 'accepted']);
+    deskJobsFixture($user, ['status' => 'working']);
+    $unassignedDraft = deskJobsFixture($user, ['status' => 'draft']);
+
+    $response = $this->actingAs($user)
+        ->getJson('/operations/dispatch-desk/jobs?view=in-progress')
+        ->assertOk();
+
+    expect($response->json('desk_counts'))->toBe([
+        'in_progress' => 2,
+        'needs_attention' => 1,
+    ]);
+
+    // Subpages (dispatch detail and account) receive live sidebar badges from WorkspaceBadgesQuery.
+    $detail = $this->actingAs($user)
+        ->get("/operations/dispatch-jobs/{$unassignedDraft->id}")
+        ->assertOk();
+    expect($detail->viewData('page')['props']['badges']['jobs'] ?? null)->toBe(3);
+
+    $account = $this->actingAs($user)
+        ->get('/account')
+        ->assertOk();
+    expect($account->viewData('page')['props']['badges']['jobs'] ?? null)->toBe(3);
+    expect($accepted->id)->toBeGreaterThan(0);
+});

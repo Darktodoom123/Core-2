@@ -336,5 +336,47 @@ describe('F34 ActivateConfirmDialog and F34b ActivationBlockedBanner', () => {
 
         fireEvent.click(within(alert).getByRole('button', { name: 'Close' }));
         expect(onClose).toHaveBeenCalledTimes(1);
+
+        // P2-4: no duplicate Go to Assign footer button, and Open Fleet is demoted to secondary.
+        expect(
+            within(alert).queryByRole('button', { name: /Go to Assign/i }),
+        ).not.toBeInTheDocument();
+        expect(
+            within(alert).getByRole('link', { name: 'Open Fleet' }).className,
+        ).toContain('bg-surface');
+    });
+
+    it('renders ReadinessChecks without dead in-page anchors when interactive is false while keeping external fix links', () => {
+        render(
+            <ReadinessChecks
+                interactive={false}
+                checks={[
+                    {
+                        id: 'crew',
+                        title: 'Crew',
+                        state: 'missing',
+                        detail: 'Select at least one operator.',
+                    },
+                    {
+                        id: 'before',
+                        title: 'Before activation',
+                        state: 'blocked',
+                        detail: 'Pass workshop inspection first.',
+                        fix: {
+                            label: 'Open Fleet',
+                            href: '/?view=assets',
+                        },
+                    },
+                ]}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('link', { name: /Crew/i }),
+        ).not.toBeInTheDocument();
+        expect(screen.getByText('Crew')).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'Open Fleet' }),
+        ).toHaveAttribute('href', '/?view=assets');
     });
 });

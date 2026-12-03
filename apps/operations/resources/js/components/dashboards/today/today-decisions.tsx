@@ -208,10 +208,7 @@ export function TodayHero({
                         item={item}
                         variant="primary"
                         size="xl"
-                        className={cn(
-                            'justify-start gap-2 px-3.5',
-                            job ? 'w-full sm:w-[250px]' : 'min-w-[140px]',
-                        )}
+                        className="gap-2 px-4 max-sm:w-full"
                         onNavigate={onNavigate}
                         onOpenHos={onOpenHos}
                     >
@@ -227,7 +224,6 @@ export function TodayHero({
                         className={buttonVariants({
                             variant: 'secondary',
                             size: 'md',
-                            className: 'w-[140px] justify-start',
                         })}
                     >
                         Open dispatch
@@ -454,7 +450,7 @@ export function HandledToday({
                                         <Link
                                             href={target.href}
                                             aria-label={name}
-                                            className="font-semibold text-brand-strong hover:underline"
+                                            className="inline-flex min-h-7 items-center rounded-xs font-semibold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                                         >
                                             Open
                                         </Link>
@@ -469,7 +465,7 @@ export function HandledToday({
                                                     target.params,
                                                 )
                                             }
-                                            className="font-semibold text-brand-strong hover:underline"
+                                            className="inline-flex min-h-7 items-center rounded-xs font-semibold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                                         >
                                             Open
                                         </button>

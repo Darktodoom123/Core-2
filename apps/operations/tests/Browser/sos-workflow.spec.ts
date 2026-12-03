@@ -79,21 +79,28 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
             ).toBeVisible();
         }
 
-        // Verify Resolution form is displayed
-        await expect(
-            page.getByRole('heading', { name: 'Resolve emergency' }),
-        ).toBeVisible();
+        // Open the single Resolve incident modal (F39) from the header
+        await page
+            .getByRole('button', { name: /Resolve incident/i })
+            .click();
+
+        const resolveDialog = page.getByRole('dialog', {
+            name: /Resolve SOS incident/i,
+        });
+        await expect(resolveDialog).toBeVisible();
 
         // Select resolution code
-        await page.locator('select').selectOption('worker_safe');
+        await resolveDialog.locator('select').selectOption('worker_safe');
 
         // Fill resolution notes
-        await page
+        await resolveDialog
             .getByLabel(/Closure note/i)
             .fill('Crane boom secured and operator safe in staging area.');
 
         // Submit resolution
-        await page.getByRole('button', { name: /Resolve emergency/i }).click();
+        await resolveDialog
+            .getByRole('button', { name: /Resolve incident/i })
+            .click();
 
         // Verify successful resolution flash
         await expect(page.getByText(/Emergency resolved/i)).toBeVisible();

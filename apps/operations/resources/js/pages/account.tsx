@@ -112,6 +112,15 @@ export interface AccountPageProps {
     status?: string;
     /** The v2 sidebar items, from the same source as the workspace. */
     navigation?: WorkspaceNavigationItem[];
+    badges?: {
+        jobs: number;
+        pending_approvals: number;
+        unread_notifications: number;
+        blocking_assets: number;
+        blocking_assets_by_scope?: Record<string, number>;
+        pending_fuel?: number;
+        active_sos?: number;
+    };
 }
 
 /**
@@ -249,6 +258,7 @@ export default function AccountSettings({
     current_tab = 'profile',
     status,
     navigation = [],
+    badges,
 }: AccountPageProps) {
     const [activeTab, setActiveTab] = useState<
         'profile' | 'security' | 'activity'
@@ -779,6 +789,10 @@ export default function AccountSettings({
                 stale={false}
                 refreshing={false}
                 title="Account"
+                pendingApprovalCount={badges?.pending_approvals ?? 0}
+                pendingFuelCount={badges?.pending_fuel ?? 0}
+                blockingAssetCount={badges?.blocking_assets ?? 0}
+                blockingAssetsByScope={badges?.blocking_assets_by_scope}
                 showNotifications={false}
                 onNavigate={(item) =>
                     router.visit(

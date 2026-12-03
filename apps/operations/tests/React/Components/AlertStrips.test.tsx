@@ -253,7 +253,7 @@ describe('describeSosEscalation & SosTopStrip phases', () => {
         ).toEqual({
             phase: 'arrival',
             remainingSeconds: 150,
-            countdownLabel: null,
+            countdownLabel: 'escalates in 2:30',
             escalatedCopy: null,
         });
 
@@ -408,5 +408,43 @@ describe('describeSosEscalation & SosTopStrip phases', () => {
 
         unmount();
         expect(document.documentElement.dataset.hasSos).toBeUndefined();
+    });
+
+    it('pins the countdown cue outside truncation and targets the lead incident for final-30s announcements', async () => {
+        const newer = incident({
+            id: 'sos-newer',
+            status: { value: 'active', label: 'Active' },
+            worker: { id: 8, name: 'Newer Operator', phone: null },
+            received_at: at(13, 49),
+            escalation_due_at: at(13, 52),
+            escalated_at: null,
+        });
+        const olderUrgent = incident({
+            id: 'sos-older-urgent',
+            status: { value: 'active', label: 'Active' },
+            worker: { id: 9, name: 'Alex Reyes', phone: null },
+            received_at: at(13, 47),
+            escalation_due_at: at(13, 50),
+            escalated_at: null,
+        });
+
+        const { container } = render(
+            <SosTopStrip
+                incidents={[newer, olderUrgent]}
+                onOpen={() => undefined}
+                nowOverride={new Date(2026, 9, 8, 13, 49, 45).getTime()}
+            />,
+        );
+
+        const urgentCue = container.querySelector('[data-sos-urgent-cue="true"]');
+        expect(urgentCue).not.toBeNull();
+        expect(urgentCue).toHaveTextContent('Escalates in 0:15');
+        expect(urgentCue?.className).toContain('shrink-0');
+        expect(urgentCue?.closest('.truncate')).toBeNull();
+
+        await vi.waitFor(() => {
+            const liveAlert = container.querySelector('[role="alert"]');
+            expect(liveAlert).toHaveTextContent(/less than 30 seconds/i);
+        });
     });
 });

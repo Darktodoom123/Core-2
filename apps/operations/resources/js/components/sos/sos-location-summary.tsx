@@ -139,7 +139,7 @@ export function SosLocationSummary({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                         <PlaceName place={place} />
-                        <p className="mt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                        <p className="mt-3 text-xs font-semibold text-ink-soft">
                             Coordinates (WGS 84)
                         </p>
                         <p className="mt-1 font-mono text-lg font-semibold break-all text-ink tabular-nums">
@@ -230,7 +230,7 @@ function PlaceName({ place }: { place: SosPlaceName }) {
 
     return (
         <div aria-live="polite">
-            <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+            <p className="text-xs font-semibold text-ink-soft">
                 Nearest address
             </p>
             {place.status === 'loading' ? (

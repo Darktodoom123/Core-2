@@ -138,6 +138,7 @@ const SECTION_PROPS: Record<WorkspaceSection, string[]> = {
         'serviceRequests',
         'rentalHandoffs',
         'incoming_total',
+        'dispatch_desk_counts',
         'assets',
         'assets_total',
         'approvals',
@@ -929,12 +930,7 @@ export default function Workspace(props: WorkspacePageProps) {
                   },
               }
             : dispatchDirect
-              ? {
-                    id: 'direct-dispatch-cancel',
-                    label: 'Cancel',
-                    variant: 'secondary' as const,
-                    onClick: requestDirectExit,
-                }
+              ? null
               : availableSection === 'dispatch' &&
                   sectionReady &&
                   !dispatchClassic &&
@@ -1048,7 +1044,12 @@ export default function Workspace(props: WorkspacePageProps) {
                             }
                           : null;
     const inlineFlash = flash?.tone === 'success' ? null : flash;
-    const hasInlineNotices = Boolean(inlineFlash || showStaleNotice);
+    const suppressStaleUnderTrackingStrip =
+        isLiveTrackingView &&
+        props.workspace.tracking?.service_available === false;
+    const effectiveShowStaleNotice =
+        showStaleNotice && !suppressStaleUnderTrackingStrip;
+    const hasInlineNotices = Boolean(inlineFlash || effectiveShowStaleNotice);
     // v3 Today has no connection pill; staleness shows under the title when it matters.
     const headerBadge = undefined;
     const workspaceSubtitle = (() => {
@@ -1085,21 +1086,29 @@ export default function Workspace(props: WorkspacePageProps) {
                     return 'Core 1 handoff queue';
                 }
 
-                // v3 M02: "5 running · 2 need attention".
+                // v3 M02: "{N} running · {M} need attention" from unpaginated server counts.
                 const jobs = props.jobs ?? [];
-                const running = jobs.filter((job) =>
-                    ['dispatched', 'en_route', 'arrived', 'working'].includes(
-                        job.status.value,
-                    ),
-                ).length;
-                const needAttention = jobs.filter(
-                    (job) =>
-                        ['draft', 'scheduled', 'pending_approval'].includes(
-                            job.status.value,
-                        ) &&
-                        (job.personnel_assignments.length === 0 ||
-                            job.asset_assignments.length === 0),
-                ).length;
+                const running =
+                    props.dispatch_desk_counts?.in_progress ??
+                    jobs.filter((job) =>
+                        [
+                            'dispatched',
+                            'accepted',
+                            'en_route',
+                            'arrived',
+                            'working',
+                        ].includes(job.status.value),
+                    ).length;
+                const needAttention =
+                    props.dispatch_desk_counts?.needs_attention ??
+                    jobs.filter(
+                        (job) =>
+                            ['draft', 'scheduled', 'pending_approval'].includes(
+                                job.status.value,
+                            ) &&
+                            (job.personnel_assignments.length === 0 ||
+                                job.asset_assignments.length === 0),
+                    ).length;
 
                 return `${running} running · ${needAttention} need attention`;
             }
@@ -1192,7 +1201,7 @@ export default function Workspace(props: WorkspacePageProps) {
                 {hasInlineNotices && (
                     <div className="space-y-2 border-b border-line bg-surface px-4 py-3 md:px-6">
                         {inlineFlash && <FlashNotice flash={inlineFlash} />}
-                        {showStaleNotice && (
+                        {effectiveShowStaleNotice && (
                             <StateNotice
                                 tone="warning"
                                 message={
@@ -1257,6 +1266,9 @@ export default function Workspace(props: WorkspacePageProps) {
                                 }
                                 incidents={props.activeSosIncidents}
                                 history={props.sosHistory ?? []}
+                                escalationContacts={
+                                    props.sosEmergencyContacts ?? []
+                                }
                                 historyLoading={!('sosHistory' in props)}
                                 initialTab={
                                     pageParams.get('sos_tab') === 'history'
@@ -1308,6 +1320,7 @@ export default function Workspace(props: WorkspacePageProps) {
                                 serviceRequests={props.serviceRequests ?? []}
                                 rentalHandoffs={props.rentalHandoffs ?? []}
                                 incomingTotal={props.incoming_total ?? 0}
+                                deskCounts={props.dispatch_desk_counts}
                                 assets={props.assets ?? []}
                                 approvals={props.approvals ?? []}
                                 users={props.dispatchResourceUsers ?? []}
@@ -1343,6 +1356,10 @@ export default function Workspace(props: WorkspacePageProps) {
                                     availableSection === 'tracking'
                                         ? 'map'
                                         : undefined
+                                }
+                                trackingServiceAvailable={
+                                    props.workspace.tracking
+                                        ?.service_available ?? true
                                 }
                                 pagination={props.assets_pagination}
                             />

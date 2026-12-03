@@ -431,11 +431,10 @@ export function SegmentedTabs<T extends string = string>({
                         onKeyDown={(event) => handleKeyDown(event, index)}
                         className={cn(
                             // v3 segmented tab: 32 px, 14 px label (700 selected / 500 rest), plain 12/700 count.
-                            'inline-flex shrink-0 items-center rounded-lg whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
+                            'inline-flex shrink-0 items-center justify-center rounded-lg whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
                             size === 'sm'
-                                ? 'h-8 gap-2 px-2.5 text-xs max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11'
-                                : 'h-8 gap-[17px] pr-[21px] pl-3.5 text-sm max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11',
-                            item.count === undefined && 'pr-3.5',
+                                ? 'h-8 gap-2 px-2.5 text-xs max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
+                                : 'h-8 gap-2 px-3.5 text-sm max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
                             active
                                 ? 'bg-surface font-bold text-ink shadow-(--shadow-seg-active)'
                                 : 'font-medium text-ink-soft hover:text-ink',

@@ -77,6 +77,7 @@ export default function DispatchDetail({
     advice_prefill,
     advice_notice,
     navigation = [],
+    badges,
     timeline = [],
 }: DispatchDetailPageProps) {
     const { flash, errors, auth } = usePage().props;
@@ -286,20 +287,61 @@ export default function DispatchDetail({
                 section="dispatch"
                 stale={false}
                 refreshing={false}
-                title={job.reference}
-                breadcrumb={`Dispatch / ${job.reference}`}
-                back={{
-                    href: backToOrigin,
-                    label: 'Back to dispatch',
-                    onClick: (event) => {
-                        if (!hasPendingSelections) {
-                            return;
-                        }
+                title={assignMode ? 'Assign crew & equipment' : job.reference}
+                breadcrumb={
+                    assignMode
+                        ? [
+                              {
+                                  label: 'Dispatch',
+                                  href: backToOrigin,
+                                  onClick: (event) => {
+                                      if (!hasPendingSelections) {
+                                          return;
+                                      }
 
-                        event.preventDefault();
-                        setLeaveConfirmOpen(true);
-                    },
-                }}
+                                      event.preventDefault();
+                                      setLeaveConfirmOpen(true);
+                                  },
+                              },
+                              {
+                                  label: job.reference,
+                                  href: `/operations/dispatch-jobs/${job.id}`,
+                                  onClick: (event) => {
+                                      event.preventDefault();
+                                      closeAssign();
+                                  },
+                              },
+                              { label: 'Assign' },
+                          ]
+                        : [{ label: 'Dispatch', href: backToOrigin }]
+                }
+                back={
+                    assignMode
+                        ? {
+                              href: `/operations/dispatch-jobs/${job.id}`,
+                              label: 'Back to dispatch',
+                              onClick: (event) => {
+                                  event.preventDefault();
+                                  closeAssign();
+                              },
+                          }
+                        : {
+                              href: backToOrigin,
+                              label: 'Back to dispatch',
+                              onClick: (event) => {
+                                  if (!hasPendingSelections) {
+                                      return;
+                                  }
+
+                                  event.preventDefault();
+                                  setLeaveConfirmOpen(true);
+                              },
+                          }
+                }
+                pendingApprovalCount={badges?.pending_approvals ?? 0}
+                pendingFuelCount={badges?.pending_fuel ?? 0}
+                blockingAssetCount={badges?.blocking_assets ?? 0}
+                blockingAssetsByScope={badges?.blocking_assets_by_scope}
                 showNotifications={false}
                 onNavigate={(item) =>
                     router.visit(
@@ -368,12 +410,17 @@ export default function DispatchDetail({
                                     {project_context.name} ·{' '}
                                     {project_context.phase}
                                 </p>
-                                <p className="mt-0.5 text-[0.8125rem] text-ink-soft">
-                                    This Core 2 record manages operational
-                                    resource coverage. Change its crew there;
-                                    the confirmed baseline must cover it before
-                                    it can dispatch.
-                                </p>
+                                <details className="mt-1 text-xs text-ink-soft">
+                                    <summary className="cursor-pointer font-medium text-ink-soft hover:text-ink">
+                                        About coverage records
+                                    </summary>
+                                    <p className="mt-1 leading-5">
+                                        This Core 2 record manages operational
+                                        resource coverage. Change its crew
+                                        there; the confirmed baseline must cover
+                                        it before it can dispatch.
+                                    </p>
+                                </details>
                             </div>
                             <Link
                                 href={coverageReturnTo}
@@ -430,10 +477,6 @@ export default function DispatchDetail({
                                                 : 'primary'
                                         }
                                         size={activation.ready ? 'lg' : 'xl'}
-                                        className={cn(
-                                            !activation.ready &&
-                                                'w-[260px] justify-start px-3.5',
-                                        )}
                                         onClick={openAssign}
                                     >
                                         <UserCheck
@@ -512,15 +555,6 @@ export default function DispatchDetail({
                                 )}
                                 <MoreMenu
                                     items={[
-                                        ...(capabilities.request_gpt_assistance
-                                            ? [
-                                                  {
-                                                      label: 'Suggest a crew',
-                                                      onSelect:
-                                                          requestSuggestion,
-                                                  },
-                                              ]
-                                            : []),
                                         {
                                             label: 'Cancel dispatch…',
                                             danger: true,
@@ -558,7 +592,10 @@ export default function DispatchDetail({
                                             onClose={activationRequest.dismiss}
                                         />
                                     )}
-                                    <ReadinessChecks checks={readiness} />
+                                    <ReadinessChecks
+                                        checks={readiness}
+                                        interactive={false}
+                                    />
                                     <RequirementFacts job={job} />
                                     {capabilities.request_gpt_assistance && (
                                         <section
@@ -570,17 +607,16 @@ export default function DispatchDetail({
                                             </span>
                                             <div className="mt-2.5 flex items-end justify-between gap-3">
                                                 <p className="text-xs text-ink-soft">
-                                                    Advisory only. Opens the
-                                                    picker pre-filled; nothing
-                                                    is saved until you press
-                                                    Save.
+                                                    Suggestion only — review and
+                                                    save in the assignment
+                                                    picker.
                                                 </p>
                                                 <button
                                                     type="button"
                                                     onClick={requestSuggestion}
-                                                    className="shrink-0 text-xs font-bold text-brand-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                                    className="shrink-0 text-xs font-bold text-brand-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                                                 >
-                                                    Suggest a crew →
+                                                    Review &amp; apply →
                                                 </button>
                                             </div>
                                         </section>
@@ -649,13 +685,6 @@ export default function DispatchDetail({
                                         , {describeNeeds(job, 'assets')}
                                     </p>
                                 </div>
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={closeAssign}
-                                >
-                                    ← Back to dispatch
-                                </Button>
                             </div>
                             <ReadinessChecks checks={readiness} />
 
@@ -966,14 +995,20 @@ function RequirementFacts({ job }: { job: DispatchDetailPageProps['job'] }) {
         ],
     ];
 
+    const sourceHeading =
+        job.source?.type === 'service_request'
+            ? 'Job requirements · Job order'
+            : job.source?.type === 'rental_reservation'
+              ? 'Job requirements · Rental order'
+              : 'Job requirements';
+
     return (
         <section aria-labelledby="requirements-heading" className="mt-3.5">
             <h3
                 id="requirements-heading"
                 className="text-xs font-bold text-muted"
             >
-                Requirements
-                {job.source?.label ? ` · From ${job.source.label}` : ''}
+                {sourceHeading}
             </h3>
             <dl className="mt-[7px] space-y-2.5">
                 {rows.map(([label, value], index) => (

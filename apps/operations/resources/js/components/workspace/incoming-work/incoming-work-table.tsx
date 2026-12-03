@@ -1,5 +1,5 @@
 import { Inbox, Plus, RefreshCw, Search } from 'lucide-react';
-import { Button } from '@/components/ui';
+import { Button, PriorityBadge } from '@/components/ui';
 import { CHIP } from '@/components/workspace/dispatch-desk/desk-toolbar';
 import { cn } from '@/lib/utils';
 import type { IncomingFilter, IncomingWorkItem } from './incoming-work-helpers';
@@ -66,7 +66,7 @@ export function IncomingWorkTable({
     onCreateDirect?: () => void;
 }) {
     return (
-        <div className="elevation-1 flex min-w-0 flex-col overflow-clip rounded-xl border border-line bg-surface xl:min-h-[808px]">
+        <div className="elevation-1 flex min-w-0 flex-col overflow-clip rounded-xl border border-line bg-surface">
             <div
                 role="group"
                 aria-label="Filter incoming work"
@@ -211,17 +211,10 @@ function QueueRow({
             )}
         >
             <td className="pl-4">
-                <span
-                    className={cn(
-                        'text-xs font-semibold',
-                        row.priority === 'emergency' && 'text-danger',
-                        row.priority === 'priority' && 'text-[#9a3412]',
-                        row.priority === 'routine' &&
-                            'text-[13px] font-normal text-ink-soft',
-                    )}
-                >
-                    {row.priorityLabel}
-                </span>
+                <PriorityBadge
+                    priority={row.priority}
+                    label={row.priorityLabel}
+                />
             </td>
             <td className="pr-4">
                 <button

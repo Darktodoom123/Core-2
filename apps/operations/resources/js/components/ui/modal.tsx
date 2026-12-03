@@ -262,7 +262,7 @@ export function Modal({
                                     className="h-3.5 w-3.5 shrink-0"
                                     aria-hidden="true"
                                 />
-                                <span>Skip to SOS</span>
+                                <span>Go to active SOS</span>
                             </a>
                         )}
 

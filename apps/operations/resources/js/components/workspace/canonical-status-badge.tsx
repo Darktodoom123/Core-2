@@ -1,11 +1,20 @@
 import type { LucideIcon } from 'lucide-react';
 import {
     AlertTriangle,
+    ArrowUpRight,
+    Ban,
     Check,
+    ClipboardCheck,
     Clock,
+    FileText,
     Flame,
+    Hammer,
     Loader2,
+    MapPin,
+    Minus,
+    Send,
     Truck,
+    UserCheck,
     Wrench,
     X,
 } from 'lucide-react';
@@ -80,8 +89,15 @@ export const liveStatuses = new Set<CanonicalStatusValue>([
 ]);
 
 export const statusIcons: Partial<Record<CanonicalStatusValue, LucideIcon>> = {
+    draft: FileText,
+    routine: Minus,
+    queued: Clock,
+    withdrawn: X,
     completed: Check,
     approved: Check,
+    accepted: Check,
+    logged: Check,
+    available: Check,
     ready_for_service: Check,
     verified: Check,
     cancelled: X,
@@ -89,12 +105,25 @@ export const statusIcons: Partial<Record<CanonicalStatusValue, LucideIcon>> = {
     failed: X,
     emergency: Flame,
     priority: AlertTriangle,
+    expired: AlertTriangle,
     maintenance: Wrench,
     under_maintenance: Wrench,
+    under_inspection: ClipboardCheck,
+    awaiting_parts: Clock,
+    out_of_service: Ban,
+    unavailable: Ban,
+    assigned: UserCheck,
+    dispatched: Send,
+    dispatching: Send,
+    forwarded: ArrowUpRight,
     en_route: Truck,
     in_transit: Truck,
+    arrived: MapPin,
+    on_site: MapPin,
+    working: Hammer,
     processing: Loader2,
     scheduled: Clock,
+    submitted: Clock,
     pending: Clock,
     pending_approval: Clock,
 };
@@ -182,22 +211,21 @@ export function CanonicalStatusBadge({
     size = 'md',
     presentation = 'pill',
     className,
-    showDot = true,
-    showIcon = false,
+    showDot = false,
+    showIcon = true,
     pulse,
 }: CanonicalStatusBadgeProps) {
     const tone = statusTones[status.value] ?? 'neutral';
     // v3 pills are static; a pulse is opt-in only.
     const isLive = pulse ?? false;
-    const Icon = showIcon ? statusIcons[status.value] : null;
+    const Icon = showIcon && !isLive ? statusIcons[status.value] : null;
+    const renderDot = isLive || (!Icon && showDot);
     const sizeConfig = sizeClasses[size];
     const isInline = presentation === 'inline';
 
     return (
         <span
-            role="status"
             data-status-pill="true"
-            aria-label={`Status: ${status.label}`}
             className={cn(
                 'inline-flex items-center font-semibold whitespace-nowrap transition-colors select-none',
                 isInline
@@ -229,7 +257,7 @@ export function CanonicalStatusBadge({
                 />
             )}
 
-            {!Icon && showDot && (
+            {renderDot && (
                 <span className="relative flex shrink-0 items-center justify-center">
                     {isLive && (
                         <span

@@ -1217,7 +1217,7 @@ export function FleetDetailPane({
                                 </p>
                                 <button
                                     type="button"
-                                    className="text-xs font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+                                    className="inline-flex min-h-7 items-center rounded-xs text-xs font-semibold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                                     onClick={() => setActiveTab('inspections')}
                                     aria-controls={`asset-tabpanel-inspections-${asset.id}`}
                                 >
@@ -1232,7 +1232,7 @@ export function FleetDetailPane({
                                         </p>
                                         <button
                                             type="button"
-                                            className="text-xs font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+                                            className="inline-flex min-h-7 items-center rounded-xs text-xs font-semibold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                                             onClick={() => setActiveTab('dvir')}
                                         >
                                             View DVIR →

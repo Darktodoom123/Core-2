@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
 import { createRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Badge } from '@/components/ui/badge';
@@ -110,6 +116,14 @@ describe('DetailPanel', () => {
         );
 
         const moreButton = screen.getByRole('button', { name: 'More actions' });
+        expect(moreButton.className).toContain('h-9');
+        expect(moreButton.className).toContain('w-9');
+        expect(
+            moreButton.closest('[data-detail-action-bar="true"]')?.className,
+        ).toContain('flex-wrap');
+        expect(
+            moreButton.closest('[data-detail-action-bar="true"]')?.className,
+        ).toContain('gap-2');
         fireEvent.keyDown(moreButton, { key: 'ArrowDown' });
 
         const menu = screen.getByRole('menu', { name: 'More actions' });
@@ -208,16 +222,17 @@ describe('DetailPanel', () => {
         // Focus lands on the drawer heading.
         expect(screen.getByRole('heading', { name: 'CRN-102' })).toHaveFocus();
 
-        // Tab from the last control wraps back inside the drawer.
-        const closeButton = screen.getByRole('button', {
-            name: 'Close details',
+        // Tab from the last control wraps back to the first focusable item in
+        // the drawer (Go to active SOS when an SOS strip is active, then Close).
+        const sosSkipLink = within(drawer).getByRole('link', {
+            name: 'Go to active SOS',
         });
         const insideAction = screen.getByRole('button', {
             name: 'Inside action',
         });
         insideAction.focus();
         fireEvent.keyDown(window, { key: 'Tab' });
-        expect(closeButton).toHaveFocus();
+        expect(sosSkipLink).toHaveFocus();
 
         fireEvent.keyDown(window, { key: 'Escape' });
         expect(onClose).toHaveBeenCalledTimes(1);

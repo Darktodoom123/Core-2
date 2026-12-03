@@ -90,7 +90,10 @@ test('office dispatch desk preserves schedule context and separates operational 
     await expect(
         page.getByText(/Resources were assigned to|Assignments were updated/i),
     ).toBeVisible();
-    await page.getByRole('link', { name: 'Back to dispatch' }).click();
+    await page
+        .getByRole('navigation', { name: 'Breadcrumb' })
+        .getByRole('link', { name: 'Dispatch' })
+        .click();
     await expect(page.getByLabel('Search dispatches')).toHaveValue(
         'R6-BROWSER-001',
     );

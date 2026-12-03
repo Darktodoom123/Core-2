@@ -230,7 +230,7 @@ export function MonthBoard({
                                                             : key,
                                                     )
                                                 }
-                                                className="text-xs font-bold text-brand-strong hover:underline"
+                                                className="inline-flex min-h-7 items-center rounded-xs text-xs font-bold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                                             >
                                                 +{hidden} more
                                             </button>

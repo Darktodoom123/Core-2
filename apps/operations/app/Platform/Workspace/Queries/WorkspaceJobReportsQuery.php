@@ -2,6 +2,7 @@
 
 namespace App\Platform\Workspace\Queries;
 
+use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Models\JobReport;
@@ -14,6 +15,7 @@ final class WorkspaceJobReportsQuery
      * @param  array{
      *     search?: string|null,
      *     job_id?: int|null,
+     *     meter_flagged?: bool|null,
      *     page?: int|null,
      *     per_page?: int|null,
      * }  $filters
@@ -34,6 +36,15 @@ final class WorkspaceJobReportsQuery
 
         if (! empty($filters['job_id'])) {
             $query->where('dispatch_job_id', (int) $filters['job_id']);
+        }
+
+        if (! empty($filters['meter_flagged'])) {
+            $flaggedIds = $this->activeMeterFlaggedReportIds($user);
+            if ($flaggedIds === []) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn('id', $flaggedIds);
+            }
         }
 
         $search = trim($filters['search'] ?? '');
@@ -60,6 +71,7 @@ final class WorkspaceJobReportsQuery
         $paginator = $query
             ->with([
                 'job:id,reference,title',
+                'job.assetAssignments.asset:id,code,name,kind,meter_type,meter_value',
                 'job.dvirInspections:id,dispatch_job_id,inspection_type,has_defects,critical_defects_count',
                 'job.fuelRequests:id,dispatch_job_id,reference,quantity_litres',
                 'author:id,name',
@@ -72,7 +84,7 @@ final class WorkspaceJobReportsQuery
         return $paginator;
     }
 
-    /** @param  array{job_id?: int|null}  $filters */
+    /** @param  array{job_id?: int|null, meter_flagged?: bool|null}  $filters */
     public function count(User $user, array $filters = []): int
     {
         if (! $user->can(PermissionName::ReportsViewAll->value)
@@ -82,10 +94,71 @@ final class WorkspaceJobReportsQuery
         }
 
         $jobId = $filters['job_id'] ?? null;
-
-        return JobReport::query()
+        $query = JobReport::query()
             ->visibleTo($user)
-            ->when($jobId !== null && $jobId !== 0, fn (Builder $query) => $query->where('dispatch_job_id', $jobId))
-            ->count();
+            ->when($jobId !== null && $jobId !== 0, fn (Builder $query) => $query->where('dispatch_job_id', $jobId));
+
+        if (! empty($filters['meter_flagged'])) {
+            $flaggedIds = $this->activeMeterFlaggedReportIds($user);
+            if ($flaggedIds === []) {
+                return 0;
+            }
+            $query->whereIn('id', $flaggedIds);
+        }
+
+        return $query->count();
+    }
+
+    /**
+     * Report IDs whose current ending_meter_value matches an active
+     * job_report.meter_below_current audit flag (clears automatically when a
+     * higher valid reading is resubmitted).
+     *
+     * @return list<int>
+     */
+    private function activeMeterFlaggedReportIds(User $user): array
+    {
+        $events = AuditEvent::query()
+            ->where('action', 'job_report.meter_below_current')
+            ->where('subject_type', (new JobReport)->getMorphClass())
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->get(['subject_id', 'after']);
+
+        if ($events->isEmpty()) {
+            return [];
+        }
+
+        $latestReportedByReport = [];
+        foreach ($events as $event) {
+            $reportId = (int) $event->subject_id;
+            if ($reportId <= 0 || isset($latestReportedByReport[$reportId])) {
+                continue;
+            }
+            $after = is_array($event->after) ? $event->after : [];
+            if (isset($after['reported_meter_value']) && is_numeric($after['reported_meter_value'])) {
+                $latestReportedByReport[$reportId] = (float) $after['reported_meter_value'];
+            }
+        }
+
+        if ($latestReportedByReport === []) {
+            return [];
+        }
+
+        $reports = JobReport::query()
+            ->visibleTo($user)
+            ->whereIn('id', array_keys($latestReportedByReport))
+            ->whereNotNull('ending_meter_value')
+            ->pluck('ending_meter_value', 'id');
+
+        $flagged = [];
+        foreach ($reports as $reportId => $endingMeter) {
+            $id = (int) $reportId;
+            if (isset($latestReportedByReport[$id]) && abs((float) $endingMeter - $latestReportedByReport[$id]) < 0.001) {
+                $flagged[] = $id;
+            }
+        }
+
+        return $flagged;
     }
 }

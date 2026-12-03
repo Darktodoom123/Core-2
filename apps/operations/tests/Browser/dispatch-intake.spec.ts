@@ -243,14 +243,14 @@ test.describe('New dispatch direct-intake contract', () => {
 
         await expect(
             direct.getByText(
-                'Saved as a Draft · nothing reaches the field until you activate',
+                'Saved as a draft · nothing reaches the field until you activate',
                 { exact: true },
             ),
         ).toBeVisible();
         await expect(
             direct.getByRole('button', { name: 'Cancel', exact: true }),
         ).toHaveCount(1);
-        await expect(page.locator('#direct-dispatch-cancel')).toHaveCount(1);
+        await expect(page.locator('#direct-dispatch-cancel')).toHaveCount(0);
     });
 
     test('focuses entry, preserves client text, and restores trigger focus on exit', async ({
@@ -274,7 +274,7 @@ test.describe('New dispatch direct-intake contract', () => {
         ).toBeVisible();
     });
 
-    test('protects dirty drafts across Cancel, header Cancel, Escape, and browser unload', async ({
+    test('protects dirty drafts across Cancel, Back to Incoming, Escape, and browser unload', async ({
         page,
     }) => {
         test.setTimeout(120_000);
@@ -295,10 +295,10 @@ test.describe('New dispatch direct-intake contract', () => {
                 },
             },
             {
-                name: 'Header Cancel',
+                name: 'Back to Incoming',
                 invoke: async (_direct, currentPage) => {
                     await currentPage
-                        .locator('#direct-dispatch-cancel')
+                        .getByRole('link', { name: 'Back to Incoming' })
                         .click();
                 },
             },

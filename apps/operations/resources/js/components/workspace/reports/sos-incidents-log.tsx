@@ -308,7 +308,8 @@ export function SosIncidentsLog({
                                                     )}
                                                 </span>
                                                 <span className="block font-mono text-[11px] text-ink-soft">
-                                                    {incident.id.slice(0, 8)}
+                                                    {incident.reference ??
+                                                        incident.id.slice(0, 8)}
                                                 </span>
                                             </button>
                                         </TableCell>
@@ -371,7 +372,9 @@ export function SosIncidentsLog({
                 <DetailPanel
                     mode="docked"
                     aria-label="SOS incident record details"
-                    referenceId={`SOS ${selected.id.slice(0, 8)}`}
+                    referenceId={
+                        selected.reference ?? `SOS ${selected.id.slice(0, 8)}`
+                    }
                     title={selected.worker.name}
                     closeLabel="Close SOS record details"
                     onClose={() => setSelectedId(null)}

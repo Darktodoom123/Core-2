@@ -1,5 +1,5 @@
 import type * as InertiaReact from '@inertiajs/react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveWorkspaceShell } from '@/components/workspace/live-workspace-shell';
@@ -457,11 +457,11 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         expect(rootGrid.style.getPropertyValue('--sos-strip-h')).toBe('0px');
         expect(document.getElementById('sos-alert-strip')).toBeNull();
         expect(
-            screen.queryByRole('link', { name: 'Skip to active SOS' }),
+            screen.queryByRole('link', { name: 'Go to active SOS' }),
         ).not.toBeInTheDocument();
     });
 
-    it('renders the 40px v3 SOS strip with Skip to active SOS and opens the SOS queue', () => {
+    it('renders the 40px v3 SOS strip with Go to active SOS and opens the SOS queue', () => {
         const onSectionChange = vi.fn();
         const { container } = render(
             <LiveWorkspaceShell
@@ -483,7 +483,7 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         expect(rootGrid.style.getPropertyValue('--sos-strip-h')).toBe('40px');
 
         const sosSkip = screen.getByRole('link', {
-            name: 'Skip to active SOS',
+            name: 'Go to active SOS',
         });
         const sosStrip = document.getElementById('sos-alert-strip');
         const workspaceSkip = screen.getByRole('link', {
@@ -497,9 +497,10 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         expect(sosStrip).toHaveAttribute('data-sos-phase', 'escalated');
         expect(sosStrip).toHaveClass('bg-danger-solid', 'text-white');
         expect(sosStrip).toHaveTextContent('Escalated SOS');
-        expect(sosStrip).toHaveTextContent(
-            'Site accident · DSP-042 · Rico Mendoza · Pier 4',
-        );
+        expect(sosStrip).toHaveTextContent('Call contacts manually');
+        expect(sosStrip).toHaveTextContent('Rico Mendoza · DSP-042');
+        expect(sosStrip).toHaveTextContent('Site accident');
+        expect(sosStrip).toHaveTextContent('Pier 4');
         expect(
             Boolean(
                 sosSkip.compareDocumentPosition(workspaceSkip) &
@@ -726,5 +727,54 @@ describe('LiveWorkspaceShell SOS top strip integration', () => {
         expect(sosButton!.textContent).toBe('SOS incidents');
         expect(sosButton!.querySelector('span[aria-hidden="true"]')).toBeNull();
         expect(document.getElementById('sos-alert-strip')).not.toBeNull();
+    });
+
+    it('renders structured interactive breadcrumbs with nav/ol, decorative separators, and aria-current="page"', () => {
+        const onOverview = vi.fn();
+
+        render(
+            <LiveWorkspaceShell
+                navigation={managerNav}
+                section="dispatch"
+                stale={false}
+                refreshing={false}
+                title="Assign crew & equipment"
+                breadcrumb={[
+                    { label: 'Dispatch', href: '/?view=dispatch' },
+                    {
+                        label: 'DSP-2026-0103',
+                        href: '/operations/dispatch-jobs/103',
+                        onClick: (event) => {
+                            event.preventDefault();
+                            onOverview();
+                        },
+                    },
+                    { label: 'Assign' },
+                ]}
+                onNavigate={vi.fn()}
+                onSectionChange={vi.fn()}
+                onRefresh={vi.fn()}
+                onRefreshNotifications={vi.fn()}
+            >
+                <div>Content</div>
+            </LiveWorkspaceShell>,
+        );
+
+        const nav = screen.getByRole('navigation', { name: 'Breadcrumb' });
+        expect(nav.querySelector('ol')).not.toBeNull();
+        expect(
+            within(nav).getByRole('link', { name: 'Dispatch' }),
+        ).toHaveAttribute('href', '/?view=dispatch');
+        const overviewLink = within(nav).getByRole('link', {
+            name: 'DSP-2026-0103',
+        });
+        fireEvent.click(overviewLink);
+        expect(onOverview).toHaveBeenCalledTimes(1);
+        expect(within(nav).getByText('Assign')).toHaveAttribute(
+            'aria-current',
+            'page',
+        );
+        const separators = nav.querySelectorAll('span[aria-hidden="true"]');
+        expect(separators).toHaveLength(2);
     });
 });

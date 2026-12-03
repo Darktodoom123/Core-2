@@ -17,9 +17,14 @@ import {
 } from '@/components/ui/surface';
 import { MapErrorBoundary } from '@/components/workspace/fleet/map-error-boundary';
 import { cn } from '@/lib/utils';
-import type { PlaceViewModel, SosIncidentViewModel } from '@/types/workspace';
+import type {
+    PlaceViewModel,
+    SosEscalationContactSummary,
+    SosIncidentViewModel,
+} from '@/types/workspace';
 import {
     formatSosAge,
+    formatSosReference,
     formatSosTimestamp,
     getMappedSosHistoryIncidents,
     getSosHistoryCoordinateStatus,
@@ -41,6 +46,7 @@ type SosHistoryViewMode = 'list' | 'map';
 interface SosResponseQueueProps {
     incidents: SosIncidentViewModel[];
     history?: SosIncidentViewModel[];
+    escalationContacts?: SosEscalationContactSummary[];
     historyLoading?: boolean;
     initialTab?: SosQueueTab;
     refreshing?: boolean;
@@ -63,6 +69,7 @@ function requestedIncidentId(): string | null {
 export function SosResponseQueue({
     incidents,
     history = [],
+    escalationContacts = [],
     historyLoading = false,
     initialTab = 'active',
     refreshing = false,
@@ -121,6 +128,7 @@ export function SosResponseQueue({
 
             const searchable = [
                 incident.id,
+                incident.reference,
                 incident.worker.name,
                 incident.category.label,
                 humanizeSosValue(incident.category.value),
@@ -222,7 +230,7 @@ export function SosResponseQueue({
                 >
                     {incidents.length === 0 ? (
                         <SectionCard className="flex flex-col items-center justify-center p-12 text-center">
-                            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-surface-subtle text-success-strong">
+                            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-xl border border-line bg-surface-subtle text-success-strong">
                                 <ShieldCheck
                                     className="h-7 w-7"
                                     aria-hidden="true"
@@ -316,6 +324,10 @@ export function SosResponseQueue({
                                                         />
                                                     </div>
                                                     <p className="mt-1 truncate text-sm text-ink-soft">
+                                                        {formatSosReference(
+                                                            incident,
+                                                        )}{' '}
+                                                        ·{' '}
                                                         {humanizeSosValue(
                                                             incident.category
                                                                 .value,
@@ -378,6 +390,7 @@ export function SosResponseQueue({
                             </SectionCard>
                             <SosIncidentDetail
                                 incident={selectedActiveIncident}
+                                escalationContacts={escalationContacts}
                             />
                         </div>
                     )}
@@ -559,6 +572,10 @@ export function SosResponseQueue({
                                                         />
                                                     </div>
                                                     <p className="mt-1 truncate text-sm text-ink-soft">
+                                                        {formatSosReference(
+                                                            incident,
+                                                        )}{' '}
+                                                        ·{' '}
                                                         {humanizeSosValue(
                                                             incident.category
                                                                 .value,

@@ -22,8 +22,9 @@ Code: `app/Platform/Identity/`.
   permissions and scoped queries; what the UI shows is never an authorization
   boundary. The server sends the user's capabilities to the client.
 - **BR-IAM-003** · Implemented — Invalid credentials return a generic message.
-  Sessions are regenerated at sign-in and revoked when a user's role or active
-  status changes.
+  Sessions are regenerated at sign-in; changing a user's role or active status
+  immediately revokes all active web sessions, mobile bearer tokens, and
+  trusted devices.
 - **BR-IAM-004** · Implemented — The last active System Administrator cannot
   be suspended or demoted.
 - **FR-IAM-003** · Implemented — A System Administrator manages users (create,
@@ -92,13 +93,14 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
 
 - **FR-SOS-001** · Implemented — An active field user with `sos.trigger`
   raises an SOS from the phone by holding the SOS control for 2 seconds, with
-  an optional category and GPS position. The alert is sent when the hold
-  completes, with no second confirmation; for the next 5 seconds the phone
-  offers **Cancel alert**, which cancels it as a false alarm (BR-SOS-003), or
-  withdraws it if it has not left the phone yet. After sending, the phone
-  shows the configured call and text actions (BR-SOS-007); when none are
-  configured it offers a manual **Call 911**, dialled only if the operator
-  taps it.
+  an optional category and GPS position. Each incident receives a monotonic
+  server-generated reference (`SOS-YYYY-NNNN` via `sos_reference_sequences`).
+  The alert is sent when the hold completes, with no second confirmation; for
+  the next 5 seconds the phone offers **Cancel alert**, which cancels it as a
+  false alarm (BR-SOS-003), or withdraws it if it has not left the phone yet.
+  After sending, the phone shows the configured call and text actions
+  (BR-SOS-007); when none are configured it offers a manual **Call 911**,
+  dialled only if the operator taps it.
 - **BR-SOS-001** · Implemented — SOS is off unless `SOS_ENABLED=true`.
 - **BR-SOS-002** · Implemented — Categories: `unclassified`,
   `vehicular_accident`, `site_accident`, `critical_asset_malfunction`,
@@ -114,13 +116,16 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
   `SOS_ACK_DEADLINE_SECONDS` (default **180 s**) becomes `escalated`, is
   audited, and queues an escalation to company emergency contacts. An
   acknowledgement that arrives after the deadline still escalates. Core-2
-  never contacts public authorities automatically. *Gap:* the only delivery
-  bound is `NullSosEscalationDelivery`, so no message leaves the system yet.
+  never contacts public authorities automatically. *Gap:* `SafetyServiceProvider`
+  supports `null`, `log`, and `webhook` delivery drivers (default `null`), so
+  no external message leaves the system unless a delivery driver is configured.
 - **BR-SOS-006** · Implemented — Resolution needs `sos.respond`, a resolution
   code (`worker_safe`, `medical_assistance`, `emergency_services_contacted`,
   `asset_secured`, `other`) and notes.
 - **BR-SOS-007** · Implemented — Emergency contact phone numbers are stored
-  as HMAC-SHA256 hashes keyed with the application key.
+  encrypted at rest (`phone_e164`) alongside an HMAC-SHA256 `phone_hash` keyed
+  with the application key for duplicate checks, and are never returned to web
+  clients or written to logs.
 - **BR-SOS-008** · Implemented — SOS coordinates are kept 30 days
   (`SOS_COORDINATE_RETENTION_DAYS`). SOS requests are limited to 12 per
   minute per user and token.

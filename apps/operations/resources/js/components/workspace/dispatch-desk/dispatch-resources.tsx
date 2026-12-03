@@ -13,7 +13,12 @@ import {
     X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { buttonVariants, StatusBadge } from '@/components/ui';
+import {
+    Button,
+    buttonVariants,
+    ReadinessChip,
+    StatusBadge,
+} from '@/components/ui';
 import { SegmentedTabs } from '@/components/ui/surface';
 import { localDateKey } from '@/lib/date-utils';
 import { formatWorkWindow, humanize } from '@/lib/formatters';
@@ -810,31 +815,27 @@ export function DispatchResources({
                                                         <td className="px-4 py-3 align-middle">
                                                             {group.id ===
                                                             'blocked' ? (
-                                                                <span className="inline-flex items-center rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-semibold text-danger-strong">
-                                                                    {operatorBlockerLabel(
+                                                                <ReadinessChip
+                                                                    tone="danger"
+                                                                    label={operatorBlockerLabel(
                                                                         row,
                                                                     )}
-                                                                </span>
+                                                                />
                                                             ) : group.id ===
                                                               'leave' ? (
-                                                                <span className="inline-flex items-center rounded-full bg-pill-neutral px-2.5 py-0.5 text-xs font-semibold text-ink-soft">
-                                                                    {row.status}
-                                                                </span>
+                                                                <ReadinessChip
+                                                                    tone="neutral"
+                                                                    label={
+                                                                        row.status
+                                                                    }
+                                                                />
                                                             ) : row.unrecorded ? (
-                                                                <span className="text-[13px] font-medium text-ink-soft">
-                                                                    Not recorded
-                                                                </span>
+                                                                <StatusBadge status="unknown" />
                                                             ) : (
-                                                                <span
-                                                                    className={cn(
-                                                                        'text-[13px]',
-                                                                        isSelected
-                                                                            ? 'font-medium text-ink'
-                                                                            : 'text-ink-soft',
-                                                                    )}
-                                                                >
-                                                                    Ready
-                                                                </span>
+                                                                <ReadinessChip
+                                                                    tone="ready"
+                                                                    label="Ready"
+                                                                />
                                                             )}
                                                         </td>
                                                         <td className="px-4 py-3 align-middle">
@@ -861,44 +862,70 @@ export function DispatchResources({
                                                             </button>
                                                         </td>
                                                         <td className="px-4 py-3 align-middle">
-                                                            <span
-                                                                className={cn(
-                                                                    'text-[13px]',
-                                                                    qual.tone ===
-                                                                        'danger'
-                                                                        ? 'font-medium text-danger-strong'
-                                                                        : qual.tone ===
-                                                                            'warning'
-                                                                          ? 'font-medium text-warning-strong'
-                                                                          : isSelected
+                                                            {qual.tone ===
+                                                            'danger' ? (
+                                                                <ReadinessChip
+                                                                    tone="danger"
+                                                                    label={
+                                                                        qual.text
+                                                                    }
+                                                                />
+                                                            ) : qual.tone ===
+                                                              'warning' ? (
+                                                                <ReadinessChip
+                                                                    tone="warning"
+                                                                    label={
+                                                                        qual.text
+                                                                    }
+                                                                />
+                                                            ) : (
+                                                                <span
+                                                                    className={cn(
+                                                                        'text-[13px]',
+                                                                        isSelected
                                                                             ? 'font-medium text-ink'
                                                                             : 'text-ink-soft',
-                                                                )}
-                                                            >
-                                                                {qual.text}
-                                                            </span>
+                                                                    )}
+                                                                >
+                                                                    {qual.text}
+                                                                </span>
+                                                            )}
                                                         </td>
                                                         <td className="px-4 py-3 align-middle">
-                                                            <span
-                                                                className={cn(
-                                                                    'text-[13px] tabular-nums',
-                                                                    scheduleLine.tone ===
-                                                                        'danger'
-                                                                        ? 'font-medium text-danger-strong'
-                                                                        : scheduleLine.tone ===
-                                                                            'warning'
-                                                                          ? 'font-medium text-warning-strong'
-                                                                          : scheduleLine.tone ===
-                                                                                  'ink' ||
-                                                                              isSelected
+                                                            {scheduleLine.tone ===
+                                                            'danger' ? (
+                                                                <ReadinessChip
+                                                                    tone="danger"
+                                                                    label={
+                                                                        scheduleLine.text
+                                                                    }
+                                                                    className="tabular-nums"
+                                                                />
+                                                            ) : scheduleLine.tone ===
+                                                              'warning' ? (
+                                                                <ReadinessChip
+                                                                    tone="warning"
+                                                                    label={
+                                                                        scheduleLine.text
+                                                                    }
+                                                                    className="tabular-nums"
+                                                                />
+                                                            ) : (
+                                                                <span
+                                                                    className={cn(
+                                                                        'text-[13px] tabular-nums',
+                                                                        scheduleLine.tone ===
+                                                                            'ink' ||
+                                                                            isSelected
                                                                             ? 'font-medium text-ink'
                                                                             : 'text-ink-soft',
-                                                                )}
-                                                            >
-                                                                {
-                                                                    scheduleLine.text
-                                                                }
-                                                            </span>
+                                                                    )}
+                                                                >
+                                                                    {
+                                                                        scheduleLine.text
+                                                                    }
+                                                                </span>
+                                                            )}
                                                         </td>
                                                     </tr>
                                                 );
@@ -968,18 +995,20 @@ export function DispatchResources({
                                                     <td className="px-4 py-3 align-top">
                                                         <div className="flex flex-wrap items-center gap-1.5">
                                                             {row.hasOverlap ? (
-                                                                <span className="inline-flex items-center rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-semibold text-danger-strong">
-                                                                    Overlap
-                                                                </span>
+                                                                <ReadinessChip
+                                                                    tone="danger"
+                                                                    label="Overlap"
+                                                                />
                                                             ) : row.warning ? (
-                                                                <span className="inline-flex items-center rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning-strong">
-                                                                    Needs
-                                                                    attention
-                                                                </span>
+                                                                <ReadinessChip
+                                                                    tone="warning"
+                                                                    label="Needs attention"
+                                                                />
                                                             ) : (
-                                                                <span className="text-xs font-medium text-ink-soft">
-                                                                    Ready
-                                                                </span>
+                                                                <ReadinessChip
+                                                                    tone="ready"
+                                                                    label="Ready"
+                                                                />
                                                             )}
                                                             <span className="text-xs text-ink-soft">
                                                                 {row.status}
@@ -1017,8 +1046,9 @@ export function DispatchResources({
                                 {allRows.length === 1
                                     ? 'operator'
                                     : 'operators'}{' '}
-                                for {formatDeskDate(date)} · Qualifications and
-                                leave sync from HR &amp; Workforce Management.
+                                for {formatDeskDate(date)} · Credentials and
+                                availability are updated by a System
+                                Administrator.
                             </p>
                         )}
                     </div>
@@ -1070,18 +1100,20 @@ export function DispatchResources({
                                     </h3>
                                     <p className="mt-1 text-[13px] text-ink-soft">
                                         {kind === 'people'
-                                            ? 'Synced from HR & Workforce Management'
+                                            ? 'Read-only · Managed by System Administrator'
                                             : selectedRow.status}
                                     </p>
                                 </div>
-                                <button
+                                <Button
                                     type="button"
+                                    variant="quiet"
+                                    size="iconSm"
                                     aria-label="Close details"
                                     onClick={() => setInspectorDismissed(true)}
-                                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                    className="shrink-0 text-ink-soft"
                                 >
                                     <X className="h-4 w-4" aria-hidden="true" />
-                                </button>
+                                </Button>
                             </div>
 
                             {/* Action bar under title (M15) */}

@@ -19,10 +19,13 @@ use App\Platform\Identity\Models\User;
 use App\Platform\Notifications\Models\Notification;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Reporting\Models\ReportExport;
+use App\Platform\Safety\Models\SosEmergencyContact;
 use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Platform\Tracking\Data\LatestLocationDto;
 use App\Platform\Workspace\Queries\DispatchDeskIncomingQuery;
+use App\Platform\Workspace\Queries\DispatchDeskJobsQuery;
 use App\Platform\Workspace\Queries\WorkspaceAssetsQuery;
+use App\Platform\Workspace\Queries\WorkspaceBadgesQuery;
 use App\Platform\Workspace\Queries\WorkspaceFuelRequestsQuery;
 use App\Platform\Workspace\Queries\WorkspaceJobReportsQuery;
 use App\Platform\Workspace\Support\ActiveSosIncidents;
@@ -51,7 +54,7 @@ final class OperationsWorkspaceController extends Controller
     /** @var array<string, list<string>> */
     private const SECTION_PROPS = [
         'overview' => ['jobs', 'clients', 'serviceRequests', 'assets', 'assets_total', 'fuelRequests', 'locations', 'approvals', 'users', 'gptRecommendations', 'handledToday'],
-        'dispatch' => ['jobs', 'clients', 'serviceRequests', 'rentalHandoffs', 'incoming_total', 'assets', 'assets_total', 'approvals', 'dispatchResourceUsers', 'gptRecommendations', 'projectPlanning'],
+        'dispatch' => ['jobs', 'clients', 'serviceRequests', 'rentalHandoffs', 'incoming_total', 'dispatch_desk_counts', 'assets', 'assets_total', 'approvals', 'dispatchResourceUsers', 'gptRecommendations', 'projectPlanning'],
         // Assign: People & assets for a day (FR-DSP-051) and coverage plans (FR-PLN-001).
         'assign' => ['jobs', 'assets', 'assets_total', 'dispatchResourceUsers', 'projectPlanning'],
         'assets' => ['assets', 'assets_total', 'assets_pagination', 'locations'],
@@ -66,7 +69,7 @@ final class OperationsWorkspaceController extends Controller
         // The audit trail pages its own events from /operations/audit-events;
         // the export list is where administrators collect audit exports.
         'audit' => ['reportExports'],
-        'sos' => ['sosHistory'],
+        'sos' => ['sosHistory', 'sosEmergencyContacts'],
     ];
 
     /** @var array<string, bool> */
@@ -109,10 +112,11 @@ final class OperationsWorkspaceController extends Controller
             'per_page' => $request->integer('fuel_per_page') ?: 25,
         ];
 
-        /** @var array{search?: string|null, job_id?: int|null, page?: int|null, per_page?: int|null} $reportFilters */
+        /** @var array{search?: string|null, job_id?: int|null, meter_flagged?: bool|null, page?: int|null, per_page?: int|null} $reportFilters */
         $reportFilters = [
             'search' => $request->query('report_search') ?? ($initialSection === 'reports' ? ($request->query('search') ?? $request->query('q')) : null),
             'job_id' => $request->integer('job_id') ?: ($request->integer('dispatch_id') ?: null),
+            'meter_flagged' => $request->boolean('report_meter_flagged') || $request->boolean('meter_flagged'),
             'page' => $request->integer('report_page') ?: ($initialSection === 'reports' ? $request->integer('page', 1) : 1),
             'per_page' => $request->integer('report_per_page') ?: 25,
         ];
@@ -164,7 +168,8 @@ final class OperationsWorkspaceController extends Controller
             $belongsToInitialSection = in_array($prop, self::SECTION_PROPS[$initialSection] ?? [], true);
             $isNotificationSectionProp = $initialSection === 'notifications'
                 && in_array($prop, ['notifications', 'notifications_total', 'notifications_has_more'], true);
-            $isSosSectionProp = $initialSection === 'sos' && $prop === 'sosHistory';
+            $isSosSectionProp = $initialSection === 'sos'
+                && in_array($prop, ['sosHistory', 'sosEmergencyContacts'], true);
             $props[$prop] = $belongsToInitialSection
                 ? ($hasErrors || $isNotificationSectionProp || $isSosSectionProp
                     ? $resolver()
@@ -294,6 +299,9 @@ final class OperationsWorkspaceController extends Controller
                 }
                 if ($wants('incoming_total')) {
                     $data['incoming_total'] = app(DispatchDeskIncomingQuery::class)->counts($user)['total'];
+                }
+                if ($wants('dispatch_desk_counts')) {
+                    $data['dispatch_desk_counts'] = app(DispatchDeskJobsQuery::class)->counts($user);
                 }
                 if ($wants('approvals')) {
                     $data['approvals'] = OperationsWorkspaceViewModel::approvals($this->fetchApprovals($user), $user);
@@ -526,9 +534,19 @@ final class OperationsWorkspaceController extends Controller
             'audit' => $wants('reportExports')
                 ? ['reportExports' => OperationsWorkspaceViewModel::reportExports($this->fetchReportExports($user), $user)]
                 : [],
-            'sos' => $wants('sosHistory')
-                ? ['sosHistory' => $this->fetchSosHistory($user)]
-                : [],
+            'sos' => (function () use ($user, $wants): array {
+                $data = [];
+
+                if ($wants('sosHistory')) {
+                    $data['sosHistory'] = $this->fetchSosHistory($user);
+                }
+
+                if ($wants('sosEmergencyContacts')) {
+                    $data['sosEmergencyContacts'] = $this->fetchSosEmergencyContacts($user);
+                }
+
+                return $data;
+            })(),
             default => [],
         };
     }
@@ -578,6 +596,7 @@ final class OperationsWorkspaceController extends Controller
             'serviceRequests' => OperationsWorkspaceViewModel::serviceRequests($this->fetchServiceRequests($canCreateDispatch)),
             'rentalHandoffs' => OperationsWorkspaceViewModel::rentalHandoffs($this->fetchRentalHandoffs($canViewRentalHandoffs)),
             'incoming_total' => app(DispatchDeskIncomingQuery::class)->counts($user)['total'],
+            'dispatch_desk_counts' => app(DispatchDeskJobsQuery::class)->counts($user),
             'assets' => OperationsWorkspaceViewModel::assets($this->fetchAssets($user)),
             'assets_total' => $this->fetchAssetsTotal($user),
             'assets_pagination' => [
@@ -616,6 +635,7 @@ final class OperationsWorkspaceController extends Controller
             'notifications_has_more' => $this->countNotifications($user) > 100,
             'archivedJobs' => OperationsWorkspaceViewModel::archivedJobs($this->fetchArchivedJobs($user)),
             'sosHistory' => $this->fetchSosHistory($user),
+            'sosEmergencyContacts' => $this->fetchSosEmergencyContacts($user),
             default => [],
         };
     }
@@ -1090,52 +1110,7 @@ final class OperationsWorkspaceController extends Controller
     /** @return array{jobs: int, pending_approvals: int, unread_notifications: int, blocking_assets: int, blocking_assets_by_scope: array<string, int>, pending_fuel: int, active_sos: int} */
     private function fetchBadges(User $user, int $activeSosCount = 0): array
     {
-        $jobs = Gate::forUser($user)->allows('viewAny', DispatchJob::class)
-            ? DispatchJob::query()->visibleTo($user)->count()
-            : 0;
-        $approvalKinds = ApprovalRequest::pendingDispatchKindsFor($user);
-        $pendingApprovals = $approvalKinds === []
-            ? 0
-            : ApprovalRequest::query()
-                ->whereIn('kind', $approvalKinds)
-                ->where('status', 'pending')
-                ->where('subject_type', (new DispatchJob)->getMorphClass())
-                ->whereIn('subject_id', DispatchJob::query()->visibleTo($user)->select('id'))
-                ->count();
-        $unreadNotifications = Notification::query()
-            ->where('notifiable_type', $user->getMorphClass())
-            ->where('notifiable_id', $user->id)
-            ->where('status', '!=', 'read')
-            ->whereNull('read_at')
-            ->count();
-        // Blocked assets per sidebar page (Fleet, Cranes & equipment), counted in one query.
-        $blockingKinds = Gate::forUser($user)->allows('viewAny', OperationalAsset::class)
-            ? OperationalAsset::query()
-                ->visibleTo($user)
-                ->whereHas('maintenanceWorkOrders', fn ($query) => $query->where('dispatch_blocking', true)->whereNull('released_at'))
-                ->toBase()
-                ->selectRaw('kind, count(*) as aggregate')
-                ->groupBy('kind')
-                ->pluck('aggregate', 'kind')
-                ->map(static fn (mixed $count): int => (int) $count)
-            : collect();
-        $blockingAssets = (int) $blockingKinds->sum();
-        $blockingAssetsByScope = collect(WorkspaceAssetsQuery::SCOPE_KINDS)
-            ->map(static fn (array $kinds): int => (int) $blockingKinds->only($kinds)->sum())
-            ->all();
-        $pendingFuel = Gate::forUser($user)->allows('viewAny', FuelRequest::class)
-            ? FuelRequest::query()->whereIn('status', ['forwarded', 'submitted'])->count()
-            : 0;
-
-        return [
-            'jobs' => $jobs,
-            'pending_approvals' => $pendingApprovals,
-            'unread_notifications' => $unreadNotifications,
-            'blocking_assets' => $blockingAssets,
-            'blocking_assets_by_scope' => $blockingAssetsByScope,
-            'pending_fuel' => $pendingFuel,
-            'active_sos' => $activeSosCount,
-        ];
+        return app(WorkspaceBadgesQuery::class)->forUser($user, $activeSosCount);
     }
 
     /** @return Collection<int, Client> */
@@ -1378,6 +1353,20 @@ final class OperationsWorkspaceController extends Controller
             ->get();
 
         return OperationsWorkspaceViewModel::activeSosIncidents($incidents, false);
+    }
+
+    /** @return list<array{id: int, name: string, role_label: string, escalation_order: int}> */
+    private function fetchSosEmergencyContacts(User $user): array
+    {
+        if (! $user->can('sos.view') || ! Schema::hasTable('sos_emergency_contacts')) {
+            return [];
+        }
+
+        $contacts = SosEmergencyContact::query()
+            ->active()
+            ->get(['id', 'name', 'role_label', 'escalation_order']);
+
+        return OperationsWorkspaceViewModel::sosEmergencyContacts($contacts);
     }
 
     /** @return Collection<int, ReportExport> */

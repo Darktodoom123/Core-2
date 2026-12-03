@@ -191,6 +191,8 @@ export function describeSosAccuracy(accuracyMetres: number | null): {
 export const SOS_ESCALATED_COPY =
     'Escalation recorded. Delivery to contacts is not active; contact them yourself.';
 
+export const SOS_ESCALATED_STRIP_SHORT = 'Call contacts manually';
+
 export type SosEscalationPhase =
     'arrival' | 'escalating' | 'final-30s' | 'escalated' | 'acknowledged';
 
@@ -203,11 +205,36 @@ export interface SosEscalationState {
 
 const DEFAULT_SOS_ESCALATION_MS = 180_000;
 
-function formatEscalationCountdown(totalSeconds: number): string {
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
+export function formatSosReference(
+    incident: Pick<SosIncidentViewModel, 'id' | 'reference'>,
+): string {
+    return incident.reference && incident.reference.trim() !== ''
+        ? incident.reference
+        : incident.id.slice(0, 8);
+}
+
+export function formatSosClock(totalSeconds: number): string {
+    const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+    const hours = Math.floor(safeSeconds / 3600);
+    const minutes = Math.floor((safeSeconds % 3600) / 60);
+    const seconds = safeSeconds % 60;
+
+    if (hours > 0) {
+        return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+    }
 
     return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+/**
+ * Signed seconds until escalation deadline using Math.ceil so SosTopStrip
+ * and AcknowledgementCountdown tick in exact parity without 1-second skew.
+ */
+export function escalationSecondsUntilDue(
+    dueAtMs: number,
+    now = Date.now(),
+): number {
+    return Math.ceil((dueAtMs - now) / 1000);
 }
 
 export function describeSosEscalation(
@@ -263,7 +290,7 @@ export function describeSosEscalation(
         };
     }
 
-    const remainingSeconds = Math.max(0, Math.ceil((dueMs - now) / 1000));
+    const remainingSeconds = Math.max(0, escalationSecondsUntilDue(dueMs, now));
 
     if (remainingSeconds === 0) {
         return {
@@ -277,7 +304,7 @@ export function describeSosEscalation(
     const elapsedSeconds = Number.isNaN(receivedMs)
         ? 0
         : Math.max(0, Math.floor((now - receivedMs) / 1000));
-    const countdown = formatEscalationCountdown(remainingSeconds);
+    const countdown = formatSosClock(remainingSeconds);
 
     if (remainingSeconds <= 30) {
         return {
@@ -300,7 +327,7 @@ export function describeSosEscalation(
     return {
         phase: 'arrival',
         remainingSeconds,
-        countdownLabel: null,
+        countdownLabel: `escalates in ${countdown}`,
         escalatedCopy: null,
     };
 }

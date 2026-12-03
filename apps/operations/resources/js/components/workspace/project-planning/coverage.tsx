@@ -301,12 +301,21 @@ export function CoverageForm({
     return (
         <Dialog
             title={`Fill crew coverage · ${shift.reference}`}
-            description={`${phase.name} · ${shortDate(shift.starts_at)} · ${new Date(shift.starts_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}–${new Date(shift.ends_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Workforce Management owns corporate rosters; Core 2 records operational shift coverage.`}
+            description={`${phase.name} · ${shortDate(shift.starts_at)} · ${new Date(shift.starts_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}–${new Date(shift.ends_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`}
             size="xl"
             icon={<Users className="size-5" aria-hidden="true" />}
             iconTone="info"
             onClose={onClose}
         >
+            <details className="mb-3 text-xs text-ink-soft">
+                <summary className="cursor-pointer font-medium text-ink-soft hover:text-ink">
+                    About shift coverage
+                </summary>
+                <p className="mt-1 leading-5">
+                    Workforce Management owns corporate rosters; Core 2 records
+                    operational shift coverage.
+                </p>
+            </details>
             {/* M20 Weekly shift matrix context */}
             <div className="overflow-hidden rounded-xl border border-line bg-surface">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-subtle px-4 py-2.5 text-xs">

@@ -187,4 +187,21 @@ describe('Drawer', () => {
         });
         expect(confirm).toContainElement(document.activeElement as HTMLElement);
     });
+
+    it('renders a Go to active SOS link inside Drawer when #sos-alert-strip is present', () => {
+        render(
+            <Shell>
+                <Drawer open onClose={vi.fn()} aria-label="Details drawer">
+                    <button type="button">Drawer action</button>
+                </Drawer>
+            </Shell>,
+        );
+
+        const skipLink = screen.getByRole('link', { name: 'Go to active SOS' });
+        expect(skipLink).toHaveAttribute('href', '#sos-alert-strip');
+        fireEvent.click(skipLink);
+        expect(
+            screen.getByRole('button', { name: 'Open SOS' }),
+        ).toHaveFocus();
+    });
 });

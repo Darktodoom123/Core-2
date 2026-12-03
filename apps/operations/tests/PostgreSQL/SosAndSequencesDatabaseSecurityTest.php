@@ -73,6 +73,7 @@ function sosAndSequenceServerOnlyTables(): array
 {
     return [
         'dispatch_reference_sequences',
+        'sos_reference_sequences',
         'sos_incidents',
         'sos_incident_recipients',
         'sos_emergency_contacts',

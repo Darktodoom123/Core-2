@@ -543,6 +543,10 @@ describe('UserManagementWorkspaceSection', () => {
         const roleDialog = await screen.findByRole('dialog', {
             name: 'Change account role?',
         });
+        expect(roleDialog).toHaveTextContent(
+            'Role changes immediately. Active web sessions, mobile tokens, and trusted devices end now, and the user must sign in again.',
+        );
+        expect(roleDialog).not.toHaveTextContent(/Applies at next sign-in/i);
         await waitFor(() =>
             expect(
                 within(roleDialog).getByRole('button', {

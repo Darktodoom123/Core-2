@@ -1,7 +1,7 @@
 import { Link, router } from '@inertiajs/react';
 import { AlertTriangle, CheckCircle2, Lock, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { DetailPanel } from '@/components/ui';
+import { DetailPanel, PriorityBadge } from '@/components/ui';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { DispatchGptAdvisory } from '@/components/workspace/dispatch-gpt-advisory';
 import type { DerivedConflict } from '@/components/workspace/live-dispatch-workspace';
@@ -92,7 +92,7 @@ const LIFECYCLE: ReadonlyArray<[string, string]> = [
     ['completed', 'Completed'],
 ];
 
-function lifecycleLine(value: string, label: string): string | null {
+function lifecycleLine(value: string): string | null {
     const lookup =
         value === 'pending_approval'
             ? 'draft'
@@ -107,13 +107,7 @@ function lifecycleLine(value: string, label: string): string | null {
 
     const next = LIFECYCLE[index + 1];
 
-    return [
-        label,
-        `step ${index + 1} of ${LIFECYCLE.length}`,
-        next ? `next: ${next[1]}` : null,
-    ]
-        .filter(Boolean)
-        .join(' · ');
+    return next ? `Next: ${next[1]}` : 'Final stage';
 }
 
 function Fact({ label, children }: { label: string; children: string }) {
@@ -207,7 +201,7 @@ export function DispatchReviewPanel({
         job.personnel_assignments.length === 0 ||
         job.asset_assignments.length === 0;
     const assignHref = `${pageHref}#assignment-summary`;
-    const lifecycle = lifecycleLine(job.status.value, job.status.label);
+    const lifecycle = lifecycleLine(job.status.value);
 
     // v3 M02 action bar: one gold action, Activate locked with its reason, More.
     const primaryAction =
@@ -268,16 +262,10 @@ export function DispatchReviewPanel({
             flags={
                 <>
                     {job.priority.value !== 'routine' && (
-                        <span
-                            className={cn(
-                                'text-xs font-semibold',
-                                job.priority.value === 'emergency'
-                                    ? 'text-danger'
-                                    : 'text-[#9a3412]',
-                            )}
-                        >
-                            {job.priority.label}
-                        </span>
+                        <PriorityBadge
+                            priority={job.priority.value}
+                            label={job.priority.label}
+                        />
                     )}
                     {job.latest_delay && (
                         <Link
@@ -366,11 +354,11 @@ export function DispatchReviewPanel({
                 )}
 
                 {lifecycle && (
-                    <section aria-label="Lifecycle">
+                    <section aria-label="Next stage">
                         <h3 className="text-xs font-bold text-muted">
-                            Lifecycle
+                            Next stage
                         </h3>
-                        <p className="mt-[17px] text-xs text-ink-soft">
+                        <p className="mt-2 text-xs text-ink-soft">
                             {lifecycle}
                         </p>
                     </section>
@@ -442,7 +430,7 @@ export function DispatchReviewPanel({
 
                 {!terminal && (
                     <div className="space-y-3">
-                        {/* v3 M02 AI suggestion card: advisory only, opened with Review →. */}
+                        {/* v3 M02 AI suggestion card: suggestion only, opened with Review →. */}
                         <section
                             aria-label="AI suggestion"
                             className="rounded-xl bg-surface px-3.5 py-3"
@@ -459,8 +447,8 @@ export function DispatchReviewPanel({
                             </div>
                             <div className="mt-2.5 flex items-end justify-between gap-3">
                                 <p className="text-xs leading-[15px] text-ink-soft">
-                                    Advisory only — nothing is applied. You
-                                    review and save.
+                                    Suggestion only — review and save in the
+                                    assignment picker.
                                     {hint && (
                                         <span role="status" className="sr-only">
                                             {` ${hint}`}
@@ -484,7 +472,7 @@ export function DispatchReviewPanel({
                                             );
                                         }
                                     }}
-                                    className="shrink-0 text-xs font-bold text-brand-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                                    className="inline-flex min-h-7 shrink-0 items-center rounded-xs text-xs font-bold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
                                 >
                                     Review →
                                 </button>

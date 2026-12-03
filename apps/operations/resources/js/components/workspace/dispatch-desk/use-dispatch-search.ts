@@ -11,6 +11,10 @@ interface DispatchSearchPage {
     per_page: number;
     attention_total: number;
     needs_assignment_total: number;
+    desk_counts?: {
+        in_progress: number;
+        needs_attention: number;
+    };
 }
 
 interface DispatchSearchState {

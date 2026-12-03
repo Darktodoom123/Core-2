@@ -176,7 +176,7 @@ export function RowActions({
                     }
                 }}
                 onKeyDown={handleTriggerKeyDown}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-transparent text-ink-soft transition-colors hover:border-line hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-8 lg:min-w-8"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-transparent text-ink-soft transition-colors hover:border-line hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-8 lg:min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
             >
                 <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -212,7 +212,7 @@ export function RowActions({
                                 item.onSelect();
                             }}
                             className={cn(
-                                'flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50',
+                                'flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11',
                                 item.tone === 'danger'
                                     ? 'text-danger-strong hover:bg-danger-soft/70'
                                     : 'text-ink hover:bg-surface-subtle',

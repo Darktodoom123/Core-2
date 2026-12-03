@@ -1,6 +1,7 @@
+import { AlertTriangle } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
-import { useEffect, useRef } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { MouseEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { isInsideNestedOverlay, useFocusTrap } from '@/hooks/use-focus-trap';
 import { useOverlayLayer } from '@/hooks/use-overlay-stack';
@@ -79,10 +80,36 @@ export function Drawer({
     const prefersReducedMotion = useReducedMotion() ?? false;
     const panelRef = useRef<HTMLDivElement>(null);
     const onCloseRef = useRef(onClose);
+    const [detectedSosStrip, setDetectedSosStrip] = useState(false);
 
     useEffect(() => {
         onCloseRef.current = onClose;
     }, [onClose]);
+
+    useEffect(() => {
+        if (!open) {
+            return;
+        }
+
+        const updateSosPresence = () => {
+            const next = Boolean(document.getElementById('sos-alert-strip'));
+            setDetectedSosStrip((prev) => (prev === next ? prev : next));
+        };
+
+        updateSosPresence();
+
+        if (typeof MutationObserver === 'undefined') {
+            return;
+        }
+
+        const observer = new MutationObserver(updateSosPresence);
+        observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+        });
+
+        return () => observer.disconnect();
+    }, [open]);
 
     // Declared before the focus trap so its cleanup lifts `inert` first and
     // the trigger can take focus back.
@@ -104,8 +131,28 @@ export function Drawer({
     useFocusTrap(panelRef, open, {
         returnFocusTo,
         initialFocusRef,
+        skipInitialSelector: '[data-skip-sos]',
         isActive: isTopLayer,
     });
+
+    const handleSkipToSos = (event: MouseEvent<HTMLAnchorElement>) => {
+        event.preventDefault();
+        const strip = document.getElementById('sos-alert-strip');
+        if (!strip) {
+            return;
+        }
+
+        const target =
+            strip.querySelector<HTMLElement>(
+                'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            ) ?? strip;
+
+        if (target === strip && !strip.hasAttribute('tabindex')) {
+            strip.setAttribute('tabindex', '-1');
+        }
+
+        target.focus({ preventScroll: true });
+    };
 
     useEffect(() => {
         if (!open) {
@@ -170,6 +217,20 @@ export function Drawer({
                     className,
                 )}
             >
+                {detectedSosStrip && (
+                    <a
+                        href="#sos-alert-strip"
+                        data-skip-sos="true"
+                        onClick={handleSkipToSos}
+                        className="sr-only focus:not-sr-only focus:flex focus:items-center focus:gap-2 focus:border-b focus:border-danger/30 focus:bg-danger-soft focus:px-6 py-2 focus:text-xs focus:font-semibold focus:text-danger-strong focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
+                    >
+                        <AlertTriangle
+                            className="h-3.5 w-3.5 shrink-0"
+                            aria-hidden="true"
+                        />
+                        <span>Go to active SOS</span>
+                    </a>
+                )}
                 {children}
             </motion.div>
         </div>,

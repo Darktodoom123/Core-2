@@ -9,6 +9,8 @@ use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Identity\Enums\RoleName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Models\JobReport;
+use App\Platform\Reporting\ViewModels\ReportingWorkspaceViewModel;
+use App\Platform\Workspace\Queries\WorkspaceJobReportsQuery;
 use App\Shared\Assets\Enums\AssetStatus;
 use App\Shared\Assets\Models\OperationalAsset;
 use Database\Seeders\RolePermissionSeeder;
@@ -144,4 +146,36 @@ it('keeps a meter reading below the asset meter on the record and flags it', fun
         ->and(JobReport::query()->sole()->ending_meter_value)->toBe(1150.0)
         ->and($flag->after)->toMatchArray(['asset_id' => $asset->id, 'reported_meter_value' => 1150])
         ->and(AuditEvent::query()->where('action', 'asset.meter_updated_from_report')->exists())->toBeFalse();
+
+    // Workspace view model surfaces meter_flag and meter_flagged=1 query filter finds it.
+    $flaggedReports = ReportingWorkspaceViewModel::jobReports(
+        app(WorkspaceJobReportsQuery::class)
+            ->paginate($dispatcher, ['meter_flagged' => true])
+            ->getCollection(),
+    );
+    expect($flaggedReports)->toHaveCount(1)
+        ->and($flaggedReports[0]['meter_flag'])->toMatchArray([
+            'asset_id' => $asset->id,
+            'asset_code' => $asset->code,
+            'reported_meter_value' => 1150.0,
+            'current_meter_value' => 1200.0,
+        ]);
+
+    // Resubmitting a corrected reading >= current clears meter_flag automatically.
+    actingAsFieldApp($driver)
+        ->postJson('/api/v1/job-reports', [
+            'dispatch_job_id' => $job->id,
+            'ending_meter_value' => 1215,
+            'meter_type' => 'engine_hours',
+            'work_summary' => 'Corrected ending meter from cab log.',
+        ])
+        ->assertCreated();
+
+    $afterCorrection = ReportingWorkspaceViewModel::jobReports(
+        app(WorkspaceJobReportsQuery::class)
+            ->paginate($dispatcher)
+            ->getCollection(),
+    );
+    expect($afterCorrection[0]['meter_flag'])->toBeNull()
+        ->and(app(WorkspaceJobReportsQuery::class)->count($dispatcher, ['meter_flagged' => true]))->toBe(0);
 });

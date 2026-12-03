@@ -966,6 +966,16 @@ export interface AttachmentViewModel {
     download_url: string;
 }
 
+export interface JobReportMeterFlagViewModel {
+    asset_id: number;
+    asset_code: string;
+    asset_name: string;
+    reported_meter_value: number;
+    current_meter_value: number;
+    meter_type: string | null;
+    flagged_at: string | null;
+}
+
 /** A job's one completion record, saved by the crew when they complete it. */
 export interface JobReportViewModel {
     id: number;
@@ -983,6 +993,7 @@ export interface JobReportViewModel {
     remarks: string | null;
     ending_meter_value?: number | null;
     meter_type?: string | null;
+    meter_flag?: JobReportMeterFlagViewModel | null;
     latitude?: number | null;
     longitude?: number | null;
     place?: PlaceViewModel | null;
@@ -1162,6 +1173,7 @@ export interface SosDeliveryAttemptViewModel {
 
 export interface SosIncidentViewModel {
     id: string;
+    reference?: string | null;
     category: StatusViewModel<SosIncidentCategoryValue>;
     status: StatusViewModel<SosIncidentStatusValue>;
     note: string | null;
@@ -1363,12 +1375,23 @@ export interface OperatorCurrentShiftResponseViewModel {
     };
 }
 
+export interface SosEscalationContactSummary {
+    id: number;
+    name: string;
+    role_label: string;
+    escalation_order: number;
+}
+
 export interface WorkspacePageProps {
     jobs?: DispatchJobViewModel[];
     clients?: ClientViewModel[];
     serviceRequests?: ServiceRequestViewModel[];
     rentalHandoffs?: RentalDispatchHandoffViewModel[];
     incoming_total?: number;
+    dispatch_desk_counts?: {
+        in_progress: number;
+        needs_attention: number;
+    };
     assets?: AssetViewModel[];
     assets_total?: number;
     assets_pagination?: PaginationMeta;
@@ -1410,6 +1433,7 @@ export interface WorkspacePageProps {
     };
     activeSosIncidents: SosIncidentViewModel[];
     sosHistory?: SosIncidentViewModel[];
+    sosEmergencyContacts?: SosEscalationContactSummary[];
 }
 
 export interface ProjectPlanningViewModel {
@@ -1482,6 +1506,12 @@ export interface AssignmentScheduleConflictViewModel {
     scheduled_end: string | null;
 }
 
+export interface PersonnelCandidateWarningViewModel {
+    code: string;
+    severity: 'warning' | 'danger';
+    message: string;
+}
+
 export interface PersonnelCandidateViewModel {
     id: number;
     name: string;
@@ -1504,7 +1534,10 @@ export interface PersonnelCandidateViewModel {
             | 'not_yet_valid'
             | 'not_required';
         expires_at: string | null;
+        expires_soon?: boolean;
     };
+    hos_summary?: DispatchResourceHosSummaryViewModel | null;
+    warnings?: PersonnelCandidateWarningViewModel[];
     schedule_conflicts: AssignmentScheduleConflictViewModel[];
     already_assigned: boolean;
 }
@@ -1576,6 +1609,7 @@ export interface DispatchCompletionRecordViewModel {
     remarks: string | null;
     ending_meter_value: number | null;
     meter_type: string | null;
+    meter_flag?: JobReportMeterFlagViewModel | null;
     signer_name: string | null;
     signer_role: string | null;
     signed_at: string | null;
@@ -1720,4 +1754,5 @@ export interface DispatchDetailPageProps {
         blocker_resolution_enabled?: boolean;
     };
     navigation?: WorkspaceNavigationItem[];
+    badges?: WorkspacePageProps['badges'];
 }

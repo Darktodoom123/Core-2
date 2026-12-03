@@ -24,6 +24,7 @@ use App\Modules\Dispatch\ViewModels\DispatchExecutionViewModel;
 use App\Platform\Gpt\Services\BlockerAdviceReview;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Enums\RoleName;
+use App\Platform\Workspace\Queries\WorkspaceBadgesQuery;
 use App\Platform\Workspace\ViewModels\OperationsWorkspaceViewModel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -214,6 +215,7 @@ final class DispatchJobController extends Controller
                 'blocker_resolution_enabled' => (bool) config('services.openai.blocker_resolution_enabled', false),
             ],
             'navigation' => OperationsWorkspaceViewModel::navigation($user),
+            'badges' => app(WorkspaceBadgesQuery::class)->forUser($user),
         ]);
     }
 

@@ -497,11 +497,14 @@ export function DetailPanel({
                         {(primaryAction ||
                             secondaryActions.length > 0 ||
                             moreActions.length > 0) && (
-                            <div className="flex flex-nowrap items-center gap-1.5">
+                            <div
+                                data-detail-action-bar="true"
+                                className="flex flex-wrap items-center gap-2"
+                            >
                                 {primaryAction && (
-                                    <div className="flex min-w-0 items-center gap-1.5">
+                                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                                         <Button
-                                            size="lg"
+                                            size="md"
                                             className="shrink-0 px-3"
                                             variant={
                                                 primaryAction.variant ??
@@ -572,7 +575,7 @@ export function DetailPanel({
                                             type="button"
                                             size="md"
                                             variant="secondary"
-                                            className="w-8 px-0"
+                                            className="h-9 w-9 px-0 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                                             aria-haspopup="menu"
                                             aria-expanded={menuOpen}
                                             aria-label={moreButtonLabel}
@@ -822,7 +825,7 @@ export function DetailPanel({
                                                     )
                                                 }
                                                 className={cn(
-                                                    'relative inline-flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 py-2 text-xs whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
+                                                    'relative inline-flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 py-2 text-xs whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring [@media(pointer:coarse)]:min-h-11',
                                                     isSelected
                                                         ? "font-semibold text-ink after:pointer-events-none after:absolute after:inset-x-1 after:bottom-0 after:border-b-2 after:border-brand after:content-['']"
                                                         : 'font-medium text-ink-soft hover:text-ink',

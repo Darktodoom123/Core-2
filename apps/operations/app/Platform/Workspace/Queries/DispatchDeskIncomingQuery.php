@@ -18,26 +18,39 @@ final class DispatchDeskIncomingQuery
     private const int PER_PAGE = 25;
 
     /**
+     * @param  'all'|'service'|'rental'  $type
      * @return array{
      *     items: list<array{key: string, mode: 'service'|'rental', sourceLabel: string, reference: string, client: string, detail: string, status: string, sourceId: int, hasEvidence?: bool, evidenceSignee?: string|null}>,
      *     service_requests: list<array<string, mixed>>,
      *     rental_handoffs: list<array<string, mixed>>,
      *     total: int,
+     *     counts: array{total: int, service: int, rental: int},
      *     current_page: int,
      *     last_page: int,
      *     per_page: int
      * }
      */
-    public function paginate(User $user, int $page, ?int $focusServiceRequestId = null): array
-    {
-        $sources = $this->sourceQueries($user);
+    public function paginate(
+        User $user,
+        int $page,
+        ?int $focusServiceRequestId = null,
+        string $type = 'all',
+        ?string $search = null,
+    ): array {
+        $unfilteredCounts = $this->counts($user);
+        $sources = $this->sourceQueries($user, $type, $search);
         $union = $this->union($sources);
         $base = DB::query()->fromSub($union, 'incoming_handoffs');
-        $total = (clone $base)->count();
+        $total = ($type === 'all' && ($search === null || trim($search) === ''))
+            ? $unfilteredCounts['total']
+            : (int) (clone $base)->count();
         $lastPage = max(1, (int) ceil($total / self::PER_PAGE));
         $currentPage = min($page, $lastPage);
         $rows = $base
-            ->orderBy('created_at')
+            ->orderBy('priority_rank')
+            ->orderBy('requested_is_null')
+            ->orderBy('requested_at')
+            ->orderByDesc('created_at')
             ->orderBy('source_type')
             ->orderBy('id')
             ->offset(($currentPage - 1) * self::PER_PAGE)
@@ -50,9 +63,9 @@ final class DispatchDeskIncomingQuery
 
         $serviceIds = $idsBySource->get('service', []);
         $serviceRequests = $this->serviceRequests($serviceIds);
-        $serviceQuery = $sources['service'] ?? null;
-        if ($focusServiceRequestId !== null && $serviceQuery !== null && ! in_array($focusServiceRequestId, $serviceIds, true)) {
-            $focusExists = (clone $serviceQuery)
+        $unfilteredServiceQuery = $this->sourceQueries($user)['service'] ?? null;
+        if ($focusServiceRequestId !== null && $unfilteredServiceQuery !== null && ! in_array($focusServiceRequestId, $serviceIds, true)) {
+            $focusExists = (clone $unfilteredServiceQuery)
                 ->where('incoming.id', $focusServiceRequestId)
                 ->exists();
 
@@ -83,6 +96,11 @@ final class DispatchDeskIncomingQuery
             'service_requests' => $serviceRequests,
             'rental_handoffs' => $rentalHandoffs,
             'total' => $total,
+            'counts' => [
+                'total' => $unfilteredCounts['total'],
+                'service' => $unfilteredCounts['by_source']['service'],
+                'rental' => $unfilteredCounts['by_source']['rental'],
+            ],
             'current_page' => $currentPage,
             'last_page' => $lastPage,
             'per_page' => self::PER_PAGE,
@@ -105,15 +123,24 @@ final class DispatchDeskIncomingQuery
         ];
     }
 
-    /** @return array<string, Builder> */
-    private function sourceQueries(User $user): array
+    /**
+     * @param  'all'|'service'|'rental'  $type
+     * @return array<string, Builder>
+     */
+    private function sourceQueries(User $user, string $type = 'all', ?string $search = null): array
     {
         if (! $user->can(PermissionName::DispatchCreate->value)) {
             return [];
         }
 
-        $queries = [
-            'service' => DB::table('service_requests as incoming')
+        $needle = $search !== null && trim($search) !== ''
+            ? '%'.mb_strtolower(trim($search)).'%'
+            : null;
+
+        $queries = [];
+
+        if ($type === 'all' || $type === 'service') {
+            $service = DB::table('service_requests as incoming')
                 ->join('clients as client', 'client.id', '=', 'incoming.client_id')
                 ->whereNull('client.deleted_at')
                 ->whereNull('incoming.deleted_at')
@@ -123,18 +150,51 @@ final class DispatchDeskIncomingQuery
                     ->from('dispatch_jobs')
                     ->whereColumn('dispatch_jobs.service_request_id', 'incoming.id')
                     ->whereNull('dispatch_jobs.deleted_at'))
-                ->selectRaw("'service' as source_type, incoming.id, incoming.created_at"),
-        ];
+                ->selectRaw(
+                    "'service' as source_type, incoming.id, incoming.created_at, ".
+                    "CASE incoming.priority WHEN 'emergency' THEN 1 WHEN 'priority' THEN 2 ELSE 3 END as priority_rank, ".
+                    'CASE WHEN incoming.scheduled_date IS NULL THEN 1 ELSE 0 END as requested_is_null, '.
+                    'CAST(incoming.scheduled_date AS VARCHAR(32)) as requested_at',
+                );
 
-        if ($user->can(PermissionName::RentalView->value)) {
-            $queries['rental'] = DB::table('rental_reservations as incoming')
+            if ($needle !== null) {
+                $service->where(static function (Builder $query) use ($needle): void {
+                    $query->whereRaw("LOWER(COALESCE(incoming.reference, '')) LIKE ?", [$needle])
+                        ->orWhereRaw("LOWER(COALESCE(client.company_name, '')) LIKE ?", [$needle])
+                        ->orWhereRaw("LOWER(COALESCE(incoming.project_name, '')) LIKE ?", [$needle])
+                        ->orWhereRaw("LOWER(COALESCE(incoming.service_type, '')) LIKE ?", [$needle])
+                        ->orWhereRaw("LOWER(COALESCE(incoming.location, '')) LIKE ?", [$needle]);
+                });
+            }
+
+            $queries['service'] = $service;
+        }
+
+        if (($type === 'all' || $type === 'rental') && $user->can(PermissionName::RentalView->value)) {
+            $rental = DB::table('rental_reservations as incoming')
                 ->join('clients as client', 'client.id', '=', 'incoming.client_id')
                 ->whereNull('client.deleted_at')
                 ->whereNull('incoming.deleted_at')
                 ->where('incoming.status', 'reserved')
                 ->where('incoming.fulfillment_mode', RentalFulfillmentMode::Delivery->value)
                 ->whereNull('incoming.dispatch_job_id')
-                ->selectRaw("'rental' as source_type, incoming.id, incoming.created_at");
+                ->selectRaw(
+                    "'rental' as source_type, incoming.id, incoming.created_at, ".
+                    '3 as priority_rank, '.
+                    'CASE WHEN incoming.start_date IS NULL THEN 1 ELSE 0 END as requested_is_null, '.
+                    'CAST(incoming.start_date AS VARCHAR(32)) as requested_at',
+                );
+
+            if ($needle !== null) {
+                $rental->where(static function (Builder $query) use ($needle): void {
+                    $query->whereRaw("LOWER(COALESCE(incoming.reference, '')) LIKE ?", [$needle])
+                        ->orWhereRaw("LOWER(COALESCE(client.company_name, '')) LIKE ?", [$needle])
+                        ->orWhereRaw("LOWER(COALESCE(incoming.delivery_location, '')) LIKE ?", [$needle])
+                        ->orWhereRaw("LOWER(COALESCE(incoming.notes, '')) LIKE ?", [$needle]);
+                });
+            }
+
+            $queries['rental'] = $rental;
         }
 
         return $queries;
@@ -145,7 +205,14 @@ final class DispatchDeskIncomingQuery
     {
         $queries = array_values($sources);
         $union = array_shift($queries) ?? DB::query()
-            ->selectRaw('CAST(NULL AS VARCHAR(16)) as source_type, CAST(NULL AS BIGINT) as id, CAST(NULL AS TIMESTAMP) as created_at')
+            ->selectRaw(
+                'CAST(NULL AS VARCHAR(16)) as source_type, '.
+                'CAST(NULL AS BIGINT) as id, '.
+                'CAST(NULL AS TIMESTAMP) as created_at, '.
+                'CAST(NULL AS INTEGER) as priority_rank, '.
+                'CAST(NULL AS INTEGER) as requested_is_null, '.
+                'CAST(NULL AS VARCHAR(32)) as requested_at',
+            )
             ->whereRaw('1 = 0');
 
         foreach ($queries as $query) {

@@ -704,4 +704,54 @@ describe('Completion records workbench', () => {
             vi.unstubAllGlobals();
         }
     });
+
+    it('surfaces read-only meter_flag badge, Fleet and asset-weekly deep links, and Meter flagged filter', () => {
+        const flagged = createReport(41, 'Completed boom lift.', {
+            ending_meter_value: 3890,
+            meter_type: 'engine_hours',
+            meter_flag: {
+                asset_id: 101,
+                asset_code: 'CRN-101',
+                asset_name: '50T Mobile Crane',
+                reported_meter_value: 3890,
+                current_meter_value: 3912,
+                meter_type: 'engine_hours',
+                flagged_at: '2026-11-20T09:00:00Z',
+            },
+        });
+
+        renderReports([flagged]);
+
+        expect(screen.getByText('Meter below current')).toBeInTheDocument();
+
+        const filterBtn = screen.getByRole('button', { name: /Meter flagged/i });
+        expect(filterBtn).toHaveAttribute('aria-pressed', 'false');
+        fireEvent.click(filterBtn);
+        expect(router.get).toHaveBeenCalledWith(
+            expect.stringContaining('report_meter_flagged=1'),
+            {},
+            expect.any(Object),
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: /Job Title 41/i }),
+        );
+
+        const warning = screen.getByRole('region', {
+            name: 'Meter reading warning',
+        });
+        expect(warning).toHaveTextContent(/CRN-101 stayed at 3,912/i);
+        expect(
+            within(warning).getByRole('link', {
+                name: 'Open CRN-101 in Fleet →',
+            }),
+        ).toHaveAttribute('href', '/?view=assets&asset=101');
+        expect(
+            within(warning).getByRole('link', { name: 'View asset weekly →' }),
+        ).toHaveAttribute('href', '/?view=reports&report=asset&asset_id=101');
+        // BR-REC-001: read-only completion records expose zero edit/approve/reject actions.
+        expect(
+            screen.queryByRole('button', { name: /edit|approve|reject/i }),
+        ).not.toBeInTheDocument();
+    });
 });

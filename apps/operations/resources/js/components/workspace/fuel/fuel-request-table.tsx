@@ -1,5 +1,10 @@
 import { AlertTriangle, Clock, Fuel, ReceiptText, SearchX } from 'lucide-react';
-import { Button, EmptyState, Skeleton } from '@/components/ui';
+import {
+    Button,
+    EmptyState,
+    FuelUrgencyBadge,
+    Skeleton,
+} from '@/components/ui';
 import {
     Table,
     TableBody,
@@ -10,7 +15,6 @@ import {
 } from '@/components/ui/table';
 import { CanonicalStatusBadge } from '@/components/workspace/canonical-status-badge';
 import { formatWhen } from '@/lib/formatters';
-import { cn } from '@/lib/utils';
 import type { FuelRequestViewModel } from '@/types/workspace';
 import {
     formatLitres,
@@ -53,16 +57,10 @@ function RowFlags({ request }: { request: FuelRequestViewModel }) {
                 </span>
             )}
             {open && urgency !== 'normal' && (
-                <span
-                    className={cn(
-                        'font-semibold whitespace-nowrap',
-                        urgency === 'critical'
-                            ? 'text-danger'
-                            : 'text-warning-strong',
-                    )}
-                >
-                    {request.urgency?.label}
-                </span>
+                <FuelUrgencyBadge
+                    urgency={urgency}
+                    label={request.urgency?.label}
+                />
             )}
             {open && request.needed_by && (
                 <span className="whitespace-nowrap text-ink-soft tabular-nums">

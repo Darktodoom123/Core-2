@@ -6,6 +6,7 @@ use App\Modules\Dispatch\Models\DispatchJob;
 use App\Platform\Identity\Models\User;
 use App\Platform\Safety\Enums\SosIncidentCategory;
 use App\Platform\Safety\Enums\SosIncidentStatus;
+use App\Platform\Safety\Services\SosReferenceGenerator;
 use App\Shared\Assets\Models\OperationalAsset;
 use Database\Factories\SosIncidentFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -18,6 +19,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * @property string $id
+ * @property string|null $reference
  * @property string $command_id
  * @property int $reporter_id
  * @property int|null $dispatch_job_id
@@ -48,11 +50,20 @@ final class SosIncident extends Model
     }
 
     protected $fillable = [
-        'id', 'command_id', 'reporter_id', 'dispatch_job_id', 'operational_asset_id', 'category', 'status', 'worker_note',
+        'id', 'reference', 'command_id', 'reporter_id', 'dispatch_job_id', 'operational_asset_id', 'category', 'status', 'worker_note',
         'device_activated_at', 'received_at', 'escalation_due_at', 'acknowledged_by', 'acknowledged_at', 'escalated_at',
         'resolved_by', 'resolved_at', 'resolution_code', 'resolution_notes', 'cancelled_by', 'cancelled_at',
         'cancellation_reason', 'latitude', 'longitude', 'accuracy_metres', 'location_captured_at', 'location_pruned_at', 'version',
     ];
+
+    protected static function booted(): void
+    {
+        self::creating(static function (self $incident): void {
+            if (! is_string($incident->reference) || trim($incident->reference) === '') {
+                $incident->reference = app(SosReferenceGenerator::class)->generate();
+            }
+        });
+    }
 
     public function getIncrementing(): bool
     {

@@ -184,3 +184,35 @@ it('scopes fuel statistics to the current user when lacking FuelViewAll permissi
         'expired_po' => 0,
     ]);
 });
+
+it('scopes sidebar pending_fuel badge with visibleTo so fuel.view_own users do not see other users counts', function (): void {
+    $ownOnlyManager = User::factory()->create(['is_active' => true]);
+    $ownOnlyManager->givePermissionTo(['fuel.view_own']);
+
+    $otherRequester = User::factory()->create(['is_active' => true]);
+
+    FuelRequest::query()->create([
+        'reference' => 'FUEL-3001',
+        'requester_id' => $ownOnlyManager->id,
+        'status' => 'submitted',
+        'fuel_type' => 'diesel',
+        'quantity_litres' => 45,
+        'purpose' => 'Own pending request',
+    ]);
+
+    FuelRequest::query()->create([
+        'reference' => 'FUEL-3002',
+        'requester_id' => $otherRequester->id,
+        'status' => 'forwarded',
+        'fuel_type' => 'diesel',
+        'quantity_litres' => 60,
+        'purpose' => 'Other user pending request',
+    ]);
+
+    $response = $this->actingAs($ownOnlyManager)
+        ->get('/?view=fuel')
+        ->assertOk();
+
+    $page = $response->viewData('page');
+    expect($page['props']['badges']['pending_fuel'] ?? null)->toBe(1);
+});

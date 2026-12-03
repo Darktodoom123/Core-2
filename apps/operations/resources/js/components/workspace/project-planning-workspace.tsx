@@ -281,14 +281,19 @@ function ProjectPlans({
                         Resource coverage
                     </h2>
                     <p className="mt-1 max-w-2xl text-sm text-ink-soft">
-                        Schedule operational coverage for Core 1 work. Reserve
+                        Schedule operational coverage for work phases. Reserve
                         equipment, generate shifts, and fill the crew required
                         for safe activation.
                     </p>
-                    <p className="mt-2 text-xs text-ink-soft">
-                        Core 1 remains the project owner. This workspace records
-                        Core 2 operational coverage only.
-                    </p>
+                    <details className="mt-2 max-w-2xl text-xs text-ink-soft">
+                        <summary className="cursor-pointer font-medium text-ink-soft hover:text-ink">
+                            About coverage records
+                        </summary>
+                        <p className="mt-1 leading-5">
+                            Core 1 remains the project owner. This workspace
+                            records Core 2 operational coverage only.
+                        </p>
+                    </details>
                 </div>
                 {planning.can_edit && (
                     <Button

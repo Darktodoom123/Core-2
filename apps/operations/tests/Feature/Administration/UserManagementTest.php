@@ -294,13 +294,31 @@ it('revokes device tokens when an administrator changes an account role', functi
         'is_active' => true,
         'last_registered_at' => now(),
     ]);
+    $user->trustedDevices()->create([
+        'device_id' => 'role-device-'.$user->id,
+        'device_key_hash' => hash('sha256', 'trusted-role-change-'.$user->id),
+        'device_label' => 'Work Laptop',
+        'platform' => 'web',
+        'last_used_at' => now(),
+        'expires_at' => now()->addDays(30),
+    ]);
+    DB::table('sessions')->insert([
+        'id' => 'role-change-session-'.$user->id,
+        'user_id' => $user->id,
+        'ip_address' => '127.0.0.1',
+        'user_agent' => 'TestBrowser/1.0',
+        'payload' => base64_encode('a:0:{}'),
+        'last_activity' => now()->timestamp,
+    ]);
 
     $this->actingAs($admin)
         ->patchJson('/operations/users/'.$user->id, ['role' => RoleName::OperationsManager->value])
         ->assertOk();
 
     expect($pushToken->refresh()->is_active)->toBeFalse()
-        ->and($pushToken->revoked_at)->not->toBeNull();
+        ->and($pushToken->revoked_at)->not->toBeNull()
+        ->and($user->trustedDevices()->count())->toBe(0)
+        ->and(DB::table('sessions')->where('user_id', $user->id)->count())->toBe(0);
     $this->assertDatabaseHas('audit_events', [
         'actor_id' => $admin->id,
         'subject_id' => $user->id,

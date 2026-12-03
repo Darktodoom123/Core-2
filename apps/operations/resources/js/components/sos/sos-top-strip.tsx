@@ -2,7 +2,11 @@ import { Siren } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { SosIncidentViewModel } from '@/types/workspace';
-import { describeSosEscalation, describeSosStrip } from './sos-helpers';
+import {
+    describeSosEscalation,
+    describeSosStrip,
+    SOS_ESCALATED_STRIP_SHORT,
+} from './sos-helpers';
 import { useSosAnnouncement } from './use-sos-announcement';
 
 interface SosTopStripProps {
@@ -12,6 +16,15 @@ interface SosTopStripProps {
     nowOverride?: number;
     /** On the SOS incident page itself the strip shows the timer only, without a link to the same page. */
     onOpenHidden?: boolean;
+}
+
+export interface SosStripSegments {
+    stateLabel: string;
+    urgentCue: string | null;
+    primaryContext: string;
+    secondaryContext: string | null;
+    locationContext: string | null;
+    fullMessage: string;
 }
 
 function leadIncident(
@@ -36,33 +49,42 @@ function capitalise(text: string): string {
 }
 
 /**
- * v3 strip line: "Critical asset malfunction · DEF-CRN-5002 · Alex Reyes · Warehouse 3 · Escalates in 1:35",
- * or, once acknowledged: "SOS acknowledged by Elena Morales · DEF-CRN-5002 · resolve it in the incident".
+ * Structured countdown-first strip slots: time-critical state + countdown/action cue
+ * stay pinned (`shrink-0`) while middle subject/category/site context truncates cleanly.
  */
-export function stripMessage(
+export function stripSegments(
     incidents: ReadonlyArray<SosIncidentViewModel>,
     allAcknowledged: boolean,
     countdownLabel: string | null,
     escalatedCopy: string | null,
-): string {
+): SosStripSegments | null {
     const lead = leadIncident(incidents);
 
     if (!lead) {
-        return '';
+        return null;
     }
 
     const subject = lead.asset?.code ?? lead.dispatch?.reference ?? null;
 
     if (allAcknowledged) {
-        return [
+        const primaryContext = [
             lead.acknowledged_by
                 ? `SOS acknowledged by ${lead.acknowledged_by.name}`
                 : 'SOS acknowledged',
             subject,
-            'resolve it in the incident',
         ]
             .filter(Boolean)
             .join(' · ');
+        const secondaryContext = 'resolve it in the incident';
+
+        return {
+            stateLabel: 'Acknowledged',
+            urgentCue: null,
+            primaryContext,
+            secondaryContext,
+            locationContext: null,
+            fullMessage: [primaryContext, secondaryContext].join(' · '),
+        };
     }
 
     const where =
@@ -70,16 +92,50 @@ export function stripMessage(
         lead.location?.place?.primary ??
         lead.location?.context ??
         null;
-
-    return [
-        lead.category.label,
-        subject,
-        lead.worker.name,
+    const isEscalated =
+        lead.status.value === 'escalated' || Boolean(escalatedCopy);
+    const urgentCue = countdownLabel
+        ? capitalise(countdownLabel)
+        : isEscalated
+          ? SOS_ESCALATED_STRIP_SHORT
+          : null;
+    const primaryContext = [lead.worker.name, subject]
+        .filter(Boolean)
+        .join(' · ');
+    const secondaryContext = lead.category.label || null;
+    const fullMessage = [
+        urgentCue,
+        primaryContext,
+        secondaryContext,
         where,
-        countdownLabel ? capitalise(countdownLabel) : escalatedCopy,
+        escalatedCopy,
     ]
         .filter(Boolean)
         .join(' · ');
+
+    return {
+        stateLabel: isEscalated ? 'Escalated SOS' : 'Active SOS',
+        urgentCue,
+        primaryContext,
+        secondaryContext,
+        locationContext: where,
+        fullMessage,
+    };
+}
+
+/**
+ * Countdown-first plain string summary used for accessible labels, tooltips, and tests.
+ */
+export function stripMessage(
+    incidents: ReadonlyArray<SosIncidentViewModel>,
+    allAcknowledged: boolean,
+    countdownLabel: string | null,
+    escalatedCopy: string | null,
+): string {
+    return (
+        stripSegments(incidents, allAcknowledged, countdownLabel, escalatedCopy)
+            ?.fullMessage ?? ''
+    );
 }
 
 /**
@@ -174,11 +230,19 @@ export function SosTopStrip({
         incidents.length > 0
             ? describeSosEscalation(incidents, effectiveNow)
             : null;
+    const lead = leadIncident(incidents);
     const finalWarningLeadId =
-        escalation?.phase === 'final-30s' && incidents[0]
-            ? incidents[0].id
-            : null;
+        escalation?.phase === 'final-30s' && lead ? lead.id : null;
     const announcement = useSosAnnouncement(incidents, finalWarningLeadId);
+    const segments =
+        strip && escalation
+            ? stripSegments(
+                  incidents,
+                  allAcknowledged,
+                  escalation.countdownLabel,
+                  escalation.escalatedCopy,
+              )
+            : null;
 
     const summary = strip
         ? [
@@ -251,7 +315,7 @@ export function SosTopStrip({
                 </div>
             )}
 
-            {strip && !compact && escalation && (
+            {strip && !compact && escalation && segments && (
                 <div
                     id="sos-alert-strip"
                     role="region"
@@ -269,40 +333,54 @@ export function SosTopStrip({
                             : 'h-11 min-[840px]:h-10',
                     )}
                 >
-                    <div className="flex min-w-0 items-center">
-                        <Siren
-                            className={cn(
-                                'size-4 shrink-0',
-                                (escalation.phase === 'escalating' ||
-                                    escalation.phase === 'final-30s') &&
-                                    'sos-escalating-icon',
-                            )}
-                            aria-hidden="true"
-                        />
-                        <span className="ml-2 shrink-0 font-bold">
-                            {allAcknowledged
-                                ? 'Acknowledged'
-                                : escalation.phase === 'escalated'
-                                  ? 'Escalated SOS'
-                                  : 'Active SOS'}
+                    <div
+                        className="flex min-w-0 flex-1 items-center gap-2.5"
+                        title={segments.fullMessage}
+                    >
+                        <span className="inline-flex shrink-0 items-center gap-2 font-bold whitespace-nowrap">
+                            <Siren
+                                className={cn(
+                                    'size-4 shrink-0',
+                                    (escalation.phase === 'escalating' ||
+                                        escalation.phase === 'final-30s') &&
+                                        'sos-escalating-icon',
+                                )}
+                                aria-hidden="true"
+                            />
+                            <span>{segments.stateLabel}</span>
                         </span>
+                        {segments.urgentCue && (
+                            <span
+                                data-sos-urgent-cue="true"
+                                className="shrink-0 rounded bg-white/15 px-2 py-0.5 font-bold whitespace-nowrap tabular-nums"
+                            >
+                                {segments.urgentCue}
+                            </span>
+                        )}
                         <span
                             className={cn(
-                                'truncate',
+                                'min-w-0 flex-1 truncate',
                                 allAcknowledged
-                                    ? 'ml-[25px] font-medium'
-                                    : 'ml-5 font-semibold',
+                                    ? 'font-medium'
+                                    : 'font-semibold',
                             )}
                         >
-                            {stripMessage(
-                                incidents,
-                                allAcknowledged,
-                                escalation.countdownLabel,
-                                escalation.escalatedCopy,
+                            {segments.primaryContext}
+                            {segments.secondaryContext && (
+                                <span className="hidden min-[840px]:inline">
+                                    {' · '}
+                                    {segments.secondaryContext}
+                                </span>
+                            )}
+                            {segments.locationContext && (
+                                <span className="hidden xl:inline">
+                                    {' · '}
+                                    {segments.locationContext}
+                                </span>
                             )}
                         </span>
                         {strip.more > 0 && (
-                            <span className="ml-2 shrink-0 rounded bg-white/20 px-1.5 py-0.5 font-semibold tabular-nums">
+                            <span className="shrink-0 rounded bg-white/20 px-1.5 py-0.5 font-semibold whitespace-nowrap tabular-nums">
                                 +{strip.more} more
                             </span>
                         )}

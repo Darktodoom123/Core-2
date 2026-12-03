@@ -256,7 +256,7 @@ export function OperatorDetailModal({
             footer={
                 <div className="flex w-full flex-wrap items-center justify-between gap-2">
                     <span className="text-xs text-ink-soft">
-                        Read-only operational profile · HR &amp; WFM records are
+                        Read-only profile · Credentials and availability are
                         managed in Administration.
                     </span>
                     <div className="flex items-center gap-2">
@@ -389,7 +389,7 @@ export function OperatorDetailModal({
                         </button>
                     </div>
                     <span className="text-xs font-medium text-ink-soft">
-                        Source: Core HR / Core 4 (read-only)
+                        Read-only · Updated by System Administrator
                     </span>
                 </div>
 
@@ -490,7 +490,7 @@ export function OperatorDetailModal({
                         Schedule for {formatDateLabel(date)}
                     </span>
                     <span className="font-medium text-ink-soft">
-                        Source: Workforce Management (read-only)
+                        Read-only · Updated by System Administrator
                     </span>
                 </div>
 
@@ -577,7 +577,8 @@ export function OperatorDetailModal({
                         </select>
                     </label>
                     <span className="text-xs font-medium text-ink-soft">
-                        Enforced on field app (DOLE-OSHC 10 h cap)
+                        Operating and driving stop automatically at the 10 h
+                        DOLE-OSHC shift limit
                     </span>
                 </div>
 

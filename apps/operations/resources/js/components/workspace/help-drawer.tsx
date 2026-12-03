@@ -9,7 +9,7 @@ const PAGE_HELP: Partial<Record<WorkspaceSection | 'account', string>> = {
         'The card at the top is the next decision that needs you. Do its gold action, or Skip to see the next one. Everything else waiting is listed under Also waiting.',
     dispatch:
         'Each row is one dispatch. Select a row to see its crew, equipment and blockers in the panel. A dispatch can be activated only when every blocker is cleared.',
-    assign: 'Pick an eligible operator and asset for each slot. Locked rows say why they cannot be assigned. Hours are shown for planning; the field app enforces the 10 h cap.',
+    assign: 'Pick an eligible operator and asset for each slot. Locked rows say why they cannot be assigned. Hours are shown for planning; operating and driving stop automatically at the 10 h DOLE-OSHC shift limit.',
     assets: 'All, Vehicles and Cranes & equipment list the same fleet. Select an asset to see its permits, inspections and work orders.',
     fuel: 'Review each fuel request, then approve or reject it with a reason. Verified requests move to the fuel log.',
     reports:

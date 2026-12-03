@@ -27,6 +27,10 @@ export interface DispatchDeskProps {
     serviceRequests: ServiceRequestViewModel[];
     rentalHandoffs: RentalDispatchHandoffViewModel[];
     incomingTotal?: number;
+    deskCounts?: {
+        in_progress: number;
+        needs_attention: number;
+    };
     assets?: AssetViewModel[];
     approvals?: ApprovalViewModel[];
     users?: DispatchResourceUserViewModel[];

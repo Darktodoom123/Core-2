@@ -43,13 +43,15 @@ export function IncomingWork({
         () => [serviceRequests, rentalHandoffs],
         [serviceRequests, rentalHandoffs],
     );
+    const [filter, setFilter] = useState<IncomingFilter>('all');
+    const [query, setQuery] = useState('');
     const queue = useIncomingQueue({
         refreshKey,
         focusServiceRequestId: initialRequestId,
+        type: filter,
+        search: query,
         onTotalChange: onIncomingTotalChange,
     });
-    const [filter, setFilter] = useState<IncomingFilter>('all');
-    const [query, setQuery] = useState('');
     const [selectedKey, setSelectedKey] = useState<string | null>(
         initialRequestId ? `service-${initialRequestId}` : null,
     );
@@ -121,11 +123,18 @@ export function IncomingWork({
 
     useEscapeClose(showDetail, closeDetail);
 
-    const counts = {
-        all: items.length,
-        service: items.filter((item) => item.mode === 'service').length,
-        rental: items.filter((item) => item.mode === 'rental').length,
-    };
+    const serverCounts = queue.result?.counts;
+    const counts = serverCounts
+        ? {
+              all: serverCounts.total,
+              service: serverCounts.service,
+              rental: serverCounts.rental,
+          }
+        : {
+              all: items.length,
+              service: items.filter((item) => item.mode === 'service').length,
+              rental: items.filter((item) => item.mode === 'rental').length,
+          };
 
     return (
         <section
@@ -213,7 +222,7 @@ export function IncomingWork({
                         ) : (
                             <aside
                                 aria-label="Incoming order details"
-                                className="detail-panel-docked flex min-h-[808px] flex-col items-center justify-center rounded-xl border border-line bg-surface px-10 text-center"
+                                className="detail-panel-docked flex flex-col items-center justify-center rounded-xl border border-line bg-surface px-10 py-16 text-center"
                             >
                                 <p className="text-base font-bold text-ink">
                                     Select an order

@@ -776,8 +776,8 @@ describe('DispatchDesk', () => {
         expect(within(checks).getByText('Crew')).toBeInTheDocument();
         expect(within(checks).getByText('Equipment')).toBeInTheDocument();
         expect(
-            within(panel).getByRole('region', { name: 'Lifecycle' }),
-        ).toHaveTextContent(/step \d of 7/);
+            within(panel).getByRole('region', { name: 'Next stage' }),
+        ).toHaveTextContent(/Next: Scheduled/);
     });
 
     it('closes the detail panel and clears the selection from the URL', () => {
@@ -929,6 +929,52 @@ describe('DispatchDesk', () => {
         expect(
             screen.queryByRole('region', { name: 'Dispatch details' }),
         ).not.toBeInTheDocument();
+    });
+
+    it('keeps the 4 canonical Dispatch tabs across views, shows Schedule-only display switcher, and drives In progress count from server deskCounts', () => {
+        window.history.replaceState({}, '', '/?dispatch_view=schedule');
+        render(
+            <DispatchDesk
+                jobs={[job(7)]}
+                clients={[]}
+                serviceRequests={[]}
+                rentalHandoffs={[]}
+                incomingTotal={5}
+                deskCounts={{ in_progress: 12, needs_attention: 3 }}
+                capabilities={capabilities()}
+                canCreate={false}
+                refreshing={false}
+            />,
+        );
+
+        const nav = screen.getByRole('navigation', {
+            name: 'Dispatch work views',
+        });
+        expect(
+            within(nav).getByRole('button', { name: /Incoming/i }),
+        ).toHaveTextContent('5');
+        expect(
+            within(nav).getByRole('button', { name: /Schedule/i }),
+        ).toBeInTheDocument();
+        expect(
+            within(nav).getByRole('button', { name: /In progress/i }),
+        ).toHaveTextContent('12');
+        expect(
+            within(nav).getByRole('button', { name: /History/i }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('group', { name: 'Schedule display' }),
+        ).toBeInTheDocument();
+
+        fireEvent.click(
+            within(nav).getByRole('button', { name: /In progress/i }),
+        );
+        expect(
+            screen.queryByRole('group', { name: 'Schedule display' }),
+        ).not.toBeInTheDocument();
+        expect(
+            within(nav).getByRole('button', { name: /Incoming/i }),
+        ).toBeInTheDocument();
     });
 
     it('sorts attention items first and applies full-page roster layout when fullPage is true', () => {

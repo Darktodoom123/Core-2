@@ -38,6 +38,9 @@ describe('ErrorPage (Penpot Calm Light standalone & in-shell)', () => {
             ),
         ).toBeInTheDocument();
         expect(screen.getByText('req-404-abc')).toBeInTheDocument();
+        expect(screen.getByText('req-404-abc').className).toContain(
+            'break-all',
+        );
 
         fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
         expect(writeText).toHaveBeenCalledWith('req-404-abc');

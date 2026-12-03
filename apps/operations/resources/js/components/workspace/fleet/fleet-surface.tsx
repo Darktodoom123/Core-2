@@ -46,6 +46,7 @@ export interface FleetSurfaceProps {
     onSectionChange?: (section: WorkspaceSection) => void;
     onPrimaryBlockerChange?: (hasPrimaryBlocker: boolean) => void;
     initialViewMode?: 'list' | 'map';
+    trackingServiceAvailable?: boolean;
     pagination?: PaginationMeta;
 }
 
@@ -176,6 +177,7 @@ export function FleetSurface({
     onSectionChange,
     onPrimaryBlockerChange,
     initialViewMode = 'list',
+    trackingServiceAvailable = true,
 }: FleetSurfaceProps) {
     const page = usePage();
     const initialFleetFilter = readFleetFilterFromUrl(
@@ -814,10 +816,7 @@ export function FleetSurface({
             )}
             {showFilters && (
                 <>
-                    <FilterBar
-                        label="Fleet filters"
-                        className="px-4 sm:px-5 lg:px-7"
-                    >
+                    <div className="px-4 pt-1 pb-3 sm:px-5 lg:px-7">
                         <SegmentedTabs<'all' | 'fleet' | 'equipment'>
                             label="Fleet scope"
                             mode="group"
@@ -850,6 +849,11 @@ export function FleetSurface({
                                 },
                             ]}
                         />
+                    </div>
+                    <FilterBar
+                        label="Fleet filters"
+                        className="px-4 sm:px-5 lg:px-7"
+                    >
                         {chips.map((chip) => {
                             const selected = triageFilter === chip.value;
 
@@ -985,6 +989,7 @@ export function FleetSurface({
                         onSectionChange={onSectionChange}
                         selectedLocationId={selectedAssetLocation?.id ?? null}
                         onSelectedLocationChange={handleLocationSelect}
+                        serviceAvailable={trackingServiceAvailable}
                         compact={true}
                         showLocationList={true}
                         collapsible={false}

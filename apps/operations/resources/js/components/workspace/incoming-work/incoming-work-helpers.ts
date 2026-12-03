@@ -19,11 +19,18 @@ export type IncomingWorkItem = {
     evidenceSignee?: string | null;
 };
 
+export interface IncomingQueueCounts {
+    total: number;
+    service: number;
+    rental: number;
+}
+
 export interface IncomingQueuePage {
     items: IncomingWorkItem[];
     service_requests: ServiceRequestViewModel[];
     rental_handoffs: RentalDispatchHandoffViewModel[];
     total: number;
+    counts?: IncomingQueueCounts;
     current_page: number;
     last_page: number;
     per_page: number;

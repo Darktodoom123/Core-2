@@ -11,10 +11,13 @@ import { cn } from '@/lib/utils';
 export function CandidateStateChip({
     eligible,
     warning,
+    warningNote,
 }: {
     eligible: boolean;
-    /** Eligible to assign, but a check is still open before activation. */
+    /** Eligible to assign, but a caution or activation check applies. */
     warning?: boolean;
+    /** Optional visible suffix when warning is true (e.g. "Caution"). */
+    warningNote?: string;
 }) {
     if (!eligible) {
         return (
@@ -39,8 +42,10 @@ export function CandidateStateChip({
             ) : (
                 <Check className="size-3" aria-hidden="true" />
             )}
-            Can assign
-            {warning && (
+            {warning && warningNote
+                ? `Can assign · ${warningNote}`
+                : 'Can assign'}
+            {warning && !warningNote && (
                 <span className="sr-only">
                     , with a check before activation
                 </span>

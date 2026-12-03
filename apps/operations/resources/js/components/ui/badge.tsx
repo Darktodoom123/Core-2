@@ -1,4 +1,12 @@
 import { cva, type VariantProps } from 'class-variance-authority';
+import {
+    AlertTriangle,
+    ArrowUp,
+    Ban,
+    Check,
+    Clock,
+    ShieldAlert,
+} from 'lucide-react';
 import { forwardRef } from 'react';
 import type { HTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
@@ -180,7 +188,7 @@ export const StatusBadge = forwardRef<HTMLSpanElement, StatusBadgeProps>(
                             isUnknown
                                 ? 'border border-current bg-transparent'
                                 : 'bg-current',
-                            status === 'Offline' && 'rounded-none',
+                            status.toLowerCase() === 'offline' && 'rounded-none',
                         )}
                     />
                 )}
@@ -193,3 +201,188 @@ export const StatusBadge = forwardRef<HTMLSpanElement, StatusBadgeProps>(
     },
 );
 StatusBadge.displayName = 'StatusBadge';
+
+/**
+ * Non-color-only commercial priority badge (NFR-ACC-002):
+ * - Emergency: soft amber fill + danger border + AlertTriangle (never solid SOS crimson)
+ * - Priority: soft amber fill + ArrowUp
+ * - Routine: calm muted text
+ */
+export function PriorityBadge({
+    priority,
+    label,
+    className,
+}: {
+    priority: 'emergency' | 'priority' | 'routine' | string;
+    label?: string;
+    className?: string;
+}) {
+    const resolvedLabel =
+        label ??
+        (priority === 'emergency'
+            ? 'Emergency'
+            : priority === 'priority'
+              ? 'Priority'
+              : 'Routine');
+
+    if (priority === 'emergency') {
+        return (
+            <span
+                className={cn(
+                    'inline-flex h-[22px] items-center gap-1 rounded-full border border-danger bg-warning-soft px-2 text-xs font-semibold whitespace-nowrap text-warning-strong',
+                    className,
+                )}
+            >
+                <AlertTriangle
+                    className="h-3 w-3 shrink-0 text-danger"
+                    aria-hidden="true"
+                />
+                {resolvedLabel}
+            </span>
+        );
+    }
+
+    if (priority === 'priority') {
+        return (
+            <span
+                className={cn(
+                    'inline-flex h-[22px] items-center gap-1 rounded-full bg-warning-soft px-2 text-xs font-semibold whitespace-nowrap text-warning-strong',
+                    className,
+                )}
+            >
+                <ArrowUp className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {resolvedLabel}
+            </span>
+        );
+    }
+
+    return (
+        <span
+            className={cn(
+                'inline-flex items-center text-[13px] font-normal whitespace-nowrap text-ink-soft',
+                className,
+            )}
+        >
+            {resolvedLabel}
+        </span>
+    );
+}
+
+/**
+ * Non-color-only readiness indicator following green-pill discipline:
+ * Ready renders calm muted text with a subtle Check icon; warnings/blockers use
+ * tinted icon pills so exceptions stand out even in grayscale.
+ */
+export function ReadinessChip({
+    tone,
+    label,
+    className,
+}: {
+    tone: 'ready' | 'warning' | 'danger' | 'neutral';
+    label: string;
+    className?: string;
+}) {
+    if (tone === 'ready') {
+        return (
+            <span
+                className={cn(
+                    'inline-flex items-center gap-1 text-[13px] font-medium whitespace-nowrap text-ink-soft',
+                    className,
+                )}
+            >
+                <Check
+                    className="h-3.5 w-3.5 shrink-0 text-success"
+                    aria-hidden="true"
+                />
+                {label}
+            </span>
+        );
+    }
+
+    if (tone === 'danger') {
+        return (
+            <span
+                className={cn(
+                    'inline-flex items-center gap-1 rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-danger-strong',
+                    className,
+                )}
+            >
+                <Ban className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {label}
+            </span>
+        );
+    }
+
+    if (tone === 'warning') {
+        return (
+            <span
+                className={cn(
+                    'inline-flex items-center gap-1 rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-warning-strong',
+                    className,
+                )}
+            >
+                <AlertTriangle
+                    className="h-3 w-3 shrink-0"
+                    aria-hidden="true"
+                />
+                {label}
+            </span>
+        );
+    }
+
+    return (
+        <span
+            className={cn(
+                'inline-flex items-center gap-1 rounded-full bg-pill-neutral px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-ink-soft',
+                className,
+            )}
+        >
+            <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+            {label}
+        </span>
+    );
+}
+
+/**
+ * Non-color-only fuel urgency badge per BR-FUL-002 (Normal omitted by default;
+ * Urgent = amber AlertTriangle pill, Critical = danger ShieldAlert pill).
+ */
+export function FuelUrgencyBadge({
+    urgency,
+    label,
+    className,
+    ...props
+}: HTMLAttributes<HTMLSpanElement> & {
+    urgency: 'normal' | 'urgent' | 'critical' | string;
+    label?: string;
+}) {
+    if (urgency === 'normal' || urgency === 'routine') {
+        return null;
+    }
+
+    const isCritical = urgency === 'critical';
+    const resolvedLabel = label ?? (isCritical ? 'Critical' : 'Urgent');
+
+    return (
+        <span
+            className={cn(
+                'inline-flex h-[22px] items-center gap-1 rounded-full px-2 text-xs font-semibold whitespace-nowrap',
+                isCritical
+                    ? 'bg-danger-soft text-danger'
+                    : 'bg-warning-soft text-warning-strong',
+                className,
+            )}
+            {...props}
+        >
+            {isCritical ? (
+                <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+            ) : (
+                <AlertTriangle
+                    className="h-3 w-3 shrink-0"
+                    aria-hidden="true"
+                />
+            )}
+            {resolvedLabel}
+        </span>
+    );
+}

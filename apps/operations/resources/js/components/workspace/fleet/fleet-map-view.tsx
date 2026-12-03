@@ -72,14 +72,18 @@ export function FleetMapFailureFallback({
     onCollapse,
     compact,
     categoryFilter = null,
+    title = 'Map unavailable',
+    message = 'The map could not be rendered, but the synchronized asset location list remains available.',
 }: {
     locations: LocationUpdateViewModel[];
     categoryFilter?: FleetAssetCategory | null;
     selectedLocationId?: number | null;
     onSelectedLocationChange?: (locationId: number) => void;
-    onRetry: () => void;
+    onRetry?: () => void;
     onCollapse?: () => void;
     compact: boolean;
+    title?: string;
+    message?: string;
 }) {
     const [searchQuery, setSearchQuery] = useState('');
     const categoryLocations = useMemo(
@@ -127,37 +131,40 @@ export function FleetMapFailureFallback({
                     <AlertTriangle className="h-6 w-6" aria-hidden="true" />
                 </div>
                 <h4 className="mt-3 text-base font-semibold text-ink">
-                    Map unavailable
+                    {title}
                 </h4>
                 <p className="mx-auto mt-1 max-w-md text-xs text-ink-soft">
-                    The map could not be rendered, but the synchronized asset
-                    location list remains available.
+                    {message}
                 </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={onRetry}
-                    >
-                        Retry loading map
-                    </Button>
-                    {onCollapse && (
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={onCollapse}
-                            aria-label="Collapse fleet map"
-                        >
-                            <ChevronUp
-                                className="mr-1.5 h-3.5 w-3.5"
-                                aria-hidden="true"
-                            />
-                            Collapse map
-                        </Button>
-                    )}
-                </div>
+                {(onRetry || onCollapse) && (
+                    <div className="mt-4 flex flex-wrap justify-center gap-2">
+                        {onRetry && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={onRetry}
+                            >
+                                Retry loading map
+                            </Button>
+                        )}
+                        {onCollapse && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={onCollapse}
+                                aria-label="Collapse fleet map"
+                            >
+                                <ChevronUp
+                                    className="mr-1.5 h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                />
+                                Collapse map
+                            </Button>
+                        )}
+                    </div>
+                )}
             </section>
 
             <aside
@@ -266,6 +273,7 @@ export interface FleetMapViewProps {
     onSectionChange?: (section: WorkspaceSection) => void;
     selectedLocationId?: number | null;
     onSelectedLocationChange?: (locationId: number) => void;
+    serviceAvailable?: boolean;
     compact?: boolean;
     showLocationList?: boolean;
     collapsible?: boolean;
@@ -284,6 +292,7 @@ export function FleetMapView({
     onSectionChange,
     selectedLocationId,
     onSelectedLocationChange,
+    serviceAvailable = true,
     compact = true,
     showLocationList = true,
     collapsible = false,
@@ -437,62 +446,81 @@ export function FleetMapView({
 
             {!isCollapsed && (
                 <div id={`${id}-content`}>
-                    <MapErrorBoundary
-                        compact={compact}
-                        fallbackTitle="Fleet Map Currently Unavailable"
-                        fallbackMessage="Failed to initialize or render the GIS tracking map. Network tile requests or WebGL may be offline. Telemetry lists and queue data remain fully functional."
-                        fallbackRender={({ retry }) => (
-                            <FleetMapFailureFallback
-                                locations={visibleLocations}
-                                categoryFilter={categoryFilter}
-                                selectedLocationId={selectedLocationId}
-                                onSelectedLocationChange={
-                                    onSelectedLocationChange
-                                }
-                                onRetry={retry}
-                                onCollapse={
-                                    collapsible
-                                        ? () => setIsCollapsed(true)
-                                        : undefined
-                                }
-                                compact={compact}
-                            />
-                        )}
-                        onCollapse={
-                            collapsible ? () => setIsCollapsed(true) : undefined
-                        }
-                    >
-                        <Suspense
-                            fallback={
-                                <AssetMapLoadingFallback
-                                    compact={compact}
+                    {!serviceAvailable ? (
+                        <FleetMapFailureFallback
+                            locations={visibleLocations}
+                            categoryFilter={categoryFilter}
+                            selectedLocationId={selectedLocationId}
+                            onSelectedLocationChange={onSelectedLocationChange}
+                            onCollapse={
+                                collapsible
+                                    ? () => setIsCollapsed(true)
+                                    : undefined
+                            }
+                            compact={compact}
+                            title="Live map unavailable"
+                            message="The live tracking service is offline. Last recorded unit locations remain available in the list beside this card."
+                        />
+                    ) : (
+                        <MapErrorBoundary
+                            compact={compact}
+                            fallbackTitle="Live map unavailable"
+                            fallbackMessage="The live map could not load right now. Unit locations and queue data remain available."
+                            fallbackRender={({ retry }) => (
+                                <FleetMapFailureFallback
+                                    locations={visibleLocations}
+                                    categoryFilter={categoryFilter}
+                                    selectedLocationId={selectedLocationId}
+                                    onSelectedLocationChange={
+                                        onSelectedLocationChange
+                                    }
+                                    onRetry={retry}
                                     onCollapse={
                                         collapsible
                                             ? () => setIsCollapsed(true)
                                             : undefined
                                     }
+                                    compact={compact}
                                 />
+                            )}
+                            onCollapse={
+                                collapsible
+                                    ? () => setIsCollapsed(true)
+                                    : undefined
                             }
                         >
-                            <LiveTrackingMap
-                                locations={visibleLocations}
-                                categoryFilter={categoryFilter}
-                                activeSosIncidents={activeSosIncidents}
-                                selectedLocationId={selectedLocationId}
-                                onSelectedLocationChange={
-                                    onSelectedLocationChange
+                            <Suspense
+                                fallback={
+                                    <AssetMapLoadingFallback
+                                        compact={compact}
+                                        onCollapse={
+                                            collapsible
+                                                ? () => setIsCollapsed(true)
+                                                : undefined
+                                        }
+                                    />
                                 }
-                                onCollapse={
-                                    collapsible
-                                        ? () => setIsCollapsed(true)
-                                        : undefined
-                                }
-                                onSectionChange={onSectionChange}
-                                compact={compact}
-                                showLocationList={showLocationList}
-                            />
-                        </Suspense>
-                    </MapErrorBoundary>
+                            >
+                                <LiveTrackingMap
+                                    locations={visibleLocations}
+                                    categoryFilter={categoryFilter}
+                                    activeSosIncidents={activeSosIncidents}
+                                    selectedLocationId={selectedLocationId}
+                                    onSelectedLocationChange={
+                                        onSelectedLocationChange
+                                    }
+                                    onCollapse={
+                                        collapsible
+                                            ? () => setIsCollapsed(true)
+                                            : undefined
+                                    }
+                                    onSectionChange={onSectionChange}
+                                    compact={compact}
+                                    showLocationList={showLocationList}
+                                />
+                            </Suspense>
+                        </MapErrorBoundary>
+                    )}
                 </div>
             )}
         </Panel>

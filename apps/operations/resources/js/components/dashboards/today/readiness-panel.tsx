@@ -148,7 +148,7 @@ export function ReadinessPanel({
                     <button
                         type="button"
                         onClick={onOpenFleet}
-                        className="inline-flex shrink-0 items-center font-semibold text-brand-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11"
+                        className="inline-flex min-h-7 shrink-0 items-center rounded-xs font-semibold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                     >
                         Fleet →
                     </button>

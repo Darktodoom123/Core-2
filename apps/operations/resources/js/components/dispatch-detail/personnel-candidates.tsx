@@ -1,6 +1,6 @@
 import type { CancelToken } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
-import { Search } from 'lucide-react';
+import { AlertTriangle, Ban, Clock, Search } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { clockTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -314,10 +314,26 @@ export function PersonnelCandidate({
 }) {
     const detailsId = `personnel-${candidate.id}-details`;
     const inputId = `personnel-${candidate.id}-select`;
+    const hos = candidate.hos_summary ?? null;
+    const warnings = candidate.warnings ?? [];
+    const credentialExpiresSoon =
+        candidate.credential.status === 'valid' &&
+        Boolean(candidate.credential.expires_soon);
+    const hasHosCaution = Boolean(
+        hos && (hos.dole_limit_reached || hos.dole_warning),
+    );
+    const hasCaution =
+        candidate.eligible &&
+        (warnings.length > 0 || hasHosCaution || credentialExpiresSoon);
+    const rowState = candidate.eligible
+        ? hasCaution
+            ? 'warning'
+            : 'eligible'
+        : 'blocked';
 
     return (
         <li
-            data-candidate-state={candidate.eligible ? 'eligible' : 'blocked'}
+            data-candidate-state={rowState}
             className={cn(
                 'flex min-h-row items-start gap-2.5 px-4 py-2.5 transition-colors max-lg:min-h-row-touch',
                 selected
@@ -373,41 +389,51 @@ export function PersonnelCandidate({
                         <span
                             className={cn(
                                 'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                                candidate.credential.status === 'valid'
-                                    ? 'border-line bg-surface-subtle text-ink'
-                                    : candidate.credential.status ===
-                                            'not_yet_valid' ||
-                                        candidate.credential.status ===
-                                            'inactive'
-                                      ? 'border-warning/35 bg-warning-soft text-warning-strong'
+                                credentialExpiresSoon
+                                    ? 'border-warning/35 bg-warning-soft text-warning-strong'
+                                    : candidate.credential.status === 'valid'
+                                      ? 'border-line bg-surface-subtle text-ink'
                                       : candidate.credential.status ===
-                                              'expired' ||
+                                              'not_yet_valid' ||
                                           candidate.credential.status ===
-                                              'missing'
-                                        ? 'border-danger/30 bg-danger-soft text-danger-strong'
-                                        : 'border-line bg-surface-subtle text-ink-soft',
+                                              'inactive'
+                                        ? 'border-warning/35 bg-warning-soft text-warning-strong'
+                                        : candidate.credential.status ===
+                                                'expired' ||
+                                            candidate.credential.status ===
+                                                'missing'
+                                          ? 'border-danger/30 bg-danger-soft text-danger-strong'
+                                          : 'border-line bg-surface-subtle text-ink-soft',
                             )}
                         >
-                            <span
-                                aria-hidden="true"
-                                className={cn(
-                                    'h-1.5 w-1.5 shrink-0 rounded-full',
-                                    candidate.credential.status === 'valid'
-                                        ? 'bg-success'
-                                        : candidate.credential.status ===
-                                                'not_yet_valid' ||
-                                            candidate.credential.status ===
-                                                'inactive'
-                                          ? 'bg-warning'
-                                          : candidate.credential.status ===
-                                                  'expired' ||
-                                              candidate.credential.status ===
-                                                  'missing'
-                                            ? 'bg-danger'
-                                            : 'bg-ink-soft/60',
-                                )}
-                            />
+                            {credentialExpiresSoon ? (
+                                <Clock
+                                    className="h-3 w-3 shrink-0"
+                                    aria-hidden="true"
+                                />
+                            ) : (
+                                <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                        'h-1.5 w-1.5 shrink-0 rounded-full',
+                                        candidate.credential.status === 'valid'
+                                            ? 'bg-success'
+                                            : candidate.credential.status ===
+                                                    'not_yet_valid' ||
+                                                candidate.credential.status ===
+                                                    'inactive'
+                                              ? 'bg-warning'
+                                              : candidate.credential.status ===
+                                                      'expired' ||
+                                                  candidate.credential
+                                                      .status === 'missing'
+                                                ? 'bg-danger'
+                                                : 'bg-ink-soft/60',
+                                    )}
+                                />
+                            )}
                             {credentialSummary(candidate)}
+                            {credentialExpiresSoon && ' · Expiring soon'}
                         </span>
                         <span
                             className={cn(
@@ -419,7 +445,59 @@ export function PersonnelCandidate({
                         >
                             Availability: {candidate.availability.label}
                         </span>
+                        {hos && (
+                            <span
+                                className={cn(
+                                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums',
+                                    hos.dole_limit_reached
+                                        ? 'border-danger/30 bg-danger-soft text-danger-strong'
+                                        : hos.dole_warning
+                                          ? 'border-warning/35 bg-warning-soft text-warning-strong'
+                                          : 'border-line bg-surface-subtle text-ink',
+                                )}
+                            >
+                                {hos.dole_limit_reached ? (
+                                    <Ban
+                                        className="h-3 w-3 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                ) : (
+                                    <Clock
+                                        className="h-3 w-3 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                {hos.hours_elapsed.toFixed(1)} /{' '}
+                                {hos.limit_cap_hours} h today
+                                {hos.dole_limit_reached
+                                    ? ' · 10 h cap'
+                                    : hos.dole_warning
+                                      ? ' · 9 h warning'
+                                      : ''}
+                            </span>
+                        )}
                     </div>
+                    {hasCaution && warnings.length > 0 && (
+                        <ul className="space-y-0.5 text-[11px] leading-4">
+                            {warnings.map((warning) => (
+                                <li
+                                    key={warning.code}
+                                    className={cn(
+                                        'inline-flex items-center gap-1 font-medium',
+                                        warning.severity === 'danger'
+                                            ? 'text-danger-strong'
+                                            : 'text-warning-strong',
+                                    )}
+                                >
+                                    <AlertTriangle
+                                        className="h-3 w-3 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    <span>{warning.message}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
                     {!candidate.eligible && (
                         <ConflictDetails
                             reasons={candidate.reasons}
@@ -429,7 +507,11 @@ export function PersonnelCandidate({
                 </div>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
-                <CandidateStateChip eligible={candidate.eligible} />
+                <CandidateStateChip
+                    eligible={candidate.eligible}
+                    warning={hasCaution}
+                    warningNote={hasCaution ? 'Caution' : undefined}
+                />
                 {selected && <RowTag state="selected" />}
                 {candidate.already_assigned && !selected && (
                     <RowTag state="saved" />

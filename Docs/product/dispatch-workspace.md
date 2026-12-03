@@ -50,9 +50,10 @@ readiness decision; the detail workflow and server activation check remain
 authoritative. “Needs assignment” is available in Schedule, where it includes
 drafts and preparation jobs missing either people or assets.
 
-Schedule also contains **Resource coverage** for operating phases, equipment
-reservations, crew coverage and linked shifts. Its Week/Month/Quarter timeline
-is distinct from the daily dispatch calendar. See [operational coverage](dispatch-project-planning.md).
+**Coverage plans** (operating phases, equipment reservations, crew coverage and
+linked shifts) live under **Assign** (`/?view=assign`, **Coverage plans** tab).
+Its Week/Month/Quarter timeline is distinct from the daily dispatch calendar.
+See [operational coverage](dispatch-project-planning.md).
 
 The **People & assets** panel is available independently of job selection. On wide
 desktops it sits beside the work area without moving navigation down. On narrower
@@ -137,11 +138,10 @@ state. Weather observations do not assert ground bearing, lightning distance,
 or lift clearance; site measurements and operational procedure govern those
 decisions.
 The preparation Resources step and the assigned-resource summary expose an
-**Assign resources** entry point when the existing capability allows it. The
-picker keeps Employees and Assets in one staged review, with server-backed
+**Assign crew & equipment** entry point when the existing capability allows it. The
+picker keeps People and Equipment in one staged review, with server-backed
 search and pagination, eligibility evidence, assigned-resource protection, a
-persistent selection summary, and a footer action labelled **Assign selected
-resources**. Reassignment uses the same picker with one compatible candidate,
+persistent selection summary, and a primary action labelled **Save assignments**. Reassignment uses the same picker with one compatible candidate,
 keeps the current assignment visible, and leaves **End** as a separate action.
 
 Direct manual intake records minimum crew counts by role and equipment counts

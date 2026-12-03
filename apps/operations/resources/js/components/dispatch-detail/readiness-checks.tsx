@@ -60,11 +60,18 @@ export function ReadinessChecks({
     checks,
     pageHref = '',
     stacked = false,
+    interactive = true,
 }: {
     checks: ReadinessCheck[];
     pageHref?: string;
     /** One check per line, for narrow panels. */
     stacked?: boolean;
+    /**
+     * When false (e.g. M14 overview before opening the Assign picker), render
+     * check titles as plain text instead of dead in-page `#crew-candidates` /
+     * `#equipment-candidates` anchors while keeping external `check.fix` links.
+     */
+    interactive?: boolean;
 }) {
     return (
         // v3 M14 "Ready to activate?": one grey box, one line per check.
@@ -86,15 +93,24 @@ export function ReadinessChecks({
                     >
                         <StateIcon state={check.state} />
                         <div className="min-w-0">
-                            <a
-                                href={`${pageHref}${TARGETS[check.id]}`}
-                                className="inline-flex items-center rounded text-sm leading-[17px] font-semibold text-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
-                            >
-                                {check.title}
-                                <span className="sr-only">
-                                    : {STATE_TEXT[check.state]}
+                            {interactive ? (
+                                <a
+                                    href={`${pageHref}${TARGETS[check.id]}`}
+                                    className="inline-flex items-center rounded text-sm leading-[17px] font-semibold text-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+                                >
+                                    {check.title}
+                                    <span className="sr-only">
+                                        : {STATE_TEXT[check.state]}
+                                    </span>
+                                </a>
+                            ) : (
+                                <span className="inline-flex items-center text-sm leading-[17px] font-semibold text-ink">
+                                    {check.title}
+                                    <span className="sr-only">
+                                        : {STATE_TEXT[check.state]}
+                                    </span>
                                 </span>
-                            </a>
+                            )}
                             <p
                                 className={cn(
                                     'mt-0.5 text-xs leading-[15px]',

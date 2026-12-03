@@ -7,7 +7,10 @@ import {
 } from '@/components/dispatch-detail/asset-candidates';
 import { AssignmentSummary } from '@/components/dispatch-detail/assignment-summary';
 import type { NextAction } from '@/components/dispatch-detail/next-action';
-import { PersonnelCandidates } from '@/components/dispatch-detail/personnel-candidates';
+import {
+    PersonnelCandidate,
+    PersonnelCandidates,
+} from '@/components/dispatch-detail/personnel-candidates';
 import { ReadinessChecks } from '@/components/dispatch-detail/readiness-checks';
 import type {
     AssetCandidateViewModel,
@@ -592,6 +595,59 @@ describe('candidate type filtering', () => {
             ),
         ).toBeInTheDocument();
         expect(screen.getByRole('checkbox')).toBeEnabled();
+    });
+
+    it('renders amber Can assign · Caution state and HoS/expiring warnings for personnel candidates', () => {
+        const { container } = render(
+            <PersonnelCandidate
+                candidate={person({
+                    id: 91,
+                    name: 'Alex Reyes',
+                    eligible: true,
+                    credential: {
+                        kind: 'operator_certification',
+                        label: 'Operator certification',
+                        status: 'valid',
+                        expires_at: '2026-12-02',
+                        expires_soon: true,
+                    },
+                    hos_summary: {
+                        shift_active: true,
+                        hours_elapsed: 10.0,
+                        limit_cap_hours: 10,
+                        limit_warning_hours: 9,
+                        dole_warning: true,
+                        dole_limit_reached: true,
+                        fatigue_status: 'critical',
+                        current_duty_status: 'Operating',
+                    },
+                    warnings: [
+                        {
+                            code: 'hos_cap_reached_10h',
+                            severity: 'danger',
+                            message: 'At 10.0 h of 10 h DOLE-OSHC shift cap today.',
+                        },
+                        {
+                            code: 'credential_expiring_soon',
+                            severity: 'warning',
+                            message: 'Operator certification expires 2026-12-02 (within 30 days).',
+                        },
+                    ],
+                })}
+                selected={false}
+                canAssign
+                onToggle={vi.fn()}
+            />,
+        );
+
+        const row = container.querySelector('[data-candidate-state="warning"]');
+        expect(row).not.toBeNull();
+        expect(row).toHaveTextContent('Can assign · Caution');
+        expect(row).toHaveTextContent('10.0 / 10 h today · 10 h cap');
+        expect(row).toHaveTextContent(/Expiring soon/);
+        expect(row).toHaveTextContent(
+            'At 10.0 h of 10 h DOLE-OSHC shift cap today.',
+        );
     });
 
     it('only shows the selected personnel category', () => {

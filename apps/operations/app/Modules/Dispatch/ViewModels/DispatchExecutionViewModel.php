@@ -11,6 +11,7 @@ use App\Platform\Geocoding\Services\PlaceNameResolver;
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Models\JobReport;
+use App\Platform\Reporting\ViewModels\ReportingWorkspaceViewModel;
 use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Shared\Assets\Models\OperationalAsset;
 use Illuminate\Support\Collection;
@@ -148,6 +149,8 @@ final class DispatchExecutionViewModel
             return null;
         }
 
+        $meterFlags = ReportingWorkspaceViewModel::meterFlagsForReports(collect([$report]));
+
         return [
             'id' => (int) $report->getKey(),
             'author' => $report->author === null ? null : [
@@ -159,6 +162,7 @@ final class DispatchExecutionViewModel
             'remarks' => $report->remarks,
             'ending_meter_value' => $report->ending_meter_value,
             'meter_type' => $report->meter_type,
+            'meter_flag' => $meterFlags[(int) $report->getKey()] ?? null,
             'signer_name' => $report->signer_name,
             'signer_role' => $report->signer_role,
             'signed_at' => $report->signed_at?->toIso8601String(),

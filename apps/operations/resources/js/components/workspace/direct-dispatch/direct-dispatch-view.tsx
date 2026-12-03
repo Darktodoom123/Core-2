@@ -197,7 +197,8 @@ export function DirectDispatchView({
                         <ErrorSummary errors={errorList} />
                     ) : (
                         <p className="text-xs font-semibold text-muted">
-                            Source: Manual · Reference: assigned on save
+                            Direct dispatch — a dispatch number is created when
+                            you save.
                         </p>
                     )}
 
@@ -217,7 +218,7 @@ export function DirectDispatchView({
                                     form.setData('client', event.target.value)
                                 }
                                 list="direct-dispatch-client-options"
-                                placeholder="Pick a Core 1 client"
+                                placeholder="Enter or pick a client"
                                 required
                                 aria-invalid={
                                     form.errors.client ? 'true' : undefined
@@ -702,8 +703,8 @@ export function DirectDispatchView({
 
             <div className="fixed right-0 bottom-0 left-0 z-20 flex h-[72px] items-center justify-between gap-3 border-t border-line bg-surface px-4 shadow-(--shadow-panel) min-[840px]:left-[232px] md:px-6">
                 <p className="hidden text-xs text-ink-soft sm:block">
-                    Saved as a Draft · nothing reaches the field until you
-                    activate
+                    Saved as a draft — nothing reaches the field until you
+                    activate.
                 </p>
                 <div className="ml-auto flex gap-3">
                     <Button

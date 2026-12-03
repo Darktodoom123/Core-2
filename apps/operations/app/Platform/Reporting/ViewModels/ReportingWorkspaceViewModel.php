@@ -2,16 +2,19 @@
 
 namespace App\Platform\Reporting\ViewModels;
 
+use App\Modules\Dispatch\Models\DispatchJob;
 use App\Modules\Dvir\Models\DvirInspection;
 use App\Modules\Fuel\Models\FuelRequest;
 use App\Modules\HoursOfService\Enums\DutyStatus;
 use App\Modules\HoursOfService\Enums\StandbyReason;
 use App\Modules\HoursOfService\Models\OperatorDutyLog;
 use App\Platform\Attachments\Models\Attachment;
+use App\Platform\Audit\Models\AuditEvent;
 use App\Platform\Geocoding\Services\PlaceNameResolver;
 use App\Platform\Identity\Models\User;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Reporting\Models\ReportExport;
+use App\Shared\Assets\Models\OperationalAsset;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
@@ -144,7 +147,9 @@ final class ReportingWorkspaceViewModel
             $reports->map(static fn (JobReport $report): array => [$report->latitude, $report->longitude]),
         );
 
-        return $reports->map(static function (JobReport $report) use ($delayLogsByJob, $dvirsByJob, $fuelByJob, $places): array {
+        $meterFlags = self::meterFlagsForReports($reports);
+
+        return $reports->map(static function (JobReport $report) use ($delayLogsByJob, $dvirsByJob, $fuelByJob, $places, $meterFlags): array {
             $dvirsList = $report->relationLoaded('job') && $report->job->relationLoaded('dvirInspections')
                 ? $report->job->dvirInspections->map(static fn ($d): array => [
                     'id' => (int) $d->id,
@@ -178,6 +183,7 @@ final class ReportingWorkspaceViewModel
                 'remarks' => $report->remarks,
                 'ending_meter_value' => $report->ending_meter_value !== null ? (float) $report->ending_meter_value : null,
                 'meter_type' => $report->meter_type,
+                'meter_flag' => $meterFlags[(int) $report->getKey()] ?? null,
                 'latitude' => $report->latitude !== null ? (float) $report->latitude : null,
                 'longitude' => $report->longitude !== null ? (float) $report->longitude : null,
                 'place' => self::placeFrom($places, $report->latitude, $report->longitude),
@@ -205,6 +211,140 @@ final class ReportingWorkspaceViewModel
                     : [],
             ];
         })->values()->all();
+    }
+
+    /**
+     * Batch-loads active "meter below current" audit flags for a set of job
+     * reports. A flag stays active only while the report's current
+     * ending_meter_value matches the flagged reported_meter_value, so a valid
+     * resubmission clears the warning automatically.
+     *
+     * @param  Collection<int, JobReport>  $reports
+     * @return array<int, array{
+     *     asset_id: int,
+     *     asset_code: string,
+     *     asset_name: string,
+     *     reported_meter_value: float,
+     *     current_meter_value: float,
+     *     meter_type: string|null,
+     *     flagged_at: string|null
+     * }>
+     */
+    public static function meterFlagsForReports(Collection $reports): array
+    {
+        $reportById = [];
+        foreach ($reports as $report) {
+            if ($report->ending_meter_value === null) {
+                continue;
+            }
+            $reportById[(int) $report->getKey()] = $report;
+        }
+
+        if ($reportById === []) {
+            return [];
+        }
+
+        $events = AuditEvent::query()
+            ->where('action', 'job_report.meter_below_current')
+            ->where('subject_type', (new JobReport)->getMorphClass())
+            ->whereIn('subject_id', array_map('strval', array_keys($reportById)))
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->get(['subject_id', 'after', 'occurred_at']);
+
+        if ($events->isEmpty()) {
+            return [];
+        }
+
+        $matchedEvents = [];
+        $neededAssetIds = [];
+        $loadedAssetsById = [];
+
+        foreach ($reportById as $report) {
+            if (! $report->relationLoaded('job')) {
+                continue;
+            }
+            $job = $report->getRelation('job');
+            if ($job instanceof DispatchJob && $job->relationLoaded('assetAssignments')) {
+                foreach ($job->assetAssignments as $assignment) {
+                    if (! $assignment->relationLoaded('asset')) {
+                        continue;
+                    }
+                    $asset = $assignment->getRelation('asset');
+                    if ($asset instanceof OperationalAsset) {
+                        $loadedAssetsById[(int) $asset->getKey()] = $asset;
+                    }
+                }
+            }
+        }
+
+        foreach ($events as $event) {
+            $reportId = (int) $event->subject_id;
+            if (isset($matchedEvents[$reportId]) || ! isset($reportById[$reportId])) {
+                continue;
+            }
+            $after = is_array($event->after) ? $event->after : [];
+            if (! isset($after['asset_id'], $after['asset_meter_value'], $after['reported_meter_value'])) {
+                continue;
+            }
+            if (! is_numeric($after['asset_id']) || ! is_numeric($after['asset_meter_value']) || ! is_numeric($after['reported_meter_value'])) {
+                continue;
+            }
+
+            $reported = (float) $after['reported_meter_value'];
+            $currentReportMeter = (float) $reportById[$reportId]->ending_meter_value;
+
+            // Only keep the flag when the report still carries the flagged reading.
+            if (abs($currentReportMeter - $reported) >= 0.001) {
+                continue;
+            }
+
+            $assetId = (int) $after['asset_id'];
+            $matchedEvents[$reportId] = [
+                'asset_id' => $assetId,
+                'reported_meter_value' => $reported,
+                'asset_meter_value' => (float) $after['asset_meter_value'],
+                'flagged_at' => $event->occurred_at?->toIso8601String(),
+            ];
+            if (! isset($loadedAssetsById[$assetId])) {
+                $neededAssetIds[$assetId] = $assetId;
+            }
+        }
+
+        if ($matchedEvents === []) {
+            return [];
+        }
+
+        if ($neededAssetIds !== []) {
+            OperationalAsset::withTrashed()
+                ->whereIn('id', array_values($neededAssetIds))
+                ->get(['id', 'code', 'name', 'meter_type', 'meter_value'])
+                ->each(static function (OperationalAsset $asset) use (&$loadedAssetsById): void {
+                    $loadedAssetsById[(int) $asset->getKey()] = $asset;
+                });
+        }
+
+        $flags = [];
+        foreach ($matchedEvents as $reportId => $match) {
+            $asset = $loadedAssetsById[$match['asset_id']] ?? null;
+            $report = $reportById[$reportId];
+
+            $flags[$reportId] = [
+                'asset_id' => $match['asset_id'],
+                'asset_code' => $asset instanceof OperationalAsset ? $asset->code : "Asset #{$match['asset_id']}",
+                'asset_name' => $asset instanceof OperationalAsset ? $asset->name : '',
+                'reported_meter_value' => $match['reported_meter_value'],
+                'current_meter_value' => $asset instanceof OperationalAsset && $asset->meter_value !== null
+                    ? (float) $asset->meter_value
+                    : $match['asset_meter_value'],
+                'meter_type' => $asset instanceof OperationalAsset && $asset->meter_type !== ''
+                    ? $asset->meter_type
+                    : $report->meter_type,
+                'flagged_at' => $match['flagged_at'],
+            ];
+        }
+
+        return $flags;
     }
 
     /**

@@ -37,6 +37,21 @@ final class DispatchDeskJobsQuery
     }
 
     /**
+     * Unpaginated server counts for the Dispatch Desk header subtitle and
+     * "In progress" scope tab so counts stay accurate across >100 jobs and
+     * include 'accepted' jobs.
+     *
+     * @return array{in_progress: int, needs_attention: int}
+     */
+    public function counts(User $user): array
+    {
+        return [
+            'in_progress' => $this->query($user, ['view' => 'in-progress'])->count(),
+            'needs_attention' => $this->attentionCount($user, ['view' => 'schedule']),
+        ];
+    }
+
+    /**
      * @param  array{view: string, q?: string|null, source?: string, page?: int|string, ends_after?: string|null, starts_before?: string|null, attention?: bool, needs_assignment?: bool}  $filters
      */
     public function attentionCount(User $user, array $filters): int

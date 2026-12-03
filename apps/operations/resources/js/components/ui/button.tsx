@@ -1,6 +1,7 @@
+import { Link } from '@inertiajs/react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { forwardRef } from 'react';
-import type { ButtonHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, ComponentPropsWithoutRef } from 'react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -32,8 +33,8 @@ export const buttonVariants = cva(
                 md: 'h-9 px-4 text-sm',
                 lg: 'h-10 px-4 text-sm',
                 xl: 'h-11 px-4 text-sm',
-                icon: 'h-10 w-10 p-0 max-md:min-w-11',
-                iconSm: 'h-8 w-8 p-0 max-md:min-w-11',
+                icon: 'h-10 w-10 p-0 max-md:min-w-11 [@media(pointer:coarse)]:min-w-11',
+                iconSm: 'h-8 w-8 p-0 max-md:min-w-11 [@media(pointer:coarse)]:min-w-11',
             },
         },
         defaultVariants: {
@@ -42,6 +43,45 @@ export const buttonVariants = cva(
         },
     },
 );
+
+export const actionLinkClass =
+    'inline-flex min-h-7 shrink-0 items-center gap-1 rounded-xs text-xs font-semibold text-brand-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+
+export type ActionLinkProps =
+    | ({
+          href: string;
+      } & Omit<ComponentPropsWithoutRef<typeof Link>, 'href'>)
+    | ({
+          href?: undefined;
+      } & ButtonHTMLAttributes<HTMLButtonElement>);
+
+/**
+ * Calm Cobalt (`--color-brand-link`) inline text action link or button with
+ * WCAG 2.2 AA touch/pointer sizing (28 px desktop, 44 px coarse/mobile).
+ */
+export function ActionLink(props: ActionLinkProps) {
+    if (typeof props.href === 'string') {
+        const { href, className, children, ...rest } = props;
+
+        return (
+            <Link href={href} className={cn(actionLinkClass, className)} {...rest}>
+                {children}
+            </Link>
+        );
+    }
+
+    const { className, type = 'button', children, ...rest } = props;
+
+    return (
+        <button
+            type={type}
+            className={cn(actionLinkClass, className)}
+            {...rest}
+        >
+            {children}
+        </button>
+    );
+}
 
 export interface ButtonProps
     extends ButtonHTMLAttributes<HTMLButtonElement>,

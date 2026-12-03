@@ -26,6 +26,7 @@ use App\Platform\Reporting\AssetWeekly\AssetWeeklyReportBuilder;
 use App\Platform\Reporting\Models\JobReport;
 use App\Platform\Reporting\Models\ReportExport;
 use App\Platform\Reporting\ViewModels\ReportingWorkspaceViewModel;
+use App\Platform\Safety\Models\SosEmergencyContact;
 use App\Platform\Safety\ViewModels\SafetyWorkspaceViewModel;
 use App\Platform\Tracking\Data\LatestLocationDto;
 use App\Platform\Tracking\Models\LocationUpdate;
@@ -357,6 +358,15 @@ final class OperationsWorkspaceViewModel
     public static function activeSosIncidents(Collection $incidents, bool $canRespond): array
     {
         return SafetyWorkspaceViewModel::activeSosIncidents($incidents, $canRespond);
+    }
+
+    /**
+     * @param  Collection<int, SosEmergencyContact>  $contacts
+     * @return list<array{id: int, name: string, role_label: string, escalation_order: int}>
+     */
+    public static function sosEmergencyContacts(Collection $contacts): array
+    {
+        return SafetyWorkspaceViewModel::escalationContacts($contacts);
     }
 
     /**

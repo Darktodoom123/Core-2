@@ -1377,10 +1377,6 @@ export function SosContactsSection() {
                             <span>Restore this contact as active</span>
                         </label>
                     )}
-
-                    <p className="text-xs text-ink-soft">
-                        Change order from the contacts list.
-                    </p>
                 </form>
             </StandardDialog>
 
@@ -1437,7 +1433,7 @@ export function SosContactsSection() {
                                 {deactivatingContact.name}
                             </p>
                             <p className="mt-0.5 text-ink-soft">
-                                {deactivatingContact.role_label} · Priority #
+                                {deactivatingContact.role_label} · Order #
                                 {deactivatingContact.escalation_order}
                             </p>
                         </div>

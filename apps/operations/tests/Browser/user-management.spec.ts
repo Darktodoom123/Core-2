@@ -115,7 +115,7 @@ test.describe('system administrator account management', () => {
         await expect(keyboardDialog).toBeVisible();
         const hasSkipToSos =
             (await keyboardDialog
-                .getByRole('link', { name: 'Skip to SOS' })
+                .getByRole('link', { name: 'Go to active SOS' })
                 .count()) > 0;
         await expect(
             keyboardDialog.getByRole('button', { name: 'Close dialog' }),
@@ -132,7 +132,7 @@ test.describe('system administrator account management', () => {
 
         if (hasSkipToSos) {
             await expect(
-                keyboardDialog.getByRole('link', { name: 'Skip to SOS' }),
+                keyboardDialog.getByRole('link', { name: 'Go to active SOS' }),
             ).toBeFocused();
             await page.keyboard.press('Shift+Tab');
         }
@@ -144,7 +144,7 @@ test.describe('system administrator account management', () => {
 
         if (hasSkipToSos) {
             await expect(
-                keyboardDialog.getByRole('link', { name: 'Skip to SOS' }),
+                keyboardDialog.getByRole('link', { name: 'Go to active SOS' }),
             ).toBeFocused();
             await page.keyboard.press('Tab');
         }

@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { ChevronLeft, Download, Search } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, Download, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui';
 import { FilterBar, SegmentedTabs } from '@/components/ui/surface';
@@ -218,7 +218,7 @@ export function ReportsSurface({
 
     const selected =
         reports.find((report) => report.id === state.selectedId) ?? null;
-    const filtered = state.search.trim() !== '';
+    const filtered = state.search.trim() !== '' || state.meterFlagged;
     const readyExports = exports.filter(
         (item) => item.status.value === 'completed' && !item.is_expired,
     ).length;
@@ -289,7 +289,7 @@ export function ReportsSurface({
 
     return (
         <div className="min-w-0">
-            <div className="border-b border-line bg-surface px-4 py-2.5 sm:px-5 lg:px-7">
+            <div className="px-4 pt-1 pb-2 sm:px-5 lg:px-7">
                 <SegmentedTabs<ReportView>
                     label="Report views"
                     value={view}
@@ -430,6 +430,26 @@ export function ReportsSurface({
                                         className="h-11 w-full rounded-lg border border-border-control bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-soft focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/20 focus-visible:outline-hidden lg:h-9"
                                     />
                                 </label>
+                                <button
+                                    type="button"
+                                    aria-pressed={state.meterFlagged}
+                                    onClick={() => {
+                                        setMobileDetail(false);
+                                        query.toggleMeterFlagged();
+                                    }}
+                                    className={cn(
+                                        'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring lg:h-9',
+                                        state.meterFlagged
+                                            ? 'border-warning bg-warning-soft text-warning-strong'
+                                            : 'border-border-control bg-surface text-ink hover:bg-surface-subtle',
+                                    )}
+                                >
+                                    <AlertTriangle
+                                        className="h-3.5 w-3.5 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    Meter flagged
+                                </button>
                                 {query.pending && (
                                     <span
                                         role="status"

@@ -253,4 +253,74 @@ describe('IncomingWork', () => {
         expect(grid).not.toBeNull();
         expect(grid?.firstElementChild?.className).toContain('min-w-0');
     });
+
+    it('uses server-provided filter counts across pages and requests type=rental on filter click', async () => {
+        const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+            const url = String(input);
+            const rentalOnly = url.includes('type=rental');
+            const body = {
+                items: rentalOnly
+                    ? [
+                          {
+                              key: 'rental-31',
+                              mode: 'rental',
+                              sourceLabel: 'Rental delivery',
+                              reference: 'RN-2026-0031',
+                              client: 'Cavite Port Builders',
+                              detail: 'Cavite Yard',
+                              status: 'Reserved',
+                              sourceId: 31,
+                          },
+                      ]
+                    : [
+                          {
+                              key: 'service-201',
+                              mode: 'service',
+                              sourceLabel: 'Service request',
+                              reference: 'JO-2026-0201',
+                              client: 'Laguna Solar Farm',
+                              detail: 'Substation lift',
+                              status: 'Submitted',
+                              sourceId: 201,
+                          },
+                      ],
+                service_requests: [],
+                rental_handoffs: [],
+                total: rentalOnly ? 12 : 40,
+                counts: { total: 40, service: 28, rental: 12 },
+                current_page: 1,
+                last_page: rentalOnly ? 1 : 2,
+                per_page: 25,
+            };
+
+            return new Response(JSON.stringify(body), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        });
+
+        vi.stubGlobal('fetch', fetchMock);
+        const onTotalChange = vi.fn();
+        renderIncoming({ onIncomingTotalChange: onTotalChange });
+
+        expect(await screen.findByText('JO-2026-0201')).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: /Job order\s*·\s*28/i }),
+        ).toBeInTheDocument();
+        const rentalChip = screen.getByRole('button', {
+            name: /Delivery rental\s*·\s*12/i,
+        });
+        expect(rentalChip).toBeInTheDocument();
+
+        fireEvent.click(rentalChip);
+
+        expect(await screen.findByText('RN-2026-0031')).toBeInTheDocument();
+        expect(
+            fetchMock.mock.calls.some(([arg]) =>
+                String(arg).includes('type=rental'),
+            ),
+        ).toBe(true);
+        // Unfiltered total stays reported to the Incoming tab badge.
+        expect(onTotalChange).toHaveBeenLastCalledWith(40);
+    });
 });
