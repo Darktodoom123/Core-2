@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchAuditPage } from '@/components/workspace/audit/audit-api';
 import type { AuditPage } from '@/components/workspace/audit/audit-api';
+import { csrfHeaders } from '@/lib/csrf';
 import type { AiGovernance, SystemHealth } from './admin-dashboard-model';
 
 const HEALTH_POLL_MS = 30_000;
@@ -120,12 +121,6 @@ export function useAuditSummary(enabled: boolean): RemoteState<AuditPage> {
     );
 }
 
-function csrfToken(): string | undefined {
-    return (
-        document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement
-    )?.content;
-}
-
 export interface AiGovernanceState extends RemoteState<AiGovernance> {
     saving: boolean;
     saveError: string | null;
@@ -152,7 +147,6 @@ export function useAiGovernance(enabled: boolean): AiGovernanceState {
             setSaveError(null);
 
             try {
-                const token = csrfToken();
                 const response = await fetch(
                     '/operations/gpt-circuit-breaker',
                     {
@@ -161,7 +155,7 @@ export function useAiGovernance(enabled: boolean): AiGovernanceState {
                             'Content-Type': 'application/json',
                             Accept: 'application/json',
                             'X-Requested-With': 'XMLHttpRequest',
-                            ...(token ? { 'X-CSRF-TOKEN': token } : {}),
+                            ...csrfHeaders(),
                         },
                         credentials: 'same-origin',
                         body: JSON.stringify({

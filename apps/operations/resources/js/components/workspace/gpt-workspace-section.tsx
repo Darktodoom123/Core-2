@@ -33,6 +33,7 @@ import {
 } from '@/components/ui';
 import { ContextBand, SectionCard } from '@/components/ui/surface';
 import { useEscapeClose } from '@/hooks/use-escape-close';
+import { csrfHeaders } from '@/lib/csrf';
 import {
     formatDateTime,
     formatResourceCount,
@@ -210,18 +211,16 @@ export function GptRecommendationsSurface({
     ): Promise<boolean> => {
         setTogglingCircuitBreaker(true);
         setCircuitBreakerError(null);
-        const csrfToken =
-            document
-                .querySelector('meta[name="csrf-token"]')
-                ?.getAttribute('content') ?? '';
 
         try {
             const res = await fetch('/operations/gpt-circuit-breaker', {
                 method: 'PUT',
+                credentials: 'same-origin',
                 headers: {
                     Accept: 'application/json',
                     'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...csrfHeaders(),
                 },
                 body: JSON.stringify({ paused, reason: reason ?? null }),
             });

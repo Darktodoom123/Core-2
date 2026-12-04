@@ -23,6 +23,7 @@ import {
     StandardDialog,
 } from '@/components/ui';
 import { SectionCard, SectionCardHeader } from '@/components/ui/surface';
+import { csrfHeaders } from '@/lib/csrf';
 import { cn } from '@/lib/utils';
 
 export interface SosEmergencyContact {
@@ -51,18 +52,6 @@ interface EditFormState {
     role_label: string;
     phone_e164: string;
     is_active: boolean;
-}
-
-function csrfToken(): string {
-    if (typeof document === 'undefined') {
-        return '';
-    }
-
-    return (
-        document
-            .querySelector('meta[name="csrf-token"]')
-            ?.getAttribute('content') ?? ''
-    );
 }
 
 function readAddDraft(): ContactDraft | null {
@@ -425,8 +414,8 @@ export function SosContactsSection() {
                     headers: {
                         Accept: 'application/json',
                         'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': csrfToken(),
                         'X-Requested-With': 'XMLHttpRequest',
+                        ...csrfHeaders(),
                     },
                     body: JSON.stringify({ contact_ids: draftActiveIds }),
                 },
@@ -508,8 +497,8 @@ export function SosContactsSection() {
                     headers: {
                         Accept: 'application/json',
                         'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': csrfToken(),
                         'X-Requested-With': 'XMLHttpRequest',
+                        ...csrfHeaders(),
                     },
                     body: JSON.stringify({
                         name: addForm.name.trim(),
@@ -606,8 +595,8 @@ export function SosContactsSection() {
                     headers: {
                         Accept: 'application/json',
                         'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': csrfToken(),
                         'X-Requested-With': 'XMLHttpRequest',
+                        ...csrfHeaders(),
                     },
                     body: JSON.stringify({
                         name: editForm.name.trim(),
@@ -656,8 +645,8 @@ export function SosContactsSection() {
                     credentials: 'same-origin',
                     headers: {
                         Accept: 'application/json',
-                        'X-CSRF-TOKEN': csrfToken(),
                         'X-Requested-With': 'XMLHttpRequest',
+                        ...csrfHeaders(),
                     },
                 },
             );

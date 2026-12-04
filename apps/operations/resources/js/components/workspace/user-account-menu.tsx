@@ -1,8 +1,9 @@
-import { Link, router } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import { LogOut, Monitor, Moon, Sun, User as UserIcon } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { signOut } from '@/lib/auth-sync';
 import { useTheme } from '@/lib/use-theme';
 import { cn } from '@/lib/utils';
 import type { User } from '@/types/auth';
@@ -240,7 +241,7 @@ export function UserAccountMenu({
 
     const handleSignOut = () => {
         onClose();
-        router.post('/logout');
+        signOut();
     };
 
     if (!isOpen) {

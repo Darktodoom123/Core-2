@@ -1,4 +1,5 @@
 import { createInertiaApp, router } from '@inertiajs/react';
+import { installInertiaAuthSync } from './lib/auth-sync';
 import { readRuntimeMeta } from './lib/runtime-meta';
 
 function resolveAppName(): string {
@@ -10,6 +11,8 @@ function resolveAppName(): string {
 }
 
 if (typeof window !== 'undefined') {
+    installInertiaAuthSync();
+
     router.on('networkError', (event) => {
         if (event.detail.error instanceof Error) {
             console.error('[Inertia:NetworkError]', event.detail.error.message);

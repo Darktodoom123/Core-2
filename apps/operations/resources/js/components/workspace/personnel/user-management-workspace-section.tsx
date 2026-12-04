@@ -33,6 +33,7 @@ import {
 } from '@/components/ui';
 import { SectionCard, SegmentedTabs } from '@/components/ui/surface';
 import { useEscapeClose } from '@/hooks/use-escape-close';
+import { csrfHeaders } from '@/lib/csrf';
 import { cn } from '@/lib/utils';
 import type {
     WorkspaceCapabilities,
@@ -218,28 +219,25 @@ function accountErrorMessage(error: unknown, fallback: string): string {
     return fieldMessage ?? error.message;
 }
 
-function csrfToken(): string | null {
-    return (
-        document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')
-            ?.content ?? null
-    );
-}
-
 async function requestJson<T>(
     url: string,
     method = 'GET',
     body?: Record<string, unknown>,
     signal?: AbortSignal,
 ): Promise<T> {
-    const headers = new Headers({ Accept: 'application/json' });
-    const token = csrfToken();
+    const headers = new Headers({
+        Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+    });
 
     if (body) {
         headers.set('Content-Type', 'application/json');
     }
 
-    if (token && method !== 'GET') {
-        headers.set('X-CSRF-TOKEN', token);
+    if (method !== 'GET') {
+        for (const [key, value] of Object.entries(csrfHeaders())) {
+            headers.set(key, value);
+        }
     }
 
     const response = await fetch(url, {

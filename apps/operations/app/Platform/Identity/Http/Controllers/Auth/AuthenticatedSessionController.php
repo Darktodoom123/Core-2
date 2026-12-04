@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 final class AuthenticatedSessionController extends Controller
 {
@@ -77,7 +78,7 @@ final class AuthenticatedSessionController extends Controller
         Request $request,
         RecordAuditEvent $audit,
         DeviceTrustService $trustService,
-    ): RedirectResponse {
+    ): SymfonyResponse {
         $user = $request->user();
         if ($user) {
             $deviceInfo = UserAgentParser::parse($request->userAgent());
@@ -100,10 +101,16 @@ final class AuthenticatedSessionController extends Controller
         Auth::guard('web')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        Inertia::clearHistory();
 
-        $response = redirect()->route('login');
+        $response = Inertia::location(route('login'));
+        $response->headers->set(
+            'Clear-Site-Data',
+            $forgetDevice ? '"cookies", "storage", "cache"' : '"cache"',
+        );
+
         if ($forgetDevice) {
-            $response->withoutCookie(DeviceTrustService::COOKIE_NAME);
+            $response->headers->setCookie(cookie()->forget(DeviceTrustService::COOKIE_NAME));
         }
 
         return $response;

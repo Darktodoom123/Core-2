@@ -7,6 +7,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
 class ValidateActiveSession
@@ -52,10 +53,15 @@ class ValidateActiveSession
                         ], 401);
                     }
 
-                    return redirect()->route('login')->with('flash', [
+                    Inertia::clearHistory();
+                    $redirect = redirect()->route('login')->with('flash', [
                         'tone' => 'warning',
                         'message' => 'Your session has ended or was revoked from another device. Please sign in again.',
                     ]);
+                    $response = Inertia::location($redirect);
+                    $response->headers->set('Clear-Site-Data', '"cache"');
+
+                    return $response;
                 }
 
                 // If the tracked session in DB belongs to another user (e.g. test environment switch), re-track

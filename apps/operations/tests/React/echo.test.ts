@@ -1,16 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { getEcho, reconnectEcho } from '@/echo';
+import { disconnectEcho, getEcho, reconnectEcho } from '@/echo';
 
 afterEach(() => {
     document
         .querySelectorAll(
-            'meta[name="broadcasting-enabled"], meta[name^="reverb-"]',
+            'meta[name="broadcasting-enabled"], meta[name^="reverb-"], meta[name="csrf-token"]',
         )
         .forEach((meta) => meta.remove());
-    window.Echo?.disconnect();
-    // @ts-expect-error reset the singleton between tests
-    delete window.Echo;
+    document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+    disconnectEcho();
 });
 
 function addMeta(name: string, content: string): void {
@@ -80,4 +79,51 @@ it('forces disconnect and reconnect on channel error even when socket is connect
     reconnectEcho(true);
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
     expect(connectSpy).toHaveBeenCalledTimes(1);
+});
+
+it('disconnectEcho leaves channels, disconnects Echo, and clears the window singleton', () => {
+    addMeta('reverb-key', 'server-key');
+    addMeta('reverb-host', 'ws.example.test');
+
+    const echo = getEcho();
+    expect(echo).not.toBeNull();
+
+    const leaveAllSpy = vi
+        .spyOn(echo!, 'leaveAllChannels')
+        .mockImplementation(() => undefined);
+    const disconnectSpy = vi
+        .spyOn(echo!, 'disconnect')
+        .mockImplementation(() => undefined);
+
+    disconnectEcho();
+
+    expect(leaveAllSpy).toHaveBeenCalledTimes(1);
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
+    expect(window.Echo).toBeUndefined();
+});
+
+it('reads live CSRF headers dynamically for private channel authorization', () => {
+    addMeta('reverb-key', 'server-key');
+    addMeta('reverb-host', 'ws.example.test');
+    addMeta('csrf-token', 'initial-meta-token');
+
+    const echo = getEcho();
+    const channelAuth = echo?.options.channelAuthorization as
+        | { headersProvider?: () => Record<string, string> }
+        | undefined;
+
+    expect(channelAuth?.headersProvider).toBeTypeOf('function');
+    expect(channelAuth?.headersProvider?.()).toMatchObject({
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CSRF-TOKEN': 'initial-meta-token',
+    });
+
+    // When Laravel refreshes the XSRF-TOKEN cookie, Echo sends the fresh cookie header dynamically.
+    document.cookie = 'XSRF-TOKEN=fresh%2Bxsrf%3Dtoken; path=/';
+
+    expect(channelAuth?.headersProvider?.()).toMatchObject({
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-XSRF-TOKEN': 'fresh+xsrf=token',
+    });
+    expect(channelAuth?.headersProvider?.()).not.toHaveProperty('X-CSRF-TOKEN');
 });

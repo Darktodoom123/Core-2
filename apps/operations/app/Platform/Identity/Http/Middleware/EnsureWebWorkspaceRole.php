@@ -6,6 +6,7 @@ use App\Platform\Identity\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -31,7 +32,12 @@ final class EnsureWebWorkspaceRole
 
         // Page loads go back to sign-in with the reason; writes and data calls are refused.
         if ($request->isMethod('GET') && ! $request->expectsJson()) {
-            return redirect()->route('login')->withErrors(['username' => self::MESSAGE]);
+            Inertia::clearHistory();
+            $redirect = redirect()->route('login')->withErrors(['username' => self::MESSAGE]);
+            $response = Inertia::location($redirect);
+            $response->headers->set('Clear-Site-Data', '"cache"');
+
+            return $response;
         }
 
         if ($request->expectsJson()) {

@@ -1,5 +1,6 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, useForm } from '@inertiajs/react';
 import { Button } from '@/components/ui';
+import { signOut } from '@/lib/auth-sync';
 import { AuthShell } from './auth-shell';
 
 export default function VerifyEmail({ status }: { status?: string }) {
@@ -42,7 +43,7 @@ export default function VerifyEmail({ status }: { status?: string }) {
                 <Button
                     type="button"
                     variant="secondary"
-                    onClick={() => router.post('/logout')}
+                    onClick={() => signOut()}
                     className="flex-1"
                 >
                     Sign out

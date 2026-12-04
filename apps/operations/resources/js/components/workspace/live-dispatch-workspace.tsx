@@ -38,6 +38,7 @@ import { LiveDispatchIntake } from '@/components/workspace/live-dispatch-intake'
 import { getScheduleAwareStatus } from '@/components/workspace/resource-schedule-status';
 import { ScheduleBoardMonthView } from '@/components/workspace/schedule-board-month-view';
 import { ScheduleBoardWeekView } from '@/components/workspace/schedule-board-week-view';
+import { csrfHeaders } from '@/lib/csrf';
 import {
     dateFromLocalKey,
     localDateKey,
@@ -3390,20 +3391,17 @@ function DispatchDetails({
         setAborting(true);
         setAbortError(null);
 
-        const csrfToken =
-            document
-                .querySelector('meta[name="csrf-token"]')
-                ?.getAttribute('content') ?? '';
-
         try {
             const response = await fetch(
                 `/operations/admin/dispatch-jobs/${job.id}/emergency-abort`,
                 {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: {
                         'Content-Type': 'application/json',
                         Accept: 'application/json',
-                        'X-CSRF-TOKEN': csrfToken,
+                        'X-Requested-With': 'XMLHttpRequest',
+                        ...csrfHeaders(),
                     },
                     body: JSON.stringify({ reason }),
                 },

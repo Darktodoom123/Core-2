@@ -5,6 +5,7 @@ namespace App\Platform\Workspace\Http\Middleware;
 use App\Platform\Identity\Models\User;
 use App\Platform\Workspace\Support\ActiveSosIncidents;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Inertia\Middleware;
 
 final class HandleInertiaRequests extends Middleware
@@ -25,6 +26,8 @@ final class HandleInertiaRequests extends Middleware
         $user = $request->user();
         $role = $user?->operationalRole();
 
+        Inertia::encryptHistory($this->shouldEncryptHistory($request, $user));
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
@@ -42,5 +45,19 @@ final class HandleInertiaRequests extends Middleware
                 ? ActiveSosIncidents::for($user)
                 : [],
         ];
+    }
+
+    /**
+     * Encrypt Inertia browser history state for authenticated pages whenever the
+     * browser is in a secure context (HTTPS or loopback) where Web Crypto is available.
+     */
+    private function shouldEncryptHistory(Request $request, ?User $user): bool
+    {
+        if (! $user instanceof User) {
+            return false;
+        }
+
+        return $request->isSecure()
+            || in_array(strtolower($request->getHost()), ['localhost', '127.0.0.1', '::1'], true);
     }
 }

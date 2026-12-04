@@ -201,7 +201,29 @@ it('ensures revoked sessions cannot continue accessing modular operations routes
 
     $this->withSession(['active_session_id' => $revokedSessionId])
         ->get('/operations/dispatch-jobs')
-        ->assertRedirect(route('login'));
+        ->assertRedirect(route('login'))
+        ->assertHeader('Clear-Site-Data', '"cache"');
+});
+
+it('forces a full Inertia reload when an Inertia visit uses a revoked session', function (): void {
+    $user = User::factory()->create(['email_verified_at' => now()]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
+
+    // Fetch current Inertia asset version so HandleInertiaRequests does not treat the visit as a version mismatch.
+    $version = $this->get(route('login'))->viewData('page')['version'] ?? '';
+
+    $this->actingAs($user)
+        ->withSession(['active_session_id' => 'revoked-inertia-session'])
+        ->get('/account', [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => (string) $version,
+        ])
+        ->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', route('login'))
+        ->assertHeader('Clear-Site-Data', '"cache"')
+        ->assertSessionHas('flash.tone', 'warning');
+
+    $this->assertGuest('web');
 });
 
 it('resolves public IP address to approximate geographic location in active sessions', function (): void {

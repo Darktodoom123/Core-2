@@ -21,6 +21,8 @@ it('sets required security headers and strips information disclosure headers on 
         ->toContain('payment=()');
     $response->assertHeaderMissing('X-Powered-By');
     $response->assertHeaderMissing('Server');
+    expect((string) $response->headers->get('Cache-Control'))
+        ->not->toContain('no-store');
 });
 
 it('enforces security headers on authenticated web requests', function (): void {
@@ -34,6 +36,9 @@ it('enforces security headers on authenticated web requests', function (): void 
     $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
     $response->assertHeaderMissing('X-Powered-By');
+    expect((string) $response->headers->get('Cache-Control'))
+        ->toContain('no-store')
+        ->toContain('private');
 });
 
 it('enforces security headers on error and 404 responses', function (): void {
@@ -60,6 +65,8 @@ it('enforces security headers and strips information disclosure headers on api r
     $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
     $response->assertHeaderMissing('X-Powered-By');
     $response->assertHeaderMissing('Server');
+    expect((string) $response->headers->get('Cache-Control'))
+        ->not->toContain('no-store');
 });
 
 it('applies Strict-Transport-Security header when request is served over HTTPS', function (): void {

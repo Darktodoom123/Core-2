@@ -109,6 +109,18 @@ final class EnforceSecurityHeaders
 
             $response->headers->set('Strict-Transport-Security', $hstsValue);
         }
+
+        if (
+            ! $request->is('api/*')
+            && $request->hasSession()
+            && $request->user('web') !== null
+            && ! $response->headers->hasCacheControlDirective('max-age')
+            && ! $response->headers->hasCacheControlDirective('s-maxage')
+            && ! $response->headers->hasCacheControlDirective('public')
+            && ! $response->headers->hasCacheControlDirective('immutable')
+        ) {
+            $response->headers->set('Cache-Control', 'no-store, private');
+        }
     }
 
     private function isCspEnabled(): bool

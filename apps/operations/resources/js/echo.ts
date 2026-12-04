@@ -1,11 +1,12 @@
 import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
+import { csrfHeaders } from './lib/csrf';
 import { readRuntimeMeta } from './lib/runtime-meta';
 
 declare global {
     interface Window {
         Pusher: typeof Pusher;
-        Echo: Echo<'reverb'>;
+        Echo?: Echo<'reverb'>;
     }
 }
 
@@ -34,6 +35,22 @@ export function reconnectEcho(force = false): void {
     }
 
     pusher.connect();
+}
+
+export function disconnectEcho(): void {
+    if (typeof window === 'undefined' || !window.Echo) {
+        return;
+    }
+
+    const echo = window.Echo;
+    delete window.Echo;
+
+    try {
+        echo.leaveAllChannels();
+        echo.disconnect();
+    } catch {
+        // Best-effort teardown during sign-out or session termination.
+    }
 }
 
 export function getEcho(): Echo<'reverb'> | null {
@@ -69,6 +86,14 @@ export function getEcho(): Echo<'reverb'> | null {
             wssPort: port ? Number(port) : 443,
             forceTLS: scheme === 'https',
             enabledTransports: ['ws', 'wss'],
+            channelAuthorization: {
+                endpoint: '/broadcasting/auth',
+                transport: 'ajax',
+                headersProvider: () => ({
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...csrfHeaders(),
+                }),
+            },
         });
     }
 

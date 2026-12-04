@@ -160,6 +160,63 @@ it('keeps email verification email-based', function (): void {
 });
 
 it('logs out and invalidates the authenticated session', function () {
-    $this->actingAs(User::factory()->create())->post('/logout')->assertRedirect(route('login'));
+    $response = $this->actingAs(User::factory()->create())->post('/logout');
+
+    $response->assertRedirect(route('login'))
+        ->assertHeader('Clear-Site-Data', '"cache"');
     $this->assertGuest();
+});
+
+it('forces a full Inertia location reload and clears history on Inertia logout', function () {
+    $user = User::factory()->create();
+
+    $response = $this->actingAs($user)
+        ->post('/logout', [], ['X-Inertia' => 'true']);
+
+    $response->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', route('login'))
+        ->assertHeader('Clear-Site-Data', '"cache"');
+    $this->assertGuest();
+
+    // Follow-up login render should carry clearHistory so previous encrypted history entries cannot be decrypted.
+    $loginResponse = $this->get(route('login'));
+    $loginResponse->assertOk();
+    $loginPage = $loginResponse->viewData('page');
+    expect($loginPage['clearHistory'] ?? false)->toBeTrue();
+});
+
+it('clears cookies, storage, and cache on logout when forget_device is requested', function () {
+    $user = User::factory()->create();
+    $plainToken = 'test-forget-device-token-1234567890';
+    $user->trustedDevices()->create([
+        'device_id' => (string) Str::uuid(),
+        'device_key_hash' => hash('sha256', $plainToken),
+        'device_label' => 'Chrome on Windows',
+        'platform' => 'web',
+        'ip_address' => '127.0.0.1',
+        'last_used_at' => now(),
+        'expires_at' => now()->addDays(30),
+    ]);
+
+    $response = $this->actingAs($user)
+        ->withCookie(DeviceTrustService::COOKIE_NAME, $plainToken)
+        ->post('/logout', ['forget_device' => true]);
+
+    $response->assertRedirect(route('login'))
+        ->assertHeader('Clear-Site-Data', '"cookies", "storage", "cache"')
+        ->assertCookieExpired(DeviceTrustService::COOKIE_NAME);
+    expect($user->trustedDevices()->whereNull('revoked_at')->count())->toBe(0);
+});
+
+it('enables Inertia history encryption for authenticated pages on secure hosts only', function () {
+    $user = User::factory()->create();
+    $user->syncRoles([RoleName::OperationsManager->value]);
+
+    $guestResponse = $this->get(route('login'));
+    $guestResponse->assertOk();
+    expect($guestResponse->viewData('page')['encryptHistory'] ?? false)->toBeFalse();
+
+    $authResponse = $this->actingAs($user)->get(route('home'));
+    $authResponse->assertOk();
+    expect($authResponse->viewData('page')['encryptHistory'] ?? false)->toBeTrue();
 });
