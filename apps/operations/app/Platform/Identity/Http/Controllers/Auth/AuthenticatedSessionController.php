@@ -40,8 +40,8 @@ final class AuthenticatedSessionController extends Controller
         }
 
         // Check whether this browser is already trusted for this user
-        $trustCookie = $request->cookie(DeviceTrustService::COOKIE_NAME);
-        $trustedDevice = $trustService->verifyTrust($user, is_string($trustCookie) ? $trustCookie : null);
+        $trustCookie = DeviceTrustService::readCookieToken($request);
+        $trustedDevice = $trustService->verifyTrust($user, $trustCookie);
 
         if ($user->requiresDeviceVerification() && ! $trustedDevice) {
             $result = $otpService->generateCode(
@@ -91,8 +91,8 @@ final class AuthenticatedSessionController extends Controller
 
         $forgetDevice = $request->boolean('forget_device');
         if ($user && $forgetDevice) {
-            $trustCookie = $request->cookie(DeviceTrustService::COOKIE_NAME);
-            if (is_string($trustCookie) && $trustCookie !== '') {
+            $trustCookie = DeviceTrustService::readCookieToken($request);
+            if ($trustCookie !== null) {
                 $trustService->revokeByToken($user, $trustCookie);
             }
         }
@@ -110,7 +110,9 @@ final class AuthenticatedSessionController extends Controller
         );
 
         if ($forgetDevice) {
-            $response->headers->setCookie(cookie()->forget(DeviceTrustService::COOKIE_NAME));
+            foreach (DeviceTrustService::forgetCookies() as $expiredCookie) {
+                $response->headers->setCookie($expiredCookie);
+            }
         }
 
         return $response;

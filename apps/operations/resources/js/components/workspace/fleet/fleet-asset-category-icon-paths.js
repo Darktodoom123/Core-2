@@ -1,5 +1,16 @@
 /** @typedef {import('./fleet-asset-classification').FleetAssetCategory} FleetAssetCategory */
 
+/** @type {Readonly<Record<string, string>>} */
+export const FLEET_ASSET_CATEGORY_SVG_ATTRIBUTES = Object.freeze({
+    'aria-hidden': 'true',
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.9',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+});
+
 /** @type {Record<FleetAssetCategory, readonly string[]>} */
 export const FLEET_ASSET_CATEGORY_ICON_PATHS = {
     tower_cranes: [
@@ -21,9 +32,20 @@ export const FLEET_ASSET_CATEGORY_ICON_PATHS = {
     ],
 };
 
+/**
+ * @param {FleetAssetCategory} category
+ * @returns {readonly string[]}
+ */
+export function getFleetAssetCategorySvgPaths(category) {
+    return (
+        FLEET_ASSET_CATEGORY_ICON_PATHS[category] ??
+        FLEET_ASSET_CATEGORY_ICON_PATHS.other
+    );
+}
+
 /** @param {FleetAssetCategory} category */
 export function getFleetAssetCategorySvgMarkup(category) {
-    const paths = FLEET_ASSET_CATEGORY_ICON_PATHS[category]
+    const paths = getFleetAssetCategorySvgPaths(category)
         .map((path) => `<path d="${path}"/>`)
         .join('');
 

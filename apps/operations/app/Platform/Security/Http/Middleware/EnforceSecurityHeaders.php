@@ -13,6 +13,10 @@ final class EnforceSecurityHeaders
 
     private const string DEFAULT_COOP = 'same-origin';
 
+    private const string DEFAULT_CORP = 'same-origin';
+
+    private const string CSP_REPORT_ENDPOINT_NAME = 'csp-endpoint';
+
     /**
      * Handle an incoming request and enforce robust security headers on the response.
      */
@@ -85,9 +89,24 @@ final class EnforceSecurityHeaders
             $response->headers->set('Cross-Origin-Opener-Policy', trim($coop));
         }
 
+        $corp = config('security.headers.cross_origin_resource_policy', self::DEFAULT_CORP);
+        if ($corp === null) {
+            $corp = self::DEFAULT_CORP;
+        }
+        if (is_string($corp) && trim($corp) !== '') {
+            $response->headers->set('Cross-Origin-Resource-Policy', trim($corp));
+        }
+
         if ($this->isCspEnabled()) {
-            $csp = $this->buildContentSecurityPolicy($nonce);
+            $customCsp = $this->customContentSecurityPolicy();
+            $reportUrl = $customCsp === null ? $this->resolveCspReportEndpoint($request) : null;
+            $csp = $customCsp ?? $this->buildContentSecurityPolicy($nonce, $reportUrl !== null);
+
             if ($csp !== '') {
+                if ($reportUrl !== null) {
+                    $this->appendReportingEndpoint($response, self::CSP_REPORT_ENDPOINT_NAME, $reportUrl);
+                }
+
                 $headerName = $this->isCspReportOnly()
                     ? 'Content-Security-Policy-Report-Only'
                     : 'Content-Security-Policy';
@@ -123,10 +142,16 @@ final class EnforceSecurityHeaders
         }
     }
 
-    private function isCspEnabled(): bool
+    private function customContentSecurityPolicy(): ?string
     {
         $custom = config('security.headers.content_security_policy');
-        if (is_string($custom) && trim($custom) !== '') {
+
+        return is_string($custom) && trim($custom) !== '' ? trim($custom) : null;
+    }
+
+    private function isCspEnabled(): bool
+    {
+        if ($this->customContentSecurityPolicy() !== null) {
             return true;
         }
 
@@ -143,10 +168,19 @@ final class EnforceSecurityHeaders
         return filter_var(config('security.csp_options.report_only', false), FILTER_VALIDATE_BOOLEAN);
     }
 
+    private function isCspReportingEnabled(): bool
+    {
+        return filter_var(config('security.csp_options.reporting_enabled', true), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    private function isTrustedTypesEnabled(): bool
+    {
+        return filter_var(config('security.csp_options.trusted_types_enabled', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
     private function shouldUseNonce(): bool
     {
-        $custom = config('security.headers.content_security_policy');
-        if (is_string($custom) && trim($custom) !== '') {
+        if ($this->customContentSecurityPolicy() !== null) {
             return false;
         }
 
@@ -156,11 +190,11 @@ final class EnforceSecurityHeaders
     /**
      * Build the Content-Security-Policy string.
      */
-    private function buildContentSecurityPolicy(?string $nonce): string
+    private function buildContentSecurityPolicy(?string $nonce, bool $includeReportTo = false): string
     {
-        $custom = config('security.headers.content_security_policy');
-        if (is_string($custom) && trim($custom) !== '') {
-            return trim($custom);
+        $custom = $this->customContentSecurityPolicy();
+        if ($custom !== null) {
+            return $custom;
         }
 
         /** @var array<string, mixed> $rawDirectives */
@@ -182,8 +216,19 @@ final class EnforceSecurityHeaders
 
         $isLocal = app()->environment('local');
 
-        if ($nonce !== null && $nonce !== '' && isset($cspDirectives['script-src'])) {
-            $cspDirectives['script-src'][] = "'nonce-{$nonce}'";
+        if (isset($cspDirectives['script-src'])) {
+            if ($nonce !== null && $nonce !== '') {
+                $cspDirectives['script-src'][] = "'nonce-{$nonce}'";
+            }
+            $cspDirectives['script-src'][] = "'report-sample'";
+        }
+
+        if ($this->isTrustedTypesEnabled()) {
+            $cspDirectives['require-trusted-types-for'] = ["'script'"];
+        }
+
+        if ($includeReportTo) {
+            $cspDirectives['report-to'] = [self::CSP_REPORT_ENDPOINT_NAME];
         }
 
         $this->appendConfiguredOrigins($cspDirectives, $isLocal);
@@ -456,5 +501,74 @@ final class EnforceSecurityHeaders
         if (! in_array($source, $cspDirectives[$directive], true)) {
             $cspDirectives[$directive][] = $source;
         }
+    }
+
+    private function resolveCspReportEndpoint(Request $request): ?string
+    {
+        if (! $this->isCspReportingEnabled()) {
+            return null;
+        }
+
+        $configured = config('security.csp_options.report_endpoint', '/security/csp-report');
+        if (! is_string($configured)) {
+            return null;
+        }
+
+        $endpoint = trim($configured);
+        if ($endpoint === '' || preg_match('/[\r\n"\s\x00-\x1F\x7F]/', $endpoint) === 1) {
+            return null;
+        }
+
+        if (str_starts_with($endpoint, '/')) {
+            if (str_starts_with($endpoint, '//')) {
+                return null;
+            }
+
+            $appUrl = config('app.url');
+            $base = is_string($appUrl) ? rtrim(trim($appUrl), '/') : '';
+            $parsedBase = $base !== '' ? parse_url($base) : false;
+
+            if (
+                ! is_array($parsedBase)
+                || empty($parsedBase['scheme'])
+                || empty($parsedBase['host'])
+                || ! in_array(strtolower((string) $parsedBase['scheme']), ['http', 'https'], true)
+                || preg_match('/[\r\n"\s\x00-\x1F\x7F]/', $base) === 1
+            ) {
+                $base = rtrim($request->getSchemeAndHttpHost(), '/');
+            }
+
+            return $base !== '' ? $base.$endpoint : null;
+        }
+
+        if (filter_var($endpoint, FILTER_VALIDATE_URL) === false) {
+            return null;
+        }
+
+        $parsed = parse_url($endpoint);
+        if (
+            ! is_array($parsed)
+            || empty($parsed['scheme'])
+            || empty($parsed['host'])
+            || strtolower((string) $parsed['scheme']) !== 'https'
+        ) {
+            return null;
+        }
+
+        return $endpoint;
+    }
+
+    private function appendReportingEndpoint(Response $response, string $name, string $url): void
+    {
+        $entry = sprintf('%s="%s"', $name, $url);
+        $existing = $response->headers->get('Reporting-Endpoints');
+
+        if (is_string($existing) && trim($existing) !== '') {
+            $response->headers->set('Reporting-Endpoints', trim($existing).', '.$entry);
+
+            return;
+        }
+
+        $response->headers->set('Reporting-Endpoints', $entry);
     }
 }

@@ -12,6 +12,7 @@ x-operations-worker-env: &operations-worker-env
   APP_KEY: "${APP_KEY:?Set APP_KEY in .env}"
   APP_DEBUG: "${APP_DEBUG:-false}"
   APP_URL: "${APP_URL:-http://localhost:8000}"
+  CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
   DB_CONNECTION: "${DB_CONNECTION:-pgsql}"
   DB_HOST: "${DB_HOST:-db}"
   DB_READ_HOST: "${DB_READ_HOST:-}"
@@ -49,6 +50,7 @@ x-operations-worker-env: &operations-worker-env
   REVERB_HOST: "${WORKER_REVERB_HOST:-app}"
   REVERB_PORT: 8080
   REVERB_SCHEME: http
+  REVERB_ALLOWED_ORIGINS: "${REVERB_ALLOWED_ORIGINS:-}"
   RUN_MIGRATIONS: "false"
   CACHE_CONFIG: "${CACHE_CONFIG:-true}"
   TRACKING_SERVICE_DRIVER: "${TRACKING_SERVICE_DRIVER:-stream}"
@@ -116,8 +118,10 @@ services:
     stop_grace_period: 35s
     environment:
       CORE2_RUNTIME_ROLE: web
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
       REVERB_SERVER_HOST: "${REVERB_SERVER_HOST:-0.0.0.0}"
       REVERB_SCALING_ENABLED: "${REVERB_SCALING_ENABLED:-false}"
+      REVERB_ALLOWED_ORIGINS: "${REVERB_ALLOWED_ORIGINS:-}"
 
   worker-ops:
     <<: *operations-worker-base

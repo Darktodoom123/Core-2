@@ -39,6 +39,7 @@ import {
     PersonnelProfileModal,
 } from '@/components/workspace/personnel/personnel-profile-modal';
 import { formatDate } from '@/lib/formatters';
+import { resolveSafeAttachmentUrl } from '@/lib/safe-url';
 import { cn } from '@/lib/utils';
 import type {
     AuditEventViewModel,
@@ -130,6 +131,9 @@ export function PersonnelWorkspaceSection({
         useState<CredentialStatusFilter>('all');
     const [previewCred, setPreviewCred] =
         useState<PersonnelCredentialViewModel | null>(null);
+    const safePreviewAttachmentUrl = resolveSafeAttachmentUrl(
+        previewCred?.attachment?.download_url,
+    );
     const [uploadTargetUserId, setUploadTargetUserId] = useState<number | null>(
         null,
     );
@@ -845,24 +849,41 @@ export function PersonnelWorkspaceSection({
                                                                 />
                                                                 Preview
                                                             </button>
-                                                            <a
-                                                                href={
-                                                                    cred
-                                                                        .attachment
-                                                                        .download_url
-                                                                }
-                                                                aria-label={`Download ${cred.credential_type} for ${user.name}`}
-                                                                className="inline-flex min-h-7 items-center gap-1 rounded-sm font-semibold text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring"
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                data-testid={`download-credential-${cred.id}`}
-                                                            >
-                                                                <Download
-                                                                    className="h-3.5 w-3.5"
-                                                                    aria-hidden="true"
-                                                                />
-                                                                Download
-                                                            </a>
+                                                            {(() => {
+                                                                const safeDownloadUrl =
+                                                                    resolveSafeAttachmentUrl(
+                                                                        cred
+                                                                            .attachment
+                                                                            .download_url,
+                                                                    );
+
+                                                                return safeDownloadUrl ? (
+                                                                    <a
+                                                                        href={
+                                                                            safeDownloadUrl
+                                                                        }
+                                                                        aria-label={`Download ${cred.credential_type} for ${user.name}`}
+                                                                        className="inline-flex min-h-7 items-center gap-1 rounded-sm font-semibold text-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring"
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        data-testid={`download-credential-${cred.id}`}
+                                                                    >
+                                                                        <Download
+                                                                            className="h-3.5 w-3.5"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                        Download
+                                                                    </a>
+                                                                ) : (
+                                                                    <span
+                                                                        className="inline-flex min-h-7 items-center gap-1 text-ink-soft"
+                                                                        data-testid={`download-credential-blocked-${cred.id}`}
+                                                                    >
+                                                                        Download
+                                                                        unavailable
+                                                                    </span>
+                                                                );
+                                                            })()}
                                                         </div>
                                                     </div>
                                                 ) : (
@@ -1988,11 +2009,23 @@ export function PersonnelWorkspaceSection({
                     size="xl"
                 >
                     {previewCred.attachment.mime_type.startsWith('image/') ? (
-                        <img
-                            src={previewCred.attachment.download_url}
-                            alt={previewCred.credential_type}
-                            className="max-h-[60vh] w-full rounded-md object-contain"
-                        />
+                        safePreviewAttachmentUrl ? (
+                            <img
+                                src={safePreviewAttachmentUrl}
+                                alt={previewCred.credential_type}
+                                className="max-h-[60vh] w-full rounded-md object-contain"
+                            />
+                        ) : (
+                            <div className="flex min-h-[200px] items-center justify-center">
+                                <p
+                                    role="alert"
+                                    className="max-w-md rounded-lg border border-warning/50 bg-warning-soft/40 px-4 py-3 text-center text-xs font-medium text-warning-strong"
+                                >
+                                    Preview blocked: attachment URL is not from
+                                    a verified same-origin source.
+                                </p>
+                            </div>
+                        )
                     ) : (
                         <div className="flex flex-col items-center justify-center py-10 text-center">
                             <FileText
@@ -2009,24 +2042,34 @@ export function PersonnelWorkspaceSection({
                                 )}{' '}
                                 KB
                             </p>
-                            <a
-                                href={previewCred.attachment.download_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className={cn(
-                                    'mt-4',
-                                    buttonVariants({
-                                        variant: 'secondary',
-                                        size: 'sm',
-                                    }),
-                                )}
-                            >
-                                <Download
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                />
-                                Download PDF Document
-                            </a>
+                            {safePreviewAttachmentUrl ? (
+                                <a
+                                    href={safePreviewAttachmentUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={cn(
+                                        'mt-4',
+                                        buttonVariants({
+                                            variant: 'secondary',
+                                            size: 'sm',
+                                        }),
+                                    )}
+                                >
+                                    <Download
+                                        className="h-4 w-4"
+                                        aria-hidden="true"
+                                    />
+                                    Download PDF Document
+                                </a>
+                            ) : (
+                                <p
+                                    role="alert"
+                                    className="mt-4 max-w-md rounded-lg border border-warning/50 bg-warning-soft/40 px-4 py-3 text-center text-xs font-medium text-warning-strong"
+                                >
+                                    Download blocked: attachment URL is not from
+                                    a verified same-origin source.
+                                </p>
+                            )}
                         </div>
                     )}
                 </Modal>

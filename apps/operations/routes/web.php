@@ -1,9 +1,13 @@
 <?php
 
 use App\Http\Controllers\ReadinessController;
+use App\Platform\Security\Http\Controllers\CspReportController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('ready', ReadinessController::class)->name('readiness');
+Route::post('security/csp-report', CspReportController::class)
+    ->middleware(['throttle:30,1,csp-report'])
+    ->name('security.csp-report');
 
 require app_path('Platform/Identity/Routes/web.php');
 require app_path('Modules/Dispatch/Routes/web.php');

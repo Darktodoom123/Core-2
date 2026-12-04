@@ -33,7 +33,7 @@ final class HandleInertiaRequests extends Middleware
             'name' => config('app.name'),
             'flash' => fn (): mixed => $request->session()->get('flash'),
             'auth' => [
-                'user' => $user,
+                'user' => $this->serializeUser($user),
                 'role' => $role?->value,
                 'role_label' => $role?->label(),
                 'prototype_role' => $role?->prototypeValue(),
@@ -44,6 +44,35 @@ final class HandleInertiaRequests extends Middleware
             'sos_strip' => fn (): array => $user instanceof User
                 ? ActiveSosIncidents::for($user)
                 : [],
+        ];
+    }
+
+    /**
+     * Project an explicit allowlist of public identity fields so sensitive columns
+     * or eager-loaded relations on User never leak into serialized Inertia payloads.
+     *
+     * @return array{
+     *     id: int,
+     *     name: string,
+     *     username: string,
+     *     email: string,
+     *     email_verified_at: string|null,
+     *     is_active: bool
+     * }|null
+     */
+    private function serializeUser(?User $user): ?array
+    {
+        if (! $user instanceof User) {
+            return null;
+        }
+
+        return [
+            'id' => (int) $user->getKey(),
+            'name' => $user->name,
+            'username' => $user->username,
+            'email' => $user->email,
+            'email_verified_at' => $user->email_verified_at?->toIso8601String(),
+            'is_active' => (bool) $user->is_active,
         ];
     }
 

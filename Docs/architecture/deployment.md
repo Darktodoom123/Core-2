@@ -1,6 +1,6 @@
 # Deployment & Hosting Architecture
 
-**Last updated:** 2026-12-01
+**Last updated:** 2026-12-04
 **Target Environment:** HostForge Platform  
 **Platform URL:** [https://hostforgeplatform.cloud/platform](https://hostforgeplatform.cloud/platform)  
 **Apex Domain:** `alibaton-ph.com`  
@@ -93,6 +93,9 @@ APP_URL=https://core-2.alibaton-ph.com
 SESSION_DRIVER=redis
 SESSION_LIFETIME=30
 SESSION_ENCRYPT=true
+# Production HTTPS session cookies automatically use the `__Host-` prefix when
+# SESSION_DOMAIN is unset (host-only), or the `__Secure-` prefix when a shared
+# SESSION_DOMAIN (such as `.alibaton-ph.com`) is configured.
 SESSION_DOMAIN=.alibaton-ph.com
 SESSION_SECURE_COOKIE=true
 SANCTUM_STATEFUL_DOMAINS=core-2.alibaton-ph.com
@@ -126,6 +129,9 @@ QUEUE_CONNECTION=redis
 # container; browsers connect through the public HTTPS port, and Nginx proxies
 # /app/ to Reverb. The page renders these browser settings at runtime, so they
 # do not need to be compiled into the Vite assets.
+# REVERB_ALLOWED_ORIGINS restricts WebSocket upgrade origins (comma-separated
+# origins or hostnames); defaults to CORS_ALLOWED_ORIGINS, then APP_URL, and
+# rejects wildcards (*).
 BROADCAST_CONNECTION=reverb
 REVERB_APP_ID=core2-prod
 REVERB_APP_KEY=<public-reverb-key>
@@ -135,6 +141,7 @@ REVERB_PORT=8080
 REVERB_SCHEME=http
 REVERB_CLIENT_PORT=443
 REVERB_CLIENT_SCHEME=https
+REVERB_ALLOWED_ORIGINS=https://core-2.alibaton-ph.com
 
 # MapLibre GIS Browser Credentials (rendered into <meta> tags at runtime, like
 # Reverb; no image rebuild needed. MAP_* takes precedence, with backwards-
@@ -379,7 +386,7 @@ It is critical to distinguish client-side app configuration from server-side sen
 1. **Domain Verification**: Ensure DNS `A` or `CNAME` records for `core-2.alibaton-ph.com` point to the HostForge ingress IP/host.
 2. **TLS 1.3 Encryption**: Enforce HTTPS on all routes; plain HTTP requests must redirect with HTTP `301 Moved Permanently`.
 3. **CORS & Origin Isolation**:
-   - Web workspace origins restricted to `https://core-2.alibaton-ph.com`.
+   - Web workspace and Reverb WebSocket origins (`CORS_ALLOWED_ORIGINS` and `REVERB_ALLOWED_ORIGINS`) restricted to `https://core-2.alibaton-ph.com` (wildcards `*` are rejected; `REVERB_ALLOWED_ORIGINS` defaults to `CORS_ALLOWED_ORIGINS`, then `APP_URL`).
    - API endpoints accept authorization from authenticated mobile clients (`Bearer` token) and stateful web requests with CSRF.
 4. **WebSocket Reverse Proxying**: Ensure HostForge / Nginx passes the `Upgrade` and `Connection` headers for `wss://core-2.alibaton-ph.com` connections to port 8080.
 5. **Asset Optimization**:

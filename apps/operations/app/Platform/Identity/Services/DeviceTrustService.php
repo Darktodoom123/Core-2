@@ -8,12 +8,107 @@ use App\Platform\Identity\Support\UserAgentParser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Cookie;
 
 class DeviceTrustService
 {
     public const COOKIE_NAME = 'core2_device_trust';
 
     public const TRUST_DURATION_DAYS = 30;
+
+    /**
+     * Resolve the active device trust cookie name with HTTPS-gated cookie prefixes.
+     * Uses __Host- when Secure with root path and no Domain attribute, __Secure- when
+     * Secure with custom Domain/Path, and unprefixed on HTTP local/testing hosts.
+     *
+     * @return non-empty-string
+     */
+    public static function cookieName(): string
+    {
+        if (! (bool) config('session.secure', false)) {
+            return self::COOKIE_NAME;
+        }
+
+        $domain = config('session.domain');
+        $hasEmptyDomain = $domain === null || (is_string($domain) && trim($domain) === '');
+        $path = (string) config('session.path', '/');
+
+        if ($hasEmptyDomain && $path === '/') {
+            return '__Host-'.self::COOKIE_NAME;
+        }
+
+        return '__Secure-'.self::COOKIE_NAME;
+    }
+
+    /**
+     * Read the device trust token from the active cookie name, falling back to the
+     * legacy unprefixed cookie name during prefix rollouts.
+     */
+    public static function readCookieToken(Request $request): ?string
+    {
+        $primaryName = self::cookieName();
+        $primary = $request->cookie($primaryName);
+        if (is_string($primary) && trim($primary) !== '') {
+            return $primary;
+        }
+
+        if ($primaryName !== self::COOKIE_NAME) {
+            $legacy = $request->cookie(self::COOKIE_NAME);
+            if (is_string($legacy) && trim($legacy) !== '') {
+                return $legacy;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Build a hardened device trust cookie matching the active prefix requirements.
+     */
+    public static function makeCookie(string $token): Cookie
+    {
+        $secure = (bool) config('session.secure', false);
+        $path = (string) config('session.path', '/');
+        $rawDomain = config('session.domain');
+        $domain = is_string($rawDomain) && trim($rawDomain) !== '' ? trim($rawDomain) : null;
+
+        return cookie(
+            self::cookieName(),
+            $token,
+            self::TRUST_DURATION_DAYS * 24 * 60,
+            $path,
+            $domain,
+            $secure,
+            true,
+            false,
+            'lax',
+        );
+    }
+
+    /**
+     * Build expired cookies for the active trust cookie name and, when prefixed,
+     * the legacy unprefixed cookie name as well.
+     *
+     * @return list<Cookie>
+     */
+    public static function forgetCookies(): array
+    {
+        $secure = (bool) config('session.secure', false);
+        $path = (string) config('session.path', '/');
+        $rawDomain = config('session.domain');
+        $domain = is_string($rawDomain) && trim($rawDomain) !== '' ? trim($rawDomain) : null;
+
+        $cookieName = self::cookieName();
+        $cookies = [
+            cookie($cookieName, null, -2628000, $path, $domain, $secure, true, false, 'lax'),
+        ];
+
+        if ($cookieName !== self::COOKIE_NAME) {
+            $cookies[] = cookie(self::COOKIE_NAME, null, -2628000, $path, $domain, $secure, true, false, 'lax');
+        }
+
+        return $cookies;
+    }
 
     /**
      * Verify whether a trust token corresponds to an active, unexpired trusted device for this user.

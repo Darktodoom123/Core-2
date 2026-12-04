@@ -3,6 +3,10 @@ import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Modal } from '@/components/ui';
 import { formatWhen } from '@/lib/formatters';
+import {
+    resolveSafeAttachmentUrl,
+    resolveSafePreviewMediaUrl,
+} from '@/lib/safe-url';
 import { cn } from '@/lib/utils';
 import type { FuelLogViewModel, FuelSourceViewModel } from '@/types/workspace';
 import { FuelPoCopyButton } from './fuel-authorization-dialogs';
@@ -28,6 +32,10 @@ function ReceiptViewer({
     isPdf: boolean;
     onClose: () => void;
 }) {
+    const safeFrameUrl = isPdf ? resolveSafeAttachmentUrl(url) : null;
+    const safeMediaUrl = isPdf ? null : resolveSafePreviewMediaUrl(url);
+    const safeOpenUrl = isPdf ? safeFrameUrl : safeMediaUrl;
+
     return (
         <Modal
             open
@@ -37,15 +45,22 @@ function ReceiptViewer({
             contentClassName="p-4"
             footer={
                 <div className="flex w-full items-center justify-between gap-2">
-                    <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
-                    >
-                        Open full size
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                    </a>
+                    {safeOpenUrl ? (
+                        <a
+                            href={safeOpenUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-semibold text-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden lg:min-h-9"
+                        >
+                            Open full size
+                            <ExternalLink
+                                className="h-3 w-3"
+                                aria-hidden="true"
+                            />
+                        </a>
+                    ) : (
+                        <span />
+                    )}
                     <Button variant="secondary" autoFocus onClick={onClose}>
                         Close
                     </Button>
@@ -54,17 +69,37 @@ function ReceiptViewer({
         >
             <div className="flex max-h-[70vh] items-center justify-center overflow-auto rounded-lg bg-surface-subtle p-2">
                 {isPdf ? (
-                    <iframe
-                        src={url}
-                        title={`${documentLabel} for ${reference}`}
-                        className="h-[66vh] w-full rounded border border-line bg-surface"
-                    />
-                ) : (
+                    safeFrameUrl ? (
+                        <iframe
+                            src={safeFrameUrl}
+                            title={`${documentLabel} for ${reference}`}
+                            referrerPolicy="no-referrer"
+                            className="h-[66vh] w-full rounded border border-line bg-surface"
+                        />
+                    ) : (
+                        <p
+                            role="alert"
+                            className="max-w-md rounded-lg border border-warning/50 bg-warning-soft/40 px-4 py-3 text-center text-xs font-medium text-warning-strong"
+                        >
+                            Preview blocked: PDF receipt URL is not from a
+                            verified same-origin source.
+                        </p>
+                    )
+                ) : safeMediaUrl ? (
                     <img
-                        src={url}
+                        src={safeMediaUrl}
                         alt={`${documentLabel} for ${reference}`}
+                        referrerPolicy="no-referrer"
                         className="max-h-[66vh] w-auto rounded object-contain"
                     />
+                ) : (
+                    <p
+                        role="alert"
+                        className="max-w-md rounded-lg border border-warning/50 bg-warning-soft/40 px-4 py-3 text-center text-xs font-medium text-warning-strong"
+                    >
+                        Preview blocked: receipt URL is not from a verified
+                        source.
+                    </p>
                 )}
             </div>
         </Modal>

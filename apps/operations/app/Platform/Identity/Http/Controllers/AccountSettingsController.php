@@ -62,8 +62,7 @@ final class AccountSettingsController extends Controller
         })->values()->all();
 
         // Query active trusted devices for this user
-        $currentTrustCookie = $request->cookie(DeviceTrustService::COOKIE_NAME);
-        $currentTrustCookieStr = is_string($currentTrustCookie) && $currentTrustCookie !== '' ? $currentTrustCookie : null;
+        $currentTrustCookieStr = DeviceTrustService::readCookieToken($request);
         $currentTrustHash = $currentTrustCookieStr !== null ? hash('sha256', $currentTrustCookieStr) : null;
         $trustedDevicesData = $user->trustedDevices()
             ->active()
@@ -346,14 +345,16 @@ final class AccountSettingsController extends Controller
             'outcome' => 'success',
         ]);
 
-        if ($request->wantsJson()) {
-            return response()->json([
+        $response = $request->wantsJson()
+            ? response()->json([
                 'message' => 'Your password has been changed. All other sessions and device trust have been revoked.',
-            ])->withoutCookie(DeviceTrustService::COOKIE_NAME);
+            ])
+            : back()->with('status', 'Your password has been changed. All other sessions and device trust have been revoked.');
+
+        foreach (DeviceTrustService::forgetCookies() as $expiredCookie) {
+            $response->withCookie($expiredCookie);
         }
 
-        return back()
-            ->with('status', 'Your password has been changed. All other sessions and device trust have been revoked.')
-            ->withoutCookie(DeviceTrustService::COOKIE_NAME);
+        return $response;
     }
 }

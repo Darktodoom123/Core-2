@@ -3,11 +3,12 @@ export type User = {
     name: string;
     username: string;
     email: string;
-    avatar?: string;
     email_verified_at: string | null;
-    created_at: string;
-    updated_at: string;
-    [key: string]: unknown; // This allows for additional properties...
+    is_active?: boolean;
+    /** Not emitted by HandleInertiaRequests::serializeUser(); kept optional for existing test fixtures. */
+    created_at?: string;
+    /** Not emitted by HandleInertiaRequests::serializeUser(); kept optional for existing test fixtures. */
+    updated_at?: string;
 };
 
 export type Auth = {

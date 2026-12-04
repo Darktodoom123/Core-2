@@ -22,6 +22,7 @@ return [
             'camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), accelerometer=(), gyroscope=(), magnetometer=(), display-capture=(), fullscreen=()',
         ),
         'cross_origin_opener_policy' => env('SECURITY_HEADER_COOP', 'same-origin'),
+        'cross_origin_resource_policy' => env('SECURITY_HEADER_CORP', 'same-origin'),
         'content_security_policy' => env('SECURITY_HEADER_CSP', null),
     ],
 
@@ -80,6 +81,7 @@ return [
         'worker-src' => ["'self'", 'blob:'],
         'media-src' => ["'self'", 'data:', 'blob:'],
         'object-src' => ["'none'"],
+        'frame-src' => ["'self'"],
         'frame-ancestors' => ["'self'"],
         'base-uri' => ["'self'"],
         'form-action' => ["'self'"],
@@ -99,6 +101,9 @@ return [
     'csp_options' => [
         'use_nonce' => env('SECURITY_HEADER_CSP_USE_NONCE', true),
         'report_only' => (bool) env('SECURITY_HEADER_CSP_REPORT_ONLY', false),
+        'reporting_enabled' => env('SECURITY_HEADER_CSP_REPORTING_ENABLED', true),
+        'report_endpoint' => env('SECURITY_HEADER_CSP_REPORT_ENDPOINT', '/security/csp-report'),
+        'trusted_types_enabled' => (bool) env('SECURITY_HEADER_CSP_TRUSTED_TYPES', false),
         'local_origins' => [
             'http://localhost:*',
             'http://127.0.0.1:*',

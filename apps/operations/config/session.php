@@ -2,6 +2,16 @@
 
 use Illuminate\Support\Str;
 
+$sessionPath = (string) env('SESSION_PATH', '/');
+$sessionDomain = env('SESSION_DOMAIN');
+$sessionSecure = env('SESSION_SECURE_COOKIE', env('APP_ENV', 'production') === 'production');
+$isSecureSessionCookie = filter_var($sessionSecure, FILTER_VALIDATE_BOOLEAN);
+$hasEmptySessionDomain = $sessionDomain === null || (is_string($sessionDomain) && trim($sessionDomain) === '');
+$sessionCookiePrefix = $isSecureSessionCookie
+    ? ($hasEmptySessionDomain && $sessionPath === '/' ? '__Host-' : '__Secure-')
+    : '';
+$defaultSessionCookie = $sessionCookiePrefix.Str::slug((string) env('APP_NAME', 'laravel')).'-session';
+
 return [
 
     /*
@@ -127,10 +137,7 @@ return [
     |
     */
 
-    'cookie' => env(
-        'SESSION_COOKIE',
-        Str::slug((string) env('APP_NAME', 'laravel')).'-session',
-    ),
+    'cookie' => env('SESSION_COOKIE') ?: $defaultSessionCookie,
 
     /*
     |--------------------------------------------------------------------------
@@ -143,7 +150,7 @@ return [
     |
     */
 
-    'path' => env('SESSION_PATH', '/'),
+    'path' => $sessionPath,
 
     /*
     |--------------------------------------------------------------------------
@@ -156,7 +163,7 @@ return [
     |
     */
 
-    'domain' => env('SESSION_DOMAIN'),
+    'domain' => $sessionDomain,
 
     /*
     |--------------------------------------------------------------------------
@@ -169,7 +176,7 @@ return [
     |
     */
 
-    'secure' => env('SESSION_SECURE_COOKIE', env('APP_ENV', 'production') === 'production'),
+    'secure' => $sessionSecure,
 
     /*
     |--------------------------------------------------------------------------

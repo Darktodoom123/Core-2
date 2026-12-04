@@ -1,6 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { afterEach, test } from 'node:test';
-import { getFleetAssetCategorySvgMarkup } from '../workspace/fleet/fleet-asset-category-icon-paths.js';
+import {
+    FLEET_ASSET_CATEGORY_SVG_ATTRIBUTES,
+    getFleetAssetCategorySvgPaths,
+} from '../workspace/fleet/fleet-asset-category-icon-paths.js';
 import {
     createAssetMarker,
     createPopupCard,
@@ -9,16 +12,24 @@ import {
     getSosMarkerPosition,
 } from './markers';
 
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
 class FakeElement {
     public readonly children: FakeElement[] = [];
     public readonly dataset: Record<string, string> = {};
     public readonly style: Record<string, string> = {};
     public readonly attributes = new Map<string, string>();
+    public readonly tagName: string;
+    public readonly namespaceURI: string | null;
     public className = '';
-    public innerHTML = '';
     public textContent = '';
     public title = '';
     public type = '';
+
+    constructor(tagName: string, namespaceURI: string | null = null) {
+        this.tagName = tagName;
+        this.namespaceURI = namespaceURI;
+    }
 
     appendChild(child: FakeElement): FakeElement {
         this.children.push(child);
@@ -44,7 +55,9 @@ class FakeElement {
 }
 
 const fakeDocument = {
-    createElement: () => new FakeElement(),
+    createElement: (tagName: string) => new FakeElement(tagName),
+    createElementNS: (namespaceURI: string, tagName: string) =>
+        new FakeElement(tagName, namespaceURI),
 };
 
 function installFakeDocument(): void {
@@ -75,6 +88,46 @@ function findByClass(root: FakeElement, className: string): FakeElement | null {
     return null;
 }
 
+function findByTag(root: FakeElement, tagName: string): FakeElement | null {
+    if (root.tagName === tagName) {
+        return root;
+    }
+
+    for (const child of root.children) {
+        const match = findByTag(child, tagName);
+
+        if (match) {
+            return match;
+        }
+    }
+
+    return null;
+}
+
+function collectText(root: FakeElement): string {
+    return [root.textContent, ...root.children.map(collectText)].join('');
+}
+
+function getSvgPathData(container: FakeElement | null): string[] {
+    if (!container) {
+        return [];
+    }
+
+    const svg = findByTag(container, 'svg');
+
+    if (!svg) {
+        return [];
+    }
+
+    return svg.children
+        .filter(
+            (child) =>
+                child.tagName === 'path' &&
+                child.namespaceURI === SVG_NAMESPACE,
+        )
+        .map((child) => child.attributes.get('d') ?? '');
+}
+
 function createMarker(
     status: 'active' | 'escalated' | 'acknowledged' | 'resolved' | 'cancelled',
     prefersReducedMotion = false,
@@ -99,7 +152,10 @@ test('renders an unmistakable halo for active, escalated, and acknowledged SOS',
         assert.ok(halo, `${status} SOS should have a halo`);
         assert.equal(marker.className, 'maplibre-sos-marker');
         assert.equal(halo?.dataset.sosStatus, status);
-        assert.ok(indicator?.innerHTML.includes('SOS'));
+        assert.ok(indicator);
+        assert.equal(findByTag(indicator, 'svg')?.namespaceURI, SVG_NAMESPACE);
+        assert.equal(getSvgPathData(indicator).length, 3);
+        assert.equal(collectText(indicator), 'SOS');
         assert.equal(
             marker.attributes.get('aria-label'),
             'SOS incident for Worker One (' + status + ')',
@@ -110,14 +166,16 @@ test('renders an unmistakable halo for active, escalated, and acknowledged SOS',
 test('keeps the SOS icon and accessible label while resolved or cancelled has no halo', () => {
     for (const status of ['resolved', 'cancelled'] as const) {
         const marker = createMarker(status);
+        const indicator = findByClass(marker, 'maplibre-sos-marker__indicator');
+        const surface = findByClass(marker, 'maplibre-sos-marker__surface');
 
         assert.equal(findByClass(marker, 'maplibre-sos-marker__halo'), null);
-        assert.ok(
-            findByClass(
-                marker,
-                'maplibre-sos-marker__indicator',
-            )?.innerHTML.includes('SOS'),
-        );
+        assert.ok(indicator);
+        assert.equal(findByTag(indicator, 'svg')?.namespaceURI, SVG_NAMESPACE);
+        assert.equal(collectText(indicator), 'SOS');
+        assert.ok(surface);
+        assert.equal(findByTag(surface, 'svg')?.namespaceURI, SVG_NAMESPACE);
+        assert.equal(getSvgPathData(surface).length, 3);
         assert.match(
             marker.attributes.get('aria-label') ?? '',
             /SOS incident for Worker One/,
@@ -184,10 +242,15 @@ test('renders an accessible fixed warehouse marker', () => {
         marker.title,
         'Fochun Industrial Compound, Balagtas, 3016 Bulacan, Philippines',
     );
+    const surface = findByClass(marker, 'maplibre-warehouse-marker__surface');
     assert.ok(
-        findByClass(marker, 'maplibre-warehouse-marker__surface'),
+        surface,
         'Warehouse marker should include a visible facility icon',
     );
+    const svg = findByTag(surface, 'svg');
+    assert.equal(svg?.namespaceURI, SVG_NAMESPACE);
+    assert.equal(svg?.attributes.get('aria-hidden'), 'true');
+    assert.equal(getSvgPathData(surface).length, 4);
 });
 
 test('renders a distinct accessible equipment silhouette for each asset category', () => {
@@ -209,18 +272,25 @@ test('renders a distinct accessible equipment silhouette for each asset category
             label: `CR-001, ${category}, fresh location`,
         }) as unknown as FakeElement;
         const surface = findByClass(marker, 'maplibre-asset-marker__surface');
+        const svg = surface ? findByTag(surface, 'svg') : null;
+        const paths = getSvgPathData(surface);
 
         assert.equal(marker.dataset.category, category);
         assert.match(
             marker.attributes.get('aria-label') ?? '',
             new RegExp(category),
         );
-        assert.ok(surface?.innerHTML.includes('<svg'));
-        assert.equal(
-            surface?.innerHTML,
-            getFleetAssetCategorySvgMarkup(category),
-        );
-        silhouettes.add(surface?.innerHTML ?? '');
+        assert.ok(svg);
+        assert.equal(svg.namespaceURI, SVG_NAMESPACE);
+
+        for (const [attr, expectedValue] of Object.entries(
+            FLEET_ASSET_CATEGORY_SVG_ATTRIBUTES,
+        )) {
+            assert.equal(svg.attributes.get(attr), expectedValue);
+        }
+
+        assert.deepEqual(paths, [...getFleetAssetCategorySvgPaths(category)]);
+        silhouettes.add(paths.join('|'));
     }
 
     assert.equal(silhouettes.size, categories.length);

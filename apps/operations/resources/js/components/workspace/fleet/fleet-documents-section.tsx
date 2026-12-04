@@ -30,6 +30,7 @@ import {
 import { FleetInput } from '@/components/workspace/fleet/fleet-input';
 import { FleetPermitChecklist } from '@/components/workspace/fleet/fleet-permit-checklist';
 import { formatDate } from '@/lib/formatters';
+import { resolveSafeAttachmentUrl } from '@/lib/safe-url';
 import { cn } from '@/lib/utils';
 import type {
     AssetDocumentViewModel,
@@ -82,6 +83,9 @@ export function FleetDocumentsSection({
     const [showUploadForm, setShowUploadForm] = useState(false);
     const [previewDoc, setPreviewDoc] = useState<AssetDocumentViewModel | null>(
         null,
+    );
+    const safePreviewUrl = resolveSafeAttachmentUrl(
+        previewDoc?.attachment?.download_url,
     );
     const [editingDoc, setEditingDoc] = useState<AssetDocumentViewModel | null>(
         null,
@@ -976,19 +980,27 @@ export function FleetDocumentsSection({
                                                 <Eye className="h-3.5 w-3.5" />{' '}
                                                 Preview
                                             </button>
-                                            <a
-                                                href={
-                                                    doc.attachment.download_url
-                                                }
-                                                download={
-                                                    doc.attachment
-                                                        .original_filename
-                                                }
-                                                className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold text-ink transition-colors hover:bg-surface focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
-                                            >
-                                                <Download className="h-3.5 w-3.5" />{' '}
-                                                Download
-                                            </a>
+                                            {(() => {
+                                                const safeDownloadUrl =
+                                                    resolveSafeAttachmentUrl(
+                                                        doc.attachment
+                                                            .download_url,
+                                                    );
+
+                                                return safeDownloadUrl ? (
+                                                    <a
+                                                        href={safeDownloadUrl}
+                                                        download={
+                                                            doc.attachment
+                                                                .original_filename
+                                                        }
+                                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold text-ink transition-colors hover:bg-surface focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-hidden"
+                                                    >
+                                                        <Download className="h-3.5 w-3.5" />{' '}
+                                                        Download
+                                                    </a>
+                                                ) : null;
+                                            })()}
                                         </div>
                                     </>
                                 ) : (
@@ -1039,19 +1051,22 @@ export function FleetDocumentsSection({
                                 >
                                     Close
                                 </Button>
-                                <a
-                                    href={previewDoc.attachment.download_url}
-                                    download={
-                                        previewDoc.attachment.original_filename
-                                    }
-                                    className={buttonVariants({
-                                        variant: 'primary',
-                                        size: 'sm',
-                                    })}
-                                >
-                                    <Download className="h-3.5 w-3.5" />
-                                    Download File
-                                </a>
+                                {safePreviewUrl && (
+                                    <a
+                                        href={safePreviewUrl}
+                                        download={
+                                            previewDoc.attachment
+                                                .original_filename
+                                        }
+                                        className={buttonVariants({
+                                            variant: 'primary',
+                                            size: 'sm',
+                                        })}
+                                    >
+                                        <Download className="h-3.5 w-3.5" />
+                                        Download File
+                                    </a>
+                                )}
                             </div>
                         </div>
                     )
@@ -1059,18 +1074,27 @@ export function FleetDocumentsSection({
             >
                 {previewDoc?.attachment && (
                     <div className="flex min-h-[300px] items-center justify-center">
-                        {previewDoc.attachment.mime_type.startsWith(
-                            'image/',
-                        ) ? (
+                        {!safePreviewUrl ? (
+                            <p
+                                role="alert"
+                                className="max-w-md rounded-lg border border-warning/50 bg-warning-soft/40 px-4 py-3 text-center text-xs font-medium text-warning-strong"
+                            >
+                                Preview blocked: attachment URL is not from a
+                                verified same-origin source.
+                            </p>
+                        ) : previewDoc.attachment.mime_type.startsWith(
+                              'image/',
+                          ) ? (
                             <img
-                                src={previewDoc.attachment.download_url}
+                                src={safePreviewUrl}
                                 alt={previewDoc.title}
                                 className="max-h-[60vh] max-w-full rounded-lg object-contain"
                             />
                         ) : (
                             <iframe
-                                src={previewDoc.attachment.download_url}
+                                src={safePreviewUrl}
                                 title={previewDoc.title}
+                                referrerPolicy="no-referrer"
                                 className="h-[60vh] w-full rounded-lg border-0 bg-surface"
                             />
                         )}

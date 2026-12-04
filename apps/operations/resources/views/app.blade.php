@@ -19,7 +19,7 @@
             'map-use-case' => config('map.use_case'),
             'map-style-url' => config('map.style_url'),
             'map-attribution' => config('map.attribution'),
-            'map-stadia-api-key' => config('map.stadia_api_key'),
+            'map-stadia-api-key' => auth()->check() ? config('map.stadia_api_key') : null,
         ] as $metaName => $metaValue)
             @if (filled($metaValue))
                 <meta name="{{ $metaName }}" content="{{ $metaValue }}">

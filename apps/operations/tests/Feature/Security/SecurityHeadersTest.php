@@ -13,6 +13,7 @@ it('sets required security headers and strips information disclosure headers on 
     $response->assertHeader('X-Content-Type-Options', 'nosniff');
     $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    $response->assertHeader('Cross-Origin-Resource-Policy', 'same-origin');
     $permissionsPolicy = (string) $response->headers->get('Permissions-Policy');
     expect($permissionsPolicy)
         ->toContain('camera=(self)')
@@ -35,6 +36,7 @@ it('enforces security headers on authenticated web requests', function (): void 
     $response->assertHeader('X-Content-Type-Options', 'nosniff');
     $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    $response->assertHeader('Cross-Origin-Resource-Policy', 'same-origin');
     $response->assertHeaderMissing('X-Powered-By');
     expect((string) $response->headers->get('Cache-Control'))
         ->toContain('no-store')
@@ -49,6 +51,7 @@ it('enforces security headers on error and 404 responses', function (): void {
     $response->assertHeader('X-Content-Type-Options', 'nosniff');
     $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    $response->assertHeader('Cross-Origin-Resource-Policy', 'same-origin');
     $response->assertHeaderMissing('X-Powered-By');
 });
 
@@ -63,6 +66,7 @@ it('enforces security headers and strips information disclosure headers on api r
     $response->assertHeader('X-Content-Type-Options', 'nosniff');
     $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    $response->assertHeader('Cross-Origin-Resource-Policy', 'same-origin');
     $response->assertHeaderMissing('X-Powered-By');
     $response->assertHeaderMissing('Server');
     expect((string) $response->headers->get('Cache-Control'))
@@ -95,6 +99,7 @@ it('attaches hardened Content-Security-Policy with nonce and externalized theme 
         ->and($csp)->toContain("connect-src 'self' data: blob: https://*.stadiamaps.com")
         ->and($csp)->toContain("worker-src 'self' blob:")
         ->and($csp)->toContain("object-src 'none'")
+        ->and($csp)->toContain("frame-src 'self'")
         ->and($csp)->toContain("frame-ancestors 'self'")
         ->and($csp)->toContain("base-uri 'self'")
         ->and($csp)->toContain("form-action 'self'")
@@ -259,6 +264,7 @@ it('allows custom security header value overrides via configuration', function (
         'security.headers.referrer_policy' => 'no-referrer',
         'security.headers.permissions_policy' => 'camera=(), microphone=()',
         'security.headers.cross_origin_opener_policy' => 'same-origin-allow-popups',
+        'security.headers.cross_origin_resource_policy' => 'same-site',
     ]);
 
     $response = $this->get(route('login'));
@@ -268,6 +274,44 @@ it('allows custom security header value overrides via configuration', function (
     $response->assertHeader('Referrer-Policy', 'no-referrer');
     $response->assertHeader('Permissions-Policy', 'camera=(), microphone=()');
     $response->assertHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    $response->assertHeader('Cross-Origin-Resource-Policy', 'same-site');
+});
+
+it('projects only allowlisted auth.user fields into Inertia page payloads', function (): void {
+    $user = User::factory()->create([
+        'phone' => '+639171234567',
+        'email_otp_enabled' => true,
+    ]);
+    $user->load('roles', 'trustedDevices');
+
+    $response = $this->actingAs($user)->get(route('home'));
+
+    $response->assertOk();
+
+    /** @var array<string, mixed>|null $sharedUser */
+    $sharedUser = $response->viewData('page')['props']['auth']['user'] ?? null;
+
+    expect($sharedUser)->toBeArray()
+        ->and(array_keys($sharedUser))->toBe([
+            'id',
+            'name',
+            'username',
+            'email',
+            'email_verified_at',
+            'is_active',
+        ])
+        ->and($sharedUser['id'])->toBe($user->id)
+        ->and($sharedUser['username'])->toBe($user->username)
+        ->and($sharedUser)->not->toHaveKeys([
+            'password',
+            'remember_token',
+            'phone',
+            'email_otp_enabled',
+            'suspended_at',
+            'roles',
+            'permissions',
+            'trusted_devices',
+        ]);
 });
 
 it('honors X-Forwarded-Proto from trusted proxies while ignoring spoofed X-Forwarded-Host', function (): void {
@@ -286,4 +330,96 @@ it('honors X-Forwarded-Proto from trusted proxies while ignoring spoofed X-Forwa
     expect((string) $response->headers->get('Location'))
         ->not->toContain('evil.example');
     $response->assertHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+});
+
+it('emits Reporting-Endpoints, report-to, and report-sample in CSP when reporting is enabled', function (): void {
+    config([
+        'security.csp.enabled' => true,
+        'security.csp_options.reporting_enabled' => true,
+        'security.csp_options.report_endpoint' => '/security/csp-report',
+        'app.url' => 'https://core-2.alibaton-ph.com',
+    ]);
+
+    $response = $this->get(route('login'));
+
+    $response->assertOk();
+    $response->assertHeader('Reporting-Endpoints', 'csp-endpoint="https://core-2.alibaton-ph.com/security/csp-report"');
+
+    $csp = (string) $response->headers->get('Content-Security-Policy');
+    expect($csp)
+        ->toMatch("/script-src 'self' 'nonce-[A-Za-z0-9]+' 'report-sample'/")
+        ->toContain('report-to csp-endpoint')
+        ->not->toContain('require-trusted-types-for');
+});
+
+it('supports optional Trusted Types, absolute HTTPS report endpoints, fallback host resolution, and disabling CSP reporting', function (): void {
+    config([
+        'security.csp.enabled' => true,
+        'security.csp_options.trusted_types_enabled' => true,
+        'security.csp_options.reporting_enabled' => true,
+        'security.csp_options.report_endpoint' => 'https://reports.alibaton-ph.com/csp',
+    ]);
+
+    $httpsEndpointResponse = $this->get(route('login'));
+    $httpsEndpointResponse->assertOk();
+    $httpsEndpointResponse->assertHeader('Reporting-Endpoints', 'csp-endpoint="https://reports.alibaton-ph.com/csp"');
+    expect((string) $httpsEndpointResponse->headers->get('Content-Security-Policy'))
+        ->toContain("require-trusted-types-for 'script'")
+        ->toContain('report-to csp-endpoint');
+
+    // Empty app.url falls back to request scheme and host for relative endpoints.
+    config([
+        'app.url' => '',
+        'security.csp_options.report_endpoint' => '/security/csp-report',
+    ]);
+    $fallbackResponse = $this->get('https://ops.alibaton-ph.com/login');
+    $fallbackResponse->assertOk();
+    $fallbackResponse->assertHeader('Reporting-Endpoints', 'csp-endpoint="https://ops.alibaton-ph.com/security/csp-report"');
+
+    // Non-HTTPS absolute report endpoints are rejected.
+    config([
+        'security.csp_options.report_endpoint' => 'http://insecure.example.com/csp',
+    ]);
+    $insecureResponse = $this->get(route('login'));
+    $insecureResponse->assertOk();
+    $insecureResponse->assertHeaderMissing('Reporting-Endpoints');
+    expect((string) $insecureResponse->headers->get('Content-Security-Policy'))
+        ->not->toContain('report-to');
+
+    // Disabling reporting omits Reporting-Endpoints and report-to.
+    config([
+        'security.csp_options.reporting_enabled' => false,
+        'security.csp_options.report_endpoint' => '/security/csp-report',
+    ]);
+    $disabledResponse = $this->get(route('login'));
+    $disabledResponse->assertOk();
+    $disabledResponse->assertHeaderMissing('Reporting-Endpoints');
+    expect((string) $disabledResponse->headers->get('Content-Security-Policy'))
+        ->not->toContain('report-to');
+});
+
+it('gates the map-stadia-api-key meta tag strictly to authenticated users', function (): void {
+    config([
+        'map' => [
+            'provider' => 'stadia',
+            'plan' => 'starter',
+            'use_case' => 'commercial',
+            'style_url' => 'https://tiles.stadiamaps.com/styles/custom.json',
+            'attribution' => 'Alibaton Ops Maps',
+            'stadia_api_key' => 'browser-stadia-runtime-key-123',
+        ],
+    ]);
+
+    $guestResponse = $this->get(route('login'));
+    $guestResponse->assertOk();
+    expect((string) $guestResponse->getContent())
+        ->toContain('<meta name="map-provider" content="stadia">')
+        ->not->toContain('map-stadia-api-key')
+        ->not->toContain('browser-stadia-runtime-key-123');
+
+    $user = User::factory()->create();
+    $authResponse = $this->actingAs($user)->get(route('home'));
+    $authResponse->assertOk();
+    expect((string) $authResponse->getContent())
+        ->toContain('<meta name="map-stadia-api-key" content="browser-stadia-runtime-key-123">');
 });

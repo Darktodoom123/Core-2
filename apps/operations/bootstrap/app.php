@@ -13,6 +13,7 @@ use App\Platform\Reporting\Jobs\PruneExpiredExportsJob;
 use App\Platform\Safety\Jobs\PruneSosIncidentCoordinatesJob;
 use App\Platform\Safety\Jobs\SweepSosEscalationsJob;
 use App\Platform\Security\Http\Middleware\AssignRequestId;
+use App\Platform\Security\Http\Middleware\EnforceFetchMetadata;
 use App\Platform\Security\Http\Middleware\EnforceSecurityHeaders;
 use App\Platform\Workspace\Http\Middleware\CollectWorkspacePerformance;
 use App\Platform\Workspace\Http\Middleware\HandleInertiaRequests;
@@ -21,6 +22,7 @@ use App\Shared\Http\Exceptions\VersionConflictException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -77,13 +79,24 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prepend(AssignRequestId::class);
         $middleware->append(EnforceSecurityHeaders::class);
 
-        $middleware->web(append: [
-            HandleInertiaRequests::class,
-            CollectWorkspacePerformance::class,
-            AddLinkHeadersForPreloadedAssets::class,
-            ValidateActiveSession::class,
-            EnsureWebWorkspaceRole::class,
+        $middleware->validateCsrfTokens(except: [
+            'security/csp-report',
         ]);
+
+        $middleware->web(
+            prepend: [
+                EnforceFetchMetadata::class,
+            ],
+            append: [
+                HandleInertiaRequests::class,
+                CollectWorkspacePerformance::class,
+                AddLinkHeadersForPreloadedAssets::class,
+                ValidateActiveSession::class,
+                EnsureWebWorkspaceRole::class,
+            ],
+        );
+        // Enforce Fetch Metadata resource isolation before cookies, session, or authentication run.
+        $middleware->prependToPriorityList(EncryptCookies::class, EnforceFetchMetadata::class);
         // Refuse operator sessions before route-model binding can reveal whether a record exists.
         $middleware->prependToPriorityList(SubstituteBindings::class, EnsureWebWorkspaceRole::class);
     })

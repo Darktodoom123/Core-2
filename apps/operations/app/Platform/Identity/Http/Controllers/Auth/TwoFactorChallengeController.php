@@ -132,19 +132,7 @@ final class TwoFactorChallengeController extends Controller
 
         $redirect = redirect()->intended(route('home', absolute: false));
         if ($trustToken !== null) {
-            $redirect->withCookie(
-                cookie(
-                    DeviceTrustService::COOKIE_NAME,
-                    $trustToken,
-                    DeviceTrustService::TRUST_DURATION_DAYS * 24 * 60,
-                    '/',
-                    null,
-                    (bool) config('session.secure', false),
-                    true,
-                    false,
-                    'lax',
-                )
-            );
+            $redirect->withCookie(DeviceTrustService::makeCookie($trustToken));
         }
 
         return $redirect;

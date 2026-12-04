@@ -110,7 +110,7 @@ const sampleCredential: PersonnelCredentialViewModel = {
         original_filename: 'license_scan.pdf',
         mime_type: 'application/pdf',
         size_bytes: 1048576,
-        download_url: '/attachments/501/download',
+        download_url: '/operations/attachments/501/download',
     },
 };
 
@@ -167,7 +167,7 @@ const sampleAsset: AssetViewModel = {
                 original_filename: 'transit_permit.pdf',
                 mime_type: 'application/pdf',
                 size_bytes: 2048576,
-                download_url: '/attachments/601/download',
+                download_url: '/operations/attachments/601/download',
             },
         },
     ],

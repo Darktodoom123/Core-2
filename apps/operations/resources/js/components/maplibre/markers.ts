@@ -4,7 +4,10 @@ import type {
     SosIncidentStatusValue,
     SosIncidentViewModel,
 } from '@/types/workspace';
-import { getFleetAssetCategorySvgMarkup } from '../workspace/fleet/fleet-asset-category-icon-paths.js';
+import {
+    FLEET_ASSET_CATEGORY_SVG_ATTRIBUTES,
+    getFleetAssetCategorySvgPaths,
+} from '../workspace/fleet/fleet-asset-category-icon-paths.js';
 
 export type SosMarkerStatus = SosIncidentStatusValue;
 
@@ -52,8 +55,54 @@ export function getSosMarkerPosition(
     return null;
 }
 
-const WAREHOUSE_SVG_ICON =
-    '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-6 9 6"/><path d="M5 9v10h14V9"/><path d="M8 19v-6h8v6"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg>';
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+interface SvgIconSpec {
+    attributes: Readonly<Record<string, string>>;
+    paths: readonly string[];
+}
+
+function createSvgElement(tagName: 'svg' | 'path'): SVGElement {
+    if (typeof document.createElementNS === 'function') {
+        return document.createElementNS(SVG_NAMESPACE, tagName);
+    }
+
+    return document.createElement(tagName) as unknown as SVGElement;
+}
+
+function createSvgIcon({ attributes, paths }: SvgIconSpec): SVGElement {
+    const svg = createSvgElement('svg');
+
+    for (const [name, value] of Object.entries(attributes)) {
+        svg.setAttribute(name, value);
+    }
+
+    for (const d of paths) {
+        const path = createSvgElement('path');
+        path.setAttribute('d', d);
+        svg.appendChild(path);
+    }
+
+    return svg;
+}
+
+const WAREHOUSE_SVG_SPEC: SvgIconSpec = {
+    attributes: {
+        'aria-hidden': 'true',
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '2',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+    },
+    paths: [
+        'm3 10 9-6 9 6',
+        'M5 9v10h14V9',
+        'M8 19v-6h8v6',
+        'M8 10h.01M12 10h.01M16 10h.01',
+    ],
+};
 
 export function createAssetMarker({
     category,
@@ -77,7 +126,12 @@ export function createAssetMarker({
 
     const surface = document.createElement('span');
     surface.className = 'maplibre-asset-marker__surface';
-    surface.innerHTML = getFleetAssetCategorySvgMarkup(category);
+    surface.appendChild(
+        createSvgIcon({
+            attributes: FLEET_ASSET_CATEGORY_SVG_ATTRIBUTES,
+            paths: getFleetAssetCategorySvgPaths(category),
+        }),
+    );
     marker.appendChild(surface);
 
     return marker;
@@ -100,7 +154,7 @@ export function createWarehouseMarker({
     const surface = document.createElement('span');
     surface.className = 'maplibre-warehouse-marker__surface';
     surface.setAttribute('aria-hidden', 'true');
-    surface.innerHTML = WAREHOUSE_SVG_ICON;
+    surface.appendChild(createSvgIcon(WAREHOUSE_SVG_SPEC));
     marker.appendChild(surface);
 
     return marker;
@@ -132,7 +186,7 @@ export function createSosMarker({
     const surface = document.createElement('span');
     surface.className = 'maplibre-sos-marker__surface';
     surface.setAttribute('aria-hidden', 'true');
-    surface.innerHTML = SOS_ICON;
+    surface.appendChild(createSvgIcon(SOS_SVG_SPEC));
     marker.appendChild(surface);
 
     return marker;
@@ -166,8 +220,17 @@ export function createMarkerGroup({
     return marker;
 }
 
-const SOS_ICON =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 10 18H2L12 3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
+const SOS_SVG_SPEC: SvgIconSpec = {
+    attributes: {
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '2.5',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+    },
+    paths: ['m12 3 10 18H2L12 3Z', 'M12 9v4', 'M12 17h.01'],
+};
 
 const ACTIVE_SOS_STATUSES = new Set<SosMarkerStatus>([
     'active',
@@ -186,7 +249,10 @@ function appendSosMarkerTreatment(
     const indicator = document.createElement('span');
     indicator.className = 'maplibre-sos-marker__indicator';
     indicator.setAttribute('aria-hidden', 'true');
-    indicator.innerHTML = `${SOS_ICON}<span>SOS</span>`;
+    indicator.appendChild(createSvgIcon(SOS_SVG_SPEC));
+    const indicatorLabel = document.createElement('span');
+    indicatorLabel.textContent = 'SOS';
+    indicator.appendChild(indicatorLabel);
 
     if (ACTIVE_SOS_STATUSES.has(sos.status)) {
         const halo = document.createElement('span');

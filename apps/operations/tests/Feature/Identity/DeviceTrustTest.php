@@ -703,3 +703,178 @@ it('exposes whether the trust option is offered on the web challenge page', func
     'system administrator' => [RoleName::SystemAdministrator, false],
     'operations manager' => [RoleName::OperationsManager, true],
 ]);
+
+it('resolves HTTPS-gated __Host- and __Secure- device trust cookie names based on session config', function (): void {
+    config([
+        'session.secure' => false,
+        'session.domain' => null,
+        'session.path' => '/',
+    ]);
+    expect(DeviceTrustService::cookieName())->toBe('core2_device_trust');
+
+    config([
+        'session.secure' => true,
+        'session.domain' => null,
+        'session.path' => '/',
+    ]);
+    expect(DeviceTrustService::cookieName())->toBe('__Host-core2_device_trust');
+
+    config([
+        'session.secure' => true,
+        'session.domain' => '.alibaton-ph.com',
+        'session.path' => '/',
+    ]);
+    expect(DeviceTrustService::cookieName())->toBe('__Secure-core2_device_trust');
+
+    config([
+        'session.secure' => true,
+        'session.domain' => null,
+        'session.path' => '/ops',
+    ]);
+    expect(DeviceTrustService::cookieName())->toBe('__Secure-core2_device_trust');
+});
+
+it('issues, reads, and expires __Host- device trust cookies when session.secure is enabled', function (): void {
+    config([
+        'session.secure' => true,
+        'session.domain' => null,
+        'session.path' => '/',
+    ]);
+
+    $user = User::factory()->create([
+        'username' => 'secure.dispatcher',
+        'email' => 'secure.dispatcher@example.com',
+        'email_otp_enabled' => true,
+        'email_verified_at' => now(),
+        'is_active' => true,
+    ]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
+
+    // 1. Completing 2FA challenge issues __Host-core2_device_trust with Secure, HttpOnly, Path=/, no Domain.
+    $code = '778899';
+    EmailOneTimeCode::create([
+        'user_id' => $user->id,
+        'purpose' => EmailOneTimeCode::PURPOSE_LOGIN,
+        'code_hash' => hash_hmac('sha256', $code, (string) config('app.key')),
+        'challenge_id' => 'ch-secure-cookie-test',
+        'expires_at' => now()->addMinutes(5),
+        'attempts' => 0,
+        'max_attempts' => 5,
+        'resend_count' => 0,
+    ]);
+
+    $challengeResponse = $this->withSession([
+        'login.two_factor' => [
+            'user_id' => $user->id,
+            'challenge_id' => 'ch-secure-cookie-test',
+            'expires_at' => now()->addMinutes(5)->timestamp,
+        ],
+    ])->post('https://localhost/login/challenge', [
+        'code' => $code,
+        'trust_device' => true,
+    ]);
+
+    $challengeResponse->assertRedirect('/')
+        ->assertCookie('__Host-core2_device_trust');
+
+    $issuedCookie = $challengeResponse->getCookie('__Host-core2_device_trust', false);
+    expect($issuedCookie)->not->toBeNull()
+        ->and($issuedCookie->isSecure())->toBeTrue()
+        ->and($issuedCookie->isHttpOnly())->toBeTrue()
+        ->and($issuedCookie->getPath())->toBe('/')
+        ->and($issuedCookie->getDomain())->toBeNull()
+        ->and(strtolower((string) $issuedCookie->getSameSite()))->toBe('lax');
+
+    // 2. Login accepts __Host-core2_device_trust and account settings marks it as the current device.
+    TrustedDevice::query()->where('user_id', $user->id)->update(['last_used_at' => now()->subHour()]);
+
+    $prefixedToken = 'prefixed-trust-token-1234567890abcdef';
+    TrustedDevice::create([
+        'user_id' => $user->id,
+        'device_id' => (string) Str::uuid(),
+        'device_key_hash' => hash('sha256', $prefixedToken),
+        'device_label' => 'Chrome on Linux',
+        'platform' => 'web',
+        'ip_address' => '127.0.0.1',
+        'last_used_at' => now(),
+        'expires_at' => now()->addDays(30),
+    ]);
+
+    $this->post('https://localhost/logout');
+    $this->withCookie('__Host-core2_device_trust', $prefixedToken)
+        ->post('https://localhost/login', [
+            'username' => 'secure.dispatcher',
+            'password' => 'password',
+        ])
+        ->assertRedirect('/');
+    $this->assertAuthenticatedAs($user);
+
+    $this->actingAs($user)
+        ->withCookie('__Host-core2_device_trust', $prefixedToken)
+        ->get('https://localhost/account')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('account')
+            ->where('trusted_devices.0.device_label', 'Chrome on Linux')
+            ->where('trusted_devices.0.is_current', true));
+
+    // 3. Logout with forget_device expires BOTH __Host-core2_device_trust and legacy core2_device_trust.
+    $logoutResponse = $this->actingAs($user)
+        ->withCookie('__Host-core2_device_trust', $prefixedToken)
+        ->post('https://localhost/logout', ['forget_device' => true]);
+
+    $logoutResponse->assertRedirect(route('login'))
+        ->assertCookieExpired('__Host-core2_device_trust')
+        ->assertCookieExpired(DeviceTrustService::COOKIE_NAME);
+    expect($logoutResponse->getCookie('__Host-core2_device_trust', false)?->isSecure())->toBeTrue()
+        ->and(TrustedDevice::where('device_key_hash', hash('sha256', $prefixedToken))->exists())->toBeFalse();
+
+    // 4. Password change expires both prefixed and legacy cookies.
+    $passwordResponse = $this->actingAs($user)
+        ->postJson('https://localhost/account/password', [
+            'current_password' => 'password',
+            'password' => 'NewSecurePass#2026!',
+            'password_confirmation' => 'NewSecurePass#2026!',
+        ]);
+
+    $passwordResponse->assertOk()
+        ->assertCookieExpired('__Host-core2_device_trust')
+        ->assertCookieExpired(DeviceTrustService::COOKIE_NAME);
+});
+
+it('falls back to reading the legacy unprefixed device trust cookie during HTTPS prefix rollout', function (): void {
+    config([
+        'session.secure' => true,
+        'session.domain' => null,
+        'session.path' => '/',
+    ]);
+
+    $user = User::factory()->create([
+        'username' => 'legacy.dispatcher',
+        'email' => 'legacy.dispatcher@example.com',
+        'email_otp_enabled' => true,
+        'email_verified_at' => now(),
+        'is_active' => true,
+    ]);
+    $user->syncRoles([RoleName::OperationsManager->value]);
+
+    $legacyToken = 'legacy-trust-token-1234567890abcdef';
+    TrustedDevice::create([
+        'user_id' => $user->id,
+        'device_id' => (string) Str::uuid(),
+        'device_key_hash' => hash('sha256', $legacyToken),
+        'device_label' => 'Firefox on Windows',
+        'platform' => 'web',
+        'ip_address' => '127.0.0.1',
+        'last_used_at' => now(),
+        'expires_at' => now()->addDays(30),
+    ]);
+
+    $this->withCookie(DeviceTrustService::COOKIE_NAME, $legacyToken)
+        ->post('https://localhost/login', [
+            'username' => 'legacy.dispatcher',
+            'password' => 'password',
+        ])
+        ->assertRedirect('/');
+    $this->assertAuthenticatedAs($user);
+});
