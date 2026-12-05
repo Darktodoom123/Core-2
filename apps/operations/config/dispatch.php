@@ -18,7 +18,7 @@ return [
         'driver' => env('DISPATCH_OUTBOX_DRIVER', 'event'),
         'stream_key' => env('DISPATCH_OUTBOX_STREAM_KEY', 'dispatch.events.v1'),
         'stream_maxlen' => max(1000, (int) env('DISPATCH_OUTBOX_STREAM_MAXLEN', 100000)),
-        'signing_secret' => env('DISPATCH_OUTBOX_SIGNING_SECRET', env('TRACKING_SERVICE_SECRET', '')),
+        'signing_secret' => (string) env('DISPATCH_OUTBOX_SIGNING_SECRET', ''),
         'max_attempts' => max(1, (int) env('DISPATCH_OUTBOX_MAX_ATTEMPTS', 5)),
         'batch_size' => max(1, (int) env('DISPATCH_OUTBOX_BATCH_SIZE', 100)),
         'processing_lease_seconds' => max(30, (int) env('DISPATCH_OUTBOX_PROCESSING_LEASE_SECONDS', 300)),

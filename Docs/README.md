@@ -47,6 +47,7 @@ Technical specifications describing backend patterns, database models, API contr
 | [docker.md](architecture/docker.md) | **(Tracked in Git)** Production Docker Compose stack, worker topologies, volume persistence, and troubleshooting. |
 | [deployment.md](architecture/deployment.md) | **(Tracked in Git)** HostForge Platform deployment architecture, domain mapping (`core-2.alibaton-ph.com`), and runtime environment. |
 | [services.md](architecture/services.md) | The two services (Operations and Tracking): data ownership, worker isolation, and shared invariants. |
+| [external-integrations.md](architecture/external-integrations.md) | Integration-ready HMAC-SHA256 transport (`CORE2-INT-V1`), per-peer config, rate limits, outbound SSRF guard, idempotency, and staging handshake runbook for Core 1/3/4/HR/WFM. |
 | [hr-workforce-integration.md](architecture/hr-workforce-integration.md) | Boundary between enterprise Core HR / Workforce Management and Core-2 Operations. |
 | [ADR-DISPATCH-BACKEND-V2-DOMAIN-CONTRACT.md](architecture/ADR-DISPATCH-BACKEND-V2-DOMAIN-CONTRACT.md) | Architectural Decision Record for Dispatch V2 domain commands, idempotency keys, and audit lineages. |
 

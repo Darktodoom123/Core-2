@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Platform\Integrations\Data\IntegrationCallerContext;
 use App\Platform\Workspace\Support\WorkspacePerformanceCollector;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -90,6 +91,30 @@ class AppServiceProvider extends ServiceProvider
             $request->user()?->id ?: $request->ip() ?: 'unknown',
             (string) ($request->user()?->currentAccessToken()->id ?? 'session'),
         )));
+
+        // Pre-auth IP-only flood guard for external sibling integrations (never trusts raw X-Service-Name).
+        RateLimiter::for('integrations-ingress', static fn (Request $request): Limit => Limit::perMinute(
+            max(10, (int) config('integrations.ingress_ip_rate_limit_per_minute', 300)),
+        )->by('integrations:ip:'.($request->ip() ?: 'unknown')));
+
+        // Post-HMAC per-peer rate limiter keyed strictly on verified IntegrationCallerContext.
+        RateLimiter::for('integrations', static function (Request $request): Limit {
+            $caller = $request->attributes->get(IntegrationCallerContext::REQUEST_ATTRIBUTE);
+
+            if ($caller instanceof IntegrationCallerContext) {
+                $peer = $caller->peer->value;
+                $limit = max(1, (int) config(
+                    "integrations.peers.{$peer}.rate_limit_per_minute",
+                    config('integrations.default_rate_limit_per_minute', 120),
+                ));
+
+                return Limit::perMinute($limit)->by("integrations:peer:{$peer}");
+            }
+
+            return Limit::perMinute(
+                max(1, (int) config('integrations.unauthenticated_rate_limit_per_minute', 30)),
+            )->by('integrations:unauth:'.($request->ip() ?: 'unknown'));
+        });
     }
 
     /**

@@ -15,3 +15,4 @@ require app_path('Platform/Weather/Routes/api.php');
 require app_path('Platform/Geocoding/Routes/api.php');
 require app_path('Modules/Rental/Routes/api.php');
 require app_path('Shared/Assets/Routes/api.php');
+require app_path('Platform/Integrations/Routes/api.php');

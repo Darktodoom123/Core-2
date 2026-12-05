@@ -4,6 +4,7 @@ namespace App\Platform\Tracking\Services;
 
 use App\Platform\Identity\Enums\PermissionName;
 use App\Platform\Identity\Models\User;
+use App\Platform\Security\Support\SigningSecretValidator;
 use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Platform\Tracking\Data\LatestLocationDto;
 use App\Platform\Tracking\Data\LocationSampleDto;
@@ -17,7 +18,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 use Throwable;
 
 class HttpTrackingClient implements TrackingClientInterface
@@ -52,18 +52,11 @@ class HttpTrackingClient implements TrackingClientInterface
         $this->fallbackClient = $fallbackClient ?? new DatabaseTrackingClient;
 
         if (app()->environment('production')) {
-            $isDevSecret = in_array($this->secret, [
-                'test-tracking-service-secret',
-                'secret',
-                'changeme',
-                '<local-only-shared-secret>',
-                'password',
-                '',
-            ], true) || strlen($this->secret) < 16;
-
-            if ($isDevSecret) {
-                throw new RuntimeException('Tracking service signing secret is insecure or using development placeholder in production.');
-            }
+            SigningSecretValidator::assertValidForEnvironment(
+                secret: $this->secret,
+                exceptionMessage: 'Tracking service signing secret is insecure or using development placeholder in production.',
+                minLength: SigningSecretValidator::LEGACY_TRACKING_MIN_LENGTH,
+            );
 
             // In production, never write to a secondary authoritative database during outages,
             // and never present its stale rows as live positions.

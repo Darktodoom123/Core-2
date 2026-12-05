@@ -3,6 +3,7 @@
 namespace App\Platform\Tracking\Services;
 
 use App\Platform\Identity\Models\User;
+use App\Platform\Security\Support\SigningSecretValidator;
 use App\Platform\Tracking\Contracts\TrackingClientInterface;
 use App\Platform\Tracking\Data\LatestLocationDto;
 use App\Platform\Tracking\Data\LocationSampleDto;
@@ -48,9 +49,11 @@ class RedisStreamTrackingClient implements TrackingClientInterface
     public function publish(LocationSampleDto $sample): array
     {
         // Enforce production security guardrail: reject short or placeholder secrets
-        if (app()->environment('production') && (strlen($this->secret) < 16 || in_array($this->secret, ['test-tracking-service-secret', 'placeholder', 'secret', 'default-tracking-secret', 'changeme'], true))) {
-            throw new \RuntimeException('Insecure tracking service secret configured for production.');
-        }
+        SigningSecretValidator::assertValidForEnvironment(
+            secret: $this->secret,
+            exceptionMessage: 'Insecure tracking service secret configured for production.',
+            minLength: SigningSecretValidator::LEGACY_TRACKING_MIN_LENGTH,
+        );
 
         // Enforce network I/O boundary constraint: cannot publish inside active database transaction
         $maxAllowedTransactionLevel = app()->runningUnitTests() ? 1 : 0;

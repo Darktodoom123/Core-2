@@ -8,6 +8,10 @@ use App\Platform\Identity\Http\Middleware\EnsureUserIsActive;
 use App\Platform\Identity\Http\Middleware\EnsureWebWorkspaceRole;
 use App\Platform\Identity\Http\Middleware\ValidateActiveSession;
 use App\Platform\Identity\Models\User;
+use App\Platform\Integrations\Exceptions\IntegrationIdempotencyConflictException;
+use App\Platform\Integrations\Http\Middleware\IntegrationResponseHeaders;
+use App\Platform\Integrations\Http\Middleware\ThrottleVerifiedIntegrationPeer;
+use App\Platform\Integrations\Http\Middleware\VerifyExternalServiceSignature;
 use App\Platform\Notifications\Jobs\ProcessPushReceiptsJob;
 use App\Platform\Reporting\Jobs\PruneExpiredExportsJob;
 use App\Platform\Safety\Jobs\PruneSosIncidentCoordinatesJob;
@@ -30,6 +34,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -58,6 +63,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->job(new PruneSosIncidentCoordinatesJob)->dailyAt('03:15')->withoutOverlapping()->name('sos:prune-coordinates');
         $schedule->job(new ProcessPushReceiptsJob)->everyFifteenMinutes()->withoutOverlapping()->name('push:process-receipts');
         $schedule->command('dispatch:outbox:process')->everyMinute()->withoutOverlapping()->name('dispatch:outbox-process');
+        $schedule->command('integrations:prune-idempotency-keys')->dailyAt('03:30')->withoutOverlapping()->name('integrations:prune-idempotency-keys');
     })
     ->withMiddleware(function (Middleware $middleware): void {
         // Trust X-Forwarded-For/Proto/Port/Prefix from configured TRUSTED_PROXIES,
@@ -74,6 +80,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'active' => EnsureUserIsActive::class,
             'api-token' => EnsurePersonalAccessToken::class,
+            'integration.headers' => IntegrationResponseHeaders::class,
+            'integration.signature' => VerifyExternalServiceSignature::class,
+            'integration.throttle' => ThrottleVerifiedIntegrationPeer::class,
         ]);
 
         $middleware->prepend(AssignRequestId::class);
@@ -97,6 +106,11 @@ return Application::configure(basePath: dirname(__DIR__))
         );
         // Enforce Fetch Metadata resource isolation before cookies, session, or authentication run.
         $middleware->prependToPriorityList(EncryptCookies::class, EnforceFetchMetadata::class);
+        // Guarantee integration no-store response headers wrap pre-auth IP throttling and error responses.
+        $middleware->prependToPriorityList(ThrottleRequests::class, IntegrationResponseHeaders::class);
+        // Enforce HMAC signature verification and verified-peer throttling strictly before route-model binding.
+        $middleware->prependToPriorityList(SubstituteBindings::class, ThrottleVerifiedIntegrationPeer::class);
+        $middleware->prependToPriorityList(ThrottleVerifiedIntegrationPeer::class, VerifyExternalServiceSignature::class);
         // Refuse operator sessions before route-model binding can reveal whether a record exists.
         $middleware->prependToPriorityList(SubstituteBindings::class, EnsureWebWorkspaceRole::class);
     })
@@ -112,6 +126,10 @@ return Application::configure(basePath: dirname(__DIR__))
         );
 
         $exceptions->render(function (VersionConflictException $e, Request $request) {
+            return $e->render($request);
+        });
+
+        $exceptions->render(function (IntegrationIdempotencyConflictException $e, Request $request) {
             return $e->render($request);
         });
 

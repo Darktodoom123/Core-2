@@ -5,6 +5,7 @@ namespace App\Modules\Dispatch\Services;
 use App\Modules\Dispatch\Contracts\DispatchOutboxDeliveryHandler;
 use App\Modules\Dispatch\Events\DispatchOutboxEventPublished;
 use App\Modules\Dispatch\Models\DispatchOutboxMessage;
+use App\Platform\Security\Support\SigningSecretValidator;
 use BadMethodCallException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -15,15 +16,6 @@ use TypeError;
 
 final class RedisStreamDispatchOutboxDeliveryHandler implements DispatchOutboxDeliveryHandler
 {
-    /** @var list<string> */
-    private const INSECURE_PRODUCTION_SECRETS = [
-        'test-tracking-service-secret',
-        'placeholder',
-        'secret',
-        'default-tracking-secret',
-        'changeme',
-    ];
-
     public function __construct(
         private readonly ?string $streamKey = null,
         private readonly ?int $maxLen = null,
@@ -35,11 +27,22 @@ final class RedisStreamDispatchOutboxDeliveryHandler implements DispatchOutboxDe
     {
         $streamKey = $this->streamKey ?? (string) config('dispatch.outbox.stream_key', 'dispatch.events.v1');
         $maxLen = max(1000, $this->maxLen ?? (int) config('dispatch.outbox.stream_maxlen', 100000));
-        $secret = trim($this->signingSecret ?? (string) config('dispatch.outbox.signing_secret', ''));
+        $rawSecret = $this->signingSecret ?? (string) config('dispatch.outbox.signing_secret', '');
 
-        if (app()->environment('production') && (strlen($secret) < 16 || in_array(strtolower($secret), self::INSECURE_PRODUCTION_SECRETS, true))) {
-            throw new RuntimeException('Insecure dispatch outbox signing secret configured for production.');
-        }
+        $forbiddenSecrets = array_values(array_filter([
+            is_string(config('services.tracking.secret')) ? config('services.tracking.secret') : '',
+            is_string(config('app.key')) ? config('app.key') : '',
+        ], static fn (string $value): bool => $value !== ''));
+
+        SigningSecretValidator::assertValidForEnvironment(
+            secret: $rawSecret,
+            exceptionMessage: 'Insecure dispatch outbox signing secret configured for production.',
+            minLength: SigningSecretValidator::DEFAULT_MIN_LENGTH,
+            enforceOutsideLocalAndTesting: true,
+            forbiddenSecrets: $forbiddenSecrets,
+        );
+
+        $secret = trim($rawSecret);
 
         // Enforce network I/O boundary constraint: never publish to Redis inside an active database transaction.
         $maxAllowedTransactionLevel = app()->runningUnitTests() ? 1 : 0;

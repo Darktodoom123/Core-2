@@ -25,7 +25,11 @@ final class AssignRequestId
         /** @var Response $response */
         $response = $next($request);
 
-        $response->headers->set('X-Request-Id', $requestId);
+        $effectiveRequestId = $request->attributes->get('request_id');
+        $response->headers->set(
+            'X-Request-Id',
+            is_string($effectiveRequestId) && $effectiveRequestId !== '' ? $effectiveRequestId : $requestId,
+        );
 
         return $response;
     }

@@ -39,6 +39,7 @@
         <env name="TRACKING_SERVICE_DRIVER" value="fake"/>
         <env name="TRACKING_SERVICE_URL" value="http://localhost:8001"/>
         <env name="TRACKING_SERVICE_SECRET" value="test-tracking-service-secret"/>
+        <env name="DISPATCH_OUTBOX_SIGNING_SECRET" value="test-outbox-signing-secret"/>
         <env name="TRACKING_ALLOW_INGEST_FALLBACK" value="false"/>
         <env name="OPENAI_BASE_URL" value="https://api.openai.com/v1"/>
         <env name="OPENAI_MODEL" value="gpt-6-luna"/>

@@ -653,6 +653,11 @@ it('consolidates scheduled jobs with zero duplicates and overlapping protection'
     expect($dispatchOutbox->expression)->toBe('* * * * *');
     expect($dispatchOutbox->withoutOverlapping)->toBeTrue();
 
-    // Verify exactly 9 events are registered in schedule (no duplicates)
-    expect($events->count())->toBe(9);
+    $integrationIdempotencyPrune = $events->first(fn ($e) => str_contains((string) $e->description, 'integrations:prune-idempotency-keys') || str_contains((string) $e->command, 'integrations:prune-idempotency-keys'));
+    expect($integrationIdempotencyPrune)->not->toBeNull();
+    expect($integrationIdempotencyPrune->expression)->toBe('30 3 * * *');
+    expect($integrationIdempotencyPrune->withoutOverlapping)->toBeTrue();
+
+    // Verify exactly 10 events are registered in schedule (no duplicates)
+    expect($events->count())->toBe(10);
 });

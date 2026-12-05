@@ -23,7 +23,7 @@ afterEach(function (): void {
         'dispatch.outbox.driver' => 'event',
         'dispatch.outbox.stream_key' => 'dispatch.events.v1',
         'dispatch.outbox.stream_maxlen' => 100000,
-        'dispatch.outbox.signing_secret' => 'test-tracking-service-secret',
+        'dispatch.outbox.signing_secret' => 'test-outbox-signing-secret',
         'dispatch.outbox.max_attempts' => 5,
         'dispatch.outbox.batch_size' => 100,
         'dispatch.outbox.processing_lease_seconds' => 300,

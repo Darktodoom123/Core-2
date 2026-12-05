@@ -9,6 +9,7 @@ use App\Modules\Fuel\FuelServiceProvider;
 use App\Modules\HoursOfService\HoursOfServiceServiceProvider;
 use App\Modules\Rental\RentalServiceProvider;
 use App\Platform\Geocoding\GeocodingServiceProvider;
+use App\Platform\Integrations\IntegrationsServiceProvider;
 use App\Platform\PlatformServiceProvider;
 use App\Platform\Safety\SafetyServiceProvider;
 use App\Platform\Tracking\TrackingServiceProvider;
@@ -30,4 +31,5 @@ return [
     TrackingServiceProvider::class,
     SafetyServiceProvider::class,
     GeocodingServiceProvider::class,
+    IntegrationsServiceProvider::class,
 ];
