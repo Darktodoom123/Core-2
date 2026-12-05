@@ -545,4 +545,34 @@ describe('Login Page flash & form semantics', () => {
             'Signed out cleanly.',
         );
     });
+
+    it('keeps the AuthShell hero image out of grid flow so the desktop sign-in column stays vertically centered', () => {
+        const { container } = render(<Login />);
+
+        const heroAside = container.querySelector('aside[aria-hidden="true"]');
+        const heroImg = heroAside?.querySelector(
+            'img[src="/images/auth-hero-crane.png"]',
+        );
+        const loginSection = container.querySelector(
+            'section[aria-labelledby="auth-title"]',
+        );
+
+        expect(heroAside).toHaveClass('relative', 'overflow-clip');
+        expect(heroImg).toHaveClass(
+            'absolute',
+            'inset-0',
+            'h-full',
+            'w-full',
+            'object-cover',
+        );
+        expect(loginSection).toHaveClass('min-h-dvh', 'justify-center-safe');
+
+        // Tailwind v4: focus:outline-none sets --tw-outline-style: none and breaks focus-visible:outline-2.
+        expect(screen.getByLabelText('Username')).not.toHaveClass(
+            'focus:outline-none',
+        );
+        expect(screen.getByLabelText('Password')).not.toHaveClass(
+            'focus:outline-none',
+        );
+    });
 });

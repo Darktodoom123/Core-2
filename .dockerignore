@@ -46,6 +46,7 @@ apps/operations/storage/
 apps/operations/database/*.sqlite
 apps/operations/database/*.sqlite-journal
 apps/operations/bootstrap/cache/*.php
+apps/operations/bootstrap/ssr/
 apps/operations/public/build/
 # A leftover Vite dev-server marker makes the image load assets from :5173.
 apps/operations/public/hot

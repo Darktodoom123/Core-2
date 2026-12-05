@@ -155,10 +155,10 @@ export default function Login({ status }: { status?: string }) {
                         aria-invalid={Boolean(form.errors.username)}
                         aria-describedby={usernameDescribedBy}
                         className={cn(
-                            'h-12 w-full rounded-lg border bg-surface px-3.5 text-sm text-ink transition-colors placeholder:text-muted focus:outline-none focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                            'h-12 w-full rounded-lg border bg-surface px-3.5 text-sm text-ink transition-colors placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2',
                             form.errors.username
                                 ? 'border-danger focus:border-danger focus-visible:outline-danger'
-                                : 'border-border-control hover:border-line-strong',
+                                : 'border-border-control hover:border-line-strong focus-visible:border-focus-ring focus-visible:outline-focus-ring',
                         )}
                     />
                     {form.errors.username &&
@@ -200,10 +200,10 @@ export default function Login({ status }: { status?: string }) {
                             aria-invalid={Boolean(form.errors.password)}
                             aria-describedby={passwordDescribedBy}
                             className={cn(
-                                'h-12 w-full rounded-lg border bg-surface px-3.5 pr-12 text-sm text-ink transition-colors placeholder:text-muted focus:outline-none focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                                'h-12 w-full rounded-lg border bg-surface px-3.5 pr-12 text-sm text-ink transition-colors placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2',
                                 form.errors.password
                                     ? 'border-danger focus:border-danger focus-visible:outline-danger'
-                                    : 'border-border-control hover:border-line-strong',
+                                    : 'border-border-control hover:border-line-strong focus-visible:border-focus-ring focus-visible:outline-focus-ring',
                             )}
                         />
                         <button

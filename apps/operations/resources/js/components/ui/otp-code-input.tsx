@@ -99,7 +99,7 @@ export function OtpCodeInput({
                                               ? 'border-ink bg-surface text-ink'
                                               : 'border-border-control bg-surface text-ink',
                                     isActive &&
-                                        'border-focus-ring ring-2 ring-focus-ring ring-offset-1',
+                                        'border-focus-ring ring-2 ring-focus-ring ring-offset-1 ring-offset-surface',
                                 )}
                             >
                                 {digit ||
@@ -124,7 +124,7 @@ export function OtpCodeInput({
                     spellCheck={false}
                     enterKeyHint="done"
                     autoFocus={autoFocus}
-                    disabled={disabled || busy}
+                    disabled={disabled || busy || expired}
                     value={normalized}
                     placeholder={placeholder}
                     aria-invalid={Boolean(error)}

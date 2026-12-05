@@ -1,34 +1,61 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Core 2 login responsive and keyboard behavior', () => {
-    test('desktop login remains inside the viewport', async ({ page }) => {
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await page.goto('/login');
+    test('desktop login remains centered inside the viewport without vertical overflow', async ({
+        page,
+    }) => {
+        for (const viewport of [
+            { width: 1440, height: 900 },
+            { width: 1920, height: 1080 },
+        ]) {
+            await page.setViewportSize(viewport);
+            await page.goto('/login');
 
-        const bounds = await page.evaluate(() => {
-            const main = document.querySelector('main');
-            const columns = main?.firstElementChild;
-            const loginPanel = main?.querySelector(
-                'section[aria-labelledby="auth-title"]',
+            const bounds = await page.evaluate(() => {
+                const main = document.querySelector('main');
+                const columns = main?.firstElementChild;
+                const loginPanel = main?.querySelector(
+                    'section[aria-labelledby="auth-title"]',
+                );
+                const formContainer = loginPanel?.firstElementChild;
+                const formRect = formContainer?.getBoundingClientRect();
+
+                return {
+                    viewportWidth: window.innerWidth,
+                    viewportHeight: window.innerHeight,
+                    documentWidth: document.documentElement.scrollWidth,
+                    documentHeight: document.documentElement.scrollHeight,
+                    gridWidth: columns?.getBoundingClientRect().width ?? 0,
+                    loginPanelWidth:
+                        loginPanel?.getBoundingClientRect().width ?? 0,
+                    formTop: formRect?.top ?? 0,
+                    formBottom: formRect?.bottom ?? 0,
+                };
+            });
+
+            expect(bounds.documentWidth).toBeLessThanOrEqual(
+                bounds.viewportWidth,
             );
-
-            return {
-                viewportWidth: window.innerWidth,
-                documentWidth: document.documentElement.scrollWidth,
-                gridWidth: columns?.getBoundingClientRect().width ?? 0,
-                loginPanelWidth: loginPanel?.getBoundingClientRect().width ?? 0,
-            };
-        });
-
-        expect(bounds.documentWidth).toBeLessThanOrEqual(bounds.viewportWidth);
-        expect(bounds.gridWidth).toBeLessThanOrEqual(bounds.viewportWidth);
-        expect(bounds.loginPanelWidth).toBeGreaterThanOrEqual(352);
-        await expect(
-            page.getByRole('heading', { name: 'Sign in' }),
-        ).toBeVisible();
-        await expect(
-            page.getByRole('button', { name: 'Sign in' }),
-        ).toBeVisible();
+            expect(bounds.documentHeight).toBeLessThanOrEqual(
+                bounds.viewportHeight,
+            );
+            expect(bounds.gridWidth).toBeLessThanOrEqual(bounds.viewportWidth);
+            expect(bounds.loginPanelWidth).toBeGreaterThanOrEqual(352);
+            expect(bounds.formTop).toBeGreaterThan(0);
+            expect(bounds.formBottom).toBeLessThan(bounds.viewportHeight);
+            expect(
+                Math.abs(
+                    bounds.formTop -
+                        (bounds.viewportHeight - bounds.formBottom),
+                ),
+            ).toBeLessThanOrEqual(4);
+            await expect(
+                page.getByRole('heading', { name: 'Sign in' }),
+            ).toBeVisible();
+            await expect(
+                page.getByRole('button', { name: 'Sign in' }),
+            ).toBeVisible();
+        }
     });
 
     test('a 200% desktop zoom viewport reflows without horizontal overflow', async ({
@@ -84,9 +111,7 @@ test.describe('Core 2 login responsive and keyboard behavior', () => {
                 return Boolean(
                     active &&
                     active.matches(':focus-visible') &&
-                    (getComputedStyle(active).outlineStyle !== 'none' ||
-                        getComputedStyle(active).borderColor !==
-                            getComputedStyle(document.body).borderColor),
+                    getComputedStyle(active).outlineStyle !== 'none',
                 );
             });
 

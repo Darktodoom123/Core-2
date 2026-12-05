@@ -144,7 +144,7 @@ export default function TwoFactorChallenge({
                     hint={
                         <>
                             A 6-digit code has been sent to{' '}
-                            <strong className="font-semibold text-ink">
+                            <strong className="font-semibold break-all text-ink">
                                 {email_obfuscated}
                             </strong>
                             . Valid for{' '}
@@ -220,7 +220,7 @@ export default function TwoFactorChallenge({
             </form>
 
             <div className="mt-6 flex flex-col items-center gap-3 border-t border-line pt-4 text-sm text-ink-soft">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
                     <span>Didn&apos;t receive the code?</span>
                     <button
                         type="button"
