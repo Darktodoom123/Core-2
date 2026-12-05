@@ -68,7 +68,15 @@ test('office dispatch desk preserves schedule context and separates operational 
         String(browserFixtures().job_id),
     );
     await expect(
-        page.getByRole('heading', { level: 1, name: 'R6-BROWSER-001' }),
+        page.getByRole('heading', {
+            level: 1,
+            name: 'Assign crew & equipment',
+        }),
+    ).toBeVisible();
+    await expect(
+        page
+            .getByRole('navigation', { name: 'Breadcrumb' })
+            .getByRole('link', { name: 'R6-BROWSER-001', exact: true }),
     ).toBeVisible();
     await expect(
         page.getByRole('heading', { name: 'People', exact: true }),

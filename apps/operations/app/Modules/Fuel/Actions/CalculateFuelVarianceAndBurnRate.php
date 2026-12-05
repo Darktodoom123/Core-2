@@ -81,13 +81,12 @@ final class CalculateFuelVarianceAndBurnRate
                         $burnRateExcessRatio = ($effectiveBurnRate - $baseline) / $baseline;
                         if (round($burnRateExcessRatio, 6) >= self::ANOMALY_BURN_RATE_EXCESS_RATIO) {
                             $excessPct = round($burnRateExcessRatio * 100.0, 1);
-                            $unit = $burnRateUnit ?? FuelBurnRateUnit::LitresPerHour->value;
                             $burnRateAnomalyReason = sprintf(
                                 'Effective burn rate (%.2f %s) exceeds baseline (%.2f %s) by +%.1f%%',
                                 $effectiveBurnRate,
-                                $unit,
+                                $burnRateUnit,
                                 $baseline,
-                                $unit,
+                                $burnRateUnit,
                                 $excessPct
                             );
                         }

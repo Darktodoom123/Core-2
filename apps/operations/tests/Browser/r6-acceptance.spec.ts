@@ -10,9 +10,11 @@ async function requestFreshDispatchRecommendation(
     await page.goto(`/operations/dispatch-jobs/${jobId}`, {
         waitUntil: 'domcontentloaded',
     });
-    const requestButton = page.getByRole('button', {
-        name: /^Suggest a crew/,
-    });
+    const requestButton = page
+        .getByRole('region', { name: 'AI suggestion' })
+        .getByRole('button', {
+            name: /^Review & apply/,
+        });
     await expect(requestButton).toBeVisible();
 
     const responsePromise = page.waitForResponse(

@@ -1,7 +1,7 @@
-# Graph Report - Core-2  (2026-12-04)
+# Graph Report - Core-2  (2026-12-05)
 
 ## Corpus Check
-- 1961 files · ~1,389,830 words
+- 1961 files · ~1,389,990 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 59 file(s) not represented in the graph (top: (none) 32, .conf 8, .xml 4)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `0db710d5`
+- Built from commit: `5ef877b3`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1479,11 +1479,11 @@ Nodes (7): 1. Tasks and their one home, 2. Proposed manager sidebar, 3. One word
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Sidebar structure by role` connect `sos` to `lucide-react`, `ApprovalRequest`, `sos-top-strip.tsx`, `workspace.ts`, `SosIncident`, `live-dispatch-intake.tsx`, `FuelRequest`?**
-  _High betweenness centrality (0.141) - this node is a cross-community bridge._
+  _High betweenness centrality (0.144) - this node is a cross-community bridge._
 - **Why does `User` connect `User` to `Username`, `StorageFallbackServiceInterface`, `SosEmergencyContact`, `Symfony\Component\HttpFoundation\Response`, `ProjectPlan`, `OperatorShift`, `UserFactory`, `GptRecommendation`, `ReportExportController.php`, `.count`, `AssetWeeklyReportBuilder`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `GenerateReportExportJob.php`, `SosIncident`, `ReassignDispatchResources`, `GptRecommendationController`, `ProductionAccounts`, `RecordAuditEvent`, `FleetHistoryAssetFilter`, `OperationalAsset`, `HttpTrackingClient`, `DispatchEmergencyOverride`, `FuelRequest`, `Illuminate\Support\Facades\DB`, `DispatchV2CommandException`, `UserDeviceToken`, `ApprovalRequest`, `AssignDispatchResources`, `Core1IncomingWorkSeeder`, `HandleInertiaRequests`, `FuelRequestController`, `DispatchHandoff`, `Controller`, `DispatchAssignmentOffer`, `FieldDispatchJobController.php`, `Illuminate\Bus\Queueable`, `Illuminate\Foundation\Http\FormRequest`, `DispatchPlanVersion`, `DispatchJobController.php`, `EmailOtpMail`, `DefensePresentationSeeder`, `PersonnelCredential`, `AuditEventQuery.php`, `Illuminate\Database\Eloquent\Relations\HasMany`, `ResetPasswordNotification`, `Carbon\CarbonInterface`, `SosIncidentRecipient`, `LatestLocationDto`, `DispatchReadinessProjection`, `UnitLinkReleaser`, `Illuminate\Support\Facades\Route`, `DispatchJob`, `Illuminate\Queue\SerializesModels`, `DispatchExecutionAttempt`, `DispatchDeskIncomingQuery`, `Illuminate\Database\Eloquent\Builder`, `RedisStreamTrackingClient`, `DatabaseSeeder.php`, `PushDelivery`, `WorkspaceUpdated`, `HosShiftConcurrencyTest.php`, `RentalAssetUsageConcurrencyTest.php`, `OpenAiClientWrapper`, `UnitLinkController.php`, `.username`, `DefenseDemoSeeder`, `Illuminate\Http\Request`, `DispatchV2Mutation`, `DutyEventTime`, `Illuminate\Support\Collection`, `ClaimEquipmentHandover`?**
-  _High betweenness centrality (0.134) - this node is a cross-community bridge._
-- **Why does `cn()` connect `cn` to `user-management-workspace-section.tsx`, `shift-history-log.tsx`, `modal.tsx`, `fuel-authorization-dialogs.tsx`, `live-dispatch-workspace.tsx`, `manager-today.tsx`, `workspace.ts`, `live-dispatch-intake.tsx`, `project-planning-workspace.tsx`, `AssetViewModel`, `live-tracking-map.tsx`, `tracking-preview-units.tsx`, `maplibre-map.tsx`, `fleet-record-log.tsx`, `sos-helpers.ts`, `lucide-react`, `asset-utilization-section.tsx`, `sos-top-strip.tsx`, `sos`, `audit-surface.tsx`, `personnel-workspace-section.tsx`?**
-  _High betweenness centrality (0.078) - this node is a cross-community bridge._
+  _High betweenness centrality (0.135) - this node is a cross-community bridge._
+- **Why does `RoleName` connect `OperationalAsset` to `StorageFallbackServiceInterface`, `User`, `GptRecommendation`, `SosIncident`, `RecordAuditEvent`, `FuelRequest`, `Illuminate\Support\Facades\DB`, `ApprovalRequest`, `DispatchHandoff`, `Controller`, `DispatchAssignmentOffer`, `Illuminate\Bus\Queueable`, `DispatchPlanVersion`, `Illuminate\Foundation\Http\FormRequest`, `DispatchJobController.php`, `PersonnelCredential`, `SosIncidentRecipient`, `LatestLocationDto`, `DispatchJob`, `sos`, `Illuminate\Database\Eloquent\Builder`, `DatabaseSeeder.php`, `DefenseDemoSeeder`, `DispatchV2Mutation`, `Illuminate\Support\Collection`?**
+  _High betweenness centrality (0.080) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `OperationalAsset` (e.g. with `Organize the product around 5 main operational modules and 2 inbound business flows` and `C. Shared Asset Kernel & Platform Services`) actually correct?**
   _`OperationalAsset` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `expo`, `$schema`, `name` to the rest of the system?**

@@ -1357,10 +1357,6 @@ export default function Workspace(props: WorkspacePageProps) {
                                         ? 'map'
                                         : undefined
                                 }
-                                trackingServiceAvailable={
-                                    props.workspace.tracking
-                                        ?.service_available ?? true
-                                }
                                 pagination={props.assets_pagination}
                             />
                         ) : availableSection === 'fuel' ? (

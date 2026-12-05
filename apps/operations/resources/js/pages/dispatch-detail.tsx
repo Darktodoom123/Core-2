@@ -244,6 +244,10 @@ export default function DispatchDetail({
         project_context && !capabilities.assign_resources,
     );
     const officeExecution = execution ?? null;
+    const isAssignView =
+        officeExecution === null &&
+        job.status.value !== 'cancelled' &&
+        assignMode;
 
     const picked = {
         personnel: selectedPersonnelCandidates.map(
@@ -287,9 +291,9 @@ export default function DispatchDetail({
                 section="dispatch"
                 stale={false}
                 refreshing={false}
-                title={assignMode ? 'Assign crew & equipment' : job.reference}
+                title={isAssignView ? 'Assign crew & equipment' : job.reference}
                 breadcrumb={
-                    assignMode
+                    isAssignView
                         ? [
                               {
                                   label: 'Dispatch',
@@ -316,7 +320,7 @@ export default function DispatchDetail({
                         : [{ label: 'Dispatch', href: backToOrigin }]
                 }
                 back={
-                    assignMode
+                    isAssignView
                         ? {
                               href: `/operations/dispatch-jobs/${job.id}`,
                               label: 'Back to dispatch',
@@ -377,7 +381,7 @@ export default function DispatchDetail({
                     className={cn(
                         'space-y-3 px-4 pb-6 outline-none md:-mt-1 md:pr-6 md:pl-8',
                         showActionBar &&
-                            assignMode &&
+                            isAssignView &&
                             'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6',
                     )}
                     style={
@@ -448,7 +452,7 @@ export default function DispatchDetail({
                                 capabilities={capabilities}
                             />
                         </Suspense>
-                    ) : !assignMode ? (
+                    ) : !isAssignView ? (
                         <>
                             {/* v3 M14 / M14s action bar: one gold action, the rest calm. */}
                             <div className="flex min-h-14 flex-wrap items-center gap-2.5">

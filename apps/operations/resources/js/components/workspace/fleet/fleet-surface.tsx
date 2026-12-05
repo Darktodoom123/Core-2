@@ -46,7 +46,6 @@ export interface FleetSurfaceProps {
     onSectionChange?: (section: WorkspaceSection) => void;
     onPrimaryBlockerChange?: (hasPrimaryBlocker: boolean) => void;
     initialViewMode?: 'list' | 'map';
-    trackingServiceAvailable?: boolean;
     pagination?: PaginationMeta;
 }
 
@@ -177,7 +176,6 @@ export function FleetSurface({
     onSectionChange,
     onPrimaryBlockerChange,
     initialViewMode = 'list',
-    trackingServiceAvailable = true,
 }: FleetSurfaceProps) {
     const page = usePage();
     const initialFleetFilter = readFleetFilterFromUrl(
@@ -989,7 +987,6 @@ export function FleetSurface({
                         onSectionChange={onSectionChange}
                         selectedLocationId={selectedAssetLocation?.id ?? null}
                         onSelectedLocationChange={handleLocationSelect}
-                        serviceAvailable={trackingServiceAvailable}
                         compact={true}
                         showLocationList={true}
                         collapsible={false}

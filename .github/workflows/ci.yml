@@ -772,7 +772,11 @@ jobs:
           printf '%s' "$login_html" | grep -Fq '<meta name="map-use-case" content="commercial">'
           printf '%s' "$login_html" | grep -Fq '<meta name="map-style-url" content="https://tiles.stadiamaps.com/styles/core2-ci.json">'
           printf '%s' "$login_html" | grep -Fq '<meta name="map-attribution" content="Core2 CI map attribution">'
-          printf '%s' "$login_html" | grep -Fq '<meta name="map-stadia-api-key" content="core2-ci-public-map-key">'
+          if printf '%s' "$login_html" | grep -Fq 'map-stadia-api-key'; then
+            echo "Guest /login response must not expose map-stadia-api-key" >&2
+            exit 1
+          fi
+          docker compose exec -T app php -r '$c = require "/var/www/html/bootstrap/cache/config.php"; exit(($c["map"]["stadia_api_key"] ?? null) === "core2-ci-public-map-key" ? 0 : 1);'
           docker compose --profile test run --rm test
 
   ci-gate:

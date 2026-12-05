@@ -191,9 +191,12 @@ test.describe('New dispatch direct-intake contract', () => {
         await expect(page.getByRole('dialog')).toHaveCount(0);
 
         await expect(
-            direct.getByText('Source: Manual · Reference: assigned on save', {
-                exact: true,
-            }),
+            direct.getByText(
+                'Direct dispatch — a dispatch number is created when you save.',
+                {
+                    exact: true,
+                },
+            ),
         ).toBeVisible();
 
         // Expand "More job details" to verify work type, requirements, and site notes order.
@@ -243,7 +246,7 @@ test.describe('New dispatch direct-intake contract', () => {
 
         await expect(
             direct.getByText(
-                'Saved as a draft · nothing reaches the field until you activate',
+                'Saved as a draft — nothing reaches the field until you activate.',
                 { exact: true },
             ),
         ).toBeVisible();

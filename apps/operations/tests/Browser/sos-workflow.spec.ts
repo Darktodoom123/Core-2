@@ -80,9 +80,7 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
         }
 
         // Open the single Resolve incident modal (F39) from the header
-        await page
-            .getByRole('button', { name: /Resolve incident/i })
-            .click();
+        await page.getByRole('button', { name: /Resolve incident/i }).click();
 
         const resolveDialog = page.getByRole('dialog', {
             name: /Resolve SOS incident/i,
@@ -90,11 +88,11 @@ test.describe('Safety & Response Hub E2E Workflow', () => {
         await expect(resolveDialog).toBeVisible();
 
         // Select resolution code
-        await resolveDialog.locator('select').selectOption('worker_safe');
+        await resolveDialog.getByRole('radio', { name: 'Worker safe' }).check();
 
         // Fill resolution notes
         await resolveDialog
-            .getByLabel(/Closure note/i)
+            .getByLabel(/What happened/i)
             .fill('Crane boom secured and operator safe in staging area.');
 
         // Submit resolution

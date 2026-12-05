@@ -279,7 +279,7 @@ export function nextActionForJob(
 const DETAIL_SECTIONS: Record<DispatchDeskJobGroup, string> = {
     preparation: '#assignment-summary',
     execution: '#field-execution',
-    history: '#dispatch-context',
+    history: '',
 };
 
 /** The job page for a dispatch, remembering the desk view to come back to. */

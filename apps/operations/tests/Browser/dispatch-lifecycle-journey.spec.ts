@@ -46,21 +46,30 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
         await confirmCancel.click();
 
         // 4. Verify job status transitions to cancelled
-        await expect(page.getByLabel('Status: Cancelled')).toBeVisible();
+        const dispatchContext = page.getByRole('region', {
+            name: 'Dispatch context',
+        });
+        await expect(
+            dispatchContext
+                .locator('[data-status-pill="true"]')
+                .getByText('Cancelled', { exact: true }),
+        ).toBeVisible();
 
         // 5. Reopen cancelled job
         await page.locator('#administrative-actions > summary').click();
         const reopenBtn = page.getByRole('button', {
             name: 'Reopen job as draft',
         });
-
-        if (await reopenBtn.isVisible()) {
-            await reopenBtn.click();
-            await page
-                .getByRole('button', { name: 'Confirm reopen to draft' })
-                .click();
-            await expect(page.getByLabel('Status: Draft')).toBeVisible();
-        }
+        await expect(reopenBtn).toBeVisible();
+        await reopenBtn.click();
+        await page
+            .getByRole('button', { name: 'Confirm reopen to draft' })
+            .click();
+        await expect(
+            dispatchContext
+                .locator('[data-status-pill="true"]')
+                .getByText('Draft', { exact: true }),
+        ).toBeVisible();
 
         // 6. Verify accessibility
         const results = await new AxeBuilder({ page })
@@ -79,14 +88,12 @@ test.describe('UI-2 Complete Dispatch Lifecycle & Scheduling Journeys', () => {
             `/operations/dispatch-jobs/${fixtures.lifecycle_job_id ?? fixtures.job_id}`,
         );
 
-        // 1. Open Assign crew & equipment mode if the dispatch starts on the v3 overview.
+        // 1. Open Assign crew & equipment mode from the v3 overview.
         const openAssign = page.getByRole('button', {
             name: 'Assign crew & equipment',
         });
-
-        if (await openAssign.isVisible()) {
-            await openAssign.click();
-        }
+        await expect(openAssign).toBeVisible();
+        await openAssign.click();
 
         // Readiness sits above the candidate lists and the summary.
         await expect(

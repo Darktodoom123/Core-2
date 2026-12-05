@@ -10661,7 +10661,7 @@
       "file_type": "code",
       "norm_label": "mapfreshnessfilter",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-map-view.tsx",
-      "source_location": "L285"
+      "source_location": "L284"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_permit_checklist_fleetpermitchecklistprops",
@@ -10817,7 +10817,7 @@
       "file_type": "code",
       "norm_label": "fleetattentionfilter",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L84"
+      "source_location": "L83"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_surface_fleetfilterurlstate",
@@ -10830,7 +10830,7 @@
       "file_type": "code",
       "norm_label": "fleetfilterurlstate",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L89"
+      "source_location": "L88"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_surface_fleetviewmode",
@@ -10843,7 +10843,7 @@
       "file_type": "code",
       "norm_label": "fleetviewmode",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L87"
+      "source_location": "L86"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_triage_bar_fleettriagebarprops",
@@ -38310,7 +38310,7 @@
       "file_type": "code",
       "norm_label": "applyfullrefreshfreshness()",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1610"
+      "source_location": "L1606"
     },
     {
       "id": "apps_operations_resources_js_pages_workspace_createinitialrefreshstate",
@@ -38322,7 +38322,7 @@
       "file_type": "code",
       "norm_label": "createinitialrefreshstate()",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1535"
+      "source_location": "L1531"
     },
     {
       "id": "apps_operations_resources_js_pages_workspace_createinitialscoperefreshstate",
@@ -38334,7 +38334,7 @@
       "file_type": "code",
       "norm_label": "createinitialscoperefreshstate()",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1544"
+      "source_location": "L1540"
     },
     {
       "id": "apps_operations_resources_js_pages_workspace_flashnotice",
@@ -38346,7 +38346,7 @@
       "file_type": "code",
       "norm_label": "flashnotice()",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1462"
+      "source_location": "L1458"
     },
     {
       "id": "apps_operations_resources_js_pages_workspace_getinitialwsstate",
@@ -38358,7 +38358,7 @@
       "file_type": "code",
       "norm_label": "getinitialwsstate()",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1528"
+      "source_location": "L1524"
     },
     {
       "id": "apps_operations_resources_js_pages_workspace_getpageworkspacefreshness",
@@ -38370,7 +38370,7 @@
       "file_type": "code",
       "norm_label": "getpageworkspacefreshness()",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1560"
+      "source_location": "L1556"
     },
     {
       "id": "apps_operations_resources_js_pages_workspace_hassectionprops",
@@ -38394,7 +38394,7 @@
       "file_type": "code",
       "norm_label": "isstale()",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1518"
+      "source_location": "L1514"
     },
     {
       "id": "apps_operations_resources_js_pages_workspace_scopefreshness",
@@ -38406,7 +38406,7 @@
       "file_type": "code",
       "norm_label": "scopefreshness()",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1580"
+      "source_location": "L1576"
     },
     {
       "id": "apps_operations_resources_js_pages_workspace_statenotice",
@@ -38418,7 +38418,7 @@
       "file_type": "code",
       "norm_label": "statenotice()",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1470"
+      "source_location": "L1466"
     },
     {
       "id": "apps_operations_resources_js_pages_workspace_successfulrefreshstate",
@@ -38430,7 +38430,7 @@
       "file_type": "code",
       "norm_label": "successfulrefreshstate()",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1594"
+      "source_location": "L1590"
     },
     {
       "id": "apps_operations_resources_js_pages_workspace_urlsearchof",
@@ -38478,7 +38478,7 @@
       "file_type": "code",
       "norm_label": "workspacesectionloading()",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1440"
+      "source_location": "L1436"
     },
     {
       "id": "apps_operations_tests_react_components_lifecyclecontrolspanel_test_makecapabilities",
@@ -56322,7 +56322,7 @@
       "file_type": "code",
       "norm_label": "fleetmapview()",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-map-view.tsx",
-      "source_location": "L288"
+      "source_location": "L287"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_permit_checklist_describeitem",
@@ -56478,7 +56478,7 @@
       "file_type": "code",
       "norm_label": "fleetsurface()",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L171"
+      "source_location": "L170"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_surface_hasdvirdefect",
@@ -56490,7 +56490,7 @@
       "file_type": "code",
       "norm_label": "hasdvirdefect()",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L97"
+      "source_location": "L96"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_surface_needsattention",
@@ -56502,7 +56502,7 @@
       "file_type": "code",
       "norm_label": "needsattention()",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L108"
+      "source_location": "L107"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_surface_readfleetfilterfromurl",
@@ -56514,7 +56514,7 @@
       "file_type": "code",
       "norm_label": "readfleetfilterfromurl()",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L125"
+      "source_location": "L124"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_telemetry_section_assetmaploadingfallback",
@@ -65238,7 +65238,7 @@
       "file_type": "code",
       "norm_label": "recommendationidfromcard()",
       "source_file": "apps/operations/tests/Browser/r6-acceptance.spec.ts",
-      "source_location": "L42"
+      "source_location": "L44"
     },
     {
       "id": "apps_operations_tests_browser_r6_acceptance_spec_requestfreshdispatchrecommendation",
@@ -80526,7 +80526,7 @@
       "file_type": "code",
       "norm_label": "candidatedata()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1167"
+      "source_location": "L1171"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_candidatedeferredstate",
@@ -80538,7 +80538,7 @@
       "file_type": "code",
       "norm_label": "candidatedeferredstate()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1181"
+      "source_location": "L1185"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_candidatepageerror",
@@ -80550,7 +80550,7 @@
       "file_type": "code",
       "norm_label": "candidatepageerror()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1175"
+      "source_location": "L1179"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_candidatepageversion",
@@ -80562,7 +80562,7 @@
       "file_type": "code",
       "norm_label": "candidatepageversion()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1161"
+      "source_location": "L1165"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_deferredpanelfallback",
@@ -80574,7 +80574,7 @@
       "file_type": "code",
       "norm_label": "deferredpanelfallback()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1222"
+      "source_location": "L1226"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_dispatchdetail",
@@ -80598,7 +80598,7 @@
       "file_type": "code",
       "norm_label": "dispatchtimelinecard()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L911"
+      "source_location": "L915"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_hascandidatedata",
@@ -80610,7 +80610,7 @@
       "file_type": "code",
       "norm_label": "hascandidatedata()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1155"
+      "source_location": "L1159"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_iscandidatepage",
@@ -80622,7 +80622,7 @@
       "file_type": "code",
       "norm_label": "iscandidatepage()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1144"
+      "source_location": "L1148"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_isresourcecoveragereturn",
@@ -80634,7 +80634,7 @@
       "file_type": "code",
       "norm_label": "isresourcecoveragereturn()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1131"
+      "source_location": "L1135"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_moremenu",
@@ -80646,7 +80646,7 @@
       "file_type": "code",
       "norm_label": "moremenu()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1049"
+      "source_location": "L1053"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_requirementfacts",
@@ -80658,7 +80658,7 @@
       "file_type": "code",
       "norm_label": "requirementfacts()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L963"
+      "source_location": "L967"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_timelinedottone",
@@ -80670,7 +80670,7 @@
       "file_type": "code",
       "norm_label": "timelinedottone()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1028"
+      "source_location": "L1032"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_timelinewhen",
@@ -80682,7 +80682,7 @@
       "file_type": "code",
       "norm_label": "timelinewhen()",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L902"
+      "source_location": "L906"
     },
     {
       "id": "apps_operations_tests_react_components_assignmentpreparation_test_asset",
@@ -115542,7 +115542,7 @@
       "file_type": "code",
       "norm_label": "fleet_filter_values",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L64"
+      "source_location": "L63"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_surface_list_titles",
@@ -115553,7 +115553,7 @@
       "file_type": "code",
       "norm_label": "list_titles",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L54"
+      "source_location": "L53"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_surface_permit_filter_issue",
@@ -115564,7 +115564,7 @@
       "file_type": "code",
       "norm_label": "permit_filter_issue",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L77"
+      "source_location": "L76"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_surface_queue_titles",
@@ -115575,7 +115575,7 @@
       "file_type": "code",
       "norm_label": "queue_titles",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L59"
+      "source_location": "L58"
     },
     {
       "id": "apps_operations_resources_js_components_workspace_fleet_fleet_triage_bar",
@@ -133583,7 +133583,7 @@
       "file_type": "code",
       "norm_label": "timeline_day",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L891"
+      "source_location": "L895"
     },
     {
       "id": "apps_operations_resources_js_pages_dispatch_detail_timeline_time",
@@ -133594,7 +133594,7 @@
       "file_type": "code",
       "norm_label": "timeline_time",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L896"
+      "source_location": "L900"
     },
     {
       "id": "apps_operations_tests_react_components_assignmentpreparation_test",
@@ -177797,7 +177797,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-map-view.tsx",
-      "source_location": "L307",
+      "source_location": "L305",
       "weight": 1.0
     },
     {
@@ -177809,7 +177809,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-map-view.tsx",
-      "source_location": "L318",
+      "source_location": "L316",
       "weight": 1.0
     },
     {
@@ -177821,7 +177821,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-map-view.tsx",
-      "source_location": "L371",
+      "source_location": "L369",
       "weight": 1.0
     },
     {
@@ -178217,7 +178217,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L183",
+      "source_location": "L181",
       "weight": 1.0
     },
     {
@@ -178229,7 +178229,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L206",
+      "source_location": "L204",
       "weight": 1.0
     },
     {
@@ -178241,7 +178241,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L218",
+      "source_location": "L216",
       "weight": 1.0
     },
     {
@@ -178253,7 +178253,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L409",
+      "source_location": "L407",
       "weight": 1.0
     },
     {
@@ -178265,7 +178265,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L448",
+      "source_location": "L446",
       "weight": 1.0
     },
     {
@@ -178277,7 +178277,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L519",
+      "source_location": "L517",
       "weight": 1.0
     },
     {
@@ -178289,7 +178289,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L537",
+      "source_location": "L535",
       "weight": 1.0
     },
     {
@@ -178301,7 +178301,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L548",
+      "source_location": "L546",
       "weight": 1.0
     },
     {
@@ -178313,7 +178313,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L777",
+      "source_location": "L775",
       "weight": 1.0
     },
     {
@@ -178325,7 +178325,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L866",
+      "source_location": "L864",
       "weight": 1.0
     },
     {
@@ -178337,7 +178337,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L109",
+      "source_location": "L108",
       "weight": 1.0
     },
     {
@@ -178349,7 +178349,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L117",
+      "source_location": "L116",
       "weight": 1.0
     },
     {
@@ -178361,7 +178361,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L148",
+      "source_location": "L147",
       "weight": 1.0
     },
     {
@@ -184097,7 +184097,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1168",
+      "source_location": "L1172",
       "weight": 1.0
     },
     {
@@ -184109,7 +184109,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1176",
+      "source_location": "L1180",
       "weight": 1.0
     },
     {
@@ -184121,7 +184121,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1162",
+      "source_location": "L1166",
       "weight": 1.0
     },
     {
@@ -184217,7 +184217,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L254",
+      "source_location": "L258",
       "weight": 1.0
     },
     {
@@ -184229,7 +184229,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L255",
+      "source_location": "L259",
       "weight": 1.0
     },
     {
@@ -184241,7 +184241,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L348",
+      "source_location": "L352",
       "weight": 1.0
     },
     {
@@ -184253,7 +184253,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L377",
+      "source_location": "L381",
       "weight": 1.0
     },
     {
@@ -184265,7 +184265,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L684",
+      "source_location": "L688",
       "weight": 1.0
     },
     {
@@ -184301,7 +184301,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L936",
+      "source_location": "L940",
       "weight": 1.0
     },
     {
@@ -184313,7 +184313,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L938",
+      "source_location": "L942",
       "weight": 1.0
     },
     {
@@ -184325,7 +184325,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L950",
+      "source_location": "L954",
       "weight": 1.0
     },
     {
@@ -184337,7 +184337,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1157",
+      "source_location": "L1161",
       "weight": 1.0
     },
     {
@@ -184349,7 +184349,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1117",
+      "source_location": "L1121",
       "weight": 1.0
     },
     {
@@ -184361,7 +184361,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L994",
+      "source_location": "L998",
       "weight": 1.0
     },
     {
@@ -184421,7 +184421,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1617",
+      "source_location": "L1613",
       "weight": 1.0
     },
     {
@@ -184433,7 +184433,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1539",
+      "source_location": "L1535",
       "weight": 1.0
     },
     {
@@ -184445,7 +184445,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1548",
+      "source_location": "L1544",
       "weight": 1.0
     },
     {
@@ -184457,7 +184457,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1464",
+      "source_location": "L1460",
       "weight": 1.0
     },
     {
@@ -184469,7 +184469,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1492",
+      "source_location": "L1488",
       "weight": 1.0
     },
     {
@@ -203885,7 +203885,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "apps/operations/tests/Browser/r6-acceptance.spec.ts",
-      "source_location": "L42",
+      "source_location": "L44",
       "weight": 1.0
     },
     {
@@ -213996,7 +213996,7 @@
       "confidence_score": 1.0,
       "context": "field",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L91",
+      "source_location": "L90",
       "weight": 1.0
     },
     {
@@ -214068,7 +214068,7 @@
       "confidence_score": 1.0,
       "context": "field",
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L50",
+      "source_location": "L49",
       "weight": 1.0
     },
     {
@@ -495050,7 +495050,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-map-view.tsx",
-      "source_location": "L285",
+      "source_location": "L284",
       "weight": 1.0
     },
     {
@@ -495061,7 +495061,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-map-view.tsx",
-      "source_location": "L288",
+      "source_location": "L287",
       "weight": 1.0
     },
     {
@@ -495754,7 +495754,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L108",
+      "source_location": "L107",
       "weight": 1.0
     },
     {
@@ -495765,7 +495765,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L125",
+      "source_location": "L124",
       "weight": 1.0
     },
     {
@@ -495776,7 +495776,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L171",
+      "source_location": "L170",
       "weight": 1.0
     },
     {
@@ -495798,7 +495798,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L54",
+      "source_location": "L53",
       "weight": 1.0
     },
     {
@@ -495809,7 +495809,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L59",
+      "source_location": "L58",
       "weight": 1.0
     },
     {
@@ -495820,7 +495820,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L64",
+      "source_location": "L63",
       "weight": 1.0
     },
     {
@@ -495831,7 +495831,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L77",
+      "source_location": "L76",
       "weight": 1.0
     },
     {
@@ -495842,7 +495842,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L84",
+      "source_location": "L83",
       "weight": 1.0
     },
     {
@@ -495853,7 +495853,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L87",
+      "source_location": "L86",
       "weight": 1.0
     },
     {
@@ -495864,7 +495864,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L89",
+      "source_location": "L88",
       "weight": 1.0
     },
     {
@@ -495875,7 +495875,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/components/workspace/fleet/fleet-surface.tsx",
-      "source_location": "L97",
+      "source_location": "L96",
       "weight": 1.0
     },
     {
@@ -503113,7 +503113,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1028",
+      "source_location": "L1032",
       "weight": 1.0
     },
     {
@@ -503124,7 +503124,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1049",
+      "source_location": "L1053",
       "weight": 1.0
     },
     {
@@ -503135,7 +503135,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1131",
+      "source_location": "L1135",
       "weight": 1.0
     },
     {
@@ -503146,7 +503146,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1144",
+      "source_location": "L1148",
       "weight": 1.0
     },
     {
@@ -503157,7 +503157,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1155",
+      "source_location": "L1159",
       "weight": 1.0
     },
     {
@@ -503168,7 +503168,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1161",
+      "source_location": "L1165",
       "weight": 1.0
     },
     {
@@ -503179,7 +503179,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1167",
+      "source_location": "L1171",
       "weight": 1.0
     },
     {
@@ -503190,7 +503190,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1175",
+      "source_location": "L1179",
       "weight": 1.0
     },
     {
@@ -503201,7 +503201,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1181",
+      "source_location": "L1185",
       "weight": 1.0
     },
     {
@@ -503212,7 +503212,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L1222",
+      "source_location": "L1226",
       "weight": 1.0
     },
     {
@@ -503267,7 +503267,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L891",
+      "source_location": "L895",
       "weight": 1.0
     },
     {
@@ -503278,7 +503278,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L896",
+      "source_location": "L900",
       "weight": 1.0
     },
     {
@@ -503289,7 +503289,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L902",
+      "source_location": "L906",
       "weight": 1.0
     },
     {
@@ -503300,7 +503300,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L911",
+      "source_location": "L915",
       "weight": 1.0
     },
     {
@@ -503311,7 +503311,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/dispatch-detail.tsx",
-      "source_location": "L963",
+      "source_location": "L967",
       "weight": 1.0
     },
     {
@@ -503377,7 +503377,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1440",
+      "source_location": "L1436",
       "weight": 1.0
     },
     {
@@ -503388,7 +503388,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1462",
+      "source_location": "L1458",
       "weight": 1.0
     },
     {
@@ -503399,7 +503399,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1470",
+      "source_location": "L1466",
       "weight": 1.0
     },
     {
@@ -503410,7 +503410,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1518",
+      "source_location": "L1514",
       "weight": 1.0
     },
     {
@@ -503421,7 +503421,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1528",
+      "source_location": "L1524",
       "weight": 1.0
     },
     {
@@ -503432,7 +503432,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1535",
+      "source_location": "L1531",
       "weight": 1.0
     },
     {
@@ -503443,7 +503443,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1544",
+      "source_location": "L1540",
       "weight": 1.0
     },
     {
@@ -503454,7 +503454,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1560",
+      "source_location": "L1556",
       "weight": 1.0
     },
     {
@@ -503465,7 +503465,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1580",
+      "source_location": "L1576",
       "weight": 1.0
     },
     {
@@ -503476,7 +503476,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1594",
+      "source_location": "L1590",
       "weight": 1.0
     },
     {
@@ -503487,7 +503487,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "apps/operations/resources/js/pages/workspace.tsx",
-      "source_location": "L1610",
+      "source_location": "L1606",
       "weight": 1.0
     },
     {
@@ -585399,7 +585399,7 @@
       "confidence_score": 0.85,
       "context": "call",
       "source_file": "apps/operations/app/Modules/Fuel/Actions/CalculateFuelVarianceAndBurnRate.php",
-      "source_location": "L115",
+      "source_location": "L114",
       "weight": 1.0
     },
     {
@@ -593168,5 +593168,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "0db710d50e45c375d4b2694c2cfc2e3004b9b058"
+  "built_at_commit": "5ef877b3457046d2e6d05fb830f7a8939b841db3"
 }
