@@ -29,29 +29,29 @@
         "image-size": "file:../../third_party/image-size",
         "laravel-echo": "^2.6.3",
         "laravel-vite-plugin": "^3.2.1",
-        "lucide-react": "^1.79.0",
-        "maplibre-gl": "^6.19.0",
+        "lucide-react": "^1.86.0",
+        "maplibre-gl": "^6.20.0",
         "motion": "^14.14.0",
         "pusher-js": "^8.6.0",
         "react": "19.2.3",
         "react-dom": "19.2.3",
-        "tailwind-merge": "^3.7.1",
+        "tailwind-merge": "^3.7.3",
         "tailwindcss": "^4.0.0",
         "typescript": "^5.7.2",
-        "vite": "^8.3.8"
+        "vite": "^8.4.1"
     },
     "devDependencies": {
-        "@axe-core/playwright": "^4.14.0",
+        "@axe-core/playwright": "^4.14.1",
         "@laravel/vite-plugin-wayfinder": "^0.1.11",
-        "@playwright/test": "^1.65.1",
+        "@playwright/test": "^1.65.2",
         "@testing-library/jest-dom": "^8.0.0",
         "@testing-library/react": "^16.3.3",
-        "@types/node": "^22.20.5",
+        "@types/node": "^22.20.7",
         "babel-plugin-react-compiler": "^1.0.0",
-        "concurrently": "^10.0.7",
+        "concurrently": "^10.1.0",
         "fontaine": "^0.8.0",
-        "globals": "^17.14.0",
+        "globals": "^17.15.0",
         "jsdom": "^29.1.1",
-        "vitest": "^5.1.1"
+        "vitest": "^5.1.2"
     }
 }
