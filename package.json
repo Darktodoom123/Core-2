@@ -81,7 +81,7 @@
         "fontaine": "^0.8.0",
         "image-size": "file:third_party/image-size",
         "jsdom": "^29.1.1",
-        "nx": "24.0.6",
+        "nx": "24.2.1",
         "prettier": "^3.10.1",
         "prettier-plugin-tailwindcss": "^0.8.1",
         "tsx": "^4.23.15",
@@ -106,7 +106,8 @@
         },
         "vite": "^8.3.8",
         "nx": {
-            "undici": "7.30.2"
+            "undici": "7.30.2",
+            "minimatch": "^11.0.10"
         },
         "expo": {
             "@expo/cli": "^57.0.35"
@@ -115,6 +116,9 @@
         "ws@7": "^7.5.14",
         "ws@8": "^8.23.1",
         "terser@5": "^5.51.4",
+        "es-toolkit": "^1.54.0",
+        "semver@7": "^7.8.6",
+        "parse5@7": "^8.1.1",
         "@expo/fingerprint": {
             "minimatch": "^11.0.10"
         }
