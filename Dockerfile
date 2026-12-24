@@ -4,7 +4,7 @@
 # registry on 2026-08-25. Dependabot owns routine digest refreshes; runtime
 # Alpine packages also receive security updates during builds. Major PHP,
 # PostgreSQL, and Redis upgrades remain an explicit compatibility decision.
-FROM composer:2.11.2@sha256:cd3a90dc5624c59a2f9ddf80dad08569f06416db31de519024f249d63bca554b AS composer-bin
+FROM composer:2.11.3@sha256:7300b1d7254fa3d1db0d6b30f006f7898fc768f28db6720607cb66e59566032f AS composer-bin
 
 FROM php:8.4.28-cli-alpine3.24@sha256:d64c04fbee7a93c48226fe40380b5e121856d90739dadb7c74574f9995338700 AS php-cli-base
 
