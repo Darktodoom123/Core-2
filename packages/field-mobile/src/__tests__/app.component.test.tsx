@@ -514,10 +514,11 @@ describe('native application component tree', () => {
 
         expect(
             await screen.findByText(
-                /Unable to reach the field API\. Check that the phone and computer are on the same Wi-Fi network/,
+                /Unable to reach the server\. Check your internet connection and try again\./,
             ),
         ).toBeVisible();
         expect(screen.queryByText(/java\.net\.ConnectException/)).toBeNull();
+        expect(screen.queryByText(/artisan serve/i)).toBeNull();
         expect(tokenStorage.setCalls).toHaveLength(0);
     });
 
@@ -875,7 +876,7 @@ describe('native application component tree', () => {
         const { rerender } = await renderScreen(
             <AssignedJobsListScreen
                 onSosHoldComplete={jest.fn()}
-                error="fetch failed: java.net.ConnectException: Failed to connect to /192.168.254.110:8000"
+                error="fetch failed: java.net.ConnectException: Failed to connect to /192.0.2.10:8000"
                 isLoading={false}
                 isOnline={true}
                 jobs={[]}
@@ -908,7 +909,7 @@ describe('native application component tree', () => {
         // 3. Helper correctly categorizes errors
         expect(
             isFetchError(
-                'fetch failed: java.net.ConnectException: Failed to connect to /192.168.254.110:8000',
+                'fetch failed: java.net.ConnectException: Failed to connect to /192.0.2.10:8000',
             ),
         ).toBe(true);
         expect(isFetchError(new TypeError('Network request failed'))).toBe(
@@ -930,7 +931,7 @@ describe('native application component tree', () => {
             async (input: RequestInfo | URL, init?: RequestInit) => {
                 if (input.toString().endsWith('/api/v1/dispatch-jobs')) {
                     throw new TypeError(
-                        'fetch failed: java.net.ConnectException: Failed to connect to /192.168.254.110:8000',
+                        'fetch failed: java.net.ConnectException: Failed to connect to /192.0.2.10:8000',
                     );
                 }
 
@@ -1807,6 +1808,25 @@ describe('native application component tree', () => {
                     return jsonResponse({ data: serverLink });
                 }
 
+                if (url.includes('/api/v1/dvir/inspections')) {
+                    return jsonResponse({
+                        days: 2,
+                        inspections: [
+                            {
+                                id: 901,
+                                inspection_type: 'pre_trip',
+                                operational_asset_id: 701,
+                                asset_code: 'CRN-101',
+                                has_defects: false,
+                                critical_defects_count: 0,
+                                completed_at: new Date(
+                                    Date.now() - 60 * 60_000,
+                                ).toISOString(),
+                            },
+                        ],
+                    });
+                }
+
                 return api.fetchFn(input, init);
             },
         );
@@ -1820,11 +1840,12 @@ describe('native application component tree', () => {
                 />,
             );
 
-            // End of shift with a linked unit asks for the post-trip first.
+            // End of shift with a linked unit that cleared pre-trip asks for the post-trip first.
             await fireEvent.press(await screen.findByTestId('tile-hos'));
             await fireEvent.press(
                 await screen.findByTestId('duty-option-off_duty'),
             );
+            await screen.findByText('Do post-trip inspection');
             await fireEvent.press(screen.getByTestId('confirm-hos-btn'));
             expect(await screen.findByTestId('tab-post-trip')).toHaveProp(
                 'accessibilityState',

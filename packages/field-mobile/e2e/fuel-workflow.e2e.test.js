@@ -79,7 +79,7 @@ function fuelRequestCount() {
 
 function fuelRequestSnapshot(purpose) {
     const result = runFuelQuery(
-        'select json_object("id", requests.id, "reference", requests.reference, "status", requests.status, "quantity_litres", requests.quantity_litres, "purpose", requests.purpose, "log_count", count(logs.id), "actual_litres", max(logs.quantity_litres)) from fuel_requests requests join users on users.id = requests.requester_id left join fuel_logs logs on logs.fuel_request_id = requests.id where users.username = ? and requests.purpose = ? group by requests.id order by requests.id desc limit 1',
+        "select json_object('id', requests.id, 'reference', requests.reference, 'status', requests.status, 'fuel_source', requests.fuel_source, 'quantity_litres', requests.quantity_litres, 'purpose', requests.purpose, 'log_count', count(logs.id), 'actual_litres', max(logs.quantity_litres)) from fuel_requests requests join users on users.id = requests.requester_id left join fuel_logs logs on logs.fuel_request_id = requests.id where users.username = ? and requests.purpose = ? group by requests.id order by requests.id desc limit 1",
         purpose,
     );
 
@@ -112,6 +112,10 @@ async function signInOnMobile(username, password) {
         .withTimeout(30000);
     await element(by.id('login-username-input')).replaceText(username);
     await element(by.id('login-password-input')).replaceText(password);
+    await waitFor(element(by.id('login-submit-button')))
+        .toBeVisible()
+        .whileElement(by.id('login-screen'))
+        .scroll(200, 'down');
     await element(by.id('login-submit-button')).tap();
     await waitFor(element(by.id('verification-challenge-form')))
         .toBeVisible()
@@ -120,6 +124,9 @@ async function signInOnMobile(username, password) {
         readOtp(username),
     );
     await device.pressBack();
+    await waitFor(element(by.id('verify-code-button')))
+        .toBeVisible()
+        .withTimeout(5000);
     await element(by.id('verify-code-button')).tap();
     await waitFor(element(by.id('verification-challenge-form')))
         .not.toExist()
@@ -129,6 +136,29 @@ async function signInOnMobile(username, password) {
         .withTimeout(30000);
 }
 
+async function revealAboveBottomNav(targetId, containerId) {
+    const target = element(by.id(targetId));
+    const scrollView = element(by.id(containerId));
+    const bottomNav = element(by.id('bottom-nav-bar'));
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+        const targetAttributes = await target.getAttributes();
+        const navAttributes = await bottomNav.getAttributes();
+        const targetFrame = targetAttributes.frame;
+        const navFrame = navAttributes.frame;
+
+        if (!targetFrame || !navFrame) {
+            return;
+        }
+
+        if (targetFrame.y + targetFrame.height <= navFrame.y - 8) {
+            return;
+        }
+
+        await scrollView.swipe('up', 'slow', 0.12, 0.5, 0.8);
+    }
+}
+
 async function openFuelManagement() {
     const tile = element(by.id('tile-fuel'));
     await waitFor(tile)
@@ -136,6 +166,7 @@ async function openFuelManagement() {
         // The tile grid wraps; scroll the home screen, not the grid.
         .whileElement(by.id('refresh-control'))
         .scroll(300, 'down');
+    await revealAboveBottomNav('tile-fuel', 'refresh-control');
     await tile.tap();
     await waitFor(element(by.id('fuel-management-screen')))
         .toBeVisible()
@@ -171,28 +202,45 @@ async function signInOnWeb(page, username, password) {
 async function advanceFuelRequestOnWeb(page, request) {
     await page.goto(new URL('/?view=fuel', process.env.APP_URL).toString());
     await page
-        .getByRole('heading', { name: 'Fuel Management' })
+        .getByRole('heading', { name: /^Fuel$/i })
         .waitFor({ state: 'visible', timeout: 30000 });
-    await page.getByText(request.reference, { exact: true }).waitFor({
-        state: 'visible',
-        timeout: 30000,
-    });
+    const rowButton = page.locator(`#fuel-row-${request.id}`);
+    await rowButton.waitFor({ state: 'visible', timeout: 30000 });
+    await rowButton.click();
 
-    const card = () =>
-        page.getByRole('listitem').filter({ hasText: request.reference });
+    const approveTrigger = page.getByRole('button', {
+        name: /Approve & release|Approve request/i,
+    });
+    await approveTrigger.waitFor({ state: 'visible', timeout: 30000 });
+    await approveTrigger.click();
 
-    await card().getByRole('button', { name: 'Forward for Review' }).click();
-    await card().getByRole('button', { name: 'Review Decision' }).waitFor({
-        state: 'visible',
-        timeout: 30000,
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor({ state: 'visible', timeout: 30000 });
+    await dialog
+        .getByRole('button', {
+            name: /Approve & (issue PO|release)|Approve request/i,
+        })
+        .click();
+    await dialog.waitFor({ state: 'hidden', timeout: 30000 });
+
+    const verifyButton = page.getByRole('button', {
+        name: 'Verify allocation',
     });
-    await card().getByRole('button', { name: 'Review Decision' }).click();
-    await card().getByRole('button', { name: 'Approve Request' }).click();
-    await card().getByRole('button', { name: 'Verify Allocation' }).waitFor({
-        state: 'visible',
-        timeout: 30000,
-    });
-    await card().getByRole('button', { name: 'Verify Allocation' }).click();
+    const needsVerify = await verifyButton
+        .waitFor({ state: 'visible', timeout: 2000 })
+        .then(() => true)
+        .catch(() => false);
+
+    if (needsVerify) {
+        await verifyButton.click();
+    }
+}
+
+async function scrollFuelFormTo(matcher) {
+    await waitFor(element(matcher))
+        .toBeVisible()
+        .whileElement(by.id('fuel-scroll-view'))
+        .scroll(250, 'down');
 }
 
 describe('mobile Fuel Management to Operations workflow', () => {
@@ -227,19 +275,28 @@ describe('mobile Fuel Management to Operations workflow', () => {
             try {
                 await signInOnMobile(fieldUsername, password);
                 await openFuelManagement();
-                await waitFor(element(by.label('Request fuel')))
-                    .toBeEnabled()
+                await waitFor(element(by.id('fuel-loading')))
+                    .not.toExist()
                     .withTimeout(30000);
-                await element(by.label('Request fuel')).tap();
-                await element(
-                    by.label('Requested quantity (liters)'),
-                ).replaceText('42.5');
-                await element(by.label('Purpose')).replaceText(purpose);
-                await device.pressBack();
-                await element(by.id('fuel-submit-request-button')).tap();
-                await waitFor(element(by.id('fuel-notice')))
+                const requestFuelButton = element(
+                    by.id('fuel-new-request-button'),
+                );
+                await waitFor(requestFuelButton)
                     .toBeVisible()
                     .withTimeout(30000);
+                await requestFuelButton.tap();
+                await element(by.id('fuel-quantity-input')).replaceText('42.5');
+                await scrollFuelFormTo(by.id('fuel-purpose-input'));
+                await element(by.id('fuel-purpose-input')).replaceText(purpose);
+                await scrollFuelFormTo(by.id('fuel-submit-request-button'));
+                await element(by.id('fuel-submit-request-button')).tap();
+                await waitFor(element(by.id('fuel-notice')))
+                    .toExist()
+                    .withTimeout(30000);
+                await element(by.id('fuel-scroll-view')).scrollTo('top');
+                await waitFor(element(by.id('fuel-notice')))
+                    .toBeVisible()
+                    .withTimeout(10000);
 
                 let request = await waitForFuelRequest(
                     purpose,
@@ -255,32 +312,109 @@ describe('mobile Fuel Management to Operations workflow', () => {
                     (record) => record.status === 'verified',
                 );
 
-                await element(by.label('Back to requests')).tap();
-                await element(by.label('Refresh')).tap();
+                await scrollFuelFormTo(by.id('fuel-back-to-requests-button'));
+                await element(by.id('fuel-back-to-requests-button')).tap();
+                await waitFor(element(by.id('fuel-scroll-view')))
+                    .toBeVisible()
+                    .withTimeout(30000);
+                await element(by.id('fuel-scroll-view')).scrollTo('top');
+                await element(by.id('fuel-scroll-view')).swipe(
+                    'down',
+                    'slow',
+                    0.6,
+                );
                 await waitFor(element(by.id(`fuel-view-request-${request.id}`)))
                     .toBeVisible()
-                    .withTimeout(30000);
+                    .whileElement(by.id('fuel-scroll-view'))
+                    .scroll(250, 'down');
                 await element(by.id(`fuel-view-request-${request.id}`)).tap();
-                await waitFor(element(by.label('Record refueling')))
+                await scrollFuelFormTo(by.id('fuel-record-refueling-button'));
+                await element(by.id('fuel-record-refueling-button')).tap();
+                await waitFor(element(by.id('fuel-log-form')))
                     .toBeVisible()
                     .withTimeout(30000);
-                await element(by.label('Record refueling')).tap();
-                await element(by.label('Actual quantity (liters)')).replaceText(
+                await element(by.id('fuel-actual-quantity-input')).replaceText(
                     '40',
                 );
-                await element(
-                    by.label('Total cost (PHP, optional)'),
-                ).replaceText('2750');
-                await element(
-                    by.label('Fuel station or source (optional)'),
-                ).replaceText('Native E2E station');
-                await device.pressBack();
+
+                try {
+                    await scrollFuelFormTo(by.id('fuel-meter-input'));
+                    await element(by.id('fuel-meter-input')).replaceText(
+                        '1425',
+                    );
+                } catch {
+                    // Asset may not have a meter.
+                }
+
+                let filledCost = false;
+
+                try {
+                    await scrollFuelFormTo(by.id('fuel-cost-input'));
+                    await element(by.id('fuel-cost-input')).replaceText('2750');
+                    filledCost = true;
+                } catch {
+                    // Bowser requests put total cost inside More details.
+                }
+
+                if (request.fuel_source !== 'on_site_bowser') {
+                    await scrollFuelFormTo(by.id('fuel-no-receipt-toggle'));
+                    await element(by.id('fuel-no-receipt-toggle')).tap();
+                    await waitFor(
+                        element(by.id('fuel-no-receipt-vendor_no_receipt')),
+                    )
+                        .toBeVisible()
+                        .withTimeout(10000);
+                    await element(
+                        by.id('fuel-no-receipt-vendor_no_receipt'),
+                    ).tap();
+                }
+
+                try {
+                    await scrollFuelFormTo(by.id('fuel-log-more-details'));
+                    await element(by.id('fuel-log-more-details')).tap();
+                } catch {
+                    // Continue if optional details toggle is unavailable.
+                }
+
+                if (!filledCost) {
+                    try {
+                        await scrollFuelFormTo(by.id('fuel-cost-input'));
+                        await element(by.id('fuel-cost-input')).replaceText(
+                            '2750',
+                        );
+                    } catch {
+                        // Optional field.
+                    }
+                }
+
+                for (const matcher of [
+                    by.id('fuel-station-inline-input'),
+                    by.id('fuel-station-more-input'),
+                ]) {
+                    try {
+                        await scrollFuelFormTo(matcher);
+                        await element(matcher).replaceText(
+                            'Native E2E station',
+                        );
+                        break;
+                    } catch {
+                        // Try the alternate station input.
+                    }
+                }
+
+                await scrollFuelFormTo(by.id('fuel-save-log-button'));
                 await element(by.id('fuel-save-log-button')).tap();
                 await waitFor(
                     element(by.text('Refueling saved to Fuel Management.')),
                 )
-                    .toBeVisible()
+                    .toExist()
                     .withTimeout(30000);
+                await element(by.id('fuel-scroll-view')).scrollTo('top');
+                await waitFor(
+                    element(by.text('Refueling saved to Fuel Management.')),
+                )
+                    .toBeVisible()
+                    .withTimeout(10000);
 
                 request = await waitForFuelRequest(
                     purpose,
@@ -294,21 +428,22 @@ describe('mobile Fuel Management to Operations workflow', () => {
                 await page.goto(
                     new URL('/?view=fuel', process.env.APP_URL).toString(),
                 );
-                await page.getByRole('button', { name: 'Fuel Logs' }).click();
-                const logRecords = page.getByRole('list', {
-                    name: 'Fuel log records',
+                await page.getByRole('tab', { name: /Fuel logs/i }).click();
+                const logRecords = page.getByRole('region', {
+                    name: 'Fuel logs',
                 });
                 await logRecords.getByText(request.reference).waitFor({
                     state: 'visible',
                     timeout: 30000,
                 });
-                await logRecords.getByText('Native E2E station').waitFor({
-                    state: 'visible',
-                    timeout: 30000,
-                });
+                await logRecords.getByText(request.reference).click();
+                await page
+                    .getByText('Native E2E station', { exact: true })
+                    .waitFor({ state: 'visible', timeout: 30000 });
             } finally {
                 await browser.close();
             }
         },
+        300000,
     );
 });

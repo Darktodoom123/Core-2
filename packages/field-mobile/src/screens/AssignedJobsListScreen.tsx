@@ -8,7 +8,10 @@ import {
     View,
 } from 'react-native';
 import { FailedCommandsList } from '../components/cards/FailedCommandsList';
-import { activeJobs } from '../components/cards/job-card/job-lifecycle';
+import {
+    activeJobs,
+    currentJobFor,
+} from '../components/cards/job-card/job-lifecycle';
 import { Icon } from '../components/common/Icon';
 import { AssignmentSummaryCard } from '../components/home/assignment-summary-card';
 import { DoleLimitBanner } from '../components/home/dole-limit-banner';
@@ -60,6 +63,7 @@ import { DOLE_CAP_HOURS, formatHoursMinutes } from './hos/hos-constants';
 
 export interface AssignedJobsListScreenProps {
     jobs: DispatchJob[];
+    selectedJobId?: number | null;
     outboxCommands: OutboxCommand[];
     isLoading: boolean;
     isOnline?: boolean | null;
@@ -107,6 +111,8 @@ export interface AssignedJobsListScreenProps {
     onOpenForms?: () => void;
     onReleaseUnit?: (assetCode: string) => void;
     isUnitLinked?: boolean;
+    linkedAssetCode?: string | null;
+    linkedAssetName?: string | null;
     onLinkUnit?: (assetCode: string) => void;
     dvirStatus?: DvirReadinessStatus | 'passed';
     /** Asks dispatch for a replacement; the phone never switches units itself. */
@@ -120,6 +126,7 @@ export interface AssignedJobsListScreenProps {
     onSyncNow?: () => void;
     onRetryCommand?: (commandId: string) => void;
     onDiscardCommand?: (commandId: string) => void;
+    onAcknowledgeUnresolved?: (commandId: string) => void;
     onAcceptServerState?: (commandId: string) => void;
     onRetryNewVersion?: (commandId: string, newVersion: number) => void;
     onReportDelay?: (
@@ -145,6 +152,7 @@ type TileItem = HomeTile<TileId>;
 
 export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
     jobs: allJobs = [],
+    selectedJobId = null,
     outboxCommands = [],
     isLoading,
     isOnline = null,
@@ -178,6 +186,8 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
     onOpenForms,
     onReleaseUnit,
     isUnitLinked,
+    linkedAssetCode = null,
+    linkedAssetName = null,
     onLinkUnit,
     dvirStatus,
     onRequestReplacement,
@@ -189,6 +199,7 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
     onSyncNow,
     onRetryCommand,
     onDiscardCommand,
+    onAcknowledgeUnresolved,
     onAcceptServerState,
     onRetryNewVersion,
     onReportDelay,
@@ -335,14 +346,28 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
     };
 
     // Primary Active Vehicle & Dispatch
-    const activeJob = jobs[0] || null;
-    const primaryAsset = activeJob?.asset_assignments?.[0] || null;
+    const activeJob = currentJobFor(jobs, selectedJobId);
+    const primaryAsset =
+        (linkedAssetCode
+            ? activeJob?.asset_assignments?.find(
+                  (asset) => asset.asset_code === linkedAssetCode,
+              )
+            : null) ||
+        activeJob?.asset_assignments?.[0] ||
+        null;
+    const isAssignmentPending =
+        activeJob?.my_assignment?.response_status === 'pending';
+    const canStartUnit =
+        activeJob !== null &&
+        (!activeJob.my_assignment ||
+            activeJob.my_assignment.response_status === 'accepted');
+    const isLinked = isUnitLinked !== undefined ? isUnitLinked : isLinkedLocal;
     // The real unit code, or empty. Callbacks and guards only ever see this.
-    const assetCode = primaryAsset?.asset_code || '';
+    const assetCode =
+        primaryAsset?.asset_code || (isLinked ? linkedAssetCode : '') || '';
     const effectiveAssetCode = assetCode;
     // Display text only; never sent anywhere as a unit code.
     const unitLabel = assetCode || (activeJob ? 'Assigned unit' : 'No unit');
-    const isLinked = isUnitLinked !== undefined ? isUnitLinked : isLinkedLocal;
     // No job and no linked unit: the shift has no unit at all.
     const hasNoUnit = !activeJob && !isLinked;
     const openReliefClaim = () => {
@@ -698,9 +723,14 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
                             assetCode={effectiveAssetCode || unitLabel}
                             assetName={
                                 primaryAsset?.asset_name ||
+                                (isLinked && linkedAssetName
+                                    ? linkedAssetName
+                                    : null) ||
                                 (activeJob
                                     ? 'Assigned unit'
-                                    : 'No unit assigned')
+                                    : isLinked
+                                      ? 'Linked unit'
+                                      : 'No unit assigned')
                             }
                             dvirStatus={
                                 isDefectLockout
@@ -719,6 +749,8 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
                             {isDefectLockout ? null : (
                                 <UnitActions
                                     assetCode={effectiveAssetCode}
+                                    assignmentPending={isAssignmentPending}
+                                    canStartUnit={canStartUnit}
                                     hasWork={jobs.length > 0}
                                     hideReliefAction={!isLinked}
                                     locationSharing={Boolean(
@@ -992,6 +1024,8 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
                     setDispatchIntakeOpen(false);
                 }}
                 onTransitionStatus={onTransitionStatus}
+                outboxCommands={outboxCommands}
+                unitCode={effectiveAssetCode || undefined}
                 visible={dispatchIntakeOpen}
             />
 
@@ -1064,6 +1098,7 @@ export const AssignedJobsListScreen: React.FC<AssignedJobsListScreenProps> = ({
                 isOnline={isOnline}
                 lastSuccessfulSyncAt={lastSuccessfulSyncAt}
                 onAcceptServerState={onAcceptServerState}
+                onAcknowledgeUnresolved={onAcknowledgeUnresolved}
                 onClose={() => setOutboxSheetOpen(false)}
                 onDiscardCommand={onDiscardCommand}
                 onRecaptureAttachment={onRecaptureAttachment}

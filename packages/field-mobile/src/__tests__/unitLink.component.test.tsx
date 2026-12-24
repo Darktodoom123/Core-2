@@ -78,9 +78,13 @@ describe('useUnitLink', () => {
             expect(result.current.unitLink).toEqual({
                 assetCode: 'CRN-101',
                 linkedAt: '2026-09-27T07:00:05+08:00',
+                assetId: 42,
+                assetName: '50T Crane',
             }),
         );
         await waitFor(() => expect(rows.get(7)?.assetCode).toBe('CRN-101'));
+        await waitFor(() => expect(rows.get(7)?.assetId).toBe(42));
+        await waitFor(() => expect(rows.get(7)?.assetName).toBe('50T Crane'));
     });
 
     it('a release made elsewhere unlinks this phone', async () => {

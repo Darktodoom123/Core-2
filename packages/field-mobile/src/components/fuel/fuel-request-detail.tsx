@@ -588,6 +588,7 @@ export function FuelRequestDetail({
     withdrawPending,
     logPending,
     failedLog = null,
+    failedWithdraw = null,
     isOnline = true,
     syncedAt = null,
     onRecord,
@@ -601,6 +602,7 @@ export function FuelRequestDetail({
     withdrawPending: boolean;
     logPending: boolean;
     failedLog?: FailedFuelCommand | null;
+    failedWithdraw?: FailedFuelCommand | null;
     isOnline?: boolean;
     syncedAt?: string | null;
     onRecord: () => void;
@@ -808,6 +810,18 @@ export function FuelRequestDetail({
                 )}
 
             {children}
+
+            {!withdrawPending && failedWithdraw ? (
+                <FuelBanner
+                    tone="danger"
+                    message={
+                        failedWithdraw.error?.trim()
+                            ? failedWithdraw.error
+                            : 'Your previous withdrawal could not be accepted. Check Sync status or try withdrawing again.'
+                    }
+                    testID="fuel-withdraw-failed-banner"
+                />
+            ) : null}
 
             {withdrawPending ? (
                 <FuelBanner
@@ -1054,6 +1068,7 @@ export function FuelRequestDetail({
 
             <FuelButton
                 title="Back to requests"
+                testID="fuel-back-to-requests-button"
                 onPress={onBack}
                 disabled={busy}
             />

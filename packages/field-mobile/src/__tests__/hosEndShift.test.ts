@@ -14,3 +14,7 @@ test('a linked machine needs its post-trip inspection first', () => {
 test('after the post-trip, ending the shift releases the machine', () => {
     assert.equal(endShiftStepFor('CRN-101', true), 'release');
 });
+
+test('without a cleared pre-trip, ending the shift goes straight to release', () => {
+    assert.equal(endShiftStepFor('CRN-101', false, false), 'release');
+});

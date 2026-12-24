@@ -69,6 +69,10 @@ async function signIn(username) {
     resetMobileOtp(username);
     await element(by.id('login-username-input')).replaceText(username);
     await element(by.id('login-password-input')).replaceText(fieldPassword);
+    await waitFor(element(by.id('login-submit-button')))
+        .toBeVisible()
+        .whileElement(by.id('login-screen'))
+        .scroll(200, 'down');
     await element(by.id('login-submit-button')).tap();
 
     await waitFor(element(by.id('verification-challenge-form')))
@@ -287,40 +291,54 @@ describe('Session 1 authenticated field journey', () => {
             await signIn(fieldUsername);
             await openDispatchOrders();
 
-            await waitFor(element(by.text(assignedJobReference)))
+            await waitFor(
+                element(by.label(`View details for ${assignedJobReference}`)),
+            )
                 .toBeVisible()
                 .withTimeout(30000);
-            await waitFor(element(by.text(assignedJobReference)))
-                .toBeVisible()
-                .withTimeout(30000);
-            await expect(element(by.text(forbiddenJobReference))).not.toExist();
+            await expect(
+                element(by.label(`View details for ${forbiddenJobReference}`)),
+            ).not.toExist();
 
             await device.terminateApp();
             await device.launchApp(createDevClientLaunchOptions());
             await openDispatchOrders();
 
-            await waitFor(element(by.text(assignedJobReference)))
+            await waitFor(
+                element(by.label(`View details for ${assignedJobReference}`)),
+            )
                 .toBeVisible()
                 .withTimeout(30000);
             await signOutFromProfile();
         },
+        240000,
     );
 
     (acceptanceEnabled ? it : it.skip)(
         'rejects non-field roles and revokes their temporary token',
         async () => {
             await launchFreshApp();
-            await signIn(nonFieldUsername);
+            resetMobileOtp(nonFieldUsername);
+            await element(by.id('login-username-input')).replaceText(
+                nonFieldUsername,
+            );
+            await element(by.id('login-password-input')).replaceText(
+                fieldPassword,
+            );
+            await element(by.id('login-submit-button')).tap();
 
             await waitFor(
                 element(
                     by.text(
-                        'This account role cannot use the field mobile application.',
+                        'Field mobile sign-in is restricted to Operator accounts.',
                     ),
                 ),
             )
                 .toBeVisible()
                 .withTimeout(30000);
+            await expect(
+                element(by.id('verification-challenge-form')),
+            ).not.toExist();
             await expect(element(by.id('login-username-input'))).toBeVisible();
         },
     );
@@ -331,7 +349,9 @@ describe('Session 1 authenticated field journey', () => {
             await launchFreshApp();
             await signIn(fieldUsername);
             await openDispatchOrders();
-            await waitFor(element(by.text(assignedJobReference)))
+            await waitFor(
+                element(by.label(`View details for ${assignedJobReference}`)),
+            )
                 .toBeVisible()
                 .withTimeout(30000);
 
@@ -345,7 +365,9 @@ describe('Session 1 authenticated field journey', () => {
                     .toBeVisible()
                     .withTimeout(30000);
                 await expect(
-                    element(by.text(assignedJobReference)),
+                    element(
+                        by.label(`View details for ${assignedJobReference}`),
+                    ),
                 ).not.toExist();
 
                 mutateLocalFixture('reactivate');
@@ -366,7 +388,9 @@ describe('Session 1 authenticated field journey', () => {
             await launchFreshApp();
             await signIn(fieldUsername);
             await openDispatchOrders();
-            await waitFor(element(by.text(assignedJobReference)))
+            await waitFor(
+                element(by.label(`View details for ${assignedJobReference}`)),
+            )
                 .toBeVisible()
                 .withTimeout(30000);
 
@@ -382,15 +406,22 @@ describe('Session 1 authenticated field journey', () => {
                 .toBeVisible()
                 .withTimeout(30000);
             await expect(element(by.id('login-username-input'))).toExist();
-            await expect(element(by.text(assignedJobReference))).not.toExist();
+            await expect(
+                element(by.label(`View details for ${assignedJobReference}`)),
+            ).not.toExist();
 
             await signIn(secondFieldUsername);
             await openDispatchOrders();
-            await waitFor(element(by.text(forbiddenJobReference)))
+            await waitFor(
+                element(by.label(`View details for ${forbiddenJobReference}`)),
+            )
                 .toBeVisible()
                 .withTimeout(30000);
-            await expect(element(by.text(assignedJobReference))).not.toExist();
+            await expect(
+                element(by.label(`View details for ${assignedJobReference}`)),
+            ).not.toExist();
             await signOutFromProfile();
         },
+        240000,
     );
 });

@@ -359,4 +359,48 @@ describe('Home v2 second pass', () => {
             ),
         ).toBeTruthy();
     });
+
+    it('displays the selected job unit and reference instead of falling back to the first job', async () => {
+        const secondJob: DispatchJob = {
+            ...job,
+            id: 202,
+            reference: 'SESSION1-DRIVER-001',
+            title: 'Tower erection support',
+            status: { value: 'dispatched', label: 'Dispatched' },
+            asset_assignments: [
+                {
+                    id: 2,
+                    operational_asset_id: 32,
+                    asset_name: 'XCMG XCT25L5_S1 Truck Crane',
+                    asset_code: 'MOB-CRN-401',
+                    asset_kind: 'mobile_crane',
+                },
+            ],
+        };
+
+        const selectedView = await renderHome({
+            jobs: [job, secondJob],
+            selectedJobId: secondJob.id,
+        });
+
+        expect(
+            selectedView.getByTestId('home-context-label'),
+        ).toHaveTextContent('MOB-CRN-401 · SESSION1-DRIVER-001');
+        expect(selectedView.getByTestId('vehicle-card-code')).toHaveTextContent(
+            'MOB-CRN-401',
+        );
+
+        await cleanup();
+
+        const defaultView = await renderHome({
+            jobs: [job, secondJob],
+        });
+
+        expect(defaultView.getByTestId('home-context-label')).toHaveTextContent(
+            'CRN-2504 · DSP-2026-0104',
+        );
+        expect(defaultView.getByTestId('vehicle-card-code')).toHaveTextContent(
+            'CRN-2504',
+        );
+    });
 });

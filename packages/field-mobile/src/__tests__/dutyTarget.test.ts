@@ -107,4 +107,17 @@ describe('dutyTarget', () => {
             { dispatchJobId: null, operationalAssetId: null },
         );
     });
+
+    test('ignores stale selectedAssetId when no live job matches', () => {
+        assert.deepEqual(
+            dutyTarget({
+                linkedJob: null,
+                linkedAsset: null,
+                liveJobs: [],
+                selectedJobId: 99,
+                selectedAssetId: 28,
+            }),
+            { dispatchJobId: null, operationalAssetId: null },
+        );
+    });
 });

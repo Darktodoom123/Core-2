@@ -29,20 +29,26 @@ export interface LinkTarget {
     assetCode: string;
     /** Needed to tell the server; without it the link stays on this phone. */
     assetId?: number | null;
+    assetName?: string | null;
     jobId?: number | null;
 }
 
 export interface UnitLinkState {
     /** The link the phone acts on, or null when not linked. */
     unitLink: UnitLink | null;
-    link: (target: LinkTarget) => void;
-    unlink: () => void;
+    link: (target: LinkTarget) => Promise<void>;
+    unlink: () => Promise<void>;
 }
 
 type Tagged<T> = { actorId: number; value: T };
 
 function sameLink(a: UnitLink | null, b: UnitLink | null): boolean {
-    return a?.assetCode === b?.assetCode && a?.linkedAt === b?.linkedAt;
+    return (
+        a?.assetCode === b?.assetCode &&
+        a?.linkedAt === b?.linkedAt &&
+        (a?.assetId ?? null) === (b?.assetId ?? null) &&
+        (a?.assetName ?? null) === (b?.assetName ?? null)
+    );
 }
 
 /**
@@ -134,17 +140,39 @@ export function useUnitLink(
     // Keep the saved copy in step with what the server settled on.
     const settledCode = unitLink?.assetCode ?? null;
     const settledAt = unitLink?.linkedAt ?? null;
+    const settledAssetId = unitLink?.assetId;
+    const settledAssetName = unitLink?.assetName;
     const savedCode = localValue.link?.assetCode ?? null;
     const savedAt = localValue.link?.linkedAt ?? null;
+    const savedAssetId = localValue.link?.assetId;
+    const savedAssetName = localValue.link?.assetName;
 
     useEffect(() => {
-        const settled =
+        const settled: UnitLink | null =
             settledCode && settledAt
-                ? { assetCode: settledCode, linkedAt: settledAt }
+                ? {
+                      assetCode: settledCode,
+                      linkedAt: settledAt,
+                      ...(settledAssetId !== undefined
+                          ? { assetId: settledAssetId }
+                          : {}),
+                      ...(settledAssetName !== undefined
+                          ? { assetName: settledAssetName }
+                          : {}),
+                  }
                 : null;
-        const saved =
+        const saved: UnitLink | null =
             savedCode && savedAt
-                ? { assetCode: savedCode, linkedAt: savedAt }
+                ? {
+                      assetCode: savedCode,
+                      linkedAt: savedAt,
+                      ...(savedAssetId !== undefined
+                          ? { assetId: savedAssetId }
+                          : {}),
+                      ...(savedAssetName !== undefined
+                          ? { assetName: savedAssetName }
+                          : {}),
+                  }
                 : null;
 
         if (!actorId || sameLink(settled, saved)) {
@@ -155,15 +183,40 @@ export function useUnitLink(
             ? store.write(actorId, settled)
             : store.remove(actorId);
         void write.catch(() => undefined);
-    }, [actorId, savedAt, savedCode, settledAt, settledCode, store]);
+    }, [
+        actorId,
+        savedAssetId,
+        savedAssetName,
+        savedAt,
+        savedCode,
+        settledAssetId,
+        settledAssetName,
+        settledAt,
+        settledCode,
+        store,
+    ]);
 
     const link = useCallback(
-        ({ assetCode, assetId, jobId }: LinkTarget) => {
+        async ({
+            assetCode,
+            assetId,
+            assetName,
+            jobId,
+        }: LinkTarget): Promise<void> => {
             if (!assetCode || !actorId) {
                 return;
             }
 
-            const next = { assetCode, linkedAt: new Date().toISOString() };
+            const next: UnitLink = {
+                assetCode,
+                linkedAt: new Date().toISOString(),
+                ...(typeof assetId === 'number' && Number.isFinite(assetId)
+                    ? { assetId }
+                    : {}),
+                ...(typeof assetName === 'string' && assetName.length > 0
+                    ? { assetName }
+                    : {}),
+            };
             const isLocalOnly = !(outbox && assetId);
             setLocal({
                 actorId,
@@ -176,7 +229,7 @@ export function useUnitLink(
             void store.write(actorId, next).catch(() => undefined);
 
             if (!isLocalOnly) {
-                void outbox
+                await outbox
                     .enqueueLinkUnit({
                         operational_asset_id: assetId,
                         dispatch_job_id: jobId ?? null,
@@ -188,7 +241,7 @@ export function useUnitLink(
         [actorId, outbox, store],
     );
 
-    const unlink = useCallback(() => {
+    const unlink = useCallback(async (): Promise<void> => {
         if (!actorId) {
             return;
         }
@@ -198,7 +251,7 @@ export function useUnitLink(
         void store.remove(actorId).catch(() => undefined);
 
         if (outbox && released) {
-            void outbox
+            await outbox
                 .enqueueReleaseUnit({ asset_code: released })
                 .catch(() => undefined);
         }

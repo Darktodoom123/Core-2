@@ -23,6 +23,7 @@ const MIGRATED = [
     ...fs
         .readdirSync(path.join(SRC, 'components', 'inspection', 'defects'))
         .map((file) => `components/inspection/defects/${file}`),
+    'components/common/AppUpdateBanner.tsx',
     'components/common/empty-state-illustration.tsx',
     'components/common/list-row.tsx',
     'components/common/skeleton-list.tsx',

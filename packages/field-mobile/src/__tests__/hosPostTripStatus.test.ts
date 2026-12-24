@@ -73,7 +73,7 @@ test('a post-trip from an earlier shift, a pre-trip, or another unit does not co
     );
 });
 
-test('a post-trip saved on this phone and waiting to send counts after a restart', () => {
+test('a post-trip saved on this phone and waiting to send or completed counts after a restart', () => {
     assert.equal(
         postTripDoneThisShift({ ...base, outboxCommands: [dvirCommand()] }),
         true,
@@ -81,13 +81,27 @@ test('a post-trip saved on this phone and waiting to send counts after a restart
     assert.equal(
         postTripDoneThisShift({
             ...base,
-            outboxCommands: [dvirCommand({ state: 'failed' })],
+            outboxCommands: [dvirCommand({ state: 'syncing' })],
+        }),
+        true,
+    );
+    assert.equal(
+        postTripDoneThisShift({
+            ...base,
+            outboxCommands: [dvirCommand({ state: 'completed' })],
         }),
         true,
     );
 });
 
-test('a post-trip the server rejected or that expired does not count', () => {
+test('a post-trip that failed, was rejected, or expired does not count', () => {
+    assert.equal(
+        postTripDoneThisShift({
+            ...base,
+            outboxCommands: [dvirCommand({ state: 'failed' })],
+        }),
+        false,
+    );
     assert.equal(
         postTripDoneThisShift({
             ...base,

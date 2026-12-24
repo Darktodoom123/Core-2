@@ -127,7 +127,7 @@ export const ReportDelayModal: React.FC<ReportDelayModalProps> = ({
                 reason: selectedReason,
                 estimated_minutes: estimatedMinutes,
                 notes: notes.trim() !== '' ? notes.trim() : null,
-                job_version: job.version,
+                version: job.version,
                 reported_at: new Date().toISOString(),
             };
 

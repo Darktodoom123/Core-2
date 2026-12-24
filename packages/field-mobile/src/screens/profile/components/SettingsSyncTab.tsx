@@ -12,6 +12,11 @@ import {
     createSelectionStyles,
     SelectionCheck,
 } from '../../../components/common/selection';
+import {
+    formatUpdateChannelLabel,
+    getAppUpdateDiagnostics,
+} from '../../../services/appUpdates';
+import type { AppUpdateDiagnostics } from '../../../services/appUpdates';
 import { appVersionLabel } from '../../../services/appVersion';
 import { projectOutbox } from '../../../services/outboxProjection';
 import { useTheme, useThemedStyles } from '../../../theme';
@@ -30,6 +35,13 @@ export interface SettingsSyncTabProps {
     onOpenOutboxDetails?: () => void;
     onRequestPushPermissions?: () => void;
     onLogout?: () => void;
+    updateDiagnostics?: AppUpdateDiagnostics | null;
+    isCheckingForUpdate?: boolean;
+    isDownloadingUpdate?: boolean;
+    isUpdatePending?: boolean;
+    updateStatusMessage?: string | null;
+    onCheckForUpdates?: () => void;
+    onApplyUpdate?: () => void;
 }
 
 export const SettingsSyncTab: React.FC<SettingsSyncTabProps> = ({
@@ -43,11 +55,23 @@ export const SettingsSyncTab: React.FC<SettingsSyncTabProps> = ({
     onOpenOutboxDetails,
     onRequestPushPermissions,
     onLogout,
+    updateDiagnostics,
+    isCheckingForUpdate = false,
+    isDownloadingUpdate = false,
+    isUpdatePending = false,
+    updateStatusMessage = null,
+    onCheckForUpdates,
+    onApplyUpdate,
 }) => {
     const { isDarkHud, setMode, theme } = useTheme();
     const styles = useThemedStyles(createStyles);
     const selection = useThemedStyles(createSelectionStyles);
     const [signOutModalVisible, setSignOutModalVisible] = useState(false);
+    const resolvedUpdateDiagnostics = useMemo(
+        () => updateDiagnostics ?? getAppUpdateDiagnostics(),
+        [updateDiagnostics],
+    );
+    const isUpdateBusy = isCheckingForUpdate || isDownloadingUpdate;
 
     const projection = useMemo(
         () =>
@@ -215,7 +239,9 @@ export const SettingsSyncTab: React.FC<SettingsSyncTabProps> = ({
                           ? chip(`${pendingCount} waiting to sync`, 'queued')
                           : chip('Synced', 'ok')}
                 </Pressable>
-                {(pendingCount > 0 || hasAttention) &&
+                {(projection
+                    ? projection.canSyncNow || projection.isProcessing
+                    : pendingCount > 0) &&
                 isOnline !== false &&
                 onSyncNow ? (
                     <View style={styles.inset}>
@@ -234,6 +260,28 @@ export const SettingsSyncTab: React.FC<SettingsSyncTabProps> = ({
                         >
                             <Text style={styles.primaryButtonText}>
                                 Sync now ({unsyncedCount})
+                            </Text>
+                        </Pressable>
+                    </View>
+                ) : hasAttention &&
+                  !projection?.canSyncNow &&
+                  onOpenOutboxDetails ? (
+                    <View style={styles.inset}>
+                        <Pressable
+                            accessibilityLabel="Review saved actions"
+                            accessibilityRole="button"
+                            onPress={() => {
+                                triggerHaptic();
+                                onOpenOutboxDetails();
+                            }}
+                            style={({ pressed }) => [
+                                styles.secondaryButton,
+                                pressed && styles.pressed,
+                            ]}
+                            testID="review-outbox-attention-btn"
+                        >
+                            <Text style={styles.secondaryButtonText}>
+                                Review saved actions
                             </Text>
                         </Pressable>
                     </View>
@@ -283,11 +331,104 @@ export const SettingsSyncTab: React.FC<SettingsSyncTabProps> = ({
                             size={20}
                         />
                     </View>
-                    <Text style={[styles.rowTitle, styles.flex]}>
-                        Field app version
-                    </Text>
+                    <View style={styles.flex}>
+                        <Text style={styles.rowTitle}>Field app version</Text>
+                        <Text
+                            style={styles.secondary}
+                            testID="app-update-channel-label"
+                        >
+                            {formatUpdateChannelLabel(
+                                resolvedUpdateDiagnostics,
+                            )}
+                        </Text>
+                    </View>
                     <Text style={styles.version}>{appVersionLabel()}</Text>
                 </View>
+                {resolvedUpdateDiagnostics.isEmergencyLaunch ? (
+                    <View
+                        style={styles.inset}
+                        testID="app-update-emergency-badge"
+                    >
+                        <View style={styles.emergencyBanner}>
+                            <Icon
+                                color={theme.warningOrangeText}
+                                name="alert-circle"
+                                size={16}
+                            />
+                            <Text style={styles.emergencyBannerText}>
+                                Fallback build active after an update error
+                            </Text>
+                        </View>
+                    </View>
+                ) : null}
+                {updateStatusMessage ? (
+                    <View style={styles.inset}>
+                        <Text
+                            accessibilityLiveRegion="polite"
+                            style={styles.secondary}
+                            testID="app-update-status-message"
+                        >
+                            {updateStatusMessage}
+                        </Text>
+                    </View>
+                ) : null}
+                {isUpdatePending && onApplyUpdate ? (
+                    <View style={styles.inset}>
+                        <Pressable
+                            accessibilityLabel="Restart to update app"
+                            accessibilityRole="button"
+                            onPress={() => {
+                                triggerHaptic();
+                                onApplyUpdate();
+                            }}
+                            style={({ pressed }) => [
+                                styles.primaryButton,
+                                pressed && styles.pressed,
+                            ]}
+                            testID="settings-apply-update-btn"
+                        >
+                            <Text style={styles.primaryButtonText}>
+                                Restart to update
+                            </Text>
+                        </Pressable>
+                    </View>
+                ) : onCheckForUpdates ? (
+                    <View style={styles.inset}>
+                        <Pressable
+                            accessibilityLabel={
+                                isDownloadingUpdate
+                                    ? 'Downloading update'
+                                    : isCheckingForUpdate
+                                      ? 'Checking for updates'
+                                      : 'Check for updates'
+                            }
+                            accessibilityRole="button"
+                            accessibilityState={{
+                                busy: isUpdateBusy,
+                                disabled: isUpdateBusy,
+                            }}
+                            disabled={isUpdateBusy}
+                            onPress={() => {
+                                triggerHaptic();
+                                onCheckForUpdates();
+                            }}
+                            style={({ pressed }) => [
+                                styles.secondaryButton,
+                                isUpdateBusy && styles.disabledButton,
+                                pressed && styles.pressed,
+                            ]}
+                            testID="settings-check-updates-btn"
+                        >
+                            <Text style={styles.secondaryButtonText}>
+                                {isDownloadingUpdate
+                                    ? 'Downloading update…'
+                                    : isCheckingForUpdate
+                                      ? 'Checking for updates…'
+                                      : 'Check for updates'}
+                            </Text>
+                        </Pressable>
+                    </View>
+                ) : null}
             </View>
 
             <Text accessibilityRole="header" style={styles.heading}>
@@ -527,6 +668,27 @@ const createStyles = (theme: ThemeColors) =>
             color: theme.textSecondary,
             fontSize: 14,
             fontWeight: '500',
+        },
+        emergencyBanner: {
+            alignItems: 'center',
+            backgroundColor: theme.warningOrangeLight,
+            borderColor: theme.warningOrange,
+            borderRadius: 8,
+            borderWidth: 1,
+            flexDirection: 'row',
+            gap: 8,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+        },
+        emergencyBannerText: {
+            color: theme.warningOrangeText,
+            flex: 1,
+            fontSize: 13,
+            fontWeight: '500',
+            lineHeight: 18,
+        },
+        disabledButton: {
+            opacity: 0.6,
         },
         chip: {
             alignItems: 'center',

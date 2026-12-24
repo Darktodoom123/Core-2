@@ -40,6 +40,13 @@ import { answersFor, collectPingBatch } from './outboxPingBatch';
 import { isCommandDiscardable, isCommandRetryable } from './outboxProjection';
 import { transitionOutboxState } from './outboxStateMachine';
 
+export class OutboxCommandError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'OutboxCommandError';
+    }
+}
+
 export type OutboxListener = (commands: OutboxCommand[]) => void;
 
 export interface OutboxProcessResult {
@@ -188,6 +195,15 @@ function isUncertainTransportError(error: unknown): boolean {
     );
 }
 
+function isActionableCommandState(state: OutboxCommand['state']): boolean {
+    return (
+        state === 'failed' ||
+        state === 'conflict' ||
+        state === 'unresolved' ||
+        state === 'expired'
+    );
+}
+
 function isVerifiedServerRejection(command: OutboxCommand): boolean {
     if (command.state !== 'failed' || command.error?.retryable === true) {
         return false;
@@ -208,6 +224,8 @@ function isVerifiedServerRejection(command: OutboxCommand): boolean {
         'VALIDATION_FAILED',
         'UNPROCESSABLE_ENTITY',
         'LEGACY_RELEASE_DISALLOWED',
+        'RETIRED_SAFETY_COMMAND',
+        'SOS_DISABLED',
         'QUARANTINED',
     ].includes(command.error?.code ?? '');
 }
@@ -402,6 +420,7 @@ export class CommandOutboxManager {
         options?: {
             priority?: OutboxCommandPriority;
             expiresAt?: string | null;
+            replaceCommandIds?: ReadonlySet<string>;
         },
     ): Promise<OutboxCommand> {
         const actorId = this.requireActor();
@@ -417,7 +436,8 @@ export class CommandOutboxManager {
             (command) =>
                 command.type === type &&
                 command.payloadHash === payloadHash &&
-                command.state !== 'completed',
+                command.state !== 'completed' &&
+                !options?.replaceCommandIds?.has(command.id),
         );
 
         if (existing) {
@@ -552,6 +572,7 @@ export class CommandOutboxManager {
     public async enqueueRecordFuelLog(
         payload: FuelLogCommandPayload,
     ): Promise<OutboxCommand> {
+        const actorId = this.requireActor();
         const payloadRecord = payload as unknown as Record<string, unknown>;
         const payloadHash = await this.payloadHash(
             'record_fuel_log',
@@ -559,24 +580,69 @@ export class CommandOutboxManager {
             null,
             payloadRecord,
         );
-        const existing = this.getCommands().find(
+        this.requireSameActor(actorId);
+
+        const existingForRequest = this.getCommands().filter(
             (command) =>
                 command.type === 'record_fuel_log' &&
                 command.payload.fuel_request_id === payload.fuel_request_id &&
                 command.state !== 'completed',
         );
+        const activeExisting = existingForRequest.find(
+            (command) => !isActionableCommandState(command.state),
+        );
 
-        if (existing) {
-            if (existing.payloadHash === payloadHash) {
-                return existing;
+        if (activeExisting) {
+            if (activeExisting.payloadHash === payloadHash) {
+                return activeExisting;
             }
 
-            throw new Error(
+            throw new OutboxCommandError(
                 'A fuel log is already queued for this request. Sync or resolve it before changing the details.',
             );
         }
 
-        return this.enqueue('record_fuel_log', null, null, payloadRecord);
+        if (existingForRequest.length === 0) {
+            return this.enqueue('record_fuel_log', null, null, payloadRecord);
+        }
+
+        const staleIds = new Set(
+            existingForRequest.map((command) => command.id),
+        );
+
+        return this.quietly(async () => {
+            const replacement = await this.enqueue(
+                'record_fuel_log',
+                null,
+                null,
+                payloadRecord,
+                null,
+                { replaceCommandIds: staleIds },
+            );
+
+            for (const stale of existingForRequest) {
+                await this.repository.remove(actorId, stale.id);
+
+                if (this.activeActorId === actorId) {
+                    this.commands.delete(stale.id);
+                    this.refreshAttemptedCommands.delete(stale.id);
+                    this.notify();
+                }
+            }
+
+            if (this.activeActorId === actorId) {
+                const retainedCommands = this.getCommands();
+
+                for (const stale of existingForRequest) {
+                    await this.cleanupCommandAttachments(
+                        stale,
+                        retainedCommands,
+                    );
+                }
+            }
+
+            return replacement;
+        });
     }
 
     public enqueueLinkUnit(
@@ -601,26 +667,60 @@ export class CommandOutboxManager {
         );
     }
 
-    public enqueueWithdrawFuelRequest(
+    public async enqueueWithdrawFuelRequest(
         payload: WithdrawFuelPayload,
     ): Promise<OutboxCommand> {
-        const existing = this.getCommands().find(
+        const actorId = this.requireActor();
+        const payloadRecord = payload as unknown as Record<string, unknown>;
+        const existingForRequest = this.getCommands().filter(
             (command) =>
                 command.type === 'withdraw_fuel_request' &&
                 command.payload.fuel_request_id === payload.fuel_request_id &&
                 command.state !== 'completed',
         );
+        const activeExisting = existingForRequest.find(
+            (command) => !isActionableCommandState(command.state),
+        );
 
-        if (existing) {
-            return Promise.resolve(existing);
+        if (activeExisting) {
+            return activeExisting;
         }
 
-        return this.enqueue(
-            'withdraw_fuel_request',
-            null,
-            null,
-            payload as unknown as Record<string, unknown>,
+        if (existingForRequest.length === 0) {
+            return this.enqueue(
+                'withdraw_fuel_request',
+                null,
+                null,
+                payloadRecord,
+            );
+        }
+
+        const staleIds = new Set(
+            existingForRequest.map((command) => command.id),
         );
+
+        return this.quietly(async () => {
+            const replacement = await this.enqueue(
+                'withdraw_fuel_request',
+                null,
+                null,
+                payloadRecord,
+                null,
+                { replaceCommandIds: staleIds },
+            );
+
+            for (const stale of existingForRequest) {
+                await this.repository.remove(actorId, stale.id);
+
+                if (this.activeActorId === actorId) {
+                    this.commands.delete(stale.id);
+                    this.refreshAttemptedCommands.delete(stale.id);
+                    this.notify();
+                }
+            }
+
+            return replacement;
+        });
     }
 
     public enqueueSubmitDvir(
@@ -1070,9 +1170,13 @@ export class CommandOutboxManager {
         return this.processQueue(apiClient);
     }
 
-    private assertCommandDiscardable(command: OutboxCommand): void {
+    private assertCommandDiscardable(
+        command: OutboxCommand,
+        options?: { forceUnresolved?: boolean },
+    ): void {
         const check = isCommandDiscardable(command, this.getCommands(), {
             allowCompleted: true,
+            forceUnresolved: options?.forceUnresolved,
             variant: 'manager',
         });
 
@@ -1236,6 +1340,7 @@ export class CommandOutboxManager {
         commandId: string,
         oldAttachmentUri: string,
         newAttachmentUri: string,
+        metadata?: { base64?: string; fileName?: string; fileSize?: number },
     ): Promise<OutboxCommand> {
         const actorId = this.requireActor();
         const command = this.commands.get(commandId);
@@ -1301,6 +1406,39 @@ export class CommandOutboxManager {
 
         let replaced = false;
 
+        const applyAttachmentMetadata = (
+            target: Record<string, unknown>,
+            isReceipt = false,
+        ) => {
+            if (!metadata) {
+                return;
+            }
+
+            if (metadata.base64 !== undefined) {
+                target.base64 = metadata.base64;
+            }
+
+            if (metadata.fileName !== undefined) {
+                if (isReceipt) {
+                    target.name = metadata.fileName;
+
+                    if ('file_name' in target) {
+                        target.file_name = metadata.fileName;
+                    }
+                } else {
+                    target.file_name = metadata.fileName;
+
+                    if ('name' in target) {
+                        target.name = metadata.fileName;
+                    }
+                }
+            }
+
+            if (metadata.fileSize !== undefined) {
+                target.file_size = metadata.fileSize;
+            }
+        };
+
         if (Array.isArray(updatedPayload.photos)) {
             updatedPayload.photos = updatedPayload.photos.map(
                 (item: unknown) => {
@@ -1312,14 +1450,20 @@ export class CommandOutboxManager {
 
                     if (typeof item === 'object' && item !== null) {
                         const obj = { ...(item as Record<string, unknown>) };
+                        let entryReplaced = false;
 
                         if (obj.uri === oldAttachmentUri) {
                             obj.uri = newAttachmentUri;
-                            replaced = true;
+                            entryReplaced = true;
                         }
 
                         if (obj.file_path === oldAttachmentUri) {
                             obj.file_path = newAttachmentUri;
+                            entryReplaced = true;
+                        }
+
+                        if (entryReplaced) {
+                            applyAttachmentMetadata(obj);
                             replaced = true;
                         }
 
@@ -1342,14 +1486,20 @@ export class CommandOutboxManager {
 
                     if (typeof item === 'object' && item !== null) {
                         const obj = { ...(item as Record<string, unknown>) };
+                        let entryReplaced = false;
 
                         if (obj.uri === oldAttachmentUri) {
                             obj.uri = newAttachmentUri;
-                            replaced = true;
+                            entryReplaced = true;
                         }
 
                         if (obj.file_path === oldAttachmentUri) {
                             obj.file_path = newAttachmentUri;
+                            entryReplaced = true;
+                        }
+
+                        if (entryReplaced) {
+                            applyAttachmentMetadata(obj);
                             replaced = true;
                         }
 
@@ -1394,6 +1544,7 @@ export class CommandOutboxManager {
             }
 
             if (receiptReplaced) {
+                applyAttachmentMetadata(receiptObj, true);
                 updatedPayload.receipt = receiptObj;
                 replaced = true;
             }
@@ -1476,12 +1627,15 @@ export class CommandOutboxManager {
         return true;
     }
 
-    public async discardCommand(commandId: string): Promise<void> {
+    public async discardCommand(
+        commandId: string,
+        options?: { forceUnresolved?: boolean },
+    ): Promise<void> {
         const actorId = this.requireActor();
         const command = this.commands.get(commandId);
 
         if (command) {
-            this.assertCommandDiscardable(command);
+            this.assertCommandDiscardable(command, options);
 
             // Clean up unreferenced attachments safely across all retained commands
             const otherCommands = this.getCommands().filter(
@@ -1498,6 +1652,16 @@ export class CommandOutboxManager {
         }
     }
 
+    /**
+     * Explicit acknowledgement & local removal for an unresolved command whose
+     * local attachment evidence is already missing and cannot be replayed.
+     */
+    public async acknowledgeUnresolvedCommand(
+        commandId: string,
+    ): Promise<void> {
+        return this.discardCommand(commandId, { forceUnresolved: true });
+    }
+
     private async executeCommand(
         command: OutboxCommand,
         apiClient: FieldApiClient,
@@ -1511,9 +1675,10 @@ export class CommandOutboxManager {
             (command.payload?.attachments as unknown[]);
         const photoList = Array.isArray(rawPhotos) ? rawPhotos : [];
 
-        // Check if any referenced local attachment file is missing
+        // Check if any referenced local URI-backed attachment (lacking inline base64) is missing
         const attachmentUris = durableAttachmentStorage.extractAttachmentUris(
             command.payload,
+            { skipInlineBase64: true },
         );
         const photoCount = photoList.length || attachmentUris.length;
 
@@ -1664,11 +1829,22 @@ export class CommandOutboxManager {
                     command.id,
                 );
             } else if (command.type === 'report_delay') {
-                const payload =
+                const { job_version: legacyJobVersion, ...rest } =
                     command.payload as unknown as ReportDelayPayload;
+                const delayPayload: Record<string, unknown> = {
+                    ...rest,
+                    ...(rest.version !== undefined
+                        ? { version: rest.version }
+                        : legacyJobVersion !== undefined
+                          ? { version: legacyJobVersion }
+                          : command.expectedVersion !== null &&
+                              command.expectedVersion !== undefined
+                            ? { version: command.expectedVersion }
+                            : {}),
+                };
                 response = await apiClient.reportDelay(
                     command.jobId!,
-                    payload as unknown as Record<string, unknown>,
+                    delayPayload,
                     command.id,
                 );
             } else if (command.type === 'submit_fuel_request') {
@@ -1861,6 +2037,10 @@ export class CommandOutboxManager {
         command.completedAt = this.now().toISOString();
         this.lastSuccessfulSyncAt = command.completedAt;
         await this.persist(command);
+        const activeOtherCommands = this.getCommands().filter(
+            (c) => c.id !== command.id && c.state !== 'completed',
+        );
+        await this.cleanupCommandAttachments(command, activeOtherCommands);
         result.completed += 1;
     }
 
@@ -1928,15 +2108,21 @@ export class CommandOutboxManager {
 
             dependent.expectedVersion = nextServerVersion;
 
-            if (
-                dependent.type === 'report_delay' &&
-                typeof dependent.payload?.job_version === 'number' &&
-                dependent.payload.job_version === priorExpectedVersion
-            ) {
-                dependent.payload = {
-                    ...dependent.payload,
-                    job_version: nextServerVersion,
-                };
+            if (dependent.type === 'report_delay') {
+                const hasMatchingVersion =
+                    (typeof dependent.payload?.version === 'number' &&
+                        dependent.payload.version === priorExpectedVersion) ||
+                    (typeof dependent.payload?.job_version === 'number' &&
+                        dependent.payload.job_version === priorExpectedVersion);
+
+                if (hasMatchingVersion) {
+                    const restPayload = { ...dependent.payload };
+                    delete restPayload.job_version;
+                    dependent.payload = {
+                        ...restPayload,
+                        version: nextServerVersion,
+                    };
+                }
             }
 
             dependent.payloadHash = await this.payloadHash(
@@ -1977,25 +2163,20 @@ export class CommandOutboxManager {
                 return;
             }
 
-            if (error.status === 401 || error.status === 403) {
+            if (error.status === 401) {
                 transitionOutboxState(command, 'failed');
-                const isAuthBlocked =
-                    error.status === 401 &&
-                    this.refreshAttemptedCommands.has(command.id);
+                const isAuthBlocked = this.refreshAttemptedCommands.has(
+                    command.id,
+                );
                 command.error = {
-                    code:
-                        error.status === 403
-                            ? 'AUTHORIZATION_DENIED'
-                            : isAuthBlocked
-                              ? 'AUTH_BLOCKED'
-                              : 'AUTHENTICATION_REQUIRED',
-                    message:
-                        error.status === 401
-                            ? isAuthBlocked
-                                ? 'Authentication token refresh failed. Sign in again to unblock queued commands.'
-                                : 'Sign in again before reviewing queued commands.'
-                            : 'This account is not authorized to replay the command.',
-                    retryable: error.status === 401,
+                    code: isAuthBlocked
+                        ? 'AUTH_BLOCKED'
+                        : 'AUTHENTICATION_REQUIRED',
+                    status: 401,
+                    message: isAuthBlocked
+                        ? 'Authentication token refresh failed. Sign in again to unblock queued commands.'
+                        : 'Sign in again before reviewing queued commands.',
+                    retryable: true,
                 };
                 await this.persist(command);
                 result.failed += 1;
@@ -2004,13 +2185,69 @@ export class CommandOutboxManager {
                 return;
             }
 
+            if (error.status === 403) {
+                transitionOutboxState(command, 'failed');
+                const isAccountSuspended =
+                    error.errorCode === 'account_suspended';
+                command.error = {
+                    code: 'AUTHORIZATION_DENIED',
+                    status: 403,
+                    message:
+                        error.message ||
+                        'This account is not authorized to replay the command.',
+                    retryable: false,
+                };
+                await this.persist(command);
+                result.failed += 1;
+
+                if (isAccountSuspended) {
+                    result.requiresAuthentication = true;
+                }
+
+                return;
+            }
+
             if (error.status === 422) {
                 transitionOutboxState(command, 'failed');
                 command.error = {
                     code: error.errorCode || 'VALIDATION_FAILED',
+                    status: 422,
                     message:
                         error.message ||
                         'The server rejected this command. Review or discard it.',
+                    retryable: false,
+                };
+                await this.persist(command);
+                result.failed += 1;
+
+                return;
+            }
+
+            if (error.status === 426) {
+                await this.deferRetry(
+                    command,
+                    result,
+                    new ApiClientError(
+                        error.message ||
+                            'App update required before syncing this action.',
+                        426,
+                        {
+                            errorCode: error.errorCode || 'APP_UPDATE_REQUIRED',
+                            requestId: error.requestId,
+                        },
+                    ),
+                );
+
+                return;
+            }
+
+            if (error.status === 503 && error.errorCode === 'sos_disabled') {
+                transitionOutboxState(command, 'failed');
+                command.error = {
+                    code: 'SOS_DISABLED',
+                    status: 503,
+                    message:
+                        error.message || 'Emergency SOS is currently disabled.',
                     retryable: false,
                 };
                 await this.persist(command);
@@ -2188,6 +2425,17 @@ export class CommandOutboxManager {
                         typeof errObj?.message === 'string'
                             ? errObj.message
                             : 'Network request timed out. This command will retry.',
+                    retryable: true,
+                };
+            } else if (errStatus === 426) {
+                command.error = {
+                    code: rawCode || 'APP_UPDATE_REQUIRED',
+                    status: 426,
+                    message:
+                        typeof errObj?.message === 'string' &&
+                        errObj.message.trim() !== ''
+                            ? errObj.message
+                            : 'App update required before syncing this action.',
                     retryable: true,
                 };
             } else {

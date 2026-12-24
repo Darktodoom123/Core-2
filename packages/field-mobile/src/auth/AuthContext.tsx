@@ -39,6 +39,29 @@ export type AuthStatus =
 export const offlineSessionVerificationError =
     'Unable to verify your session. Check your connection and try again.';
 
+const SUSPENDED_ERROR_CODES = new Set([
+    'account_suspended',
+    'suspended',
+    'user_suspended',
+    'account_inactive',
+]);
+
+export function isSuspendedAccountError(err: ApiClientError): boolean {
+    if (err.status !== 403) {
+        return false;
+    }
+
+    const code = err.errorCode?.trim().toLowerCase();
+
+    if (code && SUSPENDED_ERROR_CODES.has(code)) {
+        return true;
+    }
+
+    return /\b(suspend(ed)?|deactivat(ed)?|disabled)\b/i.test(
+        err.message || '',
+    );
+}
+
 export interface LogoutOptions {
     forgetDevice?: boolean;
     deviceTrustToken?: string | null;
@@ -330,6 +353,20 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                 });
             } catch (err: unknown) {
                 if (err instanceof ApiClientError) {
+                    if (err.status === 426) {
+                        // Do NOT clear stored token or outbox so unsynced offline work
+                        // is preserved until the operator updates the app.
+                        dispatch({
+                            type: 'UNAUTHENTICATED',
+                            hasPendingRevocation: false,
+                            error:
+                                err.message ||
+                                'This app version is no longer supported. Update Alibaton to continue.',
+                        });
+
+                        return;
+                    }
+
                     if (err.status === 403) {
                         await tokenStorage.clearToken();
 
@@ -338,12 +375,23 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                         }
 
                         tokenRef.current = null;
-                        dispatch({
-                            type: 'SUSPENDED',
-                            error:
-                                err.message ||
-                                'Account access is forbidden or suspended.',
-                        });
+
+                        if (isSuspendedAccountError(err)) {
+                            dispatch({
+                                type: 'SUSPENDED',
+                                error:
+                                    err.message ||
+                                    'This account is suspended. Contact a system administrator.',
+                            });
+                        } else {
+                            dispatch({
+                                type: 'UNAUTHENTICATED',
+                                hasPendingRevocation: false,
+                                error:
+                                    err.message ||
+                                    'Account access is forbidden.',
+                            });
+                        }
 
                         return;
                     }
@@ -511,12 +559,19 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
             } catch (err: unknown) {
                 if (err instanceof ApiClientError) {
                     if (err.status === 403) {
-                        dispatch({
-                            type: 'SUSPENDED',
-                            error:
-                                err.message ||
-                                'This account is suspended. Contact a system administrator.',
-                        });
+                        if (isSuspendedAccountError(err)) {
+                            dispatch({
+                                type: 'SUSPENDED',
+                                error:
+                                    err.message ||
+                                    'This account is suspended. Contact a system administrator.',
+                            });
+                        } else {
+                            dispatch({
+                                type: 'SET_ERROR',
+                                error: err.message || 'Access denied.',
+                            });
+                        }
 
                         return;
                     }
@@ -547,7 +602,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
                         /fetch failed|network request failed|network error|connectexception|failed to connect/i.test(
                             err.message,
                         )
-                            ? 'Unable to reach the field API. Check that the phone and computer are on the same Wi-Fi network, then start Laravel with: php apps/operations/artisan serve --host=0.0.0.0 --port=8000'
+                            ? 'Unable to reach the server. Check your internet connection and try again.'
                             : err instanceof Error
                               ? err.message
                               : 'An unexpected error occurred during sign in.',
@@ -618,12 +673,19 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
             } catch (err: unknown) {
                 if (err instanceof ApiClientError) {
                     if (err.status === 403) {
-                        dispatch({
-                            type: 'SUSPENDED',
-                            error:
-                                err.message ||
-                                'This account is suspended. Contact a system administrator.',
-                        });
+                        if (isSuspendedAccountError(err)) {
+                            dispatch({
+                                type: 'SUSPENDED',
+                                error:
+                                    err.message ||
+                                    'This account is suspended. Contact a system administrator.',
+                            });
+                        } else {
+                            dispatch({
+                                type: 'SET_ERROR',
+                                error: err.message || 'Access denied.',
+                            });
+                        }
 
                         return;
                     }

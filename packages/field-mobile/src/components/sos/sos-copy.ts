@@ -61,6 +61,13 @@ export const SOS_BAND_COPY: Record<SosSentState, SosBandCopy> = {
         tone: 'critical',
         icon: 'cloud',
     },
+    failed: {
+        eyebrow: 'Emergency alert failed',
+        title: 'Alert could not be delivered',
+        body: 'The server rejected this emergency alert. Retry or contact emergency help directly.',
+        tone: 'critical',
+        icon: 'alert',
+    },
     expired: {
         eyebrow: 'Emergency not delivered',
         title: 'Alert could not be confirmed',

@@ -32,6 +32,8 @@ export interface OutboxItemDisplay {
     retryable: boolean;
     canDiscard: boolean;
     discardBlockReason?: string;
+    canAcknowledgeUnresolved?: boolean;
+    hasDependentWarning?: boolean;
     isUncertainOutcome: boolean;
     isQuarantined: boolean;
     isConflict: boolean;
@@ -551,6 +553,8 @@ const NON_RETRYABLE_ERROR_CODES = new Set([
     'UNKNOWN_COMMAND_TYPE',
     'MISSING_ATTACHMENTS',
     'SOS_EXPIRED',
+    'SOS_DISABLED',
+    'RETIRED_SAFETY_COMMAND',
     'QUARANTINED',
     'AUTH_BLOCKED',
 ]);
@@ -586,9 +590,15 @@ export function isCommandRetryable(
         return false;
     }
 
+    const isAllowedAuthRequiredRetry =
+        Boolean(options?.allowAuthRequired) &&
+        code === 'AUTHENTICATION_REQUIRED' &&
+        command.error?.status === 401;
+
     if (
         typeof command.error?.status === 'number' &&
-        NON_RETRYABLE_HTTP_STATUSES.has(command.error.status)
+        NON_RETRYABLE_HTTP_STATUSES.has(command.error.status) &&
+        !isAllowedAuthRequiredRetry
     ) {
         return false;
     }
@@ -609,11 +619,73 @@ export function isCommandRetryable(
     return true;
 }
 
+function hasPermanentServerRejection(command: OutboxCommand): boolean {
+    if (command.state !== 'failed' || command.error?.retryable === true) {
+        return false;
+    }
+
+    if (
+        command.error?.code === 'AUTHENTICATION_REQUIRED' ||
+        command.error?.code === 'AUTH_BLOCKED' ||
+        command.error?.code === 'MISSING_ATTACHMENTS'
+    ) {
+        return false;
+    }
+
+    if (
+        [
+            'LEGACY_RELEASE_DISALLOWED',
+            'RETIRED_SAFETY_COMMAND',
+            'SOS_DISABLED',
+            'SOS_EXPIRED',
+            'AUTHORIZATION_DENIED',
+            'VALIDATION_FAILED',
+            'UNPROCESSABLE_ENTITY',
+            'MALFORMED_COMMAND',
+            'UNKNOWN_COMMAND_TYPE',
+            'QUARANTINED',
+        ].includes(command.error?.code ?? '')
+    ) {
+        return true;
+    }
+
+    return (
+        typeof command.error?.status === 'number' &&
+        [400, 403, 404, 405, 422].includes(command.error.status)
+    );
+}
+
+function isUnretryableConflict(command: OutboxCommand): boolean {
+    if (command.state !== 'conflict') {
+        return false;
+    }
+
+    const serverStatus = command.error?.serverSnapshot?.status?.value;
+
+    if (serverStatus === 'cancelled' || serverStatus === 'completed') {
+        return true;
+    }
+
+    const canRetryWithVersion =
+        typeof command.error?.currentVersion === 'number' &&
+        command.error.currentVersion > (command.expectedVersion ?? 0);
+
+    return !canRetryWithVersion;
+}
+
 export function isCommandDiscardable(
     command: OutboxCommand,
     allCommands?: OutboxCommand[],
-    options?: { allowCompleted?: boolean; variant?: 'manager' | 'display' },
-): { canDiscard: boolean; reason?: string } {
+    options?: {
+        allowCompleted?: boolean;
+        forceUnresolved?: boolean;
+        variant?: 'manager' | 'display';
+    },
+): {
+    canDiscard: boolean;
+    reason?: string;
+    hasDependentWarning?: boolean;
+} {
     if (command.state === 'completed' && !options?.allowCompleted) {
         return {
             canDiscard: false,
@@ -632,13 +704,36 @@ export function isCommandDiscardable(
     }
 
     if (command.state === 'unresolved') {
+        if (
+            options?.forceUnresolved &&
+            Boolean(command.error?.missingAttachmentUri)
+        ) {
+            return { canDiscard: true };
+        }
+
         return {
             canDiscard: false,
             reason: 'This action has an unresolved server outcome. Preserve its evidence until central dispatch reconciles the original command.',
         };
     }
 
-    if (command.type === 'activate_sos' && command.state !== 'expired') {
+    const isPermanentlyRejected = hasPermanentServerRejection(command);
+    const isTerminalConflict = isUnretryableConflict(command);
+
+    const isAuthBlocked =
+        command.error?.code === 'AUTHENTICATION_REQUIRED' ||
+        command.error?.code === 'AUTH_BLOCKED' ||
+        command.error?.status === 401;
+
+    if (
+        command.type === 'activate_sos' &&
+        !(
+            command.state === 'expired' ||
+            (command.state === 'failed' &&
+                !isAuthBlocked &&
+                !isCommandRetryable(command, { allowAuthRequired: true }))
+        )
+    ) {
         return {
             canDiscard: false,
             reason: 'Active emergency SOS cannot be discarded.',
@@ -647,7 +742,11 @@ export function isCommandDiscardable(
 
     const payload = (command.payload || {}) as Record<string, unknown>;
 
-    if (command.state !== 'completed') {
+    if (
+        command.state !== 'completed' &&
+        !isPermanentlyRejected &&
+        !isTerminalConflict
+    ) {
         // Safety DVIR inspection with critical defects / lockout cannot be discarded
         if (
             command.type === 'submit_dvir' &&
@@ -699,6 +798,7 @@ export function isCommandDiscardable(
             Boolean(
                 payload.signee_name ||
                 payload.signature_image_path ||
+                payload.signature_base64 ||
                 payload.signature,
             )
         ) {
@@ -707,17 +807,21 @@ export function isCommandDiscardable(
                 reason: 'Signed custody handovers cannot be discarded.',
             };
         }
+    }
 
-        // Check for later commands that still depend on this one
-        if (allCommands) {
-            const hasDependent = hasLaterDependent(command, allCommands);
+    // Check for later commands that still depend on this one
+    if (command.state !== 'completed' && allCommands) {
+        const hasDependent = hasLaterDependent(command, allCommands);
 
-            if (hasDependent) {
-                return {
-                    canDiscard: false,
-                    reason: 'Cannot discard this action because subsequent dependent actions exist for this job.',
-                };
+        if (hasDependent) {
+            if (isPermanentlyRejected || isTerminalConflict) {
+                return { canDiscard: true, hasDependentWarning: true };
             }
+
+            return {
+                canDiscard: false,
+                reason: 'Cannot discard this action because subsequent dependent actions exist for this job.',
+            };
         }
     }
 
@@ -753,6 +857,10 @@ export function isServerOutcomeUncertain(command: OutboxCommand): boolean {
         error.code === 'UNKNOWN_ERROR'
     ) {
         return true;
+    }
+
+    if (error.code === 'SOS_DISABLED') {
+        return false;
     }
 
     if (
@@ -822,6 +930,9 @@ export function projectCommandToDisplay(
     const discardCheck = isCommandDiscardable(cmd, allCommands);
     const canDiscard = discardCheck.canDiscard;
     const discardBlockReason = discardCheck.reason;
+    const canAcknowledgeUnresolved =
+        cmd.state === 'unresolved' && Boolean(cmd.error?.missingAttachmentUri);
+    const hasDependentWarning = Boolean(discardCheck.hasDependentWarning);
     const isUncertainOutcome = isServerOutcomeUncertain(cmd);
 
     let stateLabel = 'Waiting to sync';
@@ -987,6 +1098,8 @@ export function projectCommandToDisplay(
         retryable,
         canDiscard,
         discardBlockReason,
+        canAcknowledgeUnresolved,
+        hasDependentWarning,
         isUncertainOutcome,
         isQuarantined,
         isConflict,

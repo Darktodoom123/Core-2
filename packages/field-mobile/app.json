@@ -3,6 +3,9 @@
         "name": "Alibaton",
         "slug": "core-2-field-mobile",
         "version": "1.1.0",
+        "runtimeVersion": {
+            "policy": "fingerprint"
+        },
         "icon": "./assets/icon.png",
         "platforms": ["android"],
         "orientation": "default",
@@ -55,7 +58,7 @@
         ],
         "android": {
             "package": "com.core2.fieldmobile",
-            "versionCode": 2,
+            "versionCode": 3,
             "adaptiveIcon": {
                 "foregroundImage": "./assets/adaptive-icon.png",
                 "backgroundColor": "#FAFAFA"
@@ -68,10 +71,7 @@
                 "READ_EXTERNAL_STORAGE",
                 "WRITE_EXTERNAL_STORAGE",
                 "POST_NOTIFICATIONS"
-            ],
-            "runtimeVersion": {
-                "policy": "appVersion"
-            }
+            ]
         },
         "extra": {
             "eas": {
@@ -80,7 +80,10 @@
         },
         "owner": "darktodoom123",
         "updates": {
-            "url": "https://u.expo.dev/5f942cf9-f8c2-4a67-ab66-93456b17bb75"
+            "url": "https://u.expo.dev/5f942cf9-f8c2-4a67-ab66-93456b17bb75",
+            "enabled": true,
+            "checkAutomatically": "ON_LOAD",
+            "fallbackToCacheTimeout": 0
         }
     }
 }

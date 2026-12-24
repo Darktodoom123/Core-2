@@ -39,7 +39,7 @@ test('carries the unit, the job version and the operator’s own words', () => {
     });
 
     assert.equal(payload.dispatch_job_id, 7);
-    assert.equal(payload.job_version, 3);
+    assert.equal(payload.version, 3);
     assert.equal(payload.operational_asset_id, 12);
     assert.equal(payload.reason, REPLACEMENT_REASON);
     assert.equal(

@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon } from '../../components/common/Icon';
 import { SkeletonList } from '../../components/common/skeleton-list';
 import type { FieldApiClient } from '../../services/apiClient';
+import type { AppUpdateDiagnostics } from '../../services/appUpdates';
 import { useTheme, useThemedStyles } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { AccountDetailsResponse } from '../../types/account';
@@ -51,6 +52,13 @@ export interface ProfileScreenProps {
     userRole?: string | null;
     isAuthenticated?: boolean;
     lastSuccessfulSyncAt?: string | null;
+    updateDiagnostics?: AppUpdateDiagnostics | null;
+    isCheckingForUpdate?: boolean;
+    isDownloadingUpdate?: boolean;
+    isUpdatePending?: boolean;
+    updateStatusMessage?: string | null;
+    onCheckForUpdates?: () => void;
+    onApplyUpdate?: () => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -70,6 +78,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     onBack,
     initialTab = 'profile',
     userName,
+    updateDiagnostics,
+    isCheckingForUpdate = false,
+    isDownloadingUpdate = false,
+    isUpdatePending = false,
+    updateStatusMessage,
+    onCheckForUpdates,
+    onApplyUpdate,
 }) => {
     const { isDarkHud, theme } = useTheme();
     const styles = useThemedStyles(createStyles);
@@ -359,8 +374,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     {activeTab === 'settings' ? (
                         <SettingsSyncTab
                             isAuthenticated={isAuthenticated}
+                            isCheckingForUpdate={isCheckingForUpdate}
+                            isDownloadingUpdate={isDownloadingUpdate}
                             isOnline={isOnline}
+                            isUpdatePending={isUpdatePending}
                             lastSuccessfulSyncAt={lastSuccessfulSyncAt}
+                            onApplyUpdate={onApplyUpdate}
+                            onCheckForUpdates={onCheckForUpdates}
                             onLogout={onLogout}
                             onOpenOutboxDetails={onOpenOutboxDetails}
                             onRequestPushPermissions={onRequestPushPermissions}
@@ -368,6 +388,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                             outboxCommands={outboxCommands}
                             pushNotificationsEnabled={pushNotificationsEnabled}
                             queuedCount={queuedCount}
+                            updateDiagnostics={updateDiagnostics}
+                            updateStatusMessage={updateStatusMessage}
                         />
                     ) : null}
                 </ScrollView>

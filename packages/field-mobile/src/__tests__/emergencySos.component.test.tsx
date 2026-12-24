@@ -763,4 +763,66 @@ describe('Emergency SOS sheet', () => {
             ).backgroundColor,
         ).toBe('#7F1D1D');
     });
+
+    it('shows inline error inside the modal, reverts chip toggle, and keeps typed note when classification fails', async () => {
+        const onClassify = jest
+            .fn()
+            .mockRejectedValue(new Error('Network unavailable'));
+        const activeIncident = {
+            id: 'sos-active-err',
+            category: 'unclassified' as const,
+            status: 'active' as const,
+            delivery_state: 'delivered' as const,
+            device_activated_at: new Date().toISOString(),
+            worker_note: null,
+        };
+
+        const view = await render(
+            <EmergencySosSheet
+                actions={[]}
+                activeIncident={activeIncident}
+                deliveryState="delivered"
+                isOnline={true}
+                jobs={[job]}
+                onActivate={jest.fn().mockResolvedValue(undefined)}
+                onClassify={onClassify}
+                onClose={jest.fn()}
+                visible
+            />,
+        );
+
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-add-details'));
+        });
+
+        await act(async () => {
+            fireEvent.changeText(
+                view.getByTestId('sos-notes-input'),
+                'Operator safe near pier',
+            );
+        });
+
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-chip-worker_injured'));
+        });
+
+        expect(await view.findByTestId('sos-details-error')).toBeTruthy();
+        expect(view.getByText('Network unavailable')).toBeTruthy();
+        expect(
+            view.getByTestId('sos-chip-worker_injured').props.accessibilityState
+                .checked,
+        ).toBe(false);
+        expect(view.getByTestId('sos-notes-input').props.value).toBe(
+            'Operator safe near pier',
+        );
+
+        await act(async () => {
+            fireEvent.press(view.getByTestId('sos-send-notes-btn'));
+        });
+
+        expect(await view.findByTestId('sos-details-error')).toBeTruthy();
+        expect(view.getByTestId('sos-notes-input').props.value).toBe(
+            'Operator safe near pier',
+        );
+    });
 });

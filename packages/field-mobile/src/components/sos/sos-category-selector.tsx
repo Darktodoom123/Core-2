@@ -96,6 +96,7 @@ export interface SosCategorySelectorProps {
     onToggleChip: (chipId: string) => void;
     onTransmitNotes?: () => void;
     isUpdatingNote?: boolean;
+    errorMessage?: string | null;
     /** The alert has gone out: details now travel as an update. */
     alertSent?: boolean;
 }
@@ -111,6 +112,7 @@ export const SosCategorySelector: React.FC<SosCategorySelectorProps> = ({
     onToggleChip,
     onTransmitNotes,
     isUpdatingNote = false,
+    errorMessage = null,
     alertSent = false,
 }) => {
     const { theme } = useTheme();
@@ -131,6 +133,17 @@ export const SosCategorySelector: React.FC<SosCategorySelectorProps> = ({
                     ? 'Sent to the operations desk as an update.'
                     : 'Sent with your alert.'}
             </Text>
+
+            {errorMessage ? (
+                <View
+                    accessibilityLiveRegion="assertive"
+                    accessibilityRole="alert"
+                    style={styles.errorBanner}
+                    testID="sos-details-error"
+                >
+                    <Text style={styles.errorBannerText}>{errorMessage}</Text>
+                </View>
+            ) : null}
 
             <Text style={styles.heading}>What happened?</Text>
             <View accessibilityRole="radiogroup" style={styles.surface}>
@@ -313,6 +326,20 @@ const createStyles = (theme: ThemeColors) =>
             color: theme.textSecondary,
             fontSize: 14,
             lineHeight: 20,
+        },
+        errorBanner: {
+            backgroundColor: theme.hazardRedLight,
+            borderColor: theme.hazardRed,
+            borderRadius: 10,
+            borderWidth: 1,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+        },
+        errorBannerText: {
+            color: theme.hazardRedText,
+            fontSize: 14,
+            fontWeight: '600',
+            lineHeight: 19,
         },
         heading: {
             color: theme.textSecondary,

@@ -48,7 +48,12 @@ test('a new phone takes the link the server holds', () => {
             { link: serverLink(), fetchedAt: 10 },
             [],
         ),
-        { assetCode: 'CRN-101', linkedAt: '2026-09-27T07:00:05+08:00' },
+        {
+            assetCode: 'CRN-101',
+            linkedAt: '2026-09-27T07:00:05+08:00',
+            assetId: 42,
+            assetName: '50T Crane',
+        },
     );
 });
 

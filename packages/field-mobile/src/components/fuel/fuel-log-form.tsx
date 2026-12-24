@@ -591,6 +591,7 @@ export function FuelLogForm({
                 <FuelUnitField
                     label="Actual quantity"
                     unit="L"
+                    testID="fuel-actual-quantity-input"
                     value={quantity}
                     onChangeText={(value) => {
                         markDirty();
@@ -634,6 +635,7 @@ export function FuelLogForm({
                     <FuelUnitField
                         label={hours ? 'Engine hours' : 'Odometer (km)'}
                         unit={hours ? 'hr' : 'km'}
+                        testID="fuel-meter-input"
                         value={meter}
                         onChangeText={(value) => {
                             markDirty();
@@ -687,6 +689,7 @@ export function FuelLogForm({
                     }
                     optional
                     unit="PHP"
+                    testID="fuel-cost-input"
                     value={cost}
                     onChangeText={(value) => {
                         markDirty();
@@ -1026,6 +1029,7 @@ export function FuelLogForm({
                             label="Total cost"
                             optional
                             unit="PHP"
+                            testID="fuel-cost-input"
                             value={cost}
                             onChangeText={(value) => {
                                 markDirty();
@@ -1043,6 +1047,7 @@ export function FuelLogForm({
                                     ? 'Fuel source'
                                     : 'Fuel station'
                             }
+                            testID="fuel-station-more-input"
                             value={station}
                             onChangeText={(value) => {
                                 markDirty();

@@ -431,7 +431,7 @@ describe('FieldApiClient', () => {
         };
 
         const client = new FieldApiClient({
-            baseUrl: 'http://192.168.254.110:8000',
+            baseUrl: 'https://field.example.test',
             getToken: () => 'token',
             fetchFn: mockFetch as any,
         });

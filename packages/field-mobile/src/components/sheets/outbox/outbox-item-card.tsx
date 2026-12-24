@@ -68,6 +68,7 @@ export const OutboxItemCard: React.FC<OutboxItemCardProps> = ({
     const showActions =
         (item.retryable ||
             item.canDiscard ||
+            Boolean(item.canAcknowledgeUnresolved) ||
             item.isConflict ||
             item.isAuthenticationRequired) &&
         !isSyncing &&
@@ -333,6 +334,22 @@ export const OutboxItemCard: React.FC<OutboxItemCardProps> = ({
                                 testID={`outbox-discard-${item.id}`}
                             >
                                 <Text style={styles.discardText}>Discard</Text>
+                            </Pressable>
+                        ) : item.canAcknowledgeUnresolved ? (
+                            <Pressable
+                                accessibilityLabel={`Acknowledge and remove ${item.title}`}
+                                accessibilityRole="button"
+                                onPress={onPromptDiscard}
+                                style={({ pressed }) => [
+                                    styles.button,
+                                    styles.discardButton,
+                                    pressed && styles.pressed,
+                                ]}
+                                testID={`outbox-acknowledge-unresolved-${item.id}`}
+                            >
+                                <Text style={styles.discardText}>
+                                    Acknowledge & remove
+                                </Text>
                             </Pressable>
                         ) : null}
                     </View>

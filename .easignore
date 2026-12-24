@@ -1,0 +1,99 @@
+# EAS Build / Update upload exclusions for the Core-2 monorepo.
+# Note: .easignore replaces .gitignore during EAS archive creation, so local
+# caches, dependencies, secrets, and non-mobile workspaces are listed here.
+
+# VCS, dependencies, and build caches
+.git/
+node_modules/
+**/node_modules/
+/vendor/
+/apps/operations/vendor/
+/apps/tracking/vendor/
+/.npm-cache/
+**/.npm-cache/
+/.nx/
+/.expo/
+/.expo-sprint2/
+/.phpunit.cache
+/.phpstan.cache
+/.php-cs-fixer.cache
+/.pest
+/.vite
+/.turbo
+/dist/
+
+# Local Android SDKs, IDE configs, and agent artifacts
+/.android-sdk/
+/android-sdk-runtime/
+/.android-cmdline-extract/
+/.android-commandlinetools.zip
+/.agents/
+/.ai-reports/
+/.ci/
+/.claude/
+/.codex/
+/.cursor/
+/.gstack/
+/.idea/
+/.impeccable/
+/.vscode/
+/.windsurf/
+/.lighthouseci/
+/.clinic/
+/.devswarm-temp/
+
+# Bulky non-mobile repository directories
+/Docs/
+/graphify-out/
+/infra/
+/output/
+/scratch/
+/test-results/
+/playwright-report/
+/.playwright-artifacts/
+/coverage/
+/apps/tracking/
+
+# Exclude backend operations code while keeping its workspace manifest so
+# `npm ci` at the monorepo root can still resolve package-lock.json cleanly.
+/apps/operations/*
+!/apps/operations/package.json
+
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+/packages/field-mobile/.env.local
+/packages/field-mobile/.env.*.local
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/*service-account*.json
+**/*.dump
+
+# Generated native directories and local logs inside field-mobile
+/packages/field-mobile/android/
+/packages/field-mobile/ios/
+/packages/field-mobile/.expo/
+/packages/field-mobile/.expo-export/
+/packages/field-mobile/.npm-cache/
+/packages/field-mobile/.detox-runtime/
+/packages/field-mobile/artifacts/
+/packages/field-mobile/dist/
+/packages/field-mobile/*.log*
+/packages/field-mobile/.emulator.log*
+
+# General logs and OS clutter
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db

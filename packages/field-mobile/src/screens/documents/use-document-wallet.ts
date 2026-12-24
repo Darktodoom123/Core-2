@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert } from 'react-native';
 import { useAuth } from '../../auth/AuthContext';
 import { WalletService } from '../../services/walletService';
@@ -9,6 +9,8 @@ export interface DocumentWallet {
     documents: ComplianceDocument[];
     isLoading: boolean;
     isDownloading: boolean;
+    error: string | null;
+    retry: () => void;
     viewingDoc: ComplianceDocument | null;
     setViewingDoc: (doc: ComplianceDocument | null) => void;
     makeOffline: (doc: ComplianceDocument) => Promise<void>;
@@ -28,9 +30,16 @@ export function useDocumentWallet(activeAssetCode: string): DocumentWallet {
     const [documents, setDocuments] = useState<ComplianceDocument[]>([]);
     const [isLoading, setIsLoading] = useState(Boolean(userId));
     const [isDownloading, setIsDownloading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [reloadToken, setReloadToken] = useState(0);
     const [viewingDoc, setViewingDoc] = useState<ComplianceDocument | null>(
         null,
     );
+
+    const retry = useCallback(() => {
+        setError(null);
+        setReloadToken((prev) => prev + 1);
+    }, []);
 
     useEffect(() => {
         let isMounted = true;
@@ -40,40 +49,59 @@ export function useDocumentWallet(activeAssetCode: string): DocumentWallet {
         }
 
         const loadDocs = async () => {
+            setError(null);
             setIsLoading(true);
 
             try {
-                const assetDocs = activeAssetCode
-                    ? await WalletService.getDocuments(
-                          apiClient,
-                          userId,
-                          activeAssetCode,
-                      )
-                    : [];
-                const personnelDocs = await WalletService.getDocuments(
-                    apiClient,
-                    userId,
-                );
+                const requests: Promise<ComplianceDocument[]>[] = [
+                    ...(activeAssetCode
+                        ? [
+                              WalletService.getDocuments(
+                                  apiClient,
+                                  userId,
+                                  activeAssetCode,
+                              ),
+                          ]
+                        : []),
+                    WalletService.getDocuments(apiClient, userId),
+                ];
+                const results = await Promise.allSettled(requests);
                 const seen = new Set<string>();
                 const combined: ComplianceDocument[] = [];
+                let firstError: unknown = null;
 
-                for (const doc of [...assetDocs, ...personnelDocs]) {
-                    const key = documentKey(doc);
+                for (const result of results) {
+                    if (result.status === 'fulfilled') {
+                        for (const doc of result.value) {
+                            const key = documentKey(doc);
 
-                    if (!seen.has(key)) {
-                        seen.add(key);
-                        combined.push(doc);
+                            if (!seen.has(key)) {
+                                seen.add(key);
+                                combined.push(doc);
+                            }
+                        }
+                    } else if (firstError === null) {
+                        firstError = result.reason;
                     }
                 }
 
-                if (isMounted) {
-                    setDocuments(combined);
+                if (!isMounted) {
+                    return;
                 }
-            } catch (err) {
-                console.error(
-                    '[DocumentsWalletScreen] Failed to load documents:',
-                    err,
-                );
+
+                setDocuments(combined);
+
+                if (firstError !== null) {
+                    console.error(
+                        '[DocumentsWalletScreen] Failed to load documents:',
+                        firstError,
+                    );
+                    setError(
+                        firstError instanceof Error && firstError.message
+                            ? firstError.message
+                            : 'Could not load documents. Check your connection and try again.',
+                    );
+                }
             } finally {
                 if (isMounted) {
                     setIsLoading(false);
@@ -86,7 +114,7 @@ export function useDocumentWallet(activeAssetCode: string): DocumentWallet {
         return () => {
             isMounted = false;
         };
-    }, [userId, activeAssetCode, apiClient]);
+    }, [userId, activeAssetCode, apiClient, reloadToken]);
 
     const replaceDocument = (updated: ComplianceDocument) => {
         setDocuments((prev) =>
@@ -147,6 +175,8 @@ export function useDocumentWallet(activeAssetCode: string): DocumentWallet {
         documents,
         isLoading,
         isDownloading,
+        error,
+        retry,
         viewingDoc,
         setViewingDoc,
         makeOffline,

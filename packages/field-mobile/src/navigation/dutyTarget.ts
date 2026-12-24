@@ -62,12 +62,22 @@ export function dutyTarget({
         }
     }
 
+    if (!job) {
+        return { dispatchJobId: null, operationalAssetId: null };
+    }
+
+    const matchesSelectedAsset =
+        selectedAssetId !== null &&
+        job.asset_assignments?.some(
+            (asset) => asset.operational_asset_id === selectedAssetId,
+        );
+
     return {
-        dispatchJobId: job?.id ?? null,
-        operationalAssetId:
-            selectedAssetId ??
-            (job?.asset_assignments?.length === 1
-                ? job.asset_assignments[0].operational_asset_id
-                : null),
+        dispatchJobId: job.id,
+        operationalAssetId: matchesSelectedAsset
+            ? selectedAssetId
+            : job.asset_assignments?.length === 1
+              ? job.asset_assignments[0].operational_asset_id
+              : null,
     };
 }

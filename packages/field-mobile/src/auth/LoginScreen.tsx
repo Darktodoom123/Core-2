@@ -158,7 +158,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
     return (
         <SafeAreaView
             style={styles.safeArea}
-            edges={['left', 'right', 'bottom']}
+            edges={
+                isChallenging
+                    ? ['top', 'left', 'right', 'bottom']
+                    : ['left', 'right', 'bottom']
+            }
             testID="login-safe-area"
         >
             <StatusBar
@@ -185,24 +189,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                         style={[styles.card, isMobile && styles.mobileCard]}
                         testID="login-card"
                     >
-                        <View
-                            style={styles.hero}
-                            accessible={false}
-                            accessibilityElementsHidden
-                            importantForAccessibility="no-hide-descendants"
-                        >
-                            <Image
-                                source={loginHero}
-                                style={styles.heroImage}
-                                resizeMode="cover"
+                        {!isChallenging ? (
+                            <View
+                                style={styles.hero}
                                 accessible={false}
-                            />
-                        </View>
+                                accessibilityElementsHidden
+                                importantForAccessibility="no-hide-descendants"
+                            >
+                                <Image
+                                    source={loginHero}
+                                    style={styles.heroImage}
+                                    resizeMode="cover"
+                                    accessible={false}
+                                />
+                            </View>
+                        ) : null}
 
                         <View
                             style={[
                                 styles.content,
                                 isMobile && styles.mobileContent,
+                                isMobile &&
+                                    isChallenging &&
+                                    styles.mobileChallengeContent,
                             ]}
                         >
                             <View style={styles.header}>
@@ -498,10 +507,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                                                 autoCapitalize="none"
                                                 autoCorrect={false}
                                                 autoComplete="username"
-                                                placeholder="Work username"
-                                                placeholderTextColor={
-                                                    colors.muted
-                                                }
                                                 textContentType="username"
                                                 editable={!formDisabled}
                                                 style={styles.inputInShell}
@@ -549,10 +554,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                                                 />
                                             </View>
                                             <TextInput
-                                                placeholder="Password"
-                                                placeholderTextColor={
-                                                    colors.muted
-                                                }
                                                 ref={passwordRef}
                                                 value={password}
                                                 onChangeText={setPassword}
@@ -721,6 +722,12 @@ const styles = StyleSheet.create({
         marginTop: -24,
         paddingTop: 28,
         paddingBottom: 20,
+    },
+    mobileChallengeContent: {
+        borderTopLeftRadius: 0,
+        borderTopRightRadius: 0,
+        marginTop: 0,
+        paddingTop: 24,
     },
     header: { marginBottom: 28 },
     title: {

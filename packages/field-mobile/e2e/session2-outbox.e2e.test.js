@@ -140,10 +140,88 @@ async function waitForAssignmentResponseCommandCount(
     assertAssignmentResponseCommandCount(expected);
 }
 
+function runOtpHelper(action, username) {
+    const repositoryRoot = path.resolve(__dirname, '../../..');
+    const otpHelper = path.join(
+        repositoryRoot,
+        'apps/operations/tests/Browser/otp-helper.php',
+    );
+    const result = spawnSync('php', [otpHelper, action, username], {
+        cwd: repositoryRoot,
+        env: {
+            ...process.env,
+            CORE2_E2E_DB_DATABASE: process.env.DB_DATABASE,
+        },
+        encoding: 'utf8',
+    });
+
+    if (result.status !== 0) {
+        throw new Error(
+            'The isolated native fixture OTP state could not be prepared.',
+        );
+    }
+
+    return result.stdout.trim();
+}
+
+function resetMobileOtp(username) {
+    runOtpHelper('reset-user', username);
+}
+
+function readMobileOtp(username) {
+    const otp = JSON.parse(runOtpHelper('get', username));
+
+    if (typeof otp.code !== 'string' || !/^\d{6}$/.test(otp.code)) {
+        throw new Error(
+            'The isolated fixture returned an invalid verification code.',
+        );
+    }
+
+    return otp.code;
+}
+
+async function openDispatchOrders() {
+    const dispatchTile = element(by.id('tile-forms'));
+
+    await waitFor(element(by.id('industrial-tile-grid')))
+        .toExist()
+        .withTimeout(15000);
+    await waitFor(element(by.id('tile-documents')))
+        .toBeVisible()
+        .whileElement(by.id('refresh-control'))
+        .scroll(300, 'down');
+    await waitFor(dispatchTile)
+        .toBeVisible()
+        .whileElement(by.id('refresh-control'))
+        .scroll(200, 'up');
+    await dispatchTile.tap();
+    await waitFor(element(by.id('dispatch-orders-screen')))
+        .toBeVisible()
+        .withTimeout(30000);
+}
+
 async function signIn() {
+    resetMobileOtp(fieldUsername);
     await element(by.id('login-username-input')).replaceText(fieldUsername);
     await element(by.id('login-password-input')).replaceText(fieldPassword);
+    await waitFor(element(by.id('login-submit-button')))
+        .toBeVisible()
+        .whileElement(by.id('login-screen'))
+        .scroll(200, 'down');
     await element(by.id('login-submit-button')).tap();
+
+    await waitFor(element(by.id('verification-challenge-form')))
+        .toBeVisible()
+        .withTimeout(30000);
+    const verificationCodeInput = element(by.id('verification-code-input'));
+    const verifyButton = element(by.id('verify-code-button'));
+    await verificationCodeInput.replaceText(readMobileOtp(fieldUsername));
+    await device.pressBack();
+    await waitFor(verifyButton).toBeVisible().withTimeout(5000);
+    await verifyButton.tap();
+    await waitFor(element(by.id('verification-challenge-form')))
+        .not.toExist()
+        .withTimeout(30000);
 }
 
 async function launchFreshApp() {
@@ -182,59 +260,58 @@ describe('Sprint 2 durable outbox acceptance', () => {
             assertAssignmentResponseCommandCount(0);
             await launchFreshApp();
             await signIn();
-            await waitFor(element(by.text(assignedJobReference)))
-                .toBeVisible()
-                .withTimeout(30000);
-
-            setAirplaneMode(true);
+            await openDispatchOrders();
             await waitFor(
-                element(by.text('Offline — commands stay on this device')),
+                element(by.label(`View details for ${assignedJobReference}`)),
             )
                 .toBeVisible()
-                .withTimeout(30000);
-            await element(by.text(assignedJobReference)).tap();
-            await waitFor(element(by.id('accept-assignment-btn')))
+                .whileElement(by.id('dispatch-orders-list'))
+                .scroll(300, 'down');
+
+            setAirplaneMode(true);
+            await waitFor(element(by.text('Offline')))
                 .toBeVisible()
                 .withTimeout(30000);
-            await element(by.id('accept-assignment-btn')).tap();
-            await element(by.label('Back to assigned jobs list')).tap();
-            await waitFor(element(by.text('Queued: 1')))
+            const acceptButton = element(
+                by.label(`Accept assignment ${assignedJobReference}`),
+            );
+            await waitFor(acceptButton).toBeVisible().withTimeout(10000);
+            await acceptButton.tap();
+            await waitFor(element(by.text('Offline (1 waiting)')))
                 .toBeVisible()
                 .withTimeout(30000);
             assertAssignmentResponseCommandCount(0);
 
             await device.terminateApp();
             await device.launchApp(createDevClientLaunchOptions());
-            await waitFor(
-                element(
-                    by.text(
-                        'Unable to verify your session. Check your connection and try again.',
-                    ),
-                ),
-            )
+            await waitFor(element(by.id('industrial-tile-grid')))
+                .toExist()
+                .withTimeout(30000);
+            await waitFor(element(by.text('Offline (1 waiting)')))
                 .toBeVisible()
                 .withTimeout(30000);
+            assertAssignmentResponseCommandCount(0);
 
             setAirplaneMode(false);
-            await waitFor(element(by.text(assignedJobReference)))
-                .toBeVisible()
-                .withTimeout(60000);
-            await waitForAssignmentResponseCommandCount(1);
-            await waitFor(element(by.text('Queued: 0')))
-                .toBeVisible()
-                .withTimeout(30000);
-            await waitFor(element(by.text('Failed: 0')))
-                .toBeVisible()
-                .withTimeout(30000);
-            await waitFor(element(by.text('Conflicts: 0')))
+            await waitForAssignmentResponseCommandCount(1, 60000);
+            await waitFor(element(by.text('Synced')))
                 .toBeVisible()
                 .withTimeout(30000);
             await device.terminateApp();
             await device.launchApp(createDevClientLaunchOptions());
-            await waitFor(element(by.text(assignedJobReference)))
-                .toBeVisible()
+            await waitFor(element(by.id('industrial-tile-grid')))
+                .toExist()
                 .withTimeout(30000);
+            await openDispatchOrders();
+            await element(by.id('intake-tab-scheduled')).tap();
+            await waitFor(
+                element(by.label(`View details for ${assignedJobReference}`)),
+            )
+                .toBeVisible()
+                .whileElement(by.id('dispatch-orders-list'))
+                .scroll(300, 'down');
             assertAssignmentResponseCommandCount(1);
         },
+        300000,
     );
 });

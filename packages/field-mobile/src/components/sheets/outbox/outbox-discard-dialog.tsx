@@ -34,12 +34,18 @@ export const OutboxDiscardDialog: React.FC<OutboxDiscardDialogProps> = ({
             />
             <View style={styles.card}>
                 <Text accessibilityRole="header" style={styles.title}>
-                    Discard this saved action?
+                    {item.canAcknowledgeUnresolved
+                        ? 'Remove unresolved action?'
+                        : 'Discard this saved action?'}
                 </Text>
                 <Text style={styles.message}>
-                    {item.isUncertainOutcome
-                        ? `The server outcome is uncertain: this action was sent, but the connection timed out before a reply. If dispatch already processed it, discarding it here will not undo it.\n\nPermanently discard "${item.title}"?`
-                        : `“${[item.title, item.reference].filter(Boolean).join(' · ')}” and the data saved with it are deleted from this phone. This cannot be undone.`}
+                    {item.canAcknowledgeUnresolved
+                        ? `The photo file for "${item.title}" is missing from this phone and the server outcome is unresolved. Removing this record clears the stuck item locally, but will not undo anything dispatch already received.\n\nPermanently remove "${item.title}" from this phone?`
+                        : item.isUncertainOutcome
+                          ? `The server outcome is uncertain: this action was sent, but the connection timed out before a reply. If dispatch already processed it, discarding it here will not undo it.\n\nPermanently discard "${item.title}"?`
+                          : item.hasDependentWarning
+                            ? `“${[item.title, item.reference].filter(Boolean).join(' · ')}” was rejected and cannot be retried. Later actions saved behind it will stay in the queue and attempt to send next, so verify job status after discarding.\n\nPermanently discard this action?`
+                            : `“${[item.title, item.reference].filter(Boolean).join(' · ')}” and the data saved with it are deleted from this phone. This cannot be undone.`}
                 </Text>
                 <View style={styles.actions}>
                     <Pressable
@@ -56,7 +62,11 @@ export const OutboxDiscardDialog: React.FC<OutboxDiscardDialogProps> = ({
                         <Text style={styles.cancelText}>Keep action</Text>
                     </Pressable>
                     <Pressable
-                        accessibilityLabel="Confirm discard"
+                        accessibilityLabel={
+                            item.canAcknowledgeUnresolved
+                                ? 'Acknowledge and remove unresolved action'
+                                : 'Confirm discard'
+                        }
                         accessibilityRole="button"
                         onPress={onConfirm}
                         style={({ pressed }) => [
@@ -66,7 +76,11 @@ export const OutboxDiscardDialog: React.FC<OutboxDiscardDialogProps> = ({
                         ]}
                         testID="confirm-discard-btn"
                     >
-                        <Text style={styles.confirmText}>Discard</Text>
+                        <Text style={styles.confirmText}>
+                            {item.canAcknowledgeUnresolved
+                                ? 'Remove anyway'
+                                : 'Discard'}
+                        </Text>
                     </Pressable>
                 </View>
             </View>

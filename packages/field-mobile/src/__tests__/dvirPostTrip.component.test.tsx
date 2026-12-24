@@ -155,7 +155,7 @@ describe('DVIR post-trip parked & secured checks', () => {
         }
     });
 
-    it('does not trigger pre-trip safety lockout modal or callback when switching from pre_trip to post_trip with a defect', async () => {
+    it('triggers defect lockout callback without opening the pre-trip safety lockout modal when switching from pre_trip to post_trip with a defect', async () => {
         const onDefectLockout = jest.fn();
         const onPreTripPending = jest.fn();
         const onSave = jest.fn();
@@ -184,7 +184,13 @@ describe('DVIR post-trip parked & secured checks', () => {
                 hasDefects: true,
             }),
         );
-        expect(onDefectLockout).not.toHaveBeenCalled();
+        expect(onDefectLockout).toHaveBeenCalledWith(
+            'CRN-501',
+            expect.objectContaining({
+                type: 'post_trip',
+                hasDefects: true,
+            }),
+        );
         expect(onPreTripPending).not.toHaveBeenCalled();
         expect(view.queryByTestId('pre-trip-defect-fallback-modal')).toBeNull();
         expect(view.queryByText('Pre-trip safety lockout')).toBeNull();

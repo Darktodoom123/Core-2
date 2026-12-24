@@ -88,4 +88,37 @@ describe('Profile, UX v2 (frames 14, 52, 56)', () => {
             ),
         ).toBeTruthy();
     });
+
+    it('replaces dead Sync now with Review saved actions when only non-retryable items need attention', async () => {
+        const view = await inTheme(
+            <SettingsSyncTab
+                isOnline
+                onOpenOutboxDetails={jest.fn()}
+                onSyncNow={jest.fn()}
+                outboxCommands={[
+                    {
+                        id: 'cmd-nonretry',
+                        actorId: 1,
+                        type: 'submit_dvir',
+                        payload: { asset_code: 'CRN-101' },
+                        payloadHash: 'h',
+                        state: 'failed',
+                        attempts: 1,
+                        createdAt: '2026-09-20T08:00:00Z',
+                        updatedAt: '2026-09-20T08:00:00Z',
+                        error: {
+                            code: 'VALIDATION_FAILED',
+                            status: 422,
+                            message: 'Rejected',
+                            retryable: false,
+                        },
+                    },
+                ]}
+            />,
+        );
+
+        expect(view.queryByTestId('sync-outbox-now-btn')).toBeNull();
+        expect(view.getByTestId('review-outbox-attention-btn')).toBeTruthy();
+        expect(view.getByText('Review saved actions')).toBeTruthy();
+    });
 });

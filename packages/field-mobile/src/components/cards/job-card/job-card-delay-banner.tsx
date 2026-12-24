@@ -26,7 +26,9 @@ const asMinutes = (value: unknown): number | null =>
 function summarize(source: Record<string, unknown>): DelaySummary {
     return {
         reason: asText(source.reason_label) ?? asText(source.reason) ?? 'Delay',
-        minutes: asMinutes(source.estimated_minutes),
+        minutes: asMinutes(
+            source.estimated_delay_minutes ?? source.estimated_minutes,
+        ),
         notes: asText(source.notes),
     };
 }

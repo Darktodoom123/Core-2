@@ -113,6 +113,7 @@ export function FuelScreen({
     // the inline loading text so the spinner never covers the "Request fuel" CTA.
     const [pulling, setPulling] = useState(false);
     const scrollRef = useRef<ScrollView>(null);
+    const deepLinkFetchedIdsRef = useRef<Set<number>>(new Set());
     const selected = fuel.requests.find((request) => request.id === selectedId);
     const draft = fuel.draft;
     const locked = fuel.busy || !!draft.pending || !fuel.draftReady;
@@ -125,6 +126,21 @@ export function FuelScreen({
             });
         }
     }, [initialRequestId]);
+
+    useEffect(() => {
+        if (
+            selectedId === null ||
+            selected ||
+            fuel.loading ||
+            isOnline !== true ||
+            deepLinkFetchedIdsRef.current.has(selectedId)
+        ) {
+            return;
+        }
+
+        deepLinkFetchedIdsRef.current.add(selectedId);
+        void fuel.loadRequest(selectedId);
+    }, [fuel.loadRequest, fuel.loading, isOnline, selected, selectedId]);
 
     // Hardware back steps out of the form/detail before leaving Fuel. Re-registering
     // on each change keeps this handler ahead of the navigator's.
@@ -194,6 +210,7 @@ export function FuelScreen({
             />
             <ScrollView
                 ref={scrollRef}
+                testID="fuel-scroll-view"
                 contentContainerStyle={{
                     paddingHorizontal: 16,
                     paddingTop: 12,
@@ -327,6 +344,9 @@ export function FuelScreen({
                         logPending={fuel.pendingLogIds.includes(selected.id)}
                         failedLog={
                             fuel.failedLogsByRequestId[selected.id] ?? null
+                        }
+                        failedWithdraw={
+                            fuel.failedWithdrawsByRequestId[selected.id] ?? null
                         }
                         isOnline={isOnline === true}
                         syncedAt={fuel.syncedAt}
@@ -475,6 +495,7 @@ export function FuelScreen({
                             hasDraft ? 'Continue fuel draft' : 'Request fuel'
                         }
                         primary
+                        testID="fuel-new-request-button"
                         onPress={() => setCreating(true)}
                         disabled={
                             fuel.options?.can_request === false ||

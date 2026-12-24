@@ -12,7 +12,18 @@ export interface WalletCacheRecord {
 // In-memory metadata fallback for test runners or when filesystem is resolving
 const inMemoryWalletCache = new Map<string, WalletCacheRecord>();
 
+let walletFileSystemOverride: any = null;
+
+/** Test seam: lets unit tests supply a file system adapter (e.g., downloadAsync). */
+export function setWalletFileSystemForTesting(fs: any | null): void {
+    walletFileSystemOverride = fs;
+}
+
 async function getFs() {
+    if (walletFileSystemOverride !== null) {
+        return walletFileSystemOverride;
+    }
+
     try {
         let fs: any;
 
@@ -37,7 +48,7 @@ function getMetadataPath(
     scope: string,
     docDir?: string | null,
 ): string {
-    const actorDir = durableAttachmentStorage.getActorAttachmentDirectory(
+    const actorDir = durableAttachmentStorage.getActorWalletDirectory(
         actorId,
         docDir,
     );
@@ -80,7 +91,7 @@ async function writeCachedMetadata(record: WalletCacheRecord): Promise<void> {
     const fs = await getFs();
     const docDir = fs?.documentDirectory || fs?.Paths?.document?.uri || null;
     const path = getMetadataPath(record.actorId, record.scope, docDir);
-    const actorDir = durableAttachmentStorage.getActorAttachmentDirectory(
+    const actorDir = durableAttachmentStorage.getActorWalletDirectory(
         record.actorId,
         docDir,
     );
@@ -157,11 +168,11 @@ export class WalletService {
             );
             const cached = await readCachedMetadata(userId, scope);
 
-            if (cached) {
+            if (cached !== null) {
                 return await this.reconcileLocalFiles(cached.documents);
             }
 
-            return [];
+            throw error;
         }
     }
 
@@ -303,7 +314,7 @@ export class WalletService {
         const fs = await getFs();
         const docDir =
             fs?.documentDirectory || fs?.Paths?.document?.uri || null;
-        const actorDir = durableAttachmentStorage.getActorAttachmentDirectory(
+        const actorDir = durableAttachmentStorage.getActorWalletDirectory(
             userId,
             docDir,
         );
@@ -343,11 +354,25 @@ export class WalletService {
                     headers: downloadHeaders,
                 });
 
-                if (result.status === 401 || result.status === 403) {
-                    const refreshedHeaders = apiClient.getHeaders();
-                    result = await fs.downloadAsync(document.fileUri, tempUri, {
-                        headers: refreshedHeaders,
-                    });
+                if (result.status === 401) {
+                    const refreshedToken =
+                        typeof apiClient.refreshToken === 'function'
+                            ? await apiClient.refreshToken()
+                            : null;
+
+                    if (refreshedToken) {
+                        const refreshedHeaders = {
+                            ...apiClient.getHeaders(),
+                            Authorization: `Bearer ${refreshedToken}`,
+                        };
+                        result = await fs.downloadAsync(
+                            document.fileUri,
+                            tempUri,
+                            {
+                                headers: refreshedHeaders,
+                            },
+                        );
+                    }
                 }
 
                 if (result.status >= 400) {
@@ -382,6 +407,7 @@ export class WalletService {
                         base64: 'JVBERi0xLjQKJcTl8uXrp...',
                     },
                     userId,
+                    'wallet',
                 );
             }
 
@@ -489,7 +515,7 @@ export class WalletService {
             }
         }
 
-        // Clean up durable disk attachments
-        await durableAttachmentStorage.cleanupActorAttachments(userId);
+        // Clean up isolated compliance wallet files only (preserve outbox attachments)
+        await durableAttachmentStorage.cleanupActorWalletFiles(userId);
     }
 }

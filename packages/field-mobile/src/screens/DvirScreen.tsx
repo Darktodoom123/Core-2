@@ -17,6 +17,7 @@ import { TileScreenHeader } from '../components/layout/tile-screen-header';
 import { ReplacementRequestSheet } from '../components/sheets/replacement-request/replacement-request-sheet';
 import type { FieldApiClient } from '../services/apiClient';
 import type { CommandOutboxManager } from '../services/commandOutbox';
+import { durableAttachmentStorage } from '../services/durableAttachmentStorage';
 import { useTheme, useThemedStyles } from '../theme';
 import type { ThemeColors } from '../theme';
 import type { AssetAssignment, DvirInspectionRecord } from '../types/index';
@@ -59,6 +60,7 @@ import {
 import { useDvirHistory } from './dvir/use-dvir-history';
 
 export interface DvirScreenProps {
+    actorId?: number | string;
     assetCode?: string;
     assetName?: string;
     assetKind?: string;
@@ -88,6 +90,7 @@ export interface DvirScreenProps {
 }
 
 export const DvirScreen: React.FC<DvirScreenProps> = ({
+    actorId = '1',
     assetCode = '',
     assetName = '',
     assetKind,
@@ -422,29 +425,75 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
         onSaveInspectionRecord?.(record);
 
         const isPreTripLockout = mode === 'pre_trip' && isUnsafe;
+        const isLockoutDefect =
+            isUnsafe && (mode === 'pre_trip' || mode === 'post_trip');
 
-        if (isPreTripLockout) {
+        if (isLockoutDefect) {
             onDefectLockout?.(localAssetCode, record);
-            setDefectFallbackModalOpen(true);
+
+            if (isPreTripLockout) {
+                setDefectFallbackModalOpen(true);
+            }
         } else if (mode === 'pre_trip') {
             onPreTripPending?.();
         }
 
-        const dvirPayload = buildDvirSubmitPayload({
-            attested,
-            currentAssetName,
-            dispatchJobId,
-            inspectorName,
-            localAssetCode,
-            operationalAssetId: activeSelectedAssetId,
-            photosPayload,
-            record,
-        });
+        const persistAndSubmit = async () => {
+            let photosToSubmit = photosPayload;
 
-        if (commandOutbox) {
-            commandOutbox
-                .enqueueSubmitDvir(dvirPayload)
-                .then(async (command) => {
+            if (photosPayload.length > 0) {
+                const persisted: typeof photosPayload = [];
+
+                for (const photo of photosPayload) {
+                    try {
+                        const stored =
+                            await durableAttachmentStorage.saveAttachmentDurably(
+                                {
+                                    uri: photo.uri,
+                                    base64: photo.base64,
+                                    fileName: photo.file_name,
+                                },
+                                actorId,
+                            );
+                        persisted.push({
+                            ...photo,
+                            uri: stored.uri,
+                            file_name: stored.fileName,
+                            file_size: stored.fileSize ?? photo.file_size,
+                        });
+                    } catch (err) {
+                        if (photo.base64) {
+                            persisted.push(photo);
+                        } else {
+                            setSyncError(
+                                err instanceof Error
+                                    ? err.message
+                                    : 'Could not save DVIR photo on this device.',
+                            );
+
+                            return;
+                        }
+                    }
+                }
+
+                photosToSubmit = persisted;
+            }
+
+            const dvirPayload = buildDvirSubmitPayload({
+                attested,
+                currentAssetName,
+                dispatchJobId,
+                inspectorName,
+                localAssetCode,
+                operationalAssetId: activeSelectedAssetId,
+                photosPayload: photosToSubmit,
+                record,
+            });
+
+            if (commandOutbox) {
+                try {
+                    const command =
+                        await commandOutbox.enqueueSubmitDvir(dvirPayload);
                     setSyncError(null);
 
                     if (apiClient) {
@@ -477,16 +526,15 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                             // Safely retained in offline outbox
                         }
                     }
-                })
-                .catch(() => {
+                } catch {
                     setSyncError(
                         'DVIR saved on device only — will not appear in server history.',
                     );
-                });
-        } else if (apiClient) {
-            apiClient
-                .createDvirInspection(dvirPayload)
-                .then((responseRecord) => {
+                }
+            } else if (apiClient) {
+                try {
+                    const responseRecord =
+                        await apiClient.createDvirInspection(dvirPayload);
                     const mapped = mapApiRecordToHistory(responseRecord);
                     setHistory((prev) => [
                         mapped,
@@ -498,13 +546,15 @@ export const DvirScreen: React.FC<DvirScreenProps> = ({
                     if (mode === 'pre_trip' && !isPreTripLockout) {
                         onPreTripPassed?.(localAssetCode, record);
                     }
-                })
-                .catch(() => {
+                } catch {
                     setSyncError(
                         'DVIR saved on device only — will not appear in server history.',
                     );
-                });
-        }
+                }
+            }
+        };
+
+        void persistAndSubmit();
     };
 
     const handleNextOrSubmit = () => {

@@ -139,7 +139,7 @@ describe('Job Delay Reporting Mobile Components', () => {
             expect(payload.estimated_minutes).toBe(45);
             expect(payload.notes).toBe('SLEX tollway heavy backlog');
             expect(payload.operational_asset_id).toBeNull();
-            expect(payload.job_version).toBe(3);
+            expect(payload.version).toBe(3);
             expect(onClose).toHaveBeenCalled();
         });
 

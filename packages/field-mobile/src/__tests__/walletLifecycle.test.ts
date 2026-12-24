@@ -1,22 +1,30 @@
 import assert from 'node:assert/strict';
-import { beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import { durableAttachmentStorage } from '../services/durableAttachmentStorage';
-import { WalletService } from '../services/walletService';
+import {
+    setWalletFileSystemForTesting,
+    WalletService,
+} from '../services/walletService';
 import type { ComplianceDocument } from '../types/index';
 
 describe('WalletService Document Lifecycle & Durable Offline Persistence', () => {
     const actorId = 88;
 
     beforeEach(async () => {
+        setWalletFileSystemForTesting(null);
         await WalletService.clearWalletCache(actorId);
+    });
+
+    afterEach(() => {
+        setWalletFileSystemForTesting(null);
     });
 
     it('reconciles local files on disk and marks availability truthfully', async () => {
         const testUri =
-            durableAttachmentStorage.getActorAttachmentDirectory(actorId) +
+            durableAttachmentStorage.getActorWalletDirectory(actorId) +
             'test_doc.pdf';
 
-        // Save a durable attachment in storage
+        // Save a durable wallet document in isolated wallet storage
         await durableAttachmentStorage.saveAttachmentDurably(
             {
                 uri: testUri,
@@ -24,6 +32,7 @@ describe('WalletService Document Lifecycle & Durable Offline Persistence', () =>
                 base64: 'JVBERi0xLjQKJcTl8uXrp...',
             },
             actorId,
+            'wallet',
         );
 
         const docs: ComplianceDocument[] = [
@@ -136,5 +145,206 @@ describe('WalletService Document Lifecycle & Durable Offline Persistence', () =>
             newGen > initialGen,
             'User generation must increment upon cache clear / logout',
         );
+    });
+
+    it('preserves outbox attachments when clearWalletCache clears wallet files on logout/401', async () => {
+        const outboxPhoto =
+            await durableAttachmentStorage.saveAttachmentDurably(
+                { base64: 'dvir-photo-bytes', fileName: 'dvir-front.jpg' },
+                actorId,
+            );
+        const walletDoc = await durableAttachmentStorage.saveAttachmentDurably(
+            { base64: 'permit-pdf-bytes', fileName: 'permit.pdf' },
+            actorId,
+            'wallet',
+        );
+
+        assert.ok(outboxPhoto.uri.includes(`/attachments/actor_${actorId}/`));
+        assert.ok(walletDoc.uri.includes(`/wallet/actor_${actorId}/`));
+
+        await WalletService.clearWalletCache(actorId);
+
+        assert.equal(
+            await durableAttachmentStorage.attachmentExists(walletDoc.uri),
+            false,
+        );
+        assert.equal(
+            await durableAttachmentStorage.attachmentExists(outboxPhoto.uri),
+            true,
+        );
+    });
+
+    it('rethrows network error from getDocuments when no offline cache exists', async () => {
+        const networkError = new Error('Network request failed');
+        const failingApiClient = {
+            fetchPersonnelCredentials: async () => {
+                throw networkError;
+            },
+            fetchAssetPermits: async () => {
+                throw networkError;
+            },
+            getHeaders: () => ({ Authorization: 'Bearer stale-token' }),
+        } as any;
+
+        await assert.rejects(
+            () => WalletService.getDocuments(failingApiClient, actorId),
+            (err: unknown) => err === networkError,
+        );
+    });
+
+    it('refreshes token once and retries download with new bearer header on 401', async () => {
+        const downloadCalls: Array<{
+            url: string;
+            headers: Record<string, string>;
+        }> = [];
+        let refreshCalls = 0;
+
+        setWalletFileSystemForTesting({
+            documentDirectory: 'file:///mock-docs/',
+            makeDirectoryAsync: async () => {},
+            deleteAsync: async () => {},
+            moveAsync: async () => {},
+            downloadAsync: async (
+                url: string,
+                _dest: string,
+                options: { headers: Record<string, string> },
+            ) => {
+                downloadCalls.push({ url, headers: options.headers });
+
+                return { status: downloadCalls.length === 1 ? 401 : 200 };
+            },
+        });
+
+        const doc: ComplianceDocument = {
+            id: 'permit-401',
+            category: 'road_permits',
+            title: 'DPWH Permit',
+            documentNumber: 'DPWH-401',
+            issuingAuthority: 'DPWH',
+            issuedDate: '2026-01-01',
+            status: 'valid',
+            fileUri: 'https://core2.test/download/permit-401.pdf',
+        };
+
+        const apiClient = {
+            getHeaders: () => ({
+                Accept: 'application/json',
+                Authorization: 'Bearer expired-token',
+            }),
+            refreshToken: async () => {
+                refreshCalls += 1;
+
+                return 'refreshed-token-xyz';
+            },
+        } as any;
+
+        const saved = await WalletService.makeAvailableOffline(
+            doc,
+            actorId,
+            apiClient,
+        );
+
+        assert.equal(saved.isAvailableOffline, true);
+        assert.equal(refreshCalls, 1);
+        assert.equal(downloadCalls.length, 2);
+        assert.equal(
+            downloadCalls[0].headers.Authorization,
+            'Bearer expired-token',
+        );
+        assert.equal(
+            downloadCalls[1].headers.Authorization,
+            'Bearer refreshed-token-xyz',
+        );
+        assert.equal(downloadCalls[1].headers.Accept, 'application/json');
+    });
+
+    it('fails immediately on 401 when refreshToken returns null without retrying download', async () => {
+        let downloadCalls = 0;
+        let refreshCalls = 0;
+
+        setWalletFileSystemForTesting({
+            documentDirectory: 'file:///mock-docs/',
+            makeDirectoryAsync: async () => {},
+            deleteAsync: async () => {},
+            moveAsync: async () => {},
+            downloadAsync: async () => {
+                downloadCalls += 1;
+
+                return { status: 401 };
+            },
+        });
+
+        const doc: ComplianceDocument = {
+            id: 'permit-401-null',
+            category: 'road_permits',
+            title: 'DPWH Permit',
+            documentNumber: 'DPWH-401-NULL',
+            issuingAuthority: 'DPWH',
+            issuedDate: '2026-01-01',
+            status: 'valid',
+            fileUri: 'https://core2.test/download/permit-401-null.pdf',
+        };
+
+        const apiClient = {
+            getHeaders: () => ({ Authorization: 'Bearer expired-token' }),
+            refreshToken: async () => {
+                refreshCalls += 1;
+
+                return null;
+            },
+        } as any;
+
+        await assert.rejects(
+            () => WalletService.makeAvailableOffline(doc, actorId, apiClient),
+            /status 401/,
+        );
+
+        assert.equal(refreshCalls, 1);
+        assert.equal(downloadCalls, 1);
+    });
+
+    it('fails immediately on 403 without refreshing token or retrying download', async () => {
+        let downloadCalls = 0;
+        let refreshCalls = 0;
+
+        setWalletFileSystemForTesting({
+            documentDirectory: 'file:///mock-docs/',
+            makeDirectoryAsync: async () => {},
+            deleteAsync: async () => {},
+            moveAsync: async () => {},
+            downloadAsync: async () => {
+                downloadCalls += 1;
+
+                return { status: 403 };
+            },
+        });
+
+        const doc: ComplianceDocument = {
+            id: 'permit-403',
+            category: 'road_permits',
+            title: 'DPWH Permit',
+            documentNumber: 'DPWH-403',
+            issuingAuthority: 'DPWH',
+            issuedDate: '2026-01-01',
+            status: 'valid',
+            fileUri: 'https://core2.test/download/permit-403.pdf',
+        };
+
+        const apiClient = {
+            getHeaders: () => ({ Authorization: 'Bearer valid-token' }),
+            refreshToken: async () => {
+                refreshCalls += 1;
+
+                return 'should-not-be-used';
+            },
+        } as any;
+
+        await assert.rejects(
+            () => WalletService.makeAvailableOffline(doc, actorId, apiClient),
+            /status 403/,
+        );
+
+        assert.equal(refreshCalls, 0);
+        assert.equal(downloadCalls, 1);
     });
 });

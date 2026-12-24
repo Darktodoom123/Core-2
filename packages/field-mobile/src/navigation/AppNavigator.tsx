@@ -1,3 +1,4 @@
+import * as ImagePicker from 'expo-image-picker';
 import React, {
     Component,
     useCallback,
@@ -10,6 +11,7 @@ import type { ErrorInfo, ReactNode } from 'react';
 import type { AppStateStatus } from 'react-native';
 import {
     ActivityIndicator,
+    Alert,
     AppState,
     BackHandler,
     Platform,
@@ -21,25 +23,31 @@ import {
     View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useAuth, offlineSessionVerificationError } from '../auth/AuthContext';
+import {
+    useAuth,
+    isSuspendedAccountError,
+    offlineSessionVerificationError,
+} from '../auth/AuthContext';
 import { isAuthorizedFieldRole } from '../auth/fieldRoles';
 import { LoginScreen } from '../auth/LoginScreen';
 import {
     activeJobs,
     currentJobFor,
 } from '../components/cards/job-card/job-lifecycle';
+import { AppUpdateBanner } from '../components/common/AppUpdateBanner';
 import { SyncStatusProvider } from '../components/layout/sync-status-context';
 import type { SyncStatusValue } from '../components/layout/sync-status-context';
 import { colors, sharedStyles } from '../components/nativeStyles';
 import { OutboxStatusSheet } from '../components/sheets/OutboxStatusSheet';
 import { buildReplacementRequest } from '../components/sheets/replacement-request/replacement-request';
 import type { DigitalSignatureData } from '../components/signature/DigitalSignatureModal';
-import { EmergencySosSheet } from '../components/sos';
+import { EmergencySosButton, EmergencySosSheet } from '../components/sos';
 import {
     defaultNetworkMonitor,
     isFetchError,
 } from '../connectivity/networkMonitor';
 import type { NetworkMonitor } from '../connectivity/networkMonitor';
+import { useAppUpdates } from '../hooks/useAppUpdates';
 import { useLastServerView } from '../hooks/useLastServerView';
 import type { LastServerViewStores } from '../hooks/useLastServerView';
 import { useResumeTracking } from '../hooks/useResumeTracking';
@@ -56,6 +64,7 @@ import { AssignedJobsListScreen } from '../screens/AssignedJobsListScreen';
 import { DispatchOrdersScreen } from '../screens/DispatchOrdersScreen';
 import { walletAssets } from '../screens/documents/document-catalog';
 import { DocumentsWalletScreen } from '../screens/DocumentsWalletScreen';
+import { deriveDvirStatusFromInspections } from '../screens/dvir/dvir-readiness';
 import { DvirScreen } from '../screens/DvirScreen';
 import { FuelScreen } from '../screens/FuelScreen';
 import { HOS_CERTIFICATION_STATEMENT } from '../screens/hos/hos-constants';
@@ -79,10 +88,13 @@ import type {
 } from '../screens/RentalHandoverScreen';
 import { RentalHandoverScreen } from '../screens/RentalHandoverScreen';
 import { ApiClientError } from '../services/apiClient';
+import { buildClientVersionTag } from '../services/appUpdates';
+import { rawAppVersion } from '../services/appVersion';
 import {
     CommandOutboxManager,
     createCommandId,
 } from '../services/commandOutbox';
+import { durableAttachmentStorage } from '../services/durableAttachmentStorage';
 import { jobReportPayload } from '../services/jobReportPayload';
 import { JobsEtagTracker } from '../services/jobsEtag';
 import { LocationSharingService } from '../services/locationService';
@@ -111,6 +123,7 @@ import type {
     OutboxRepository,
     PayloadHasher,
 } from '../storage/outboxRepository';
+import { sosConfigStore } from '../storage/sosConfigStore';
 import type { TrackingPauseStore } from '../storage/trackingPauseStore';
 import type { UnitLinkStore } from '../storage/unitLinkStore';
 import { useTheme } from '../theme';
@@ -601,12 +614,19 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
     const [sosSheetOpen, setSosSheetOpen] = useState(false);
     const [activeSosIncident, setActiveSosIncident] =
         useState<SosIncident | null>(null);
-    // Id of the last completed SOS command the server has confirmed is no
-    // longer active (resolved/cancelled), so a new SOS can be raised.
+    const activeSosIncidentRef = useRef<SosIncident | null>(null);
+    useEffect(() => {
+        activeSosIncidentRef.current = activeSosIncident;
+    }, [activeSosIncident]);
+    // True after a previously active SOS disappears on server poll (manager resolved it),
+    // until the operator explicitly taps Done.
+    const [sosResolvedPendingAck, setSosResolvedPendingAck] = useState(false);
+    // Id of the last completed or dismissed SOS command so a new SOS can be raised.
     const [sosClearedCommandId, setSosClearedCommandId] = useState<
         string | null
     >(null);
     const [sosConfiguration, setSosConfiguration] = useState<SosConfiguration>({
+        enabled: true,
         automatic_retry_window_minutes: 15,
         actions: [],
     });
@@ -628,6 +648,38 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
     >('pre_trip');
     const [fuelFocusRequestId, setFuelFocusRequestId] = useState<number | null>(
         null,
+    );
+    const appUpdateSafetyState = useMemo(
+        () => ({
+            hasActiveSos:
+                activeSosIncident !== null || sosSheetOpen || isSosActivating,
+            hasUnsavedForm:
+                activeAppView === 'dvir' ||
+                activeAppView === 'inspection' ||
+                activeAppView === 'rental',
+            isOutboxSubmitting: outboxCommands.some(
+                (command) => command.state === 'syncing',
+            ),
+        }),
+        [
+            activeAppView,
+            activeSosIncident,
+            isSosActivating,
+            outboxCommands,
+            sosSheetOpen,
+        ],
+    );
+    const appUpdates = useAppUpdates({
+        isOnline: isOnline === true,
+        safetyState: appUpdateSafetyState,
+    });
+    const clientVersionTag = useMemo(
+        () =>
+            buildClientVersionTag(
+                rawAppVersion(),
+                appUpdates.diagnostics.updateId,
+            ),
+        [appUpdates.diagnostics.updateId],
     );
     // Server time minus phone time; keeps duty events on the server's clock.
     const serverClockOffsetRef = useRef(0);
@@ -711,11 +763,14 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         if (status !== 'authenticated') {
             queueMicrotask(() => {
                 setSosResponderNotice(null);
+                setActiveSosIncident(null);
+                setSosResolvedPendingAck(false);
                 setSelectedJobId(null);
                 setJobs([]);
                 setJobsError(null);
                 setActiveAppView('main');
                 setTimelineHistory([]);
+                setDvirStatus('pending');
             });
             clearNotificationTokenCache();
         } else if (
@@ -726,11 +781,14 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
             // Account switch while remaining authenticated
             queueMicrotask(() => {
                 setSosResponderNotice(null);
+                setActiveSosIncident(null);
+                setSosResolvedPendingAck(false);
                 setSelectedJobId(null);
                 setJobs([]);
                 setJobsError(null);
                 setActiveAppView('main');
                 setTimelineHistory([]);
+                setDvirStatus('pending');
             });
             clearNotificationTokenCache();
         }
@@ -836,7 +894,21 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         }
 
         try {
-            setActiveSosIncident(await apiClient.fetchActiveSosIncident());
+            const nextIncident = await apiClient.fetchActiveSosIncident();
+            const previousIncident = activeSosIncidentRef.current;
+
+            if (
+                nextIncident === null &&
+                previousIncident !== null &&
+                previousIncident.status !== 'resolved' &&
+                previousIncident.status !== 'cancelled'
+            ) {
+                setSosResolvedPendingAck(true);
+            } else if (nextIncident !== null) {
+                setSosResolvedPendingAck(false);
+            }
+
+            setActiveSosIncident(nextIncident);
         } catch {
             // SOS refresh is best-effort. The local delivery state remains
             // visible until the server can be reached again.
@@ -888,6 +960,32 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         }
 
         let active = true;
+
+        void sosConfigStore
+            .read(user.id)
+            .then((saved) => {
+                if (!active || !saved) {
+                    return;
+                }
+
+                setSosConfiguration(saved);
+                commandOutbox.setSosRetryWindowMs(
+                    saved.automatic_retry_window_minutes * 60 * 1000,
+                );
+            })
+            .catch(() => undefined);
+
+        return () => {
+            active = false;
+        };
+    }, [commandOutbox, status, user]);
+
+    useEffect(() => {
+        if (status !== 'authenticated' || !user || isOnline !== true) {
+            return;
+        }
+
+        let active = true;
         queueMicrotask(() => {
             if (!active) {
                 return;
@@ -907,6 +1005,9 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                             60 *
                             1000,
                     );
+                    void sosConfigStore
+                        .write(user.id, configuration)
+                        .catch(() => undefined);
                 })
                 .catch(() => undefined);
         });
@@ -914,7 +1015,39 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         return () => {
             active = false;
         };
-    }, [apiClient, commandOutbox, refreshActiveSosIncident, status, user]);
+    }, [
+        apiClient,
+        commandOutbox,
+        isOnline,
+        refreshActiveSosIncident,
+        status,
+        user,
+    ]);
+
+    useEffect(() => {
+        const hasSosDisabledFailure = outboxCommands.some(
+            (command) =>
+                command.type === 'activate_sos' &&
+                command.state === 'failed' &&
+                command.error?.code === 'SOS_DISABLED',
+        );
+
+        if (hasSosDisabledFailure && sosConfiguration.enabled !== false) {
+            const disabledConfig: SosConfiguration = {
+                ...sosConfiguration,
+                enabled: false,
+            };
+            queueMicrotask(() => {
+                setSosConfiguration(disabledConfig);
+            });
+
+            if (user?.id) {
+                void sosConfigStore
+                    .write(user.id, disabledConfig)
+                    .catch(() => undefined);
+            }
+        }
+    }, [outboxCommands, sosConfiguration, user?.id]);
 
     useEffect(() => {
         if (
@@ -1005,7 +1138,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         async (err: unknown, fallback: string) => {
             if (
                 err instanceof ApiClientError &&
-                (err.status === 401 || err.status === 403)
+                (err.status === 401 || isSuspendedAccountError(err))
             ) {
                 await handleLogout();
 
@@ -1070,7 +1203,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         } catch (error: unknown) {
             if (
                 error instanceof ApiClientError &&
-                (error.status === 401 || error.status === 403)
+                (error.status === 401 || isSuspendedAccountError(error))
             ) {
                 await handleLogout();
 
@@ -1116,7 +1249,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         // Register device push token with backend
         void registerDevicePushToken(
             apiClient,
-            undefined,
+            clientVersionTag,
             Platform.OS === 'ios' ? 'ios' : 'android',
         ).then((res) => {
             if (res.status === 'registered') {
@@ -1372,7 +1505,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
             onTokenRefresh: () => {
                 void registerDevicePushToken(
                     apiClient,
-                    undefined,
+                    clientVersionTag,
                     Platform.OS === 'ios' ? 'ios' : 'android',
                 );
             },
@@ -1383,6 +1516,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         };
     }, [
         apiClient,
+        clientVersionTag,
         fetchJobs,
         isOnline,
         refreshActiveSosIncident,
@@ -1397,11 +1531,11 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         if (granted) {
             void registerDevicePushToken(
                 apiClient,
-                undefined,
+                clientVersionTag,
                 Platform.OS === 'ios' ? 'ios' : 'android',
             );
         }
-    }, [apiClient]);
+    }, [apiClient, clientVersionTag]);
 
     const refreshWeather = useCallback(async () => {
         if (!isUnitLinked) {
@@ -1545,6 +1679,47 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         [apiClient],
     );
 
+    const dvirTargetRef = useRef<{
+        assetId: number | null;
+        assetCode: string | null;
+        shiftStartedAt: string | null;
+    }>({
+        assetId: null,
+        assetCode: null,
+        shiftStartedAt: null,
+    });
+
+    const refreshDvirStatus = useCallback(async () => {
+        if (status !== 'authenticated' || isOnline !== true) {
+            return;
+        }
+
+        const target = dvirTargetRef.current;
+
+        if (!target.assetId && !target.assetCode) {
+            return;
+        }
+
+        try {
+            const response = await apiClient.fetchDvirInspections(
+                2,
+                target.assetId ?? undefined,
+            );
+
+            if (Array.isArray(response?.inspections)) {
+                setDvirStatus(
+                    deriveDvirStatusFromInspections(response.inspections, {
+                        assetCode: target.assetCode,
+                        assetId: target.assetId,
+                        shiftStartedAt: target.shiftStartedAt,
+                    }),
+                );
+            }
+        } catch {
+            // Keep last known DVIR readiness when offline or inspections endpoint is unavailable.
+        }
+    }, [apiClient, isOnline, status]);
+
     const syncQueue = useCallback(
         async (refreshViewState = true) => {
             if (
@@ -1555,14 +1730,23 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                 return;
             }
 
+            const commandsBefore = commandOutbox.getCommands();
             const pendingSosIds = new Set(
-                commandOutbox
-                    .getCommands()
+                commandsBefore
                     .filter(
                         (cmd) =>
                             cmd.type === 'activate_sos' &&
                             cmd.state !== 'completed' &&
                             cmd.state !== 'expired',
+                    )
+                    .map((cmd) => cmd.id),
+            );
+            const pendingDvirIds = new Set(
+                commandsBefore
+                    .filter(
+                        (cmd) =>
+                            cmd.type === 'submit_dvir' &&
+                            cmd.state !== 'completed',
                     )
                     .map((cmd) => cmd.id),
             );
@@ -1575,12 +1759,14 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                 return;
             }
 
-            const completedSosCommand = commandOutbox
-                .getCommands()
-                .find(
-                    (cmd) =>
-                        pendingSosIds.has(cmd.id) && cmd.state === 'completed',
-                );
+            const commandsAfter = commandOutbox.getCommands();
+            const completedSosCommand = commandsAfter.find(
+                (cmd) => pendingSosIds.has(cmd.id) && cmd.state === 'completed',
+            );
+            const completedDvirCommand = commandsAfter.find(
+                (cmd) =>
+                    pendingDvirIds.has(cmd.id) && cmd.state === 'completed',
+            );
 
             if (completedSosCommand) {
                 const locationPromise =
@@ -1599,9 +1785,17 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                 }
             }
 
+            if (completedDvirCommand) {
+                await refreshDvirStatus();
+            }
+
             if (result.completed > 0 && refreshViewState) {
                 await fetchJobs();
                 await refreshHosClocks();
+
+                if (!completedDvirCommand) {
+                    await refreshDvirStatus();
+                }
             }
         },
         [
@@ -1611,6 +1805,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
             fetchJobs,
             getSosLocation,
             handleLogout,
+            refreshDvirStatus,
             refreshHosClocks,
             isOnline,
             isOutboxReady,
@@ -1620,6 +1815,11 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
 
     const handleActivateSos = useCallback(
         async (payload: ActivateSosIncidentPayload) => {
+            if (sosConfiguration?.enabled === false) {
+                return;
+            }
+
+            setSosResolvedPendingAck(false);
             setIsSosActivating(true);
 
             try {
@@ -1680,6 +1880,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
             handleLogout,
             handleRequestFailure,
             isOnline,
+            sosConfiguration?.enabled,
         ],
     );
 
@@ -1704,16 +1905,23 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                         category,
                         await createCommandId(),
                         note,
+                        selectedAssetId ??
+                            activeSosIncident.asset?.id ??
+                            undefined,
                     ),
                 );
             } catch (error: unknown) {
-                await handleRequestFailure(
-                    error,
-                    'SOS classification could not be saved. The alert remains active.',
-                );
+                if (
+                    error instanceof ApiClientError &&
+                    (error.status === 401 || isSuspendedAccountError(error))
+                ) {
+                    await handleLogout();
+                }
+
+                throw error;
             }
         },
-        [activeSosIncident, apiClient, handleRequestFailure],
+        [activeSosIncident, apiClient, handleLogout, selectedAssetId],
     );
 
     useEffect(() => {
@@ -1815,15 +2023,24 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         const subscription = BackHandler.addEventListener(
             'hardwareBackPress',
             () => {
-                if (selectedJobId !== null) {
-                    setSelectedJobId(null);
-                    setSelectedAssetId(null);
+                if (activeAppView !== 'main') {
+                    if (activeAppView === 'dvir') {
+                        setActiveAppView(dvirReturnView);
+                        setDvirReturnView('main');
+                    } else {
+                        if (activeAppView === 'fuel') {
+                            setFuelFocusRequestId(null);
+                        }
+
+                        setActiveAppView('main');
+                    }
 
                     return true;
                 }
 
-                if (activeAppView !== 'main') {
-                    setActiveAppView('main');
+                if (selectedJobId !== null) {
+                    setSelectedJobId(null);
+                    setSelectedAssetId(null);
 
                     return true;
                 }
@@ -1833,7 +2050,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         );
 
         return () => subscription.remove();
-    }, [activeAppView, selectedJobId]);
+    }, [activeAppView, dvirReturnView, selectedJobId]);
 
     const handleSelectJob = useCallback(
         (jobId: number) => {
@@ -1976,6 +2193,10 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                             operational_asset_id: operationalAssetId,
                             dispatch_job_id: dispatchJobId,
                             duty_status: dutyStatus,
+                            standby_reason:
+                                dutyStatus === 'standby'
+                                    ? standbyReason
+                                    : undefined,
                             occurred_at: occurredAt,
                             ...locationPayload,
                             remarks,
@@ -2093,9 +2314,12 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         void stopBackgroundLocationUpdates().catch(() => undefined);
 
         if (user && activeTrackingJob) {
-            void locationService.pauseSharing(user, activeTrackingJob);
+            void locationService
+                .pauseSharing(user, activeTrackingJob)
+                .then(() => syncQueue(false))
+                .catch(() => undefined);
         }
-    }, [activeTrackingJob, locationService, user]);
+    }, [activeTrackingJob, locationService, syncQueue, user]);
 
     useEffect(() => {
         stopTrackingRef.current = stopTracking;
@@ -2217,12 +2441,17 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                     jobs.find((j) => j.id === jobId) ||
                     (activeJob?.id === jobId ? activeJob : null);
                 const expectedVersion =
-                    payload.job_version ?? targetJob?.version;
+                    payload.version ??
+                    payload.job_version ??
+                    targetJob?.version;
+                const delayRest = { ...payload };
+                delete delayRest.job_version;
 
                 await commandOutbox.enqueueReportDelay(
                     {
-                        ...payload,
+                        ...delayRest,
                         dispatch_job_id: jobId,
+                        version: expectedVersion,
                         reported_at:
                             payload.reported_at ?? new Date().toISOString(),
                     },
@@ -2353,6 +2582,84 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         [commandOutbox, handleRequestFailure],
     );
 
+    const handleAcknowledgeUnresolved = useCallback(
+        (commandId: string) => {
+            void commandOutbox
+                .acknowledgeUnresolvedCommand(commandId)
+                .catch((error: unknown) =>
+                    handleRequestFailure(
+                        error,
+                        'Failed to remove the unresolved command.',
+                    ),
+                );
+        },
+        [commandOutbox, handleRequestFailure],
+    );
+
+    const handleRecaptureAttachment = useCallback(
+        (commandId: string, oldUri: string) => {
+            if (!user?.id) {
+                return;
+            }
+
+            void (async () => {
+                try {
+                    const permission =
+                        await ImagePicker.requestCameraPermissionsAsync();
+
+                    if (permission.status !== 'granted') {
+                        Alert.alert(
+                            'Camera Permission Required',
+                            'Please allow camera access in device settings to recapture the missing photo.',
+                        );
+
+                        return;
+                    }
+
+                    const result = await ImagePicker.launchCameraAsync({
+                        mediaTypes: ['images'],
+                        allowsEditing: false,
+                        quality: 0.7,
+                        base64: true,
+                    });
+
+                    if (result.canceled || !result.assets?.length) {
+                        return;
+                    }
+
+                    const asset = result.assets[0];
+                    const stored =
+                        await durableAttachmentStorage.saveAttachmentDurably(
+                            {
+                                uri: asset.uri,
+                                base64: asset.base64 ?? undefined,
+                                fileName: asset.fileName ?? undefined,
+                            },
+                            user.id,
+                        );
+
+                    await commandOutbox.correctCommandAttachment(
+                        commandId,
+                        oldUri,
+                        stored.uri,
+                        {
+                            base64: asset.base64 ?? undefined,
+                            fileName: stored.fileName,
+                            fileSize: stored.fileSize,
+                        },
+                    );
+                    await syncQueue();
+                } catch (error: unknown) {
+                    await handleRequestFailure(
+                        error,
+                        'Failed to recapture the missing photo.',
+                    );
+                }
+            })();
+        },
+        [commandOutbox, handleRequestFailure, syncQueue, user],
+    );
+
     // A rejected duty change holds every later one; once it is discarded
     // or retried, send the rest straight away.
     const handleDiscardDutyChange = useCallback(
@@ -2440,20 +2747,29 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                 throw error;
             }
 
-            const photosPayload = (data.photos || []).map((p) => ({
-                base64:
-                    p.base64 ||
-                    (p.uri?.startsWith('data:') ? p.uri : undefined),
-                file_path: p.uri,
-                label: p.fileName || 'inspection',
-            }));
+            const photosPayload = (data.photos || [])
+                .map((p) => ({
+                    base64:
+                        p.base64 ||
+                        (p.uri?.startsWith('data:') ? p.uri : undefined),
+                    file_path:
+                        typeof p.uri === 'string' &&
+                        (p.uri.startsWith('file://') ||
+                            p.uri.includes('/attachments/actor_'))
+                            ? p.uri
+                            : undefined,
+                    label: p.fileName || 'inspection',
+                }))
+                .filter(
+                    (p) => typeof p.base64 === 'string' && p.base64.length > 0,
+                );
 
             let queued = false;
 
             try {
                 await commandOutbox.enqueueSubmitRentalHandover({
                     reservation_id: Number(reservationId),
-                    dispatch_job_id: linkedJob?.id ?? null,
+                    dispatch_job_id: linkedJob?.id ?? data.jobId ?? null,
                     operational_asset_id:
                         assetId !== null ? Number(assetId) : null,
                     handover_type: 'checkout',
@@ -2464,7 +2780,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                     damage_noted: data.damageNoted ?? false,
                     damage_notes: data.damageNotes,
                     photos: photosPayload,
-                    signature: data.signatureBase64,
+                    signature_base64: data.signatureBase64,
                     signee_name: data.signeeName,
                     signee_role: data.signeeRole,
                 });
@@ -2551,20 +2867,29 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                 throw error;
             }
 
-            const photosPayload = (data.photos || []).map((p) => ({
-                base64:
-                    p.base64 ||
-                    (p.uri?.startsWith('data:') ? p.uri : undefined),
-                file_path: p.uri,
-                label: p.fileName || 'inspection',
-            }));
+            const photosPayload = (data.photos || [])
+                .map((p) => ({
+                    base64:
+                        p.base64 ||
+                        (p.uri?.startsWith('data:') ? p.uri : undefined),
+                    file_path:
+                        typeof p.uri === 'string' &&
+                        (p.uri.startsWith('file://') ||
+                            p.uri.includes('/attachments/actor_'))
+                            ? p.uri
+                            : undefined,
+                    label: p.fileName || 'inspection',
+                }))
+                .filter(
+                    (p) => typeof p.base64 === 'string' && p.base64.length > 0,
+                );
 
             let queued = false;
 
             try {
                 await commandOutbox.enqueueSubmitRentalHandover({
                     reservation_id: Number(reservationId),
-                    dispatch_job_id: linkedJob?.id ?? null,
+                    dispatch_job_id: linkedJob?.id ?? data.jobId ?? null,
                     operational_asset_id:
                         assetId !== null ? Number(assetId) : null,
                     handover_type: 'return',
@@ -2575,7 +2900,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                     damage_noted: data.damageNoted,
                     damage_notes: data.damageNotes,
                     photos: photosPayload,
-                    signature: data.signatureBase64,
+                    signature_base64: data.signatureBase64,
                     signee_name: data.signeeName,
                     signee_role: data.signeeRole,
                 });
@@ -2608,20 +2933,23 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
     );
 
     // The unit comes from the same current job home shows: the opened live
-    // job, otherwise the first live one.
+    // job, otherwise the first live one (preferring the linked asset on multi-asset jobs).
     const currentAsset =
         currentJob?.asset_assignments?.find(
             (a) => a.operational_asset_id === selectedAssetId,
         ) ||
-        (currentJob?.asset_assignments &&
-        currentJob.asset_assignments.length === 1
-            ? currentJob.asset_assignments[0]
+        (linkedAsset &&
+        (!currentJob ||
+            currentJob.asset_assignments?.some(
+                (a) =>
+                    a.operational_asset_id === linkedAsset.operational_asset_id,
+            ))
+            ? linkedAsset
             : null) ||
-        (liveJobs.length === 1 && liveJobs[0]?.asset_assignments?.length === 1
-            ? liveJobs[0].asset_assignments[0]
-            : null) ||
+        currentJob?.asset_assignments?.[0] ||
+        liveJobs[0]?.asset_assignments?.[0] ||
         null;
-    // The real unit code, or empty when there isn't exactly one unit.
+    // The real unit code, or empty when no unit is assigned.
     const resolvedAssetCode = currentAsset?.asset_code || '';
     const resolvedAssetName =
         currentAsset?.asset_name ||
@@ -2632,9 +2960,41 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
               : 'No Equipment Assigned');
     const resolvedOperatorName = user?.name || 'Field Operator';
     const resolvedJobReference = currentJob?.reference || 'NO-DISPATCH';
-    const resolvedClientName = currentJob?.client || 'Client Account';
 
     const walletAssetCode = resolvedAssetCode;
+    const dvirTargetAssetId =
+        linkedAsset?.operational_asset_id ??
+        unitLink?.assetId ??
+        currentAsset?.operational_asset_id ??
+        null;
+    const dvirTargetAssetCode = linkedAssetCode || resolvedAssetCode || null;
+
+    useEffect(() => {
+        dvirTargetRef.current = {
+            assetId: dvirTargetAssetId,
+            assetCode: dvirTargetAssetCode,
+            shiftStartedAt: shiftStartedAtIso,
+        };
+    }, [dvirTargetAssetCode, dvirTargetAssetId, shiftStartedAtIso]);
+
+    useEffect(() => {
+        if (
+            status !== 'authenticated' ||
+            isOnline !== true ||
+            (!dvirTargetAssetId && !dvirTargetAssetCode)
+        ) {
+            return;
+        }
+
+        queueMicrotask(() => void refreshDvirStatus());
+    }, [
+        dvirTargetAssetCode,
+        dvirTargetAssetId,
+        isOnline,
+        refreshDvirStatus,
+        shiftStartedAtIso,
+        status,
+    ]);
 
     const serverPostTripDone = useServerPostTrip({
         canFetch:
@@ -2642,7 +3002,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
             status === 'authenticated' &&
             isOnline === true,
         apiClient,
-        assetId: linkedAsset?.operational_asset_id,
+        assetId: linkedAsset?.operational_asset_id ?? unitLink?.assetId,
         assetCode: unitLink?.assetCode,
         shiftStartedAt: shiftStartedAtIso,
         linkedAt: unitLink?.linkedAt,
@@ -2654,30 +3014,56 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
 
     // The server needs the unit's id and job, found from the assigned jobs.
     const handleLinkUnit = (assetCode: string) => {
-        const job = jobs.find((candidate) =>
-            candidate.asset_assignments?.some(
+        const job =
+            (currentJob?.asset_assignments?.some(
                 (a) => a.asset_code === assetCode,
-            ),
-        );
+            )
+                ? currentJob
+                : undefined) ??
+            jobs.find((candidate) =>
+                candidate.asset_assignments?.some(
+                    (a) => a.asset_code === assetCode,
+                ),
+            );
         const assignment = job?.asset_assignments?.find(
             (a) => a.asset_code === assetCode,
         );
+
+        if (unitLink?.assetCode !== assetCode) {
+            setDvirStatus('pending');
+        }
 
         // A new link starts with tracking on.
         clearTrackingPause();
         linkUnit({
             assetCode,
             assetId: assignment?.operational_asset_id ?? null,
+            assetName: assignment?.asset_name ?? null,
             jobId: job?.id ?? null,
         });
     };
 
-    // One release for home and Hours of Service: unlink and stop tracking.
+    // One release for home and Hours of Service: unlink, pause telemetry, and flush immediately.
     const releaseUnit = () => {
-        unlinkUnit();
         setPostTripDoneFor(null);
-        stopTracking();
+        setDvirStatus('pending');
         clearTrackingPause();
+        setLocationSharingActive(false);
+        setLocationTrackingError(null);
+        locationService.stopAutoTracking();
+        void stopBackgroundLocationUpdates().catch(() => undefined);
+
+        const pausePromise =
+            user && activeTrackingJob
+                ? locationService
+                      .pauseSharing(user, activeTrackingJob)
+                      .catch(() => undefined)
+                : Promise.resolve();
+
+        void Promise.all([
+            unlinkUnit().catch(() => undefined),
+            pausePromise,
+        ]).then(() => syncQueue(false));
     };
 
     // Documents follow the linked unit, not every unit on every job.
@@ -2711,7 +3097,11 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
         }
 
         let disposed = false;
-        const context = { actorId: user.id, jobId: activeTrackingJob.id };
+        const context = {
+            actorId: user.id,
+            jobId: activeTrackingJob.id,
+            operationalAssetId: activeTrackingAssetId,
+        };
         const startForegroundTracking = () => {
             if (!disposed) {
                 locationService.startAutoTracking(
@@ -2914,25 +3304,37 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
             : null;
     const sosDeliveryState: SosDeliveryState = activeSosIncident
         ? activeSosIncident.delivery_state
-        : isSosActivating
-          ? 'sending'
-          : latestSosCommand?.state === 'completed'
-            ? sosClearedCommandId === latestSosCommand.id
-                ? 'preparing'
-                : 'delivered'
-            : latestSosCommand?.state === 'expired' ||
-                latestSosCommand?.error?.code === 'SOS_EXPIRED'
-              ? 'expired'
-              : latestSosCommand?.state === 'queued' ||
-                  latestSosCommand?.state === 'syncing' ||
-                  latestSosCommand?.state === 'failed'
-                ? isOnline === false
-                    ? 'not_delivered_offline'
-                    : latestSosCommand?.error?.code ===
-                        'NETWORK_RETRY_SCHEDULED'
-                      ? 'retrying'
-                      : 'sending'
-                : 'preparing';
+        : sosResolvedPendingAck
+          ? 'resolved'
+          : isSosActivating
+            ? 'sending'
+            : latestSosCommand?.state === 'completed'
+              ? sosClearedCommandId === latestSosCommand.id
+                  ? 'preparing'
+                  : 'delivered'
+              : latestSosCommand?.state === 'expired' ||
+                  latestSosCommand?.error?.code === 'SOS_EXPIRED'
+                ? 'expired'
+                : latestSosCommand?.state === 'failed'
+                  ? sosClearedCommandId === latestSosCommand.id
+                      ? 'preparing'
+                      : latestSosCommand.error?.code ===
+                          'NETWORK_RETRY_SCHEDULED'
+                        ? isOnline === false
+                            ? 'not_delivered_offline'
+                            : 'retrying'
+                        : 'failed'
+                  : latestSosCommand?.state === 'queued' ||
+                      latestSosCommand?.state === 'syncing'
+                    ? isOnline === false
+                        ? 'not_delivered_offline'
+                        : latestSosCommand?.error?.code ===
+                            'NETWORK_RETRY_SCHEDULED'
+                          ? 'retrying'
+                          : 'sending'
+                    : 'preparing';
+    const preselectedRentalJob =
+        activeJob?.source?.type === 'rental_reservation' ? activeJob : null;
     const emergencyActions =
         activeSosIncident?.available_actions ??
         (Array.isArray(sosConfiguration?.actions)
@@ -2971,6 +3373,14 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                 !isCompact && styles.mainContentExpanded,
                             ]}
                         >
+                            {appUpdates.isBannerVisible ? (
+                                <AppUpdateBanner
+                                    onApply={() =>
+                                        void appUpdates.applyUpdate()
+                                    }
+                                    onDismiss={appUpdates.dismissBanner}
+                                />
+                            ) : null}
                             {selectedJobId !== null &&
                             jobsError &&
                             isOnline !== false &&
@@ -2989,7 +3399,9 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                             ) : null}
                             {activeAppView === 'hos' ? (
                                 <HosScreen
-                                    activeJobId={currentJob?.id}
+                                    activeJobId={
+                                        linkedJob?.id ?? currentJob?.id
+                                    }
                                     apiClient={apiClient}
                                     // Only a machine the operator has linked to.
                                     linkedAssetCode={
@@ -3027,6 +3439,10 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                         setActiveAppView('dvir');
                                     }}
                                     postTripDone={postTripDone}
+                                    preTripCleared={
+                                        dvirStatus === 'cleared' ||
+                                        dvirStatus === 'passed'
+                                    }
                                     onToggleShift={handleToggleShift}
                                     onUpdateDutyStatus={handleChangeDutyStatus}
                                     operatorName={resolvedOperatorName}
@@ -3041,6 +3457,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                 />
                             ) : activeAppView === 'dvir' ? (
                                 <DvirScreen
+                                    actorId={user?.id}
                                     activeJobReference={resolvedJobReference}
                                     dispatchJobId={currentJob?.id}
                                     apiClient={apiClient}
@@ -3049,9 +3466,16 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                     }
                                     // Never a display placeholder: an unknown unit
                                     // shows the DVIR's no-equipment state instead.
-                                    assetCode={walletAssetCode}
+                                    assetCode={
+                                        linkedAssetCode || walletAssetCode
+                                    }
                                     assetKind={currentAsset?.asset_kind}
-                                    assetName={currentAsset?.asset_name ?? ''}
+                                    assetName={
+                                        linkedAsset?.asset_name ??
+                                        unitLink?.assetName ??
+                                        currentAsset?.asset_name ??
+                                        ''
+                                    }
                                     commandOutbox={commandOutbox}
                                     initialMode={dvirInitialMode}
                                     inspectorName={resolvedOperatorName}
@@ -3071,15 +3495,21 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                             );
                                         }
                                     }}
-                                    onDefectLockout={() => {
+                                    onDefectLockout={(_assetCode, record) => {
                                         stopTracking();
-                                        handleChangeDutyStatus(
-                                            'standby',
-                                            'inspection_hold',
-                                            'Pre-trip DVIR defect lockout',
-                                        );
+
+                                        if (record.type === 'pre_trip') {
+                                            handleChangeDutyStatus(
+                                                'standby',
+                                                'inspection_hold',
+                                                'Pre-trip DVIR defect lockout',
+                                            );
+                                        }
+
                                         setDvirStatus('defect');
-                                        unlinkUnit();
+                                        void unlinkUnit().then(() =>
+                                            syncQueue(false),
+                                        );
                                     }}
                                     onPreTripPassed={() => {
                                         setDvirStatus('cleared');
@@ -3102,7 +3532,13 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                         );
                                         setActiveAppView('main');
                                     }}
-                                    operationalAssetId={selectedAssetId}
+                                    operationalAssetId={
+                                        selectedAssetId ??
+                                        linkedAsset?.operational_asset_id ??
+                                        unitLink?.assetId ??
+                                        currentAsset?.operational_asset_id ??
+                                        null
+                                    }
                                     selectedAssetId={selectedAssetId}
                                 />
                             ) : activeAppView === 'documents' ? (
@@ -3133,8 +3569,16 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                             ) : activeAppView === 'inspection' ? (
                                 <MachineProfileScreen
                                     assets={
-                                        activeJob?.asset_assignments ??
-                                        (currentAsset ? [currentAsset] : [])
+                                        activeJob?.asset_assignments?.length
+                                            ? activeJob.asset_assignments
+                                            : currentJob?.asset_assignments
+                                                    ?.length
+                                              ? currentJob.asset_assignments
+                                              : linkedAsset
+                                                ? [linkedAsset]
+                                                : currentAsset
+                                                  ? [currentAsset]
+                                                  : []
                                     }
                                     dvirStatus={dvirStatus}
                                     onBack={() => setActiveAppView('main')}
@@ -3152,36 +3596,43 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                 />
                             ) : activeAppView === 'rental' ? (
                                 <RentalHandoverScreen
+                                    apiClient={apiClient}
                                     assignedAssets={
-                                        activeJob?.asset_assignments
+                                        preselectedRentalJob?.asset_assignments
                                     }
                                     actorId={user?.id}
                                     assetCode={
-                                        currentAsset?.asset_code ||
-                                        resolvedAssetCode
+                                        preselectedRentalJob
+                                            ? currentAsset?.asset_code ||
+                                              resolvedAssetCode
+                                            : undefined
                                     }
-                                    assetId={currentAsset?.operational_asset_id}
+                                    assetId={
+                                        preselectedRentalJob
+                                            ? currentAsset?.operational_asset_id
+                                            : undefined
+                                    }
                                     assetName={
-                                        currentAsset?.asset_name ||
-                                        resolvedAssetName
+                                        preselectedRentalJob
+                                            ? currentAsset?.asset_name ||
+                                              resolvedAssetName
+                                            : undefined
                                     }
-                                    clientName={
-                                        activeJob?.client || resolvedClientName
-                                    }
-                                    jobId={activeJob?.id}
+                                    clientName={preselectedRentalJob?.client}
+                                    jobId={preselectedRentalJob?.id}
                                     onBack={() => setActiveAppView('main')}
                                     onCompleteCheckout={handleRentalCheckout}
                                     onCompleteReturn={handleRentalReturn}
+                                    rentalJobs={jobs}
                                     reservationId={
-                                        activeJob?.source?.type ===
-                                        'rental_reservation'
-                                            ? activeJob.source.id
-                                            : undefined
+                                        preselectedRentalJob?.source?.id
                                     }
                                     reservationReference={
-                                        activeJob?.source?.reference ||
-                                        activeJob?.reference ||
-                                        resolvedJobReference
+                                        preselectedRentalJob
+                                            ? preselectedRentalJob.source
+                                                  ?.reference ||
+                                              preselectedRentalJob.reference
+                                            : undefined
                                     }
                                 />
                             ) : activeAppView === 'dispatch' ? (
@@ -3247,7 +3698,28 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                         isAuthenticated={
                                             status === 'authenticated'
                                         }
+                                        isCheckingForUpdate={
+                                            appUpdates.isChecking
+                                        }
+                                        isDownloadingUpdate={
+                                            appUpdates.isDownloading
+                                        }
+                                        isUpdatePending={
+                                            appUpdates.isUpdatePending
+                                        }
                                         lastSuccessfulSyncAt={commandOutbox.getLastSuccessfulSyncAt()}
+                                        onApplyUpdate={() =>
+                                            void appUpdates.applyUpdate()
+                                        }
+                                        onCheckForUpdates={() =>
+                                            void appUpdates.checkNow()
+                                        }
+                                        updateDiagnostics={
+                                            appUpdates.diagnostics
+                                        }
+                                        updateStatusMessage={
+                                            appUpdates.statusMessage
+                                        }
                                     />
                                 </>
                             ) : (
@@ -3352,10 +3824,17 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                         isLoading={isLoadingJobs}
                                         isOnline={isOnline}
                                         jobs={jobs}
-                                        isUnitLinked={
-                                            unitLink?.assetCode ===
-                                                resolvedAssetCode &&
-                                            resolvedAssetCode !== ''
+                                        selectedJobId={
+                                            selectedJobId ??
+                                            linkedJob?.id ??
+                                            null
+                                        }
+                                        isUnitLinked={unitLink !== null}
+                                        linkedAssetCode={linkedAssetCode}
+                                        linkedAssetName={
+                                            linkedAsset?.asset_name ??
+                                            unitLink?.assetName ??
+                                            null
                                         }
                                         onLinkUnit={(assetCode) =>
                                             handleLinkUnit(
@@ -3382,6 +3861,12 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                             handleChangeDutyStatus
                                         }
                                         onDiscardCommand={handleDiscardCommand}
+                                        onAcknowledgeUnresolved={
+                                            handleAcknowledgeUnresolved
+                                        }
+                                        onRecaptureAttachment={
+                                            handleRecaptureAttachment
+                                        }
                                         onLogout={() => void handleLogout()}
                                         onOpenDocuments={() =>
                                             setActiveAppView('documents')
@@ -3417,6 +3902,7 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                                             void fetchJobs();
                                             void refreshWeather();
                                             void refreshHosClocks();
+                                            void refreshDvirStatus();
                                         }}
                                         onRetryCommand={handleRetryCommand}
                                         onSelectJob={handleSelectJob}
@@ -3470,8 +3956,10 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                         isOnline={isOnline}
                         lastSuccessfulSyncAt={commandOutbox.getLastSuccessfulSyncAt()}
                         onAcceptServerState={handleAcceptServerState}
+                        onAcknowledgeUnresolved={handleAcknowledgeUnresolved}
                         onClose={() => setProfileOutboxSheetOpen(false)}
                         onDiscardCommand={handleDiscardCommand}
+                        onRecaptureAttachment={handleRecaptureAttachment}
                         onRetryCommand={handleRetryCommand}
                         onRetryNewVersion={handleRetryNewVersion}
                         onSignIn={() => void handleLogout()}
@@ -3480,18 +3968,68 @@ export const AppNavigator: React.FC<AppNavigatorProps> = ({
                         userRole={user?.role}
                         visible={profileOutboxSheetOpen}
                     />
+                    {/* Global floating SOS trigger on all non-Home authenticated screens */}
+                    {activeAppView !== 'main' ? (
+                        <View
+                            pointerEvents="box-none"
+                            style={styles.globalSosOverlay}
+                            testID="global-sos-overlay"
+                        >
+                            <EmergencySosButton
+                                disabled={isSosActivating}
+                                floating
+                                onHoldComplete={handleGlobalSosHold}
+                            />
+                        </View>
+                    ) : null}
                 </View>
                 <EmergencySosSheet
                     actions={emergencyActions}
                     activeIncident={activeSosIncident}
                     deliveryState={sosDeliveryState}
+                    errorMessage={
+                        latestSosCommand?.state === 'failed'
+                            ? (latestSosCommand.error?.message ?? null)
+                            : null
+                    }
                     isOnline={isOnline}
                     jobs={jobs}
                     onActivate={handleActivateSos}
                     onCancelAlert={handleCancelSos}
                     onClassify={handleClassifySos}
                     onClose={() => setSosSheetOpen(false)}
+                    onDismissFailed={() => {
+                        if (latestSosCommand) {
+                            setSosClearedCommandId(latestSosCommand.id);
+                        }
+
+                        setSosSheetOpen(false);
+                    }}
+                    onDone={() => {
+                        setSosResolvedPendingAck(false);
+                        setActiveSosIncident(null);
+
+                        if (latestSosCommand?.state === 'completed') {
+                            setSosClearedCommandId(latestSosCommand.id);
+                        }
+
+                        setSosSheetOpen(false);
+                    }}
                     onGetLocation={getSosLocation}
+                    onRetryFailed={
+                        latestSosCommand?.error?.code === 'SOS_DISABLED'
+                            ? undefined
+                            : () => {
+                                  if (latestSosCommand?.error?.retryable) {
+                                      handleRetryCommand(latestSosCommand.id);
+                                  } else if (latestSosCommand) {
+                                      setSosClearedCommandId(
+                                          latestSosCommand.id,
+                                      );
+                                  }
+                              }
+                    }
+                    sosEnabled={sosConfiguration?.enabled !== false}
                     visible={sosSheetOpen}
                 />
             </SafeAreaView>
@@ -3568,5 +4106,11 @@ const styles = StyleSheet.create({
     },
     pressed: {
         opacity: 0.78,
+    },
+    globalSosOverlay: {
+        bottom: 84,
+        position: 'absolute',
+        right: 16,
+        zIndex: 40,
     },
 });

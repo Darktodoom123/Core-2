@@ -3,7 +3,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 import { fuelSections } from '../components/fuel/fuel-sections';
 import { FieldApiClient } from '../services/apiClient';
-import { CommandOutboxManager } from '../services/commandOutbox';
+import {
+    CommandOutboxManager,
+    OutboxCommandError,
+} from '../services/commandOutbox';
+import { durableAttachmentStorage } from '../services/durableAttachmentStorage';
 import { SqliteFuelDraftStore } from '../storage/fuelDraftStore';
 import type {
     FuelDraftDatabase,
@@ -256,5 +260,204 @@ describe('Phase 1B-Mobile Fuel Storage, Sections, API & Outbox', () => {
             quantity_litres: 90,
             dispensed_at: '2026-12-01T11:00:00.000Z',
         });
+    });
+
+    test('enqueueRecordFuelLog supersedes failed, conflict, unresolved, and expired logs and cleans orphaned receipts', async () => {
+        const actionableStates = [
+            'failed',
+            'conflict',
+            'unresolved',
+            'expired',
+        ] as const;
+
+        for (const state of actionableStates) {
+            const repository = new MemoryOutboxRepository();
+            const outbox = new CommandOutboxManager({
+                repository,
+                hasher: { hash: async (envelope) => canonicalJson(envelope) },
+            });
+            await outbox.activateActor(14);
+
+            const oldReceipt =
+                await durableAttachmentStorage.saveAttachmentDurably(
+                    {
+                        base64: 'b2xkLXJlY2VpcHQ=',
+                        fileName: `old-${state}.jpg`,
+                    },
+                    14,
+                );
+            const newReceipt =
+                await durableAttachmentStorage.saveAttachmentDurably(
+                    {
+                        base64: 'bmV3LXJlY2VpcHQ=',
+                        fileName: `new-${state}.jpg`,
+                    },
+                    14,
+                );
+
+            const unrelated = await outbox.enqueueRecordFuelLog({
+                fuel_request_id: 999,
+                details: {
+                    quantity_litres: 20,
+                    no_receipt_reason: 'on_site_bowser',
+                },
+            });
+
+            const initial = await outbox.enqueueRecordFuelLog({
+                fuel_request_id: 77,
+                details: { quantity_litres: 50, hour_meter: 100 },
+                receipt: {
+                    uri: oldReceipt.uri,
+                    name: oldReceipt.fileName,
+                    type: 'image/jpeg',
+                },
+            });
+
+            initial.state = state;
+            initial.error = {
+                code: state === 'conflict' ? 'CONFLICT' : 'VALIDATION_FAILED',
+                message: `Stuck in ${state}`,
+                retryable: false,
+            };
+            await repository.save(initial);
+
+            let notifications = 0;
+            const unsubscribe = outbox.subscribe(() => {
+                notifications += 1;
+            });
+            notifications = 0;
+
+            const corrected = await outbox.enqueueRecordFuelLog({
+                fuel_request_id: 77,
+                details: { quantity_litres: 52, hour_meter: 105 },
+                receipt: {
+                    uri: newReceipt.uri,
+                    name: newReceipt.fileName,
+                    type: 'image/jpeg',
+                },
+            });
+            unsubscribe();
+
+            assert.notEqual(corrected.id, initial.id);
+            assert.equal(corrected.state, 'queued');
+            assert.equal(corrected.attempts, 0);
+            assert.equal(outbox.getCommand(initial.id), undefined);
+            assert.equal(outbox.getCommand(unrelated.id)?.state, 'queued');
+            assert.equal(notifications, 1);
+            assert.equal(
+                await durableAttachmentStorage.attachmentExists(oldReceipt.uri),
+                false,
+                `orphaned receipt should be deleted when superseding ${state}`,
+            );
+            assert.equal(
+                await durableAttachmentStorage.attachmentExists(newReceipt.uri),
+                true,
+                `replacement receipt should be retained when superseding ${state}`,
+            );
+
+            const persisted = await repository.listForActor(14);
+            assert.equal(
+                persisted.some((cmd) => cmd.id === initial.id),
+                false,
+            );
+            assert.equal(
+                persisted.some((cmd) => cmd.id === corrected.id),
+                true,
+            );
+        }
+    });
+
+    test('enqueueRecordFuelLog re-enqueues identical payload when previous log is failed and preserves shared receipt', async () => {
+        const repository = new MemoryOutboxRepository();
+        const outbox = new CommandOutboxManager({
+            repository,
+            hasher: { hash: async (envelope) => canonicalJson(envelope) },
+        });
+        await outbox.activateActor(15);
+
+        const sharedReceipt =
+            await durableAttachmentStorage.saveAttachmentDurably(
+                {
+                    base64: 'c2hhcmVkLXJlY2VpcHQ=',
+                    fileName: 'shared.jpg',
+                },
+                15,
+            );
+        const payload = {
+            fuel_request_id: 88,
+            details: { quantity_litres: 60, hour_meter: 300 },
+            receipt: {
+                uri: sharedReceipt.uri,
+                name: sharedReceipt.fileName,
+                type: 'image/jpeg',
+            },
+        };
+
+        const failed = await outbox.enqueueRecordFuelLog(payload);
+        failed.state = 'failed';
+        failed.attempts = 1;
+        failed.error = {
+            code: 'VALIDATION_FAILED',
+            message: 'Temporary issue',
+            retryable: false,
+        };
+        await repository.save(failed);
+
+        const retried = await outbox.enqueueRecordFuelLog(payload);
+
+        assert.notEqual(retried.id, failed.id);
+        assert.equal(retried.state, 'queued');
+        assert.equal(retried.attempts, 0);
+        assert.equal(outbox.getCommand(failed.id), undefined);
+        assert.equal(
+            await durableAttachmentStorage.attachmentExists(sharedReceipt.uri),
+            true,
+        );
+    });
+
+    test('enqueueRecordFuelLog preserves idempotency for active queued/syncing logs and throws OutboxCommandError on differing details', async () => {
+        for (const activeState of ['queued', 'syncing'] as const) {
+            const repository = new MemoryOutboxRepository();
+            const outbox = new CommandOutboxManager({
+                repository,
+                hasher: { hash: async (envelope) => canonicalJson(envelope) },
+            });
+            await outbox.activateActor(16);
+
+            const payload = {
+                fuel_request_id: 91,
+                details: {
+                    quantity_litres: 45,
+                    no_receipt_reason: 'on_site_bowser' as const,
+                },
+            };
+
+            const active = await outbox.enqueueRecordFuelLog(payload);
+            active.state = activeState;
+            await repository.save(active);
+
+            const same = await outbox.enqueueRecordFuelLog(payload);
+            assert.equal(same.id, active.id);
+
+            await assert.rejects(
+                () =>
+                    outbox.enqueueRecordFuelLog({
+                        fuel_request_id: 91,
+                        details: {
+                            quantity_litres: 46,
+                            no_receipt_reason: 'on_site_bowser',
+                        },
+                    }),
+                (error: unknown) => {
+                    assert.ok(error instanceof OutboxCommandError);
+                    assert.equal(
+                        error.message,
+                        'A fuel log is already queued for this request. Sync or resolve it before changing the details.',
+                    );
+
+                    return true;
+                },
+            );
+        }
     });
 });

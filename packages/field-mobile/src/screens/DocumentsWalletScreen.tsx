@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../components/common/Icon';
 import { SkeletonList } from '../components/common/skeleton-list';
 import { TileScreenHeader } from '../components/layout/tile-screen-header';
@@ -94,30 +94,109 @@ export const DocumentsWalletScreen: React.FC<DocumentsWalletScreenProps> = ({
                     showsVerticalScrollIndicator={false}
                     style={styles.scrollView}
                 >
-                    {filteredDocs.length === 0 ? (
-                        <View style={styles.emptyCard}>
+                    {wallet.error && wallet.documents.length === 0 ? (
+                        <View
+                            accessibilityRole="alert"
+                            style={styles.errorCard}
+                            testID="docs-error-card"
+                        >
                             <Icon
-                                color={theme.textSecondary}
-                                name="document"
+                                color={theme.warningOrangeText}
+                                name="alert"
                                 size={32}
                             />
-                            <Text style={styles.emptyTitle}>
-                                No Records Found
+                            <Text style={styles.errorCardTitle}>
+                                Couldn&apos;t load documents
                             </Text>
-                            <Text style={styles.emptySubtitle}>
-                                {searchQuery
-                                    ? `No permits matching "${searchQuery}".`
-                                    : 'No documents in this category.'}
+                            <Text style={styles.errorCardMessage}>
+                                {wallet.error}
                             </Text>
+                            <Pressable
+                                accessibilityLabel="Retry loading documents"
+                                accessibilityRole="button"
+                                onPress={wallet.retry}
+                                style={({ pressed }) => [
+                                    styles.retryButton,
+                                    pressed && styles.pressed,
+                                ]}
+                                testID="docs-retry-button"
+                            >
+                                <Icon
+                                    color={theme.textPrimary}
+                                    name="sync"
+                                    size={16}
+                                />
+                                <Text style={styles.retryButtonText}>
+                                    Retry
+                                </Text>
+                            </Pressable>
                         </View>
                     ) : (
-                        filteredDocs.map((doc) => (
-                            <DocumentCard
-                                doc={doc}
-                                key={documentKey(doc)}
-                                onOpen={wallet.setViewingDoc}
-                            />
-                        ))
+                        <>
+                            {wallet.error && wallet.documents.length > 0 ? (
+                                <View
+                                    accessibilityRole="alert"
+                                    style={styles.errorBanner}
+                                    testID="docs-error-banner"
+                                >
+                                    <View style={styles.errorBannerCopy}>
+                                        <Icon
+                                            color={theme.warningOrangeText}
+                                            name="alert"
+                                            size={18}
+                                        />
+                                        <Text style={styles.errorBannerText}>
+                                            {wallet.error}
+                                        </Text>
+                                    </View>
+                                    <Pressable
+                                        accessibilityLabel="Retry loading documents"
+                                        accessibilityRole="button"
+                                        onPress={wallet.retry}
+                                        style={({ pressed }) => [
+                                            styles.bannerRetryButton,
+                                            pressed && styles.pressed,
+                                        ]}
+                                        testID="docs-retry-button"
+                                    >
+                                        <Icon
+                                            color={theme.textPrimary}
+                                            name="sync"
+                                            size={16}
+                                        />
+                                        <Text style={styles.retryButtonText}>
+                                            Retry
+                                        </Text>
+                                    </Pressable>
+                                </View>
+                            ) : null}
+
+                            {filteredDocs.length === 0 ? (
+                                <View style={styles.emptyCard}>
+                                    <Icon
+                                        color={theme.textSecondary}
+                                        name="document"
+                                        size={32}
+                                    />
+                                    <Text style={styles.emptyTitle}>
+                                        No Records Found
+                                    </Text>
+                                    <Text style={styles.emptySubtitle}>
+                                        {searchQuery
+                                            ? `No permits matching "${searchQuery}".`
+                                            : 'No documents in this category.'}
+                                    </Text>
+                                </View>
+                            ) : (
+                                filteredDocs.map((doc) => (
+                                    <DocumentCard
+                                        doc={doc}
+                                        key={documentKey(doc)}
+                                        onOpen={wallet.setViewingDoc}
+                                    />
+                                ))
+                            )}
+                        </>
                     )}
                 </ScrollView>
             )}
@@ -171,5 +250,89 @@ const createStyles = (theme: ThemeColors) =>
             color: theme.textSecondary,
             fontSize: 14,
             textAlign: 'center',
+        },
+        errorCard: {
+            alignItems: 'center',
+            backgroundColor: theme.warningOrangeLight,
+            borderColor: theme.warningOrange,
+            borderRadius: 16,
+            borderWidth: 1,
+            gap: 8,
+            marginTop: 12,
+            padding: 24,
+        },
+        errorCardTitle: {
+            color: theme.warningOrangeText,
+            fontSize: 17,
+            fontWeight: '700',
+            textAlign: 'center',
+        },
+        errorCardMessage: {
+            color: theme.textPrimary,
+            fontSize: 14,
+            lineHeight: 20,
+            textAlign: 'center',
+        },
+        errorBanner: {
+            alignItems: 'center',
+            backgroundColor: theme.warningOrangeLight,
+            borderColor: theme.warningOrange,
+            borderRadius: 12,
+            borderWidth: 1,
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 10,
+            justifyContent: 'space-between',
+            marginBottom: 12,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+        },
+        errorBannerCopy: {
+            alignItems: 'center',
+            flex: 1,
+            flexDirection: 'row',
+            gap: 8,
+            minWidth: 180,
+        },
+        errorBannerText: {
+            color: theme.warningOrangeText,
+            flex: 1,
+            fontSize: 14,
+            fontWeight: '500',
+            lineHeight: 20,
+        },
+        retryButton: {
+            alignItems: 'center',
+            alignSelf: 'stretch',
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderRadius: 12,
+            borderWidth: 1,
+            flexDirection: 'row',
+            gap: 8,
+            justifyContent: 'center',
+            marginTop: 6,
+            minHeight: 48,
+            paddingHorizontal: 16,
+        },
+        bannerRetryButton: {
+            alignItems: 'center',
+            backgroundColor: theme.surface,
+            borderColor: theme.borderStrong,
+            borderRadius: 12,
+            borderWidth: 1,
+            flexDirection: 'row',
+            gap: 6,
+            justifyContent: 'center',
+            minHeight: 48,
+            paddingHorizontal: 14,
+        },
+        retryButtonText: {
+            color: theme.textPrimary,
+            fontSize: 14,
+            fontWeight: '700',
+        },
+        pressed: {
+            transform: [{ scale: 0.985 }],
         },
     });

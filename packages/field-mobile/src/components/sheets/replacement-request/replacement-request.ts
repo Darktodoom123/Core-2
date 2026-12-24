@@ -27,7 +27,7 @@ export function buildReplacementRequest({
 }): ReportDelayPayload {
     return {
         dispatch_job_id: job.id,
-        job_version: job.version,
+        version: job.version,
         // The server only accepts these two contexts.
         context: job.status?.value === 'en_route' ? 'transit' : 'on_site',
         reason: REPLACEMENT_REASON,

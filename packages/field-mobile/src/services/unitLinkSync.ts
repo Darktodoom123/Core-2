@@ -82,6 +82,13 @@ export function reconcileUnitLink(
     return {
         assetCode: server.link.asset_code,
         linkedAt: server.link.linked_at,
+        ...(typeof server.link.operational_asset_id === 'number' &&
+        Number.isFinite(server.link.operational_asset_id)
+            ? { assetId: server.link.operational_asset_id }
+            : {}),
+        ...(typeof server.link.asset_name === 'string'
+            ? { assetName: server.link.asset_name }
+            : {}),
     };
 }
 

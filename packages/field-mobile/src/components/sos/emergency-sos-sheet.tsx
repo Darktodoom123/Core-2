@@ -56,9 +56,14 @@ export interface EmergencySosSheetProps {
     jobs: DispatchJob[];
     activeIncident?: SosIncident | null;
     deliveryState: SosDeliveryState;
+    sosEnabled?: boolean;
+    errorMessage?: string | null;
     isOnline: boolean | null;
     actions: SosEmergencyAction[];
     onClose: () => void;
+    onDone?: () => void;
+    onRetryFailed?: () => void;
+    onDismissFailed?: () => void;
     onActivate: (payload: ActivateSosIncidentPayload) => Promise<void>;
     onClassify: (category: SosIncidentCategory, note?: string) => Promise<void>;
     /** Calls off a false alarm during the short window after sending. */
@@ -76,9 +81,14 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
     jobs,
     activeIncident,
     deliveryState,
+    sosEnabled = true,
+    errorMessage = null,
     isOnline,
     actions = [],
     onClose,
+    onDone,
+    onRetryFailed,
+    onDismissFailed,
     onActivate,
     onClassify,
     onCancelAlert,
@@ -105,6 +115,7 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
         activeIncident?.worker_note ?? activeIncident?.note ?? '',
     );
     const [isUpdatingNote, setIsUpdatingNote] = useState(false);
+    const [detailsError, setDetailsError] = useState<string | null>(null);
     const [holdProgress, setHoldProgress] = useState(0);
     const [isActivating, setIsActivating] = useState(false);
     const [isHolding, setIsHolding] = useState(false);
@@ -161,6 +172,7 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
             queueMicrotask(() => {
                 setAwaitingDelivery(false);
                 setCancelUntil(null);
+                setDetailsError(null);
             });
         }
     }, [visible]);
@@ -176,6 +188,11 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
     const hasTerminalIncident =
         activeIncident?.status === 'resolved' ||
         activeIncident?.status === 'cancelled';
+    const isSosDisabled =
+        sosEnabled === false &&
+        !activeIncident &&
+        deliveryState === 'preparing';
+    const isFailedState = !activeIncident && deliveryState === 'failed';
     const isPreparing =
         !activeIncident &&
         deliveryState === 'preparing' &&
@@ -190,7 +207,8 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
     const beaconIsLive =
         beacon !== null &&
         (beacon.tone === 'critical' || beacon.tone === 'pending') &&
-        !isTerminalState;
+        !isTerminalState &&
+        !isFailedState;
 
     useEffect(() => {
         if (activeIncident?.category) {
@@ -303,11 +321,14 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
 
     const handleToggleChip = useCallback(
         (chipId: string) => {
+            const prevChips = selectedChips;
+            const prevNote = situationNote;
             const isCurrentlySelected = selectedChips.includes(chipId);
             const nextChips = isCurrentlySelected
                 ? selectedChips.filter((id) => id !== chipId)
                 : [...selectedChips, chipId];
             setSelectedChips(nextChips);
+            setDetailsError(null);
 
             const chip = SITUATION_CHIPS.find((c) => c.id === chipId);
 
@@ -322,7 +343,17 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
                 setSituationNote(updated);
 
                 if (activeIncident && !hasTerminalIncident) {
-                    void onClassify(selectedCategory, updated);
+                    void onClassify(selectedCategory, updated).catch(
+                        (error: unknown) => {
+                            setSelectedChips(prevChips);
+                            setSituationNote(prevNote);
+                            setDetailsError(
+                                error instanceof Error && error.message
+                                    ? error.message
+                                    : 'Could not update emergency details. Please try again.',
+                            );
+                        },
+                    );
                 }
             }
         },
@@ -338,16 +369,31 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
 
     const handleCategoryChange = useCallback(
         (nextCategory: SosIncidentCategory) => {
+            const prevCategory = selectedCategory;
             setSelectedCategory(nextCategory);
+            setDetailsError(null);
 
             if (activeIncident && !hasTerminalIncident) {
                 void onClassify(
                     nextCategory,
                     situationNote.trim() || undefined,
-                );
+                ).catch((error: unknown) => {
+                    setSelectedCategory(prevCategory);
+                    setDetailsError(
+                        error instanceof Error && error.message
+                            ? error.message
+                            : 'Could not update emergency category. Please try again.',
+                    );
+                });
             }
         },
-        [activeIncident, hasTerminalIncident, onClassify, situationNote],
+        [
+            activeIncident,
+            hasTerminalIncident,
+            onClassify,
+            selectedCategory,
+            situationNote,
+        ],
     );
 
     const handleTransmitNotes = useCallback(async () => {
@@ -356,11 +402,18 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
         }
 
         setIsUpdatingNote(true);
+        setDetailsError(null);
 
         try {
             if (activeIncident && !hasTerminalIncident) {
                 await onClassify(selectedCategory, situationNote.trim());
             }
+        } catch (error: unknown) {
+            setDetailsError(
+                error instanceof Error && error.message
+                    ? error.message
+                    : 'Could not send note update. Your note is kept here so you can retry.',
+            );
         } finally {
             setIsUpdatingNote(false);
         }
@@ -410,7 +463,12 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
     }, []);
 
     const completeHold = useCallback(() => {
-        if (holdCompletedRef.current || isActivating || activeIncident) {
+        if (
+            sosEnabled === false ||
+            holdCompletedRef.current ||
+            isActivating ||
+            activeIncident
+        ) {
             return;
         }
 
@@ -451,6 +509,7 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
         selectedCategory,
         selectedJobId,
         situationNote,
+        sosEnabled,
     ]);
 
     const closeCancelWindow = useCallback(() => setCancelUntil(null), []);
@@ -461,7 +520,12 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
     }, [onCancelAlert]);
 
     const startHold = useCallback(() => {
-        if (isActivating || activeIncident || holdTimerRef.current) {
+        if (
+            sosEnabled === false ||
+            isActivating ||
+            activeIncident ||
+            holdTimerRef.current
+        ) {
             return;
         }
 
@@ -480,7 +544,7 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
                 completeHold();
             }
         }, HOLD_TICK_MS);
-    }, [activeIncident, completeHold, isActivating]);
+    }, [activeIncident, completeHold, isActivating, sosEnabled]);
 
     const endHold = useCallback(() => {
         setIsHolding(false);
@@ -578,6 +642,7 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
             <SosCategorySelector
                 alertSent={!isPreparing}
                 disabled={isActivating}
+                errorMessage={detailsError}
                 isUpdatingNote={isUpdatingNote}
                 note={situationNote}
                 onChange={handleCategoryChange}
@@ -633,7 +698,40 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
                     ) : null}
 
                     <View style={styles.content}>
-                        {isPreparing ? (
+                        {isSosDisabled ? (
+                            <View
+                                accessibilityRole="alert"
+                                style={styles.errorBanner}
+                                testID="sos-disabled-banner"
+                            >
+                                <Text style={styles.errorBannerTitle}>
+                                    Emergency SOS is disabled
+                                </Text>
+                                <Text style={styles.errorBannerBody}>
+                                    Emergency SOS alerts are currently disabled
+                                    by operations. Use the direct emergency
+                                    contacts below if you need help.
+                                </Text>
+                            </View>
+                        ) : null}
+
+                        {isFailedState ? (
+                            <View
+                                accessibilityRole="alert"
+                                style={styles.errorBanner}
+                                testID="sos-failed-error"
+                            >
+                                <Text style={styles.errorBannerTitle}>
+                                    Delivery error
+                                </Text>
+                                <Text style={styles.errorBannerBody}>
+                                    {errorMessage ||
+                                        'The server rejected this emergency alert. Retry or contact emergency help directly.'}
+                                </Text>
+                            </View>
+                        ) : null}
+
+                        {isPreparing && !isSosDisabled ? (
                             <SosReadySummary
                                 isOnline={isOnline}
                                 jobContextLabel={jobContextLabel}
@@ -645,7 +743,7 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
                             </SosReadySummary>
                         ) : null}
 
-                        {!isPreparing && !isTerminalState ? (
+                        {!isPreparing && !isTerminalState && !isFailedState ? (
                             <>
                                 {steps.length > 0 ? (
                                     <>
@@ -693,12 +791,60 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
                 </ScrollView>
 
                 <View style={[styles.footer, footerPadding]}>
-                    {cancelUntil !== null && onCancelAlert ? (
+                    {cancelUntil !== null && onCancelAlert && !isFailedState ? (
                         <SosCancelWindow
                             onCancel={handleCancelAlert}
                             onExpire={closeCancelWindow}
                             until={cancelUntil}
                         />
+                    ) : isSosDisabled ? (
+                        <EmergencyContactActions
+                            actions={withEmergencyFallback(actions)}
+                        />
+                    ) : isFailedState ? (
+                        <>
+                            <View style={styles.failedActionsRow}>
+                                {onRetryFailed && sosEnabled !== false ? (
+                                    <Pressable
+                                        accessibilityLabel="Retry Emergency SOS"
+                                        accessibilityRole="button"
+                                        onPress={onRetryFailed}
+                                        style={({ pressed }) => [
+                                            styles.failedActionPrimary,
+                                            pressed && styles.pressed,
+                                        ]}
+                                        testID="sos-retry-btn"
+                                    >
+                                        <Text
+                                            style={
+                                                styles.failedActionPrimaryText
+                                            }
+                                        >
+                                            Retry
+                                        </Text>
+                                    </Pressable>
+                                ) : null}
+                                <Pressable
+                                    accessibilityLabel="Dismiss Emergency SOS error"
+                                    accessibilityRole="button"
+                                    onPress={onDismissFailed ?? onClose}
+                                    style={({ pressed }) => [
+                                        styles.failedActionSecondary,
+                                        pressed && styles.pressed,
+                                    ]}
+                                    testID="sos-dismiss-btn"
+                                >
+                                    <Text
+                                        style={styles.failedActionSecondaryText}
+                                    >
+                                        Dismiss
+                                    </Text>
+                                </Pressable>
+                            </View>
+                            <EmergencyContactActions
+                                actions={withEmergencyFallback(actions)}
+                            />
+                        </>
                     ) : isPreparing ? (
                         <>
                             <SosHoldButton
@@ -727,7 +873,7 @@ export const EmergencySosSheet: React.FC<EmergencySosSheetProps> = ({
                         <Pressable
                             accessibilityLabel="Close Emergency SOS"
                             accessibilityRole="button"
-                            onPress={onClose}
+                            onPress={onDone ?? onClose}
                             style={({ pressed }) => [
                                 styles.done,
                                 pressed && styles.pressed,
@@ -827,5 +973,57 @@ const createStyles = (theme: ThemeColors) =>
             color: theme.surfaceDark,
             fontSize: 16,
             fontWeight: '700',
+        },
+        errorBanner: {
+            backgroundColor: theme.hazardRedLight,
+            borderColor: theme.hazardRed,
+            borderRadius: 12,
+            borderWidth: 1,
+            gap: 4,
+            marginTop: 16,
+            padding: 14,
+        },
+        errorBannerTitle: {
+            color: theme.hazardRedText,
+            fontSize: 15,
+            fontWeight: '700',
+        },
+        errorBannerBody: {
+            color: theme.textPrimary,
+            fontSize: 14,
+            lineHeight: 20,
+        },
+        failedActionsRow: {
+            flexDirection: 'row',
+            gap: 10,
+            marginBottom: 4,
+        },
+        failedActionPrimary: {
+            alignItems: 'center',
+            backgroundColor: theme.brandAmber,
+            borderRadius: 12,
+            flex: 1,
+            justifyContent: 'center',
+            minHeight: 48,
+        },
+        failedActionPrimaryText: {
+            color: theme.surfaceDark,
+            fontSize: 15,
+            fontWeight: '700',
+        },
+        failedActionSecondary: {
+            alignItems: 'center',
+            backgroundColor: theme.surfaceHighlight,
+            borderColor: theme.borderStrong,
+            borderRadius: 12,
+            borderWidth: 1,
+            flex: 1,
+            justifyContent: 'center',
+            minHeight: 48,
+        },
+        failedActionSecondaryText: {
+            color: theme.textPrimary,
+            fontSize: 15,
+            fontWeight: '600',
         },
     });

@@ -69,12 +69,13 @@ describe('RentalHandoverScreen', () => {
             conditionNotes: undefined,
         });
         expect(sent.conditionAssessment).toBeUndefined();
-        const svg = Buffer.from(
-            sent.signatureBase64.replace('data:image/svg+xml;base64,', ''),
+        expect(sent.signatureBase64).toMatch(/^data:image\/png;base64,/);
+        const pngBytes = Buffer.from(
+            sent.signatureBase64.replace('data:image/png;base64,', ''),
             'base64',
-        ).toString('utf-8');
-        expect(svg).toMatch(
-            /^<svg [^>]*><g [^>]*><polyline points="[^"]+"\/><\/g><\/svg>$/,
+        );
+        expect(pngBytes.subarray(0, 8)).toEqual(
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
         );
         expect(view.getByText('Saved on this phone')).toBeTruthy();
         expect(
@@ -337,5 +338,57 @@ describe('RentalHandoverScreen', () => {
                 'Operations confirmed receipt of this handover evidence.',
             ),
         ).toBeTruthy();
+    });
+
+    it('excludes cancelled rental reservations from the reservation picker', async () => {
+        const view = await render(
+            <RentalHandoverScreen
+                rentalJobs={[
+                    {
+                        id: 10,
+                        reference: 'DSP-CANCELLED',
+                        client: 'Cancelled Co',
+                        title: 'Cancelled rental',
+                        site: 'Yard',
+                        priority: { value: 'routine', label: 'Routine' },
+                        status: { value: 'cancelled', label: 'Cancelled' },
+                        version: 1,
+                        source: {
+                            type: 'rental_reservation',
+                            id: 500,
+                            reference: 'REN-CANCELLED',
+                        },
+                        capabilities: {
+                            can_respond: false,
+                            can_update_status: false,
+                            can_share_location: false,
+                        },
+                    },
+                    {
+                        id: 11,
+                        reference: 'DSP-ACTIVE',
+                        client: 'Active Co',
+                        title: 'Active rental',
+                        site: 'Site B',
+                        priority: { value: 'routine', label: 'Routine' },
+                        status: { value: 'dispatched', label: 'Dispatched' },
+                        version: 1,
+                        source: {
+                            type: 'rental_reservation',
+                            id: 501,
+                            reference: 'REN-ACTIVE',
+                        },
+                        capabilities: {
+                            can_respond: false,
+                            can_update_status: false,
+                            can_share_location: false,
+                        },
+                    },
+                ]}
+            />,
+        );
+
+        expect(view.queryByTestId('rental-reservation-500')).toBeNull();
+        expect(view.getByTestId('rental-reservation-501')).toBeTruthy();
     });
 });

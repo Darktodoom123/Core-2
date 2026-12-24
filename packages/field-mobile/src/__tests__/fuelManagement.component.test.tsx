@@ -10,9 +10,15 @@ import * as ImagePicker from 'expo-image-picker';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { QueuedFuelRequestItem } from '../components/fuel/fuel-request-detail';
+import { fuelErrorMessage } from '../hooks/useFuelManagement';
 import type { FuelCommandQueue } from '../hooks/useFuelManagement';
 import { FuelScreen } from '../screens/FuelScreen';
+import type { FieldApiClient } from '../services/apiClient';
 import { ApiClientError } from '../services/apiClient';
+import {
+    CommandOutboxManager,
+    OutboxCommandError,
+} from '../services/commandOutbox';
 import { durableAttachmentStorage } from '../services/durableAttachmentStorage';
 import { emptyFuelDraft } from '../storage/fuelDraftStore';
 import type {
@@ -20,6 +26,10 @@ import type {
     FuelDraftStore,
     FuelLogDraft,
 } from '../storage/fuelDraftStore';
+import {
+    canonicalJson,
+    MemoryOutboxRepository,
+} from '../storage/outboxRepository';
 import { lightThemeColors } from '../theme/tokens';
 import type {
     FuelApi,
@@ -1498,5 +1508,221 @@ describe('Fuel Phase 1B screen integration', () => {
         expect(
             screen.getByTestId('fuel-record-refueling-button'),
         ).toBeEnabled();
+    });
+
+    it.each([
+        [
+            'failed',
+            new ApiClientError('Odometer reading must be higher.', 422, {
+                errorCode: 'VALIDATION_FAILED',
+            }),
+        ],
+        [
+            'conflict',
+            new ApiClientError(
+                'Fuel request state conflicted on server.',
+                409,
+                {
+                    errorCode: 'stale_version',
+                },
+            ),
+        ],
+    ] as const)(
+        'allows recording a corrected fuel log with a real CommandOutboxManager after a %s log without showing a network error',
+        async (initialState, initialError) => {
+            const { api, store } = setup([
+                {
+                    ...request,
+                    id: 82,
+                    reference: 'FUEL-82',
+                    status: 'verified',
+                    can_record: true,
+                    fuel_source: 'petron_partner',
+                    po_number: 'FPO-2026-0082',
+                },
+            ]);
+            const repository = new MemoryOutboxRepository();
+            const realOutbox = new CommandOutboxManager({
+                repository,
+                hasher: { hash: async (envelope) => canonicalJson(envelope) },
+            });
+            await realOutbox.activateActor(3);
+            const syncQueue = () =>
+                realOutbox.processQueue(api as unknown as FieldApiClient);
+
+            api.recordFuel.mockRejectedValueOnce(initialError);
+
+            const staleCommand = await realOutbox.enqueueRecordFuelLog({
+                fuel_request_id: 82,
+                details: {
+                    quantity_litres: 48,
+                    hour_meter: 120,
+                    no_receipt_reason: 'vendor_no_receipt',
+                },
+            });
+            await syncQueue();
+
+            expect(realOutbox.getCommand(staleCommand.id)?.state).toBe(
+                initialState,
+            );
+
+            // Re-record offline first to prove the stale command is replaced by a fresh queued command.
+            const screen = await renderFuelScreen({
+                api,
+                store,
+                commandOutbox: realOutbox,
+                syncQueue,
+                isOnline: false,
+            });
+
+            await fireEvent.press(
+                await screen.findByTestId('fuel-view-request-82'),
+            );
+            expect(screen.getByTestId('fuel-log-failed-banner')).toBeTruthy();
+
+            await fireEvent.press(
+                screen.getByTestId('fuel-record-refueling-button'),
+            );
+            await fireEvent.changeText(
+                screen.getByLabelText('Actual quantity'),
+                '49',
+            );
+            await fireEvent.changeText(
+                screen.getByLabelText('Engine hours'),
+                '125',
+            );
+            await fireEvent.press(screen.getByTestId('fuel-no-receipt-toggle'));
+            await fireEvent.press(
+                screen.getByTestId('fuel-no-receipt-vendor_no_receipt'),
+            );
+            await fireEvent.press(screen.getByTestId('fuel-save-log-button'));
+
+            await waitFor(() =>
+                expect(
+                    realOutbox
+                        .getCommands()
+                        .filter((cmd) => cmd.type === 'record_fuel_log'),
+                ).toHaveLength(1),
+            );
+
+            const replacement = realOutbox
+                .getCommands()
+                .find((cmd) => cmd.type === 'record_fuel_log');
+            expect(replacement).toBeDefined();
+            expect(replacement?.id).not.toBe(staleCommand.id);
+            expect(replacement?.state).toBe('queued');
+            expect(realOutbox.getCommand(staleCommand.id)).toBeUndefined();
+            expect(
+                screen.queryByText(
+                    'Could not reach the server. Check your connection and retry.',
+                ),
+            ).toBeNull();
+            expect(screen.queryByTestId('fuel-log-failed-banner')).toBeNull();
+
+            // Drain online and confirm the replacement command completes cleanly.
+            let drainResult: Awaited<ReturnType<typeof syncQueue>> | undefined;
+            await act(async () => {
+                drainResult = await syncQueue();
+            });
+            expect(drainResult?.completed).toBe(1);
+            expect(realOutbox.getCommand(replacement!.id)?.state).toBe(
+                'completed',
+            );
+        },
+    );
+
+    it('surfaces OutboxCommandError message directly in fuelErrorMessage while keeping network fallback for unknown errors', async () => {
+        const outbox = new CommandOutboxManager({
+            repository: new MemoryOutboxRepository(),
+            hasher: { hash: async (envelope) => canonicalJson(envelope) },
+        });
+        await outbox.activateActor(3);
+        await outbox.enqueueRecordFuelLog({
+            fuel_request_id: 95,
+            details: {
+                quantity_litres: 40,
+                no_receipt_reason: 'on_site_bowser',
+            },
+        });
+
+        let caught: unknown;
+
+        try {
+            await outbox.enqueueRecordFuelLog({
+                fuel_request_id: 95,
+                details: {
+                    quantity_litres: 42,
+                    no_receipt_reason: 'on_site_bowser',
+                },
+            });
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(OutboxCommandError);
+        expect(fuelErrorMessage(caught)).toBe(
+            'A fuel log is already queued for this request. Sync or resolve it before changing the details.',
+        );
+        expect(fuelErrorMessage(new TypeError('Network request failed'))).toBe(
+            'Could not reach the server. Check your connection and retry.',
+        );
+    });
+
+    it('accepts a 2,000-character fuel request purpose (BR-FUL-001) and blocks >2,000 characters', async () => {
+        const { api, store, commandOutbox, syncQueue } = setup();
+        const screen = await renderFuelScreen({
+            api,
+            store,
+            commandOutbox,
+            syncQueue,
+            isOnline: true,
+        });
+
+        await fireEvent.press(
+            await screen.findByRole('button', { name: 'Request fuel' }),
+        );
+
+        const purposeInput = screen.getByLabelText('Purpose');
+        expect(purposeInput.props.maxLength).toBe(2000);
+
+        const maxPurpose = 'a'.repeat(2000);
+        await fireEvent.changeText(
+            screen.getByLabelText('Requested quantity (liters)'),
+            '50',
+        );
+        await fireEvent.changeText(purposeInput, maxPurpose);
+        expect(screen.getByText('2000/2000')).toBeTruthy();
+
+        await fireEvent.press(screen.getByTestId('fuel-submit-request-button'));
+        await waitFor(() =>
+            expect(api.createFuelRequest).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    quantity_litres: 50,
+                    purpose: maxPurpose,
+                }),
+                expect.any(String),
+            ),
+        );
+
+        // Return to list and verify >2,000 characters is rejected by validation.
+        await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+        await fireEvent.press(
+            await screen.findByRole('button', { name: 'Request fuel' }),
+        );
+
+        await fireEvent.changeText(
+            screen.getByLabelText('Requested quantity (liters)'),
+            '60',
+        );
+        await fireEvent.changeText(
+            screen.getByLabelText('Purpose'),
+            'b'.repeat(2001),
+        );
+        await fireEvent.press(screen.getByTestId('fuel-submit-request-button'));
+
+        expect(
+            screen.getByText('Keep the purpose within 2,000 characters.'),
+        ).toBeTruthy();
+        expect(api.createFuelRequest).toHaveBeenCalledTimes(1);
     });
 });

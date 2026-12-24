@@ -73,6 +73,7 @@ export interface DispatchJobDelayInfo {
     reason: DelayReasonCode;
     reason_label: string;
     estimated_minutes?: number | null;
+    estimated_delay_minutes?: number | null;
     notes?: string | null;
     operational_asset_id?: number | null;
     reported_by: {
@@ -85,6 +86,7 @@ export interface DispatchJobDelayInfo {
 
 export interface ReportDelayPayload {
     dispatch_job_id: number;
+    version?: number;
     job_version?: number;
     operational_asset_id?: number | null;
     context: DelayContextType;
@@ -227,6 +229,7 @@ export type SosDeliveryState =
     | 'escalated'
     | 'not_delivered_offline'
     | 'retrying'
+    | 'failed'
     | 'expired'
     | 'resolved'
     | 'cancelled';
@@ -266,6 +269,7 @@ export interface SosEmergencyAction {
 }
 
 export interface SosConfiguration {
+    enabled?: boolean;
     automatic_retry_window_minutes: number;
     actions: SosEmergencyAction[];
 }
@@ -342,6 +346,7 @@ export interface HosStartCommandPayload {
     operational_asset_id?: number | null;
     dispatch_job_id?: number | null;
     duty_status?: string | null;
+    standby_reason?: string | null;
     occurred_at: string;
     latitude?: number | null;
     longitude?: number | null;
@@ -420,6 +425,7 @@ export interface RentalHandoverCommandPayload {
         file_path?: string;
         label?: string;
     }>;
+    signature_base64?: string;
     signature?: string;
     signee_name: string;
     signee_role?: string;

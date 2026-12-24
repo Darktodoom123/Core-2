@@ -9,7 +9,10 @@ import {
     ApiClientError,
     readLocationBatchResults,
 } from '../services/apiClient';
-import { CommandOutboxManager } from '../services/commandOutbox';
+import {
+    CommandOutboxManager,
+    OutboxCommandError,
+} from '../services/commandOutbox';
 import { durableAttachmentStorage } from '../services/durableAttachmentStorage';
 import {
     canonicalJson,
@@ -1073,7 +1076,9 @@ describe('CommandOutboxManager', () => {
                     ...logPayload,
                     details: { ...logPayload.details, quantity_litres: 43 },
                 }),
-            /fuel log.*already queued/i,
+            (error: unknown) =>
+                error instanceof OutboxCommandError &&
+                /fuel log.*already queued/i.test(error.message),
         );
 
         const apiClient = {

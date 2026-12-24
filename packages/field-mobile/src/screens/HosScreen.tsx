@@ -46,6 +46,8 @@ export interface HosScreenProps {
     linkedAssetType?: DesignatedEquipmentType | null;
     /** A post-trip DVIR was saved for the linked machine this shift. */
     postTripDone?: boolean;
+    /** Whether a pre-trip DVIR was cleared for the linked machine (default true). */
+    preTripCleared?: boolean;
     /** Opens the DVIR in post-trip mode for the linked machine. */
     onStartPostTrip?: () => void;
     timelineHistory?: TimelineDayHistory[];
@@ -81,6 +83,7 @@ export const HosScreen: React.FC<HosScreenProps> = ({
     linkedAssetCode = null,
     linkedAssetType = null,
     postTripDone = false,
+    preTripCleared = true,
     onStartPostTrip,
     timelineHistory = [],
     apiClient,
@@ -235,9 +238,27 @@ export const HosScreen: React.FC<HosScreenProps> = ({
         }
     };
 
-    // Lifecycle step 7 then 8: a linked machine gets its post-trip DVIR,
-    // is released, and only then does the shift end.
-    const endShiftStep = endShiftStepFor(linkedAssetCode, postTripDone);
+    // Lifecycle step 7 then 8: a linked machine with a cleared pre-trip gets
+    // its post-trip DVIR, is released, and only then does the shift end.
+    const endShiftStep = endShiftStepFor(
+        linkedAssetCode,
+        postTripDone,
+        preTripCleared,
+    );
+
+    const handleReleaseWithoutPostTrip = async () => {
+        if (linkedAssetCode) {
+            await onReleaseUnit?.(linkedAssetCode);
+        }
+
+        setSelectedStatus('off_duty');
+        const accepted = await executeDutyUpdate('off_duty');
+
+        if (accepted) {
+            await onToggleShift?.('off_shift');
+            await onEndShift?.();
+        }
+    };
 
     const handleConfirm = async () => {
         if (selectedStatus === 'off_duty') {
@@ -358,6 +379,12 @@ export const HosScreen: React.FC<HosScreenProps> = ({
                 {selectedStatus === 'off_duty' && linkedAssetCode ? (
                     <HosEndShiftNotice
                         assetCode={linkedAssetCode}
+                        onReleaseWithoutPostTrip={
+                            endShiftStep === 'post_trip'
+                                ? () => void handleReleaseWithoutPostTrip()
+                                : undefined
+                        }
+                        preTripCleared={preTripCleared}
                         step={endShiftStep}
                     />
                 ) : null}

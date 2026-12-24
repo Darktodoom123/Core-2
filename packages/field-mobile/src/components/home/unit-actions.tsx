@@ -13,6 +13,10 @@ export interface UnitActionsProps {
     assetCode: string;
     /** Not started with no work: only the relief claim is offered. */
     hasWork: boolean;
+    /** False until the operator accepts the assigned dispatch order. */
+    canStartUnit?: boolean;
+    /** True when the operator has a pending dispatch assignment to accept first. */
+    assignmentPending?: boolean;
     /** When Relief handover lives in the HomeSection heading, omit the duplicate footer row. */
     hideReliefAction?: boolean;
     locationSharing: boolean;
@@ -33,6 +37,8 @@ export const UnitActions: React.FC<UnitActionsProps> = ({
     unitLabel,
     assetCode,
     hasWork,
+    canStartUnit = true,
+    assignmentPending = false,
     hideReliefAction = false,
     locationSharing,
     onStartUnit,
@@ -54,7 +60,7 @@ export const UnitActions: React.FC<UnitActionsProps> = ({
     if (stage === 'not_started') {
         return (
             <View style={styles.stack}>
-                {hasWork ? (
+                {hasWork && canStartUnit ? (
                     <Pressable
                         accessibilityLabel={`I'm at ${unitLabel} — start unit`}
                         accessibilityRole="button"
@@ -69,6 +75,13 @@ export const UnitActions: React.FC<UnitActionsProps> = ({
                             I'm at {unitLabel} — start unit
                         </Text>
                     </Pressable>
+                ) : hasWork && assignmentPending ? (
+                    <Text
+                        style={styles.note}
+                        testID="unit-start-pending-assignment-note"
+                    >
+                        Accept your dispatch order before starting this unit.
+                    </Text>
                 ) : null}
                 {!hideReliefAction ? (
                     <ReliefClaimButton
@@ -98,6 +111,20 @@ export const UnitActions: React.FC<UnitActionsProps> = ({
                 >
                     <Text style={styles.primaryText}>
                         Start pre-trip inspection
+                    </Text>
+                </Pressable>
+                <Pressable
+                    accessibilityLabel={`Release unit ${unitLabel}`}
+                    accessibilityRole="button"
+                    onPress={onReleaseUnit}
+                    style={({ pressed }) => [
+                        styles.secondary,
+                        pressed && styles.pressed,
+                    ]}
+                    testID="quick-action-release-unit-btn"
+                >
+                    <Text style={[styles.secondaryText, styles.danger]}>
+                        Release unit
                     </Text>
                 </Pressable>
                 {/* Sharing starts at link, before the pre-trip. */}

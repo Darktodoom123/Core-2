@@ -64,12 +64,12 @@ describe('LoginScreen', () => {
             view.getByTestId('alibaton-lockup').props.accessibilityLabel,
         ).toBe('Alibaton, field operations');
         expect(view.queryByText('Core 2 Field')).toBeNull();
-        expect(view.getByTestId('login-username-input').props.placeholder).toBe(
-            'Work username',
-        );
-        expect(view.getByTestId('login-password-input').props.placeholder).toBe(
-            'Password',
-        );
+        expect(
+            view.getByTestId('login-username-input').props.placeholder,
+        ).toBeUndefined();
+        expect(
+            view.getByTestId('login-password-input').props.placeholder,
+        ).toBeUndefined();
         expect(view.queryByText('Sign in to your account')).toBeNull();
         expect(
             view.queryByText(
@@ -200,6 +200,9 @@ describe('LoginScreen', () => {
 
             const view = await render(<LoginScreen />);
 
+            expect(
+                view.getByTestId('login-safe-area').props.edges,
+            ).toMatchObject({ top: 'additive' });
             expect(
                 view.getByText('Enter the code we emailed you'),
             ).toBeTruthy();

@@ -1,0 +1,7 @@
+android/**
+ios/**
+.expo/**
+.npm-cache/**
+.emulator.log*
+e2e/**
+maestro/**

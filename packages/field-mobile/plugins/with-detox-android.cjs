@@ -6,11 +6,14 @@ const {
     AndroidConfig,
     withAppBuildGradle,
     withDangerousMod,
+    withMainApplication,
     withProjectBuildGradle,
 } = require('expo/config-plugins');
 
 const DETOX_GRADLE_MARKER = '// Core 2 Detox instrumentation';
 const DETOX_MAVEN_MARKER = '// Core 2 local Detox Maven repository';
+const DETOX_UPDATES_MARKER =
+    '// Core 2 Detox expo-updates dev-client initialization';
 
 function withDetoxMavenRepository(config) {
     return withProjectBuildGradle(config, (gradleConfig) => {
@@ -138,17 +141,47 @@ public class DetoxTest {
     ]);
 }
 
+function withDetoxUpdatesDevClient(config) {
+    return withMainApplication(config, (mainApplicationConfig) => {
+        if (mainApplicationConfig.modResults.language !== 'kt') {
+            throw new Error(
+                'The Core 2 Detox plugin currently requires a Kotlin MainApplication.kt.',
+            );
+        }
+
+        let source = mainApplicationConfig.modResults.contents;
+        const target =
+            'ApplicationLifecycleDispatcher.onApplicationCreate(this)';
+
+        if (!source.includes(DETOX_UPDATES_MARKER)) {
+            if (!source.includes(target)) {
+                throw new Error(
+                    'Could not locate ApplicationLifecycleDispatcher.onApplicationCreate(this) in MainApplication.kt.',
+                );
+            }
+
+            source = source.replace(
+                target,
+                `${DETOX_UPDATES_MARKER}\n    if (BuildConfig.DEBUG) {\n      expo.modules.updates.UpdatesController.initialize(this, true)\n    }\n    ${target}`,
+            );
+        }
+
+        mainApplicationConfig.modResults.contents = source;
+
+        return mainApplicationConfig;
+    });
+}
+
 module.exports = function withDetoxAndroid(config) {
-    if (
-        process.env.EAS_BUILD === 'true' &&
-        process.env.CORE2_ENABLE_DETOX !== '1'
-    ) {
+    if (process.env.CORE2_ENABLE_DETOX !== '1') {
         return config;
     }
 
     const detoxVersion = require('detox/package.json').version;
 
-    return withDetoxTest(
-        withDetoxGradle(withDetoxMavenRepository(config), detoxVersion),
+    return withDetoxUpdatesDevClient(
+        withDetoxTest(
+            withDetoxGradle(withDetoxMavenRepository(config), detoxVersion),
+        ),
     );
 };

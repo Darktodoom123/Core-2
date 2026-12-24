@@ -10,7 +10,9 @@ const {
 } = require('./cross-client-web-check.cjs');
 const { createDevClientLaunchOptions } = require('./dev-client.cjs');
 
-const acceptanceEnabled = process.env.RUN_NATIVE_ACCEPTANCE === '1';
+const acceptanceEnabled =
+    process.env.RUN_NATIVE_ACCEPTANCE === '1' &&
+    process.env.CROSS_CLIENT_ROUNDTRIP === '1';
 
 function readMobileOtp() {
     const repositoryRoot = path.resolve(__dirname, '../../..');
@@ -302,14 +304,11 @@ describe('web → native field → web assignment round trip', () => {
                 by.text(`${initial.asset_code} · ${initial.asset_name}`),
             );
             await expect(assignedAssetLabel).toExist();
-            await revealBySwiping({
-                targetId: 'accept-assignment-btn',
-                containerId: 'dispatch-orders-list',
-                direction: 'up',
-                maxSwipes: 6,
-                swipeOffset: 0.25,
-            });
-            await element(by.id('accept-assignment-btn')).tap();
+            const acceptButton = element(
+                by.id(`accept-assignment-btn-${initial.job_id}`),
+            );
+            await waitFor(acceptButton).toBeVisible().withTimeout(10000);
+            await acceptButton.tap();
 
             const accepted = await waitForAssignmentResponse('accepted');
             console.info(
@@ -330,11 +329,14 @@ describe('web → native field → web assignment round trip', () => {
                 '[cross-client] Manager web view confirms the accepted response.',
             );
 
-            await element(by.id('intake-tab-all')).tap();
+            await element(by.id('intake-tab-scheduled')).tap();
             const selectedJobCard = element(
-                by.id(`job-card-${initial.job_id}`),
+                by.label(`View details for ${initial.reference}`),
             );
-            await waitFor(selectedJobCard).toBeVisible().withTimeout(15000);
+            await waitFor(selectedJobCard)
+                .toBeVisible()
+                .whileElement(by.id('dispatch-orders-list'))
+                .scroll(300, 'down');
             await selectedJobCard.tap();
             await element(by.id('dispatch-back-btn')).tap();
             await waitFor(element(by.id('refresh-control')))

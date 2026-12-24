@@ -188,6 +188,60 @@ const mockExpoNotifications = {
 
 jest.mock('expo-notifications', () => mockExpoNotifications);
 
+const mockExpoUpdates = {
+    __esModule: true,
+    isEnabled: false,
+    channel: null as string | null,
+    updateId: null as string | null,
+    runtimeVersion: '1.1.0' as string | null,
+    createdAt: null as Date | null,
+    isEmbeddedLaunch: true,
+    isEmergencyLaunch: false,
+    emergencyLaunchReason: null as string | null,
+    launchDuration: null as number | null,
+    checkAutomatically: 'ON_LOAD',
+    manifest: {},
+    checkForUpdateAsync: jest.fn(async () => ({
+        isAvailable: false,
+        manifest: undefined,
+        isRollBackToEmbedded: false,
+        reason: 'noUpdateAvailableOnServer',
+    })),
+    fetchUpdateAsync: jest.fn(async () => ({
+        isNew: false,
+        manifest: undefined,
+        isRollBackToEmbedded: false,
+    })),
+    reloadAsync: jest.fn(async () => undefined),
+    useUpdates: jest.fn(() => ({
+        currentlyRunning: {
+            updateId: undefined,
+            channel: undefined,
+            createdAt: undefined,
+            isEmbeddedLaunch: true,
+            isEmergencyLaunch: false,
+            emergencyLaunchReason: null,
+            runtimeVersion: '1.1.0',
+            manifest: {},
+        },
+        isStartupProcedureRunning: false,
+        availableUpdate: undefined,
+        downloadedUpdate: undefined,
+        isUpdateAvailable: false,
+        isUpdatePending: false,
+        isChecking: false,
+        isDownloading: false,
+        isRestarting: false,
+        restartCount: 0,
+        checkError: undefined,
+        downloadError: undefined,
+        lastCheckForUpdateTimeSinceRestart: undefined,
+        downloadProgress: undefined,
+    })),
+};
+
+jest.mock('expo-updates', () => mockExpoUpdates);
+
 jest.mock('expo-constants', () => ({
     __esModule: true,
     default: {

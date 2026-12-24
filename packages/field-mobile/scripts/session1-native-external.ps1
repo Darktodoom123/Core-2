@@ -724,7 +724,7 @@ function Test-SecretLeaks {
         bearer_token = '(?i)\bbearer\s+[a-z0-9._~+/|=-]{24,}'
         password_value = (
             '(?i)\b(?:password|passwd)\s*[:=]\s*["'']?' +
-            '[^\s,"''}\]]{8,}'
+            '[^\s,"''}\]\x00-\x1f\x7f]{8,}'
         )
         sanctum_raw_token = '(?i)(?<![a-z0-9])\d+\|[a-z0-9]{20,}(?![a-z0-9])'
     }
@@ -877,6 +877,7 @@ try {
     $env:ANDROID_HOME = $androidSdk
     $env:ANDROID_SDK_ROOT = $androidSdk
     $env:ANDROID_AVD_HOME = $sourceAvdHome
+    $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $env:LOCALAPPDATA 'ms-playwright'
     $env:Path = @(
         $env:NVM_SYMLINK
         $env:NVM_HOME
@@ -979,9 +980,12 @@ try {
         '-v',
         'time',
         'ReactNativeJS:V',
+        'ReactNative:V',
         'AndroidRuntime:E',
         'Expo:V',
         'ExpoModulesCore:V',
+        'ExpoUpdates:V',
+        'DevLauncher:V',
         'SoLoader:W',
         'OkHttp:V',
         'System.err:W',
@@ -1004,18 +1008,19 @@ try {
     $env:DB_CONNECTION = 'sqlite'
     $env:DB_DATABASE = $database
     $env:CACHE_STORE = 'array'
-    $env:SESSION_DRIVER = if ($crossClientRoundTrip) { 'file' } else { 'array' }
+    $env:SESSION_DRIVER = 'file'
     $env:QUEUE_CONNECTION = 'sync'
     $env:MAIL_MAILER = 'array'
     $env:BROADCAST_CONNECTION = 'null'
     $env:BROADCAST_DRIVER = 'null'
+    Remove-Item Env:CROSS_CLIENT_ROUNDTRIP -ErrorAction SilentlyContinue
     if ($crossClientRoundTrip) {
+        $env:CROSS_CLIENT_ROUNDTRIP = '1'
         $env:CORE2_E2E_DB_DATABASE = $database
         $env:CORE2_E2E_TRACKING_DB_DATABASE = $trackingDatabase
         $env:CROSS_CLIENT_JOB_REFERENCE = 'SESSION1-DRIVER-001'
         $env:CROSS_CLIENT_FIELD_USERNAME = 'operator'
         $env:CROSS_CLIENT_MANAGER_USERNAME = 'manager'
-        $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $env:LOCALAPPDATA 'ms-playwright'
 
         $appKeyBytes = New-Object byte[] 32
         $trackingSecretBytes = New-Object byte[] 32
@@ -1361,6 +1366,7 @@ try {
     Remove-Item Env:DETOX_EXIT_CODE_FILE -ErrorAction SilentlyContinue
     Remove-Item Env:CORE2_E2E_DB_DATABASE -ErrorAction SilentlyContinue
     Remove-Item Env:CORE2_E2E_TRACKING_DB_DATABASE -ErrorAction SilentlyContinue
+    Remove-Item Env:CROSS_CLIENT_ROUNDTRIP -ErrorAction SilentlyContinue
     Remove-Item Env:CROSS_CLIENT_JOB_REFERENCE -ErrorAction SilentlyContinue
     Remove-Item Env:CROSS_CLIENT_FIELD_USERNAME -ErrorAction SilentlyContinue
     Remove-Item Env:CROSS_CLIENT_MANAGER_USERNAME -ErrorAction SilentlyContinue

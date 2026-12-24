@@ -1,0 +1,347 @@
+name: Mobile OTA Update
+
+# Publishes Android Expo Updates (OTA) for packages/field-mobile after `ci`
+# passes on `main`, and provides manual promotion (`republish-to-production`),
+# staged rollouts, and emergency rollback via `workflow_dispatch`.
+
+on:
+  workflow_run:
+    workflows: ['ci']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'OTA release action to execute'
+        type: choice
+        required: true
+        default: update
+        options:
+          - update
+          - republish-to-production
+          - rollback
+      channel:
+        description: 'Target EAS Update channel (ignored for republish-to-production, which always targets production)'
+        type: choice
+        required: true
+        default: preview
+        options:
+          - preview
+          - production
+      rollout_percentage:
+        description: 'Percentage of devices to receive the update (integer 1-100; applies to update and republish-to-production)'
+        type: string
+        required: false
+        default: '100'
+      group_id:
+        description: 'EAS Update group ID (required for republish-to-production; optional for rollback — defaults to latest Android group on the channel for the current fingerprint)'
+        type: string
+        required: false
+        default: ''
+      message:
+        description: 'Optional custom EAS Update message'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ota-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    name: Detect mobile OTA eligibility
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      should_run: ${{ steps.plan.outputs.should_run }}
+      action: ${{ steps.plan.outputs.action }}
+      channel: ${{ steps.plan.outputs.channel }}
+      environment: ${{ steps.plan.outputs.environment }}
+      head_sha: ${{ steps.plan.outputs.head_sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: ${{ github.event_name == 'workflow_run' && 2 || 1 }}
+          persist-credentials: false
+
+      - name: Resolve OTA target and changed paths
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ACTION: ${{ github.event_name == 'workflow_dispatch' && inputs.action || '' }}
+          INPUT_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || '' }}
+        run: |
+          set -Eeuo pipefail
+
+          head_sha="$(git rev-parse HEAD)"
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            action="${INPUT_ACTION:-update}"
+            if [ "$action" = "republish-to-production" ]; then
+              channel="production"
+            else
+              channel="${INPUT_CHANNEL:-preview}"
+            fi
+            should_run="true"
+          else
+            action="update"
+            channel="preview"
+            should_run="false"
+
+            if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              changed_files="$(git diff --name-only HEAD~1 HEAD)"
+              echo "Changed files between HEAD~1 and HEAD:"
+              echo "$changed_files"
+
+              if printf '%s\n' "$changed_files" | grep -Eq '^(packages/field-mobile/|package\.json$|package-lock\.json$|third_party/image-size/|\.easignore$)'; then
+                should_run="true"
+              fi
+            else
+              echo "Parent commit HEAD~1 is unavailable; treating mobile paths as changed."
+              should_run="true"
+            fi
+          fi
+
+          if [ "$channel" = "production" ]; then
+            environment="mobile-production"
+          else
+            environment="mobile-preview"
+          fi
+
+          echo "should_run=$should_run" >> "$GITHUB_OUTPUT"
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "environment=$environment" >> "$GITHUB_OUTPUT"
+
+          if [ "$should_run" != "true" ]; then
+            {
+              echo "### Mobile OTA Update skipped"
+              echo ""
+              echo "No mobile-relevant files changed in commit \`${head_sha:0:7}\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  ota:
+    name: Mobile OTA (${{ needs.detect.outputs.action }} → ${{ needs.detect.outputs.channel }})
+    needs: detect
+    if: needs.detect.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    environment:
+      name: ${{ needs.detect.outputs.environment }}
+    steps:
+      - name: Check EXPO_TOKEN configuration
+        id: token
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+
+          if [ -n "${EXPO_TOKEN:-}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "configured=false" >> "$GITHUB_OUTPUT"
+
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            {
+              echo "### Mobile OTA Update skipped (missing \`EXPO_TOKEN\`)"
+              echo ""
+              echo "Automatic \`preview\` OTA publishing did not run because the \`EXPO_TOKEN\` repository secret is not configured."
+              echo ""
+              echo "To enable automated OTA publishing:"
+              echo "1. Create an Expo Robot or Personal Access Token in **Expo Dashboard → Account Settings → Access Tokens**."
+              echo "2. Add it as repository secret \`EXPO_TOKEN\` under **GitHub Settings → Secrets and variables → Actions**."
+              echo "3. Ensure \`EXPO_PUBLIC_API_BASE_URL\` is set in EAS for both \`preview\` and \`production\` via \`eas env:set\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Skipping automatic mobile OTA publish because secrets.EXPO_TOKEN is not configured."
+            exit 0
+          fi
+
+          echo "::error::secrets.EXPO_TOKEN is required to run Mobile OTA Update via workflow_dispatch. Add EXPO_TOKEN in GitHub Settings → Secrets and variables → Actions."
+          exit 1
+
+      - name: Checkout
+        if: steps.token.outputs.configured == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.detect.outputs.head_sha }}
+          persist-credentials: false
+
+      - name: Setup Node and dependencies
+        if: steps.token.outputs.configured == 'true'
+        uses: ./.github/actions/setup
+        with:
+          node: 'true'
+
+      - name: Setup EAS CLI
+        if: steps.token.outputs.configured == 'true'
+        uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # v9.0.2
+        with:
+          eas-version: latest
+          packager: npm
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Compute Android runtime fingerprint
+        id: fingerprint
+        if: steps.token.outputs.configured == 'true'
+        working-directory: packages/field-mobile
+        run: |
+          set -Eeuo pipefail
+
+          hash="$(npx --no-install expo-updates fingerprint:generate --platform android | jq -r '.hash')"
+          if [ -z "$hash" ] || [ "$hash" = "null" ]; then
+            echo "::error::Failed to compute Android runtime fingerprint."
+            exit 1
+          fi
+
+          echo "Android runtime fingerprint: $hash"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Execute EAS OTA action
+        id: execute
+        if: steps.token.outputs.configured == 'true'
+        working-directory: packages/field-mobile
+        env:
+          ACTION: ${{ needs.detect.outputs.action }}
+          CHANNEL: ${{ needs.detect.outputs.channel }}
+          HEAD_SHA: ${{ needs.detect.outputs.head_sha }}
+          FINGERPRINT: ${{ steps.fingerprint.outputs.hash }}
+          ROLLOUT_RAW: ${{ github.event_name == 'workflow_dispatch' && inputs.rollout_percentage || '100' }}
+          GROUP_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.group_id || '' }}
+          CUSTOM_MESSAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.message || '' }}
+        run: |
+          set -Eeuo pipefail
+
+          rollout="${ROLLOUT_RAW:-100}"
+          if ! [[ "$rollout" =~ ^[0-9]+$ ]] || (( rollout < 1 || rollout > 100 )); then
+            echo "::error::rollout_percentage must be an integer between 1 and 100 (received '$rollout')."
+            exit 1
+          fi
+
+          short_sha="${HEAD_SHA:0:7}"
+          commit_subject="$(git log -1 --pretty=%s "$HEAD_SHA")"
+          default_message="${short_sha}: ${commit_subject}"
+          resolved_group_id="$GROUP_ID"
+
+          case "$ACTION" in
+            update)
+              message="${CUSTOM_MESSAGE:-$default_message}"
+              args=(
+                update
+                --channel "$CHANNEL"
+                --environment "$CHANNEL"
+                --platform android
+                --message "$message"
+                --non-interactive
+              )
+              if (( rollout < 100 )); then
+                args+=(--rollout-percentage "$rollout")
+              fi
+              echo "Running: eas ${args[*]}"
+              eas "${args[@]}"
+              ;;
+
+            republish-to-production)
+              if [ -z "$GROUP_ID" ]; then
+                echo "::error::group_id is required when action is 'republish-to-production'."
+                exit 1
+              fi
+              message="${CUSTOM_MESSAGE:-Promote update group ${GROUP_ID} to production (${short_sha})}"
+              args=(
+                update:republish
+                --group "$GROUP_ID"
+                --destination-channel production
+                --platform android
+                --message "$message"
+                --non-interactive
+              )
+              if (( rollout < 100 )); then
+                args+=(--rollout-percentage "$rollout")
+              fi
+              echo "Running: eas ${args[*]}"
+              eas "${args[@]}"
+              ;;
+
+            rollback)
+              if [ -z "$resolved_group_id" ]; then
+                branch_name="$(eas channel:view "$CHANNEL" --json --non-interactive | jq -r '.currentPage.updateBranches[0].name // empty' || true)"
+                branch_name="${branch_name:-$CHANNEL}"
+                echo "Resolving latest Android update group on branch '$branch_name' for runtime fingerprint '$FINGERPRINT'..."
+                resolved_group_id="$(eas update:list --branch "$branch_name" --platform android --runtime-version "$FINGERPRINT" --limit 1 --json --non-interactive | jq -r '.currentPage[0].group // empty')"
+                if [ -z "$resolved_group_id" ]; then
+                  echo "::error::No published Android update group found on branch '$branch_name' for runtime fingerprint '$FINGERPRINT'. Provide group_id explicitly or run 'eas update:roll-back-to-embedded --channel $CHANNEL --runtime-version <fingerprint> --platform android --message \"...\" --non-interactive'."
+                  exit 1
+                fi
+              fi
+              message="${CUSTOM_MESSAGE:-Rollback ${CHANNEL} update group ${resolved_group_id} (${short_sha})}"
+              args=(
+                update:rollback
+                "$resolved_group_id"
+                --platform android
+                --message "$message"
+                --non-interactive
+              )
+              echo "Running: eas ${args[*]}"
+              eas "${args[@]}"
+              ;;
+
+            *)
+              echo "::error::Unsupported OTA action: '$ACTION'."
+              exit 1
+              ;;
+          esac
+
+          echo "rollout=$rollout" >> "$GITHUB_OUTPUT"
+          echo "resolved_group_id=$resolved_group_id" >> "$GITHUB_OUTPUT"
+
+      - name: Write OTA release summary
+        if: steps.token.outputs.configured == 'true'
+        env:
+          ACTION: ${{ needs.detect.outputs.action }}
+          CHANNEL: ${{ needs.detect.outputs.channel }}
+          ENVIRONMENT: ${{ needs.detect.outputs.environment }}
+          HEAD_SHA: ${{ needs.detect.outputs.head_sha }}
+          FINGERPRINT: ${{ steps.fingerprint.outputs.hash }}
+          ROLLOUT: ${{ steps.execute.outputs.rollout }}
+          RESOLVED_GROUP_ID: ${{ steps.execute.outputs.resolved_group_id }}
+        run: |
+          set -Eeuo pipefail
+
+          {
+            echo "### Mobile OTA Update complete"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| Action | \`${ACTION}\` |"
+            echo "| Channel | \`${CHANNEL}\` |"
+            echo "| GitHub Environment | \`${ENVIRONMENT}\` |"
+            echo "| Commit | \`${HEAD_SHA:0:7}\` (\`${HEAD_SHA}\`) |"
+            echo "| Android Runtime Fingerprint | \`${FINGERPRINT}\` |"
+            if [ "$ACTION" != "rollback" ]; then
+              echo "| Rollout Percentage | \`${ROLLOUT}%\` |"
+            fi
+            if [ -n "$RESOLVED_GROUP_ID" ]; then
+              echo "| Target Group ID | \`${RESOLVED_GROUP_ID}\` |"
+            fi
+            echo ""
+            echo "> **Runtime compatibility reminder:** Installed Android binaries must have been built via \`eas build\` with matching runtime fingerprint \`${FINGERPRINT}\` to receive this OTA update. If native dependencies, config plugins, or Android permissions changed, run \`eas build --platform android --profile ${CHANNEL}\` to ship a new binary."
+          } >> "$GITHUB_STEP_SUMMARY"

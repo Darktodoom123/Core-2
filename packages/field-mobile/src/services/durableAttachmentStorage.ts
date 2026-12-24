@@ -210,18 +210,39 @@ export class DurableAttachmentStorage {
     }
 
     /**
+     * Get isolated compliance wallet directory for an actor.
+     * Kept separate from outbox attachments so logout/401 cache clears never
+     * erase queued field evidence files.
+     */
+    public getActorWalletDirectory(
+        actorId: number | string,
+        baseDir?: string | null,
+    ): string {
+        const root =
+            baseDir ||
+            cachedFileSystem?.documentDirectory ||
+            'file:///data/user/0/com.core2.fieldmobile/files/';
+
+        return `${root}wallet/actor_${actorId}/`;
+    }
+
+    /**
      * Copy a temporary photo or write base64 data to durable app storage.
      * Guaranteed to survive app restart and OS cache purging.
      */
     public async saveAttachmentDurably(
         source: { uri?: string; base64?: string; fileName?: string },
         actorId: number | string,
+        namespace: 'attachments' | 'wallet' = 'attachments',
     ): Promise<StoredAttachment> {
         const fs = await resolveFileSystem();
-        const actorDir = this.getActorAttachmentDirectory(
-            actorId,
-            fs?.documentDirectory,
-        );
+        const actorDir =
+            namespace === 'wallet'
+                ? this.getActorWalletDirectory(actorId, fs?.documentDirectory)
+                : this.getActorAttachmentDirectory(
+                      actorId,
+                      fs?.documentDirectory,
+                  );
         const timestamp = Date.now();
         const rand = Math.random().toString(36).substring(2, 9);
         const cleanName = (source.fileName || 'photo.jpg').replace(
@@ -314,7 +335,35 @@ export class DurableAttachmentStorage {
         }
 
         for (const key of this.inMemoryStorage.keys()) {
-            if (key.includes(`/actor_${actorId}/`)) {
+            if (key.includes(`/attachments/actor_${actorId}/`)) {
+                this.inMemoryStorage.delete(key);
+            }
+        }
+    }
+
+    /**
+     * Remove cached compliance wallet files for an actor without touching
+     * durable outbox attachments.
+     */
+    public async cleanupActorWalletFiles(
+        actorId: number | string,
+    ): Promise<void> {
+        const fs = await resolveFileSystem();
+        const walletDir = this.getActorWalletDirectory(
+            actorId,
+            fs?.documentDirectory,
+        );
+
+        if (fs?.deleteAsync) {
+            try {
+                await fs.deleteAsync(walletDir, { idempotent: true });
+            } catch {
+                // Ignore cleanup errors
+            }
+        }
+
+        for (const key of this.inMemoryStorage.keys()) {
+            if (key.includes(`/wallet/actor_${actorId}/`)) {
                 this.inMemoryStorage.delete(key);
             }
         }
@@ -326,6 +375,7 @@ export class DurableAttachmentStorage {
      */
     public extractAttachmentUris(
         payload?: Record<string, unknown> | null,
+        options?: { skipInlineBase64?: boolean },
     ): string[] {
         if (!payload || typeof payload !== 'object') {
             return [];
@@ -360,6 +410,14 @@ export class DurableAttachmentStorage {
 
             if (typeof val === 'object') {
                 const obj = val as Record<string, unknown>;
+
+                if (
+                    options?.skipInlineBase64 &&
+                    typeof obj.base64 === 'string' &&
+                    obj.base64.trim().length > 0
+                ) {
+                    return;
+                }
 
                 if (typeof obj.uri === 'string') {
                     inspect(obj.uri);

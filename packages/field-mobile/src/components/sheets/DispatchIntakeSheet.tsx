@@ -35,6 +35,8 @@ export interface DispatchIntakeSheetProps {
     ) => void;
     onReportDelay?: (job: DispatchJob) => void;
     conflictedCommands?: OutboxCommand[];
+    outboxCommands?: OutboxCommand[];
+    unitCode?: string;
     onAcceptServerState?: (commandId: string) => void;
     onRetryNewVersion?: (commandId: string, newVersion: number) => void;
 }
@@ -51,6 +53,8 @@ export const DispatchIntakeSheet: React.FC<DispatchIntakeSheetProps> = ({
     onTransitionStatus,
     onReportDelay,
     conflictedCommands,
+    outboxCommands,
+    unitCode,
     onAcceptServerState,
     onRetryNewVersion,
 }) => {
@@ -92,7 +96,9 @@ export const DispatchIntakeSheet: React.FC<DispatchIntakeSheetProps> = ({
                             onClose();
                         }}
                         onTransitionStatus={onTransitionStatus}
+                        outboxCommands={outboxCommands}
                         testID="dispatch-orders-screen-view"
+                        unitCode={unitCode}
                     />
                 </View>
             </SafeAreaView>

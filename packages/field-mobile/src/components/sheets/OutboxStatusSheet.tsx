@@ -49,6 +49,7 @@ export interface OutboxStatusSheetProps {
     onSyncNow?: () => void;
     onRetryCommand?: (commandId: string) => void;
     onDiscardCommand?: (commandId: string) => void;
+    onAcknowledgeUnresolved?: (commandId: string) => void;
     onAcceptServerState?: (commandId: string) => void;
     onRetryNewVersion?: (commandId: string, newVersion: number) => void;
     onSignIn?: () => void;
@@ -91,6 +92,7 @@ export const OutboxStatusSheet: React.FC<OutboxStatusSheetProps> = ({
     onSyncNow,
     onRetryCommand,
     onDiscardCommand,
+    onAcknowledgeUnresolved,
     onAcceptServerState,
     onRetryNewVersion,
     onSignIn,
@@ -383,7 +385,14 @@ export const OutboxStatusSheet: React.FC<OutboxStatusSheetProps> = ({
                         item={commandToDiscard}
                         onCancel={() => setCommandToDiscard(null)}
                         onConfirm={() => {
-                            onDiscardCommand?.(commandToDiscard.id);
+                            if (commandToDiscard.canAcknowledgeUnresolved) {
+                                (onAcknowledgeUnresolved ?? onDiscardCommand)?.(
+                                    commandToDiscard.id,
+                                );
+                            } else {
+                                onDiscardCommand?.(commandToDiscard.id);
+                            }
+
                             setCommandToDiscard(null);
                         }}
                     />

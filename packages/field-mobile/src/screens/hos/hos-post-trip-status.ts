@@ -18,10 +18,10 @@ export interface PostTripCheck {
 }
 
 // Still on this phone and going to be sent, or already accepted.
+// A failed post-trip DVIR was rejected by the server and must not unlock End Shift / Release Unit.
 const KEPT_STATES: readonly OutboxCommandState[] = [
     'queued',
     'syncing',
-    'failed',
     'completed',
 ];
 

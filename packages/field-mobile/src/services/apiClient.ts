@@ -32,6 +32,8 @@ import type {
     OtpChallengeResponse,
     SecurityActivityResponse,
 } from '../types/index';
+import { getAppUpdateDiagnostics } from './appUpdates';
+import { rawAppVersion } from './appVersion';
 
 /** A ping batch that has not answered by now is given up and retried. */
 export const LOCATION_BATCH_TIMEOUT_MS = 45_000;
@@ -264,11 +266,29 @@ export class FieldApiClient {
         return this.refreshPromise;
     }
 
+    private getClientVersionHeaders(): Record<string, string> {
+        const headers: Record<string, string> = {};
+        const appVersion = rawAppVersion();
+
+        if (appVersion) {
+            headers['X-App-Version'] = appVersion;
+        }
+
+        const updateDiagnostics = getAppUpdateDiagnostics();
+
+        if (updateDiagnostics.shortUpdateId) {
+            headers['X-App-Update-Id'] = updateDiagnostics.shortUpdateId;
+        }
+
+        return headers;
+    }
+
     public getHeaders(commandId?: string): Record<string, string> {
         const token = this.getToken();
         const headers: Record<string, string> = {
             Accept: 'application/json',
             'Content-Type': 'application/json',
+            ...this.getClientVersionHeaders(),
         };
 
         if (token) {
@@ -370,6 +390,7 @@ export class FieldApiClient {
         const headers: Record<string, string> = {
             Accept: 'application/json',
             'Content-Type': 'application/json',
+            ...this.getClientVersionHeaders(),
         };
 
         if (deviceTrustToken) {
@@ -407,6 +428,7 @@ export class FieldApiClient {
             headers: {
                 Accept: 'application/json',
                 'Content-Type': 'application/json',
+                ...this.getClientVersionHeaders(),
             },
             body: JSON.stringify({
                 challenge_id: challengeId,
@@ -435,6 +457,7 @@ export class FieldApiClient {
             headers: {
                 Accept: 'application/json',
                 'Content-Type': 'application/json',
+                ...this.getClientVersionHeaders(),
             },
             body: JSON.stringify({
                 challenge_id: challengeId,
@@ -1257,6 +1280,7 @@ export class FieldApiClient {
             operational_asset_id?: number | null;
             dispatch_job_id?: number | null;
             duty_status?: string | null;
+            standby_reason?: string | null;
             occurred_at?: string;
             latitude?: number | null;
             longitude?: number | null;
@@ -1415,6 +1439,7 @@ export class FieldApiClient {
         category: SosIncidentCategory,
         commandId: string,
         note?: string | null,
+        operationalAssetId?: number | null,
     ): Promise<SosIncident> {
         const url = `${this.baseUrl}/api/v1/sos-incidents/${encodeURIComponent(incidentId)}/classification`;
         const response = await this.fetchFn(url, {
@@ -1425,6 +1450,10 @@ export class FieldApiClient {
                 command_id: commandId,
                 ...(note !== undefined && note !== null
                     ? { note, worker_note: note }
+                    : {}),
+                ...(operationalAssetId !== undefined &&
+                operationalAssetId !== null
+                    ? { operational_asset_id: operationalAssetId }
                     : {}),
             }),
         });
@@ -1811,9 +1840,44 @@ export class FieldApiClient {
         data?: unknown;
     }> {
         const url = `${this.baseUrl}/api/v1/rentals/${reservationId}/handover`;
+        const {
+            signature: legacySignature,
+            photos: rawPhotos,
+            ...rest
+        } = payload;
+        const sanitized: Record<string, unknown> = { ...rest };
+        delete sanitized.signature_path;
+
+        if (
+            sanitized.signature_base64 === undefined &&
+            typeof legacySignature === 'string' &&
+            legacySignature.length > 0
+        ) {
+            sanitized.signature_base64 = legacySignature;
+        }
+
+        if (Array.isArray(rawPhotos)) {
+            sanitized.photos = rawPhotos
+                .filter(
+                    (photo): photo is Record<string, unknown> =>
+                        Boolean(photo) &&
+                        typeof photo === 'object' &&
+                        typeof (photo as Record<string, unknown>).base64 ===
+                            'string' &&
+                        ((photo as Record<string, unknown>).base64 as string)
+                            .length > 0,
+                )
+                .map((photo) => ({
+                    base64: photo.base64,
+                    ...(typeof photo.label === 'string'
+                        ? { label: photo.label }
+                        : {}),
+                }));
+        }
+
         const body = commandId
-            ? { ...payload, command_id: commandId }
-            : payload;
+            ? { ...sanitized, command_id: commandId }
+            : sanitized;
 
         const response = await this.fetchFn(url, {
             method: 'POST',
@@ -1892,9 +1956,19 @@ export class FieldApiClient {
         commandId?: string,
     ): Promise<{ message: string; delay: Record<string, unknown> }> {
         const url = `${this.baseUrl}/api/v1/dispatch-jobs/${jobId}/delays`;
+        const { job_version: legacyJobVersion, ...rest } = payload;
+        const normalized: Record<string, unknown> = { ...rest };
+
+        if (
+            normalized.version === undefined &&
+            legacyJobVersion !== undefined
+        ) {
+            normalized.version = legacyJobVersion;
+        }
+
         const body = commandId
-            ? { ...payload, command_id: commandId }
-            : payload;
+            ? { ...normalized, command_id: commandId }
+            : normalized;
 
         const response = await this.fetchFn(url, {
             method: 'POST',

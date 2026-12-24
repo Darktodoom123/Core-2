@@ -7,12 +7,14 @@ export interface EmergencySosButtonProps {
     onPress?: () => void;
     onHoldComplete?: () => void;
     disabled?: boolean;
+    floating?: boolean;
 }
 
 export const EmergencySosButton: React.FC<EmergencySosButtonProps> = ({
     onPress,
     onHoldComplete,
     disabled = false,
+    floating = false,
 }) => {
     const { isDarkHud } = useTheme();
     const styles = useThemedStyles(createStyles);
@@ -49,6 +51,7 @@ export const EmergencySosButton: React.FC<EmergencySosButtonProps> = ({
             pressRetentionOffset={{ top: 30, bottom: 30, left: 30, right: 30 }}
             style={({ pressed }) => [
                 styles.button,
+                floating && styles.floatingButton,
                 isDarkHud && styles.darkButton,
                 disabled && styles.disabled,
                 pressed && !disabled && styles.pressed,
@@ -88,6 +91,9 @@ const createStyles = (theme: ThemeColors) =>
             shadowOffset: { width: 0, height: 3 },
             shadowOpacity: 0.35,
             shadowRadius: 5,
+        },
+        floatingButton: {
+            marginTop: 0,
         },
         contentWrap: {
             alignItems: 'center',

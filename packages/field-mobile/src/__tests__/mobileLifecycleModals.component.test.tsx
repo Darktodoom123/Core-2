@@ -18,6 +18,7 @@ import { DigitalSignatureModal } from '../components/signature/DigitalSignatureM
 import { AssignedJobsListScreen } from '../screens/AssignedJobsListScreen';
 import { DispatchOrdersScreen } from '../screens/DispatchOrdersScreen';
 import { DocumentViewerSheet } from '../screens/documents/document-viewer-sheet';
+import { DvirScreen } from '../screens/DvirScreen';
 import { HosScreen } from '../screens/HosScreen';
 import { lightThemeColors } from '../theme/tokens';
 import type { DispatchJob } from '../types/index';
@@ -944,6 +945,132 @@ describe('Mobile Lifecycle Modals & Operational Safeguards', () => {
             );
             expect(onToggleShift).toHaveBeenCalledWith('off_shift');
             expect(onEndShift).toHaveBeenCalled();
+        });
+
+        it('renders linked UnitCard, Release unit, and allows post-trip DVIR when linked with 0 live jobs (P0-1)', async () => {
+            const onReleaseUnit = jest.fn();
+            const onOpenDvir = jest.fn();
+
+            const view = await render(
+                <AssignedJobsListScreen
+                    dvirStatus="cleared"
+                    isLoading={false}
+                    isUnitLinked={true}
+                    jobs={[]}
+                    linkedAssetCode="CRN-101"
+                    linkedAssetName="50T Crane"
+                    onOpenDvir={onOpenDvir}
+                    onRefresh={jest.fn()}
+                    onReleaseUnit={onReleaseUnit}
+                    onSosHoldComplete={jest.fn()}
+                    outboxCommands={[]}
+                />,
+            );
+
+            expect(view.queryByTestId('no-unit-card')).toBeNull();
+            expect(view.getByText('CRN-101')).toBeTruthy();
+            expect(view.getByText('50T Crane')).toBeTruthy();
+            expect(
+                view.getByTestId('quick-action-release-unit-btn'),
+            ).toBeTruthy();
+
+            await fireEvent.press(
+                view.getByTestId('quick-action-release-unit-btn'),
+            );
+            expect(onReleaseUnit).toHaveBeenCalledWith('CRN-101');
+
+            const dvirView = await render(
+                <DvirScreen
+                    assetCode="CRN-101"
+                    assetName="50T Crane"
+                    initialMode="post_trip"
+                    operationalAssetId={42}
+                />,
+            );
+            expect(dvirView.queryByTestId('dvir-unassigned-banner')).toBeNull();
+        });
+
+        it('offers Release unit during pre_trip_due and avoids forcing post-trip when pre-trip never cleared (P1-14)', async () => {
+            const onReleaseUnit = jest.fn();
+            const onUpdateDutyStatus = jest.fn();
+            const onStartPostTrip = jest.fn();
+            const onEndShift = jest.fn();
+
+            const homeView = await render(
+                <AssignedJobsListScreen
+                    dvirStatus="pending"
+                    isLoading={false}
+                    isUnitLinked={true}
+                    jobs={[]}
+                    linkedAssetCode="CRN-101"
+                    linkedAssetName="50T Crane"
+                    onRefresh={jest.fn()}
+                    onReleaseUnit={onReleaseUnit}
+                    onSosHoldComplete={jest.fn()}
+                    outboxCommands={[]}
+                />,
+            );
+            expect(homeView.getByTestId('dvir-pending-banner')).toBeTruthy();
+            await fireEvent.press(
+                homeView.getByTestId('quick-action-release-unit-btn'),
+            );
+            expect(onReleaseUnit).toHaveBeenCalledWith('CRN-101');
+
+            // Without pre-trip cleared, HosScreen skips post-trip and releases directly.
+            const hosNoPreTrip = await render(
+                <HosScreen
+                    linkedAssetCode="CRN-101"
+                    onEndShift={onEndShift}
+                    onReleaseUnit={onReleaseUnit}
+                    onStartPostTrip={onStartPostTrip}
+                    onUpdateDutyStatus={onUpdateDutyStatus}
+                    preTripCleared={false}
+                    shiftInfo={{
+                        status: 'on_shift',
+                        dutyStatus: 'operating',
+                        startedAt: '06:00 AM',
+                        hoursElapsed: 2,
+                    }}
+                />,
+            );
+            await fireEvent.press(
+                hosNoPreTrip.getByTestId('duty-option-off_duty'),
+            );
+            expect(
+                hosNoPreTrip.getByTestId('hos-end-shift-notice'),
+            ).toHaveTextContent(/No pre-trip recorded for CRN-101/);
+            await fireEvent.press(hosNoPreTrip.getByTestId('hos-cert-check'));
+            await fireEvent.press(hosNoPreTrip.getByTestId('confirm-hos-btn'));
+            expect(onStartPostTrip).not.toHaveBeenCalled();
+            expect(onReleaseUnit).toHaveBeenCalledWith('CRN-101');
+            expect(onEndShift).toHaveBeenCalled();
+
+            // Even with pre-trip cleared, operator can release without post-trip (FR-DVR-004 escape hatch).
+            const onReleaseDeferred = jest.fn();
+            const onEndDeferred = jest.fn();
+            const hosDeferred = await render(
+                <HosScreen
+                    linkedAssetCode="CRN-101"
+                    onEndShift={onEndDeferred}
+                    onReleaseUnit={onReleaseDeferred}
+                    onUpdateDutyStatus={jest.fn().mockResolvedValue(true)}
+                    preTripCleared={true}
+                    shiftInfo={{
+                        status: 'on_shift',
+                        dutyStatus: 'operating',
+                        startedAt: '06:00 AM',
+                        hoursElapsed: 8,
+                    }}
+                />,
+            );
+            await fireEvent.press(
+                hosDeferred.getByTestId('duty-option-off_duty'),
+            );
+            await fireEvent.press(
+                hosDeferred.getByTestId('hos-release-without-post-trip-btn'),
+            );
+            expect(onReleaseDeferred).toHaveBeenCalledWith('CRN-101');
+            expect(onEndDeferred).toHaveBeenCalled();
         });
     });
 });

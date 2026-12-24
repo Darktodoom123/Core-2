@@ -6,6 +6,10 @@ export interface UnitLink {
     assetCode: string;
     /** ISO time the link was made; post-trips before it don't count. */
     linkedAt: string;
+    /** Optional server asset identifier so post-trip/DVIR works with 0 live jobs. */
+    assetId?: number | null;
+    /** Optional asset display name cached with the link. */
+    assetName?: string | null;
 }
 
 export type UnitLinkStore = ActorStore<UnitLink>;
@@ -24,7 +28,25 @@ function parseUnitLink(value: unknown): UnitLink | null {
         return null;
     }
 
-    return { assetCode: value.assetCode, linkedAt: value.linkedAt };
+    const record = value as Record<string, unknown>;
+    const parsed: UnitLink = {
+        assetCode: value.assetCode,
+        linkedAt: value.linkedAt,
+    };
+
+    if (typeof record.assetId === 'number' && Number.isFinite(record.assetId)) {
+        parsed.assetId = record.assetId;
+    } else if (record.assetId === null) {
+        parsed.assetId = null;
+    }
+
+    if (typeof record.assetName === 'string') {
+        parsed.assetName = record.assetName;
+    } else if (record.assetName === null) {
+        parsed.assetName = null;
+    }
+
+    return parsed;
 }
 
 export const unitLinkStore: UnitLinkStore = new SqliteActorJsonStore({

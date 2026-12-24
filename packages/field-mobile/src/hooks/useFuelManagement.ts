@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { ApiClientError } from '../services/apiClient';
-import { createCommandId } from '../services/commandOutbox';
+import { createCommandId, OutboxCommandError } from '../services/commandOutbox';
 import {
     AttachmentStorageError,
     durableAttachmentStorage,
@@ -62,6 +62,8 @@ export interface FuelFieldErrors {
     purpose?: string;
 }
 
+export const FUEL_PURPOSE_MAX_LENGTH = 2000;
+
 export function fuelErrorMessage(error: unknown): string {
     if (error instanceof ApiClientError) {
         const details = Object.values(error.validationErrors ?? {})
@@ -76,7 +78,10 @@ export function fuelErrorMessage(error: unknown): string {
         );
     }
 
-    if (error instanceof AttachmentStorageError) {
+    if (
+        error instanceof AttachmentStorageError ||
+        error instanceof OutboxCommandError
+    ) {
         return error.message;
     }
 
@@ -495,6 +500,41 @@ export function useFuelManagement(
         });
     }, [commandOutbox, isOnline, refresh]);
 
+    const loadRequest = useCallback(
+        async (id: number): Promise<MobileFuelRequest | null> => {
+            if (isOnline !== true) {
+                return null;
+            }
+
+            try {
+                const fetched = await api.fetchFuelRequest(id);
+
+                if (mounted.current && fetched) {
+                    setRequests((items) => {
+                        const exists = items.some(
+                            (item) => item.id === fetched.id,
+                        );
+
+                        return exists
+                            ? items.map((item) =>
+                                  item.id === fetched.id ? fetched : item,
+                              )
+                            : [fetched, ...items];
+                    });
+                }
+
+                return fetched;
+            } catch (e) {
+                if (mounted.current) {
+                    setError(fuelErrorMessage(e));
+                }
+
+                return null;
+            }
+        },
+        [api, isOnline],
+    );
+
     const loadMore = async () => {
         if (!nextPage || loading || isOnline !== true) {
             return;
@@ -573,8 +613,12 @@ export function useFuelManagement(
             errors.quantity = 'Enter the litres you need (0.01 – 100,000).';
         }
 
-        if (!draft.purpose.trim()) {
+        const trimmedPurpose = draft.purpose.trim();
+
+        if (!trimmedPurpose) {
             errors.purpose = 'Say what the fuel is for.';
+        } else if (trimmedPurpose.length > FUEL_PURPOSE_MAX_LENGTH) {
+            errors.purpose = 'Keep the purpose within 2,000 characters.';
         }
 
         return errors;
@@ -819,6 +863,7 @@ export function useFuelManagement(
                             );
                         }
                     } else if (isActionableOutboxState(state?.state)) {
+                        setNotice(null);
                         setError(
                             state?.error?.message ??
                                 'The fuel log needs attention in Sync status.',
@@ -958,6 +1003,7 @@ export function useFuelManagement(
         ),
         refresh,
         loadMore,
+        loadRequest,
         updateDraft,
         discardDraft,
         submit,

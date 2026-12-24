@@ -364,7 +364,7 @@ describe('Outbox Projection & Synchronization Truthfulness', () => {
         const conflictDisplay = projectCommandToDisplay(conflictSos, true);
         assert.equal(conflictDisplay.canDiscard, false);
 
-        // Active SOS encountering 403 authorization denied cannot be discarded
+        // Permanently rejected SOS (403, 422, SOS_DISABLED) can be discarded so it never traps the outbox
         const authDeniedSos = createCommandFixture({
             id: 'sos-auth-denied',
             type: 'activate_sos',
@@ -377,7 +377,41 @@ describe('Outbox Projection & Synchronization Truthfulness', () => {
             },
         });
         const authDeniedDisplay = projectCommandToDisplay(authDeniedSos, true);
-        assert.equal(authDeniedDisplay.canDiscard, false);
+        assert.equal(authDeniedDisplay.canDiscard, true);
+
+        const sosDisabled = createCommandFixture({
+            id: 'sos-disabled',
+            type: 'activate_sos',
+            priority: 'emergency',
+            state: 'failed',
+            error: {
+                code: 'SOS_DISABLED',
+                status: 503,
+                message: 'Emergency SOS is currently disabled.',
+                retryable: false,
+            },
+        });
+        assert.equal(
+            projectCommandToDisplay(sosDisabled, true).canDiscard,
+            true,
+        );
+
+        const authRequiredSos = createCommandFixture({
+            id: 'sos-auth-required',
+            type: 'activate_sos',
+            priority: 'emergency',
+            state: 'failed',
+            error: {
+                code: 'AUTHENTICATION_REQUIRED',
+                status: 401,
+                message: 'Sign in again',
+                retryable: false,
+            },
+        });
+        assert.equal(
+            projectCommandToDisplay(authRequiredSos, true).canDiscard,
+            false,
+        );
 
         // Expired SOS allows discard with clear radio instructions
         const expiredSos = createCommandFixture({
@@ -2171,6 +2205,208 @@ describe('Header pill severity: attention is a warning, failures are critical', 
         assert.equal(
             projectOutbox([expiredSos], true, false).headerPill.tone,
             'failed',
+        );
+    });
+});
+
+describe('P1-15 / P1-16 Outbox Poison Pill & Attachment Regressions', () => {
+    test('allows discarding permanently rejected safety records, cancelled conflicts, and head blockers with warning', async () => {
+        const repo = new MemoryOutboxRepository();
+        const manager = new CommandOutboxManager({
+            repository: repo,
+            hasher: testHasher,
+        });
+        await manager.activateActor(101);
+
+        const rejectedDvir = createCommandFixture({
+            id: 'dvir-422',
+            jobId: 901,
+            type: 'submit_dvir',
+            state: 'failed',
+            createdAt: '2026-09-20T08:00:00.000Z',
+            payload: { asset_code: 'CRN-501', has_defects: true },
+            error: {
+                code: 'VALIDATION_FAILED',
+                status: 422,
+                message: 'Asset not found',
+                retryable: false,
+            },
+        });
+        const laterQueued = createCommandFixture({
+            id: 'job-901-next',
+            jobId: 901,
+            type: 'transition_status',
+            state: 'queued',
+            createdAt: '2026-09-20T08:05:00.000Z',
+            payload: { status: 'working' },
+        });
+        const cancelledHandover = createCommandFixture({
+            id: 'handover-cancelled',
+            jobId: 902,
+            type: 'submit_rental_handover',
+            state: 'conflict',
+            payload: { signee_name: 'Jane Doe' },
+            error: {
+                code: 'stale_version',
+                message: 'Cancelled',
+                currentVersion: 4,
+                serverSnapshot: {
+                    status: { value: 'cancelled', label: 'Cancelled' },
+                } as any,
+            },
+        });
+
+        await repo.save(rejectedDvir);
+        await repo.save(laterQueued);
+        await repo.save(cancelledHandover);
+        await manager.activateActor(101);
+
+        const rejectedDisplay = projectCommandToDisplay(
+            rejectedDvir,
+            true,
+            Date.now(),
+            manager.getCommands(),
+        );
+        assert.equal(rejectedDisplay.canDiscard, true);
+        assert.equal(rejectedDisplay.hasDependentWarning, true);
+        assert.equal(
+            projectCommandToDisplay(cancelledHandover, true).canDiscard,
+            true,
+        );
+
+        await manager.discardCommand('dvir-422');
+        await manager.discardCommand('handover-cancelled');
+        assert.equal(manager.getCommand('dvir-422'), undefined);
+        assert.equal(manager.getCommand('handover-cancelled'), undefined);
+    });
+
+    test('acknowledgeUnresolvedCommand removes missing-attachment unresolved command while plain discardCommand still rejects', async () => {
+        const repo = new MemoryOutboxRepository();
+        const manager = new CommandOutboxManager({
+            repository: repo,
+            hasher: testHasher,
+        });
+        await manager.activateActor(101);
+
+        const unresolvedCmd = createCommandFixture({
+            id: 'cmd-unresolved-missing',
+            state: 'unresolved',
+            attempts: 2,
+            error: {
+                code: 'OUTCOME_UNRESOLVED',
+                message: 'Lost file',
+                retryable: false,
+                missingAttachmentUri: 'file:///missing.jpg',
+            },
+        });
+        await repo.save(unresolvedCmd);
+        await manager.activateActor(101);
+
+        const display = projectCommandToDisplay(unresolvedCmd, true);
+        assert.equal(display.canDiscard, false);
+        assert.equal(display.canAcknowledgeUnresolved, true);
+
+        await assert.rejects(
+            manager.discardCommand('cmd-unresolved-missing'),
+            /unresolved server outcome/i,
+        );
+
+        await manager.acknowledgeUnresolvedCommand('cmd-unresolved-missing');
+        assert.equal(manager.getCommand('cmd-unresolved-missing'), undefined);
+    });
+
+    test('correctCommandAttachment updates base64, file_name/name, and file_size metadata', async () => {
+        const repo = new MemoryOutboxRepository();
+        const manager = new CommandOutboxManager({
+            repository: repo,
+            hasher: testHasher,
+        });
+        await manager.activateActor(101);
+
+        const oldUri = 'file:///old-receipt.jpg';
+        const newUri = 'file:///new-receipt.jpg';
+        const cmd = createCommandFixture({
+            id: 'fuel-missing-receipt',
+            type: 'record_fuel_log',
+            state: 'failed',
+            attempts: 0,
+            payload: {
+                fuel_request_id: 55,
+                receipt: { uri: oldUri, name: 'old.jpg', base64: 'OLD' },
+            },
+            error: {
+                code: 'MISSING_ATTACHMENTS',
+                message: 'Missing',
+                retryable: false,
+                missingAttachmentUri: oldUri,
+            },
+        });
+        await repo.save(cmd);
+        await manager.activateActor(101);
+
+        const updated = await manager.correctCommandAttachment(
+            'fuel-missing-receipt',
+            oldUri,
+            newUri,
+            { base64: 'NEW_B64', fileName: 'new.jpg', fileSize: 2048 },
+        );
+        const receipt = updated.payload.receipt as Record<string, unknown>;
+        assert.equal(receipt.uri, newUri);
+        assert.equal(receipt.base64, 'NEW_B64');
+        assert.equal(receipt.name, 'new.jpg');
+        assert.equal(receipt.file_size, 2048);
+    });
+
+    test('executeCommand skips MISSING_ATTACHMENTS when inline base64 exists and markCompleted cleans up unreferenced durable files', async () => {
+        const repo = new MemoryOutboxRepository();
+        const manager = new CommandOutboxManager({
+            repository: repo,
+            hasher: testHasher,
+        });
+        await manager.activateActor(101);
+
+        const saved = await durableAttachmentStorage.saveAttachmentDurably(
+            { base64: 'inline-bytes', fileName: 'handover.jpg' },
+            101,
+        );
+        assert.equal(
+            await durableAttachmentStorage.attachmentExists(saved.uri),
+            true,
+        );
+
+        const cmd = await manager.enqueueSubmitRentalHandover({
+            reservation_id: 12,
+            handover_type: 'checkout',
+            hour_meter: 100,
+            fuel_percent: 50,
+            signee_name: 'Ana',
+            photos: [
+                {
+                    base64: 'inline-bytes',
+                    file_path: saved.uri,
+                    label: 'handover.jpg',
+                },
+                {
+                    base64: 'still-sendable',
+                    file_path: 'file:///already-purged.jpg',
+                    label: 'purged.jpg',
+                },
+            ],
+        });
+
+        const res = await manager.processQueue({
+            submitRentalHandover: async () => ({
+                success: true,
+                evidence_id: 1,
+                message: 'ok',
+            }),
+        } as any);
+
+        assert.equal(res.completed, 1);
+        assert.equal(manager.getCommand(cmd.id)?.state, 'completed');
+        assert.equal(
+            await durableAttachmentStorage.attachmentExists(saved.uri),
+            false,
         );
     });
 });

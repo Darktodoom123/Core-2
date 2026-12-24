@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import type { FuelFieldErrors } from '../../hooks/useFuelManagement';
-import { defaultFuelContext } from '../../hooks/useFuelManagement';
+import {
+    defaultFuelContext,
+    FUEL_PURPOSE_MAX_LENGTH,
+} from '../../hooks/useFuelManagement';
 import type { FuelDraft } from '../../storage/fuelDraftStore';
 import { useTheme } from '../../theme';
 import { fuelUrgencyOptions } from '../../types/fuel';
@@ -20,7 +23,7 @@ import {
 } from './fuel-controls';
 import { FuelChoiceField, FuelGroupHeading } from './fuel-request-parts';
 
-const PURPOSE_MAX = 500;
+const PURPOSE_MAX = FUEL_PURPOSE_MAX_LENGTH;
 
 const NEEDED_BY_CHOICES: {
     key: string;
@@ -238,6 +241,7 @@ export function FuelRequestForm({
                     required
                     large
                     unit="L"
+                    testID="fuel-quantity-input"
                     value={draft.quantity}
                     onChangeText={(quantity) => onChange({ quantity })}
                     keyboardType="decimal-pad"
@@ -315,6 +319,7 @@ export function FuelRequestForm({
                     <FuelField
                         label="Purpose"
                         required
+                        testID="fuel-purpose-input"
                         value={draft.purpose}
                         onChangeText={(purpose) => onChange({ purpose })}
                         maxLength={PURPOSE_MAX}

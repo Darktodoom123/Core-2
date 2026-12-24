@@ -666,4 +666,129 @@ describe('DocumentsWalletScreen Component & Offline Access Engine', () => {
             });
         });
     });
+
+    describe('error handling and retry', () => {
+        const flatten = (style: unknown) =>
+            StyleSheet.flatten(
+                typeof style === 'function'
+                    ? style({ pressed: false })
+                    : (style as never),
+            );
+
+        it('shows an error card with Retry instead of No Records Found when loading fails with no cached docs, and reloads on Retry', async () => {
+            let shouldFail = true;
+
+            jest.spyOn(WalletService, 'getDocuments').mockImplementation(
+                (_client, _userId, assetCode) => {
+                    if (shouldFail) {
+                        return Promise.reject(
+                            new Error('Unable to reach server'),
+                        );
+                    }
+
+                    if (assetCode === 'ALB-CRN-050') {
+                        return Promise.resolve(
+                            sampleDocs.filter(
+                                (d) => d.assetCode === 'ALB-CRN-050',
+                            ),
+                        );
+                    }
+
+                    return Promise.resolve(
+                        sampleDocs.filter((d) => !d.assetCode),
+                    );
+                },
+            );
+
+            const view = await render(
+                <DocumentsWalletScreen
+                    assetCode="ALB-CRN-050"
+                    operatorName="Alex Rivera"
+                />,
+            );
+
+            expect(await view.findByTestId('docs-error-card')).toBeTruthy();
+            expect(view.getByText('Unable to reach server')).toBeTruthy();
+            expect(view.queryByText('No Records Found')).toBeNull();
+
+            const retryBtn = view.getByTestId('docs-retry-button');
+            expect(
+                flatten(retryBtn.props.style).minHeight,
+            ).toBeGreaterThanOrEqual(48);
+
+            shouldFail = false;
+            await fireEvent.press(retryBtn);
+
+            expect(
+                await view.findByText(
+                    'DPWH Special Heavy-Load Road Transit Permit',
+                ),
+            ).toBeTruthy();
+            expect(
+                view.getByText('TESDA Heavy Equipment Operator NC-III'),
+            ).toBeTruthy();
+            expect(view.queryByTestId('docs-error-card')).toBeNull();
+            expect(view.queryByTestId('docs-error-banner')).toBeNull();
+        });
+
+        it('preserves partial docs and shows an inline error banner with Retry when one scope fails', async () => {
+            let assetShouldFail = true;
+
+            jest.spyOn(WalletService, 'getDocuments').mockImplementation(
+                (_client, _userId, assetCode) => {
+                    if (assetCode === 'ALB-CRN-050') {
+                        if (assetShouldFail) {
+                            return Promise.reject(
+                                new Error('Unit permits could not be loaded'),
+                            );
+                        }
+
+                        return Promise.resolve(
+                            sampleDocs.filter(
+                                (d) => d.assetCode === 'ALB-CRN-050',
+                            ),
+                        );
+                    }
+
+                    return Promise.resolve(
+                        sampleDocs.filter((d) => !d.assetCode),
+                    );
+                },
+            );
+
+            const view = await render(
+                <DocumentsWalletScreen
+                    assetCode="ALB-CRN-050"
+                    operatorName="Alex Rivera"
+                />,
+            );
+
+            expect(await view.findByTestId('docs-error-banner')).toBeTruthy();
+            expect(
+                view.getByText('Unit permits could not be loaded'),
+            ).toBeTruthy();
+            expect(
+                view.getByText('TESDA Heavy Equipment Operator NC-III'),
+            ).toBeTruthy();
+            expect(view.queryByTestId('docs-error-card')).toBeNull();
+
+            const retryBtn = view.getByTestId('docs-retry-button');
+            expect(
+                flatten(retryBtn.props.style).minHeight,
+            ).toBeGreaterThanOrEqual(48);
+
+            assetShouldFail = false;
+            await fireEvent.press(retryBtn);
+
+            expect(
+                await view.findByText(
+                    'DPWH Special Heavy-Load Road Transit Permit',
+                ),
+            ).toBeTruthy();
+            expect(
+                view.getByText('TESDA Heavy Equipment Operator NC-III'),
+            ).toBeTruthy();
+            expect(view.queryByTestId('docs-error-banner')).toBeNull();
+        });
+    });
 });
