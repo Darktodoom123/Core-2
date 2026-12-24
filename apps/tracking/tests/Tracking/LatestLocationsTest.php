@@ -198,3 +198,36 @@ it('does not resurrect cleared operational_asset_id from historical LocationSamp
     $response->assertStatus(200)
         ->assertJsonCount(0, 'data');
 });
+
+it('uses received_at before captured_at for freshness status alignment', function (): void {
+    $now = CarbonImmutable::now();
+
+    $delayedByServer = LatestLocation::create([
+        'user_id' => 9,
+        'operational_asset_id' => 90,
+        'latitude' => 14.6000,
+        'longitude' => 121.0000,
+        'sharing_enabled' => true,
+        'captured_at' => $now,
+        'received_at' => $now->subMinutes(5),
+    ]);
+
+    $freshByServer = LatestLocation::create([
+        'user_id' => 10,
+        'operational_asset_id' => 100,
+        'latitude' => 14.6100,
+        'longitude' => 121.0100,
+        'sharing_enabled' => true,
+        'captured_at' => $now->subMinutes(45),
+        'received_at' => $now->subSeconds(30),
+    ]);
+
+    expect($delayedByServer->toDtoArray()['freshness_status'])->toBe('delayed')
+        ->and($freshByServer->toDtoArray()['freshness_status'])->toBe('fresh');
+
+    $response = $this->getJson('/internal/v1/locations/latest');
+    $data = collect($response->json('data'));
+
+    expect($data->firstWhere('user_id', 9)['freshness_status'])->toBe('delayed')
+        ->and($data->firstWhere('user_id', 10)['freshness_status'])->toBe('fresh');
+});

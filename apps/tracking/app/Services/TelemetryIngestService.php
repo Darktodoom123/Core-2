@@ -843,7 +843,7 @@ final class TelemetryIngestService
         /** @var ?CarbonImmutable $receivedAt */
         $receivedAt = $state['received_at'];
         $sharingEnabled = (bool) $state['sharing_enabled'];
-        $freshnessRef = $capturedAt ?? $receivedAt;
+        $freshnessRef = $receivedAt ?? $capturedAt;
         $hasCoordinates = $state['latitude'] !== null && $state['longitude'] !== null;
         $freshnessStatus = LatestLocation::computeFreshness(
             $freshnessRef,

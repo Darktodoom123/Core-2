@@ -96,7 +96,7 @@ final class LatestLocation extends Model
     /** @return array<string, mixed> */
     public function toDtoArray(): array
     {
-        $timestamp = $this->captured_at ?? $this->received_at;
+        $timestamp = $this->received_at ?? $this->captured_at;
         $hasCoordinates = $this->latitude !== null && $this->longitude !== null;
 
         return [

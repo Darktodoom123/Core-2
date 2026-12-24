@@ -71,7 +71,7 @@ final class LocationController extends Controller
                 : null;
             $hasCoordinates = $row->latitude !== null && $row->longitude !== null;
             $freshnessStatus = LatestLocation::computeFreshness(
-                $capturedAt ?? $receivedAt,
+                $receivedAt ?? $capturedAt,
                 $sharingEnabled,
                 $nowUnix,
                 $hasCoordinates,
