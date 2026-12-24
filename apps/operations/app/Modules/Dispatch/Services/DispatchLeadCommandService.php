@@ -135,14 +135,8 @@ final class DispatchLeadCommandService
         if (! $roleOkay) {
             return false;
         }
-        $kind = match ($assignmentType) {
-            'driver' => 'driver_license',
-            'crane_operator', 'operator', 'lead', 'foreman', 'field_foreman' => 'operator_certification',
-            default => null,
-        };
-        if ($kind === null) {
-            return ! $this->hasScheduleConflict($user, $attempt);
-        }
+        // Every type that passed the role check above needs a credential.
+        $kind = $assignmentType === 'driver' ? 'driver_license' : 'operator_certification';
         $at = $plan->scheduled_start ?? now();
 
         $credentialValid = $user->personnelCredentials->where('kind', $kind)->contains(static fn (PersonnelCredential $credential): bool => $credential->status === 'active'
