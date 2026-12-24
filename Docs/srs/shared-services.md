@@ -1,5 +1,7 @@
 # Shared services
 
+Last reviewed: 2026-12-22.
+
 Part of the [Core-2 SRS](README.md). These serve all five modules; none of
 them is a module. Code: `apps/operations/app/Platform/`, plus
 `app/Modules/Rental/` for the Rental flow.
@@ -24,7 +26,9 @@ Code: `app/Platform/Identity/`.
 - **BR-IAM-003** · Implemented — Invalid credentials return a generic message.
   Sessions are regenerated at sign-in; changing a user's role or active status
   immediately revokes all active web sessions, mobile bearer tokens, and
-  trusted devices.
+  trusted devices. Suspending a user or changing their role away from
+  `crane_operator` also releases any open unit link
+  (`UnitLinkReleaseReason::AccountSuspended`).
 - **BR-IAM-004** · Implemented — The last active System Administrator cannot
   be suspended or demoted.
 - **FR-IAM-003** · Implemented — A System Administrator manages users (create,
@@ -37,16 +41,20 @@ Code: `app/Platform/Identity/`.
 - **FR-IAM-004** · Implemented — The mobile app uses Sanctum bearer tokens,
   stored in the phone's secure storage. A revoked token fails closed.
 - **FR-IAM-006** · Implemented — Two-step sign-in sends a 6-digit email code
+  (5-minute code TTL, separate from the 15-minute challenge session window)
   when signing in on a browser or phone that is not trusted. It turns on when
   an email is verified. Users may turn it off with their password and a code;
   System Administrators cannot. Off means the password alone signs in.
 - **BR-IAM-005** · Implemented — After a code, users other than System
   Administrators may trust the device for 30 days. Users see, revoke, or
-  report lost their trusted devices; reporting lost ends all sessions and
-  tokens. A password reset revokes every trusted device. A sign-in that passes
-  a code on a new device emails the owner an alert.
-- **FR-IAM-005** · Planned — Accounts and availability fed from Core HR and
-  Workforce Management ([IF-HR-001](interfaces.md)).
+  report lost their trusted devices; `DeviceTrustService::markDeviceLost`
+  revokes `remember_token`, all Sanctum tokens, and all web sessions (except
+  the caller's current session when reporting a different device from web). A
+  password reset revokes every trusted device. A sign-in that passes a code on
+  a new device emails the owner an alert.
+- **FR-IAM-005** · Planned — Accounts, personnel credentials, and availability
+  fed from Core HR ([IF-HR-001](interfaces.md)) and Workforce Management
+  ([IF-WFM-001](interfaces.md)).
 
 ## S.2 Live tracking (TRK)
 
@@ -55,8 +63,11 @@ Code: `app/Platform/Tracking/` (relay) and `apps/tracking/` (storage).
 - **FR-TRK-001** · Implemented — A field user with `tracking.share_own`
   submits their own location (coordinates, capture time, accuracy, optional
   asset, sharing state). Operations validates the active assignment and
-  relays the sample to the Tracking service, then broadcasts a workspace
-  update.
+  relays the sample to the Tracking service (batch ingestion at `location/batch`
+  short-circuits immediately on `503` with `Retry-After: 5`), then broadcasts
+  a workspace update. Under the `database` driver, `DatabaseTrackingClient`
+  groups latest positions by `user_id` and strips coordinates when sharing is
+  off.
 - **BR-TRK-001** · Implemented — Users submit only their own location.
   Latitude −90..90, longitude −180..180, capture time not in the future.
   Device capture time and server receive time are both stored.
@@ -69,7 +80,11 @@ Code: `app/Platform/Tracking/` (relay) and `apps/tracking/` (storage).
   minutes old, `delayed` under 15 minutes, `stale` up to 30 minutes, `offline`
   after 30 minutes or when sharing is off. `LatestLocation::computeFreshness`
 - **BR-TRK-005** · Implemented — Precise coordinates are deleted after 30 days
-  in both services (`location:prune`).
+  in both services (`location:prune`), covering `location_updates`,
+  `operator_duty_logs`, `location_samples`, `latest_locations`,
+  `command_logs.response_payload` (Operations, scrubbing embedded coordinates in
+  recent delayed replays), and `tracking_command_receipts.response_payload`
+  (Tracking) while preserving `payload_hash` deduplication.
 - **FR-TRK-002** · Implemented — The map shows freshness with a text label
   and icon, and has a synchronized list alternative.
 - **FR-TRK-003** · Partial — The phone shares location in the background
@@ -93,8 +108,9 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
 
 - **FR-SOS-001** · Implemented — An active field user with `sos.trigger`
   raises an SOS from the phone by holding the SOS control for 2 seconds, with
-  an optional category and GPS position. Each incident receives a monotonic
-  server-generated reference (`SOS-YYYY-NNNN` via `sos_reference_sequences`).
+  an optional category, GPS position, and `device_activated_at` (allowing up to
+  +5 minutes clock skew). Each incident receives a monotonic server-generated
+  reference (`SOS-YYYY-NNNN` via `sos_reference_sequences`).
   The alert is sent when the hold completes, with no second confirmation; for
   the next 5 seconds the phone offers **Cancel alert**, which cancels it as a
   false alarm (BR-SOS-003), or withdraws it if it has not left the phone yet.
@@ -104,7 +120,8 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
 - **BR-SOS-001** · Implemented — SOS is off unless `SOS_ENABLED=true`.
 - **BR-SOS-002** · Implemented — Categories: `unclassified`,
   `vehicular_accident`, `site_accident`, `critical_asset_malfunction`,
-  `other_immediate_danger`.
+  `other_immediate_danger`. Incidents may accept note updates while
+  `unclassified`, but a classified incident cannot revert to `unclassified`.
 - **BR-SOS-003** · Implemented — Statuses: `active` → `acknowledged` →
   `resolved`; `active` → `escalated` when not acknowledged in time;
   `cancelled` for a false alarm. Only `active` or `escalated` incidents can be
@@ -147,38 +164,74 @@ Code: `app/Platform/Safety/`. Procedure: [runbooks/field-emergency-sos.md](../ru
 
 Code: `app/Platform/Gpt/`. Model: OpenAI `gpt-6-luna`.
 
-The capstone title says "GPT Mini", but the model is whatever `OPENAI_MODEL` sets (`config/services.php` `services.openai.model`, currently `gpt-6-luna`); whether to keep it or switch to a GPT mini model is an open decision for the team ([open issue C7](open-issues.md)).
+The capstone title retains "GPT Mini" historically; the configured model is set by `OPENAI_MODEL` (`config/services.php` `services.openai.model`, kept on `gpt-6-luna`, decided 2026-12-06).
 
 - **FR-AI-001** · Implemented — An Operations Manager may request an AI
-  resource recommendation for a non-terminal dispatch. It is generated
-  asynchronously on the `ai` queue and shows its explanation and conflicts.
+  resource recommendation for a dispatch that still accepts new assignments:
+  Draft, Pending approval or Scheduled (with inline legacy review on Dispatch
+  Detail). From activation onward, and once completed or cancelled, both a new
+  request and a retry are refused, a queued request is not sent, and Dispatch
+  Detail does not offer it. Crew and equipment then change by reassignment. It
+  is generated asynchronously on the `ai` queue, shows its explanation and
+  conflicts, and supports recovery for stuck `draft`/`processing`
+  recommendations (`GptRecommendation::isStuckPending()`). The queued job holds
+  only the recommendation id; the worker rebuilds the context from current
+  records and checks the requester's access again before it calls the model.
 - **FR-AI-002** · Implemented — The system may generate proactive suggestions
-  for scheduled jobs missing resources (`OPENAI_PROACTIVE_ENABLED`, batches of
-  10, 5-minute cooldown), within the same quotas.
+  for jobs with a planned window that still accept new assignments (the
+  FR-AI-001 statuses), have a resource gap and have not passed their planned end
+  (`OPENAI_PROACTIVE_ENABLED`, batches of 10). Each dispatch waits at least 5
+  minutes between automatic suggestions, and gets a new one only when its own
+  schedule, requirements, assignments or eligible resources change. Automatic
+  work never replaces a stuck request; a person retries it.
 - **FR-AI-003** · Implemented (off by default) — With
   `OPENAI_BLOCKER_RESOLUTION_ENABLED=true`, the dispatch panel addresses one
   resource blocker at a time: it vets up to three eligible options, and the
-  model only ranks them and picks which verified fact to show. With zero or
-  one option the server answers without a model call.
+  model only ranks them and picks which verified fact to show. The server
+  prefers people recorded as available and equipment with the fewest open
+  activation constraints. This is the only advice given on a live dispatch,
+  and only to replace an assigned resource that no longer qualifies, because
+  reassignment can still save it. Equipment offered there must already
+  meet the activation checks that reassignment applies. With zero or
+  one option the server answers without a model call. The FR-AI-002 cooldown
+  applies here too.
 - **BR-AI-001** · Implemented — AI output is advisory only. It never changes
-  data. Accepting a suggestion opens the normal picker, and saving goes
+  data. The model may propose only people and equipment the server offered as
+  eligible; an unknown, repeated or ineligible id fails the whole suggestion.
+  The model is told to treat text typed into the dispatch as untrusted data.
+  "Review & apply" opens the normal assignment picker with the suggestion
+  selected (`GET /operations/dispatch-jobs/{id}?advice_id=`), and saving goes
   through the same authorization, version, eligibility, conflict and safety
-  checks as a manual change.
-- **BR-AI-002** · Implemented — Suggestions expire after 15 minutes or when the
-  dispatch changes. Expired suggestions are hidden.
+  checks as a manual change. The suggestion is recorded as accepted only when
+  that save succeeds and keeps at least one proposed resource. The separate
+  `accept` endpoint only acknowledges advice that proposed no resources.
+- **BR-AI-002** · Implemented — Suggestions expire after 15 minutes. A change to
+  the dispatch (including its status) or archiving it marks every suggestion
+  waiting for review as stale (`DispatchAdviceObserver`); other changes to
+  eligibility are caught when it is reviewed or saved. Expired and stale
+  suggestions cannot be applied. A decided suggestion keeps its own status.
 - **BR-AI-003** · Implemented — Limits: 10 requests per user per hour, 100 per
   day system-wide, 32,000 input tokens, USD 0.05 estimated cost per request,
-  10 requests per minute at the route. Failures fail closed.
-- **BR-AI-004** · Implemented — Secrets, unnecessary personal data and precise
-  location are removed from model context. Raw prompts and responses are not
-  stored. Recommendations and metrics are purged after 90 days.
+  10 requests per minute at the route. Automatic work stops at 5 per user per
+  hour and 60 per day, so a person can still ask. A request that is rolled back
+  returns its quota. Cost is recorded for every answer that reports usage, even
+  an unusable one. Only HTTP 429 and 503 are tried again, once, and never when
+  the account has no credit. A pause by a System Administrator also stops
+  requests that are already queued. Failures fail closed.
+- **BR-AI-004** · Implemented — The model receives people and equipment that are
+  eligible now, with people identified only by id. Email addresses, phone
+  numbers, keys, passwords and precise coordinates are removed from what is sent
+  and from what comes back (`SensitiveTextRedactor`). Raw prompts and responses
+  are not stored. Recommendations and metrics are purged after 90 days,
+  including older rows saved without a purge date.
 
 ## S.5 Completion records and attachments (REC)
 
 - **FR-REC-001** · Implemented — Each dispatch has at most one completion
-  record (`job_reports`, unique per job), saved by the crew when they
-  complete it: work summary, optional remarks, ending meter value and type,
-  optional files and an optional site sign-off (signer name, role, time).
+  record (`job_reports`, unique per job), saved by the crew on `working` or
+  `completed` jobs (view/upload authorized across multi-crew assignments): work
+  summary, optional remarks, ending meter value and type, optional files and an
+  optional site sign-off (signer name, role, time).
   Sending it again updates the same record. The phone asks for the client's
   signature and offers **No client on site**, which needs a reason that is
   saved in the remarks.
@@ -189,15 +242,20 @@ The capstone title says "GPT Mini", but the model is whatever `OPENAI_MODEL` set
   before the stored one is ignored and audited
   (`job_report.stale_version_ignored`). A file already on the record is not
   attached again.
-- **BR-REC-003** · Implemented — An ending meter higher than the asset's meter
-  updates the asset. A lower one stays on the record and is audited
-  (`job_report.meter_below_current`).
+- **BR-REC-003** · Implemented — An ending meter matching the asset's meter
+  family and higher than its current meter updates the asset
+  (`SubmitJobReport::applyEndingMeter()`). A lower one stays on the record and
+  is audited (`job_report.meter_below_current`).
 - **FR-REC-002** · Implemented — Completion records appear on the dispatch page
   and in a read-only Completion records list.
 - **BR-REC-010** · Implemented — Attachments are private: at most 15 MiB each
-  and 10 per owning record; JPEG, PNG, HEIC/HEIF or PDF after content-based
-  MIME checks; SHA-256 checksum stored; downloaded only through an
-  authorised, signed link.
+  and 10 per owning record; JPEG, PNG, WEBP (`image/webp`), HEIC/HEIF or PDF
+  after content-based MIME checks (`config/attachments.php`); SHA-256 checksum
+  stored; downloaded through the authenticated, policy-authorized route
+  `/operations/attachments/{id}/download` (or `/api/v1/attachments/{id}/download`,
+  enforcing `AttachmentPolicy::download` and audited on each download, with
+  `?inline=1` for safe MIME inline preview or optional `?temporary_url=1`
+  redirecting to a 15-minute temporary storage URL on R2/S3).
 
 ## S.6 Notifications, exports and reports
 
@@ -207,14 +265,19 @@ The capstone title says "GPT Mini", but the model is whatever `OPENAI_MODEL` set
   to its record (the dispatch job, fuel request, SOS incident or asset) when
   the payload names one. Office users are also notified when an Operator
   declines an assignment (`dispatch.assignment_declined`), a critical DVIR
-  locks out a unit (`inspection.dvir_lockout`) or a shift reaches the 10h
-  cap (`safety.hos_cap_reached`).
+  locks out a unit (`inspection.dvir_lockout`), an assigned asset is locked
+  down (`dispatch.asset_locked_down`), or a shift reaches the 10h cap
+  (`safety.hos_cap_reached`).
 - **FR-EXP-001** · Implemented — Users with `reports.export` export CSV or PDF
   in the background on the `reports` queue: `dispatches`, `job_reports`
   (completion records), `fuel_logs`, `weekly_fuel_consumption`,
-  `maintenance_logs`, `location_audit`, `system_audit`,
-  `daily_accomplishment`. Retries are deduplicated;
-  downloads are private and signed; files are purged after 7 days.
+  `maintenance_logs`, `location_audit`, `system_audit` (gated separately in
+  embedded `RequestExportForm`), `daily_accomplishment`. Retries are
+  deduplicated (`request_fingerprint` cleared on completion or failure, with
+  stale `processing` recovery after 360 s and immediate failure on
+  `InvalidArgumentException`, `LengthException`, or
+  `AuthorizationException`); `/exports` redirects are role-aware; downloads are
+  private and signed; files are purged after 7 days.
 - **FR-EXP-002** · Implemented — Daily operations summary and weekly per-asset
   report are available to permitted users. The weekly per-asset report Summary
   includes scheduled hours, in-use hours and utilization
@@ -240,11 +303,16 @@ Inbound flow from Core 1, handled by the modules. Code: `app/Modules/Rental/`.
 
 - **FR-RNT-001** · Partial — Authorised users create a rental reservation,
   approve it, assign an operator, check the assets out, optionally create a
-  delivery dispatch, and record the return. *Gap:* no Core 1 receiving
-  adapter and no routed Rental screen; the routes are JSON endpoints.
+  delivery dispatch, record the return, or cancel a requested/reserved rental
+  (`POST /operations/rental-reservations/{rentalReservation}/cancel`,
+  `CancelRentalReservation`, cascading cancellation to its linked dispatch).
+  Web office checkout, return, and cancel controls live in
+  `RentalCommercialControlBox` and Incoming. *Gap:* no Core 1 receiving
+  adapter and no standalone routed Rental screen.
 - **BR-RNT-001** · Implemented — Statuses: `requested → reserved →
-  checked_out → returned`; any other source state is rejected. (`closed` is
-  defined but never set — see [open-issues.md](open-issues.md).)
+  checked_out → returned`, plus `cancelled` from `requested` or `reserved`
+  (`rental.cancel`); `returned` and `cancelled` are terminal and any other
+  source state is rejected (`RentalReservationStatus`).
 - **BR-RNT-002** · Implemented — Rental dates are inclusive business dates,
   checked as the half-open window `[start 00:00, end + 1 day 00:00)` in the
   app time zone.
@@ -254,16 +322,17 @@ Inbound flow from Core 1, handled by the modules. Code: `app/Modules/Rental/`.
   conflict and leaves nothing partial.
 - **BR-RNT-004** · Implemented — Checkout and return need condition evidence:
   1–50 entries, each a non-blank string of at most 255 characters. Return
-  never overwrites a stricter asset state (maintenance, inspection,
-  unavailable).
+  closes active `rental_operator_assignments` and never overwrites a stricter
+  asset state (maintenance, inspection, unavailable).
 - **BR-RNT-005** · Implemented — Days, rates and totals are server-derived
   integer cents; each line has quantity 1; at most 100 items; values fit a
   signed 32-bit integer and overflow is rejected before any write.
 - **BR-RNT-006** · Implemented — A rental operator must fit the asset type,
   role, availability and credential at rental start and cannot have
-  overlapping rental assignments. Operation requires a checked-out rental,
-  the operator's active assignment, the rental window and `rental.operate`.
+  overlapping active rental or dispatch assignments (cross-module overlap
+  check). Operation requires a checked-out rental, the operator's active
+  assignment, the rental window and `rental.operate`.
 - **BR-RNT-007** · Implemented — Each mutation needs its exact `rental.*`
-  permission, reauthorises inside the transaction, and commits its audit
-  event with the change. Condition text and personal details are not copied
-  into audit snapshots.
+  permission (including `rental.cancel`), reauthorises inside the transaction,
+  and commits its audit event with the change. Condition text and personal
+  details are not copied into audit snapshots.

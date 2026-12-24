@@ -365,7 +365,7 @@ Audited and remediated on 2026-12-02 against `apps/operations/`. Dark-mode CSS t
 
 Remaining low-risk migration debt (do not add to it; fix opportunistically):
 
-1. **Legacy surface & radius debt:** Deprecated `Panel` (`components/ui/card.tsx`) is still imported in 15 legacy files; `rounded-2xl` (`16px`) remains in `sos-response-queue.tsx`, `live-dispatch-workspace.tsx`, and `notification-center-popover.tsx`; uppercase purpose pills remain in `gpt-workspace-section.tsx:1308`.
+1. **Legacy surface & radius debt:** Deprecated `Panel` (`components/ui/card.tsx`) is still imported in 15 legacy files; `rounded-2xl` (`16px`) remains in `sos-response-queue.tsx`, `live-dispatch-workspace.tsx`, and `notification-center-popover.tsx`.
 2. **Overlay polish:** `RowActions` does not portal out of overflow-clipped containers; `user-management-workspace-section.tsx:1402` uses a custom `27rem` tablet overlay instead of `<Drawer>`; active field Cancel (`F07`) uses a custom `<Modal>` instead of `<BreakGlassDialog>`.
 3. **Duplicate triggers & unused files:** Duplicate `Export` triggers remain on `Fuel` and `Reports → Job reports`; `AdminToday` includes active SOS in `DoNowList`; `FuelExportModal` closes on submit rather than showing inline queued confirmation; unused legacy files (`V3Illustration`, `DetailLayoutContainer`, `DispatchStatusTracker`, `SosHeaderBadge`, `live-workspace-sections.tsx`) have zero production call sites; `?view=approvals`/`?view=tracking` fall back to `overview` client-side; `SECTION_FILTER_PARAMS` in `workspace-navigation.ts` omits several dispatch and fleet query params.
 

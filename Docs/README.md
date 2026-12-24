@@ -1,6 +1,6 @@
 # Core-2 Documentation
 
-Last reviewed: 2026-10-16.
+Last reviewed: 2026-12-09.
 
 Core-2 is organized as an isolated two-service monorepo:
 - `apps/operations/`: Operations Monolith & BFF (Laravel 13, Inertia 3, React 19, Vite 8, Tailwind CSS v4, Pest 4) with dedicated queue workers (`operational`, `ai`, `reports`, `emergency`).
@@ -73,12 +73,11 @@ How the screens and journeys work. Rules come from the SRS; these documents desc
 
 | Document | Purpose & Scope |
 | :--- | :--- |
-| [dispatch-workspace.md](product/dispatch-workspace.md) | Office dispatch desk behaviour: incoming work, schedule, in progress, history, people & assets, AI panel. |
-| [dispatch-project-planning.md](product/dispatch-project-planning.md) | Resource coverage screens, demo seeder and local preview steps. |
-| [operations-manager-web-user-flow.md](product/operations-manager-web-user-flow.md) | Operations Manager journey across the web workspace, with audit findings A1–A5. |
-| [click-by-click-user-flows.md](product/click-by-click-user-flows.md) | Step-by-step clicks for the Operations Manager (web) and Operator (mobile), using the app's button labels. |
-| [manager-task-map.md](product/manager-task-map.md) | Proposal: one home screen per Operations Manager task, the proposed sidebar, one word per state, and contradictions found in the 2026-11-26 walkthrough. |
-| [web-sidebar-user-flows.md](product/web-sidebar-user-flows.md) | Whole routed web sidebar for Administrator and Manager, with cross-role audit findings and the planned v2 navigation. |
+| [dispatch-workspace.md](product/dispatch-workspace.md) | Office dispatch desk behaviour: incoming work, schedule, in progress, history, AI advice, and preparation safeguards. |
+| [dispatch-project-planning.md](product/dispatch-project-planning.md) | Operational resource coverage (`Assign → Coverage plans`), demo seeder, and local preview steps. |
+| [operations-manager-web-user-flow.md](product/operations-manager-web-user-flow.md) | Operations Manager journey across the Web v3 workspace, with audit findings A1–A5. |
+| [click-by-click-user-flows.md](product/click-by-click-user-flows.md) | Step-by-step clicks for the Operations Manager (Web v3) and Operator (mobile), using the app's button labels. |
+| [web-sidebar-user-flows.md](product/web-sidebar-user-flows.md) | Whole routed Web v3 sidebar for System Administrator and Operations Manager, with cross-role audit findings. |
 
 ### 3. Native Field Mobile Client (`Docs/prds/`)
 
@@ -119,6 +118,7 @@ Procedures for emergency response and operational governance:
 | :--- | :--- |
 | [alibaton-website.md](references/alibaton-website.md) | Alibaton Construction Inc. corporate website reference, crane categories, model specs, and brand identity. |
 | [capstone-requirements-questionnaire.md](references/capstone-requirements-questionnaire.md) | BSIT capstone field survey of Alibaton operations staff, one section per module, with the original [PDF](references/capstone-requirements-questionnaire.pdf). Evidence for the SRS problem statement. |
+| [enterprise-system-modules.md](references/enterprise-system-modules.md) | Full Alibaton Crane & Trucking Management System catalog of all 7 enterprise subsystems (HRMS/HCM, Financial Management, Facilities & Admin, Core Transactions 1–4) and their submodules, with the original [chart PNG](references/enterprise-system-modules.png). |
 
 ### 7. Plans & Roadmaps (`Docs/plans/`)
 

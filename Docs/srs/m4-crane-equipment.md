@@ -1,5 +1,7 @@
 # Module 4 — Crane and Equipment Management
 
+Last reviewed: 2026-12-22.
+
 Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/CraneEquipment/`
 (screens) over the shared asset kernel in `app/Shared/Assets/`.
 
@@ -37,9 +39,12 @@ specific to cranes and equipment.
   load, rigging weight, hook block weight, working radius, load moment) and
   load-chart checks are out of scope. Lift engineering belongs to the site's
   lift plan; Core-2 dispatches the crane, operator and permits.
-- **FR-CEQ-011** · Partial — A tower crane shift log model exists (pre-climb,
-  harness, ladder, anemometer checks, operating hours, free slew).
-  *Gap:* `RecordTowerCraneShiftLog` is not reachable from any route.
+- **FR-CEQ-011** · Implemented — Tower crane shift logs (pre-climb, harness,
+  ladder, anemometer checks, operating hours, free slew) are recorded via
+  `POST /api/v1/tower-crane-shift-logs` (UUID-idempotent) and listed via
+  `GET /api/v1/tower-crane-shift-logs` and
+  `GET /operations/equipment/assets/{operationalAsset}/tower-crane-shift-logs`.
+  `RecordTowerCraneShiftLog`, `TowerCraneShiftLogPolicy`
 - **FR-CEQ-012** · Deferred — outside capstone scope. Pre-lift checklists
   (outrigger pads, ground bearing, power-line clearance, wind speed) as
   server-recorded, activation-gating data. Today these exist only as guidance

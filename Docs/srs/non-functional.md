@@ -1,5 +1,7 @@
 # Non-functional requirements
 
+Last reviewed: 2026-12-22.
+
 Part of the [Core-2 SRS](README.md).
 
 ## N.1 Security and privacy
@@ -37,6 +39,7 @@ request gets HTTP 429 with `Retry-After`.
 | `downloads` | 60/min | user |
 | `exports` | 10/min | user |
 | `gpt` | 10/min (plus quotas in BR-AI-003) | user |
+| `gpt-governance` | 60/min | user |
 | `handover-claims` | 10/min | user |
 | `weather` | 60/min | user |
 | `geocoding` | 120/min | user |
@@ -88,11 +91,12 @@ request gets HTTP 429 with `Retry-After`.
 
 | Data | Kept for | Source |
 | :--- | :--- | :--- |
-| Precise location (both services) | 30 days | `location:prune` |
+| Precise location (both services) and idempotency response payloads (`command_logs`, `tracking_command_receipts`) | 30 days (coordinates redacted; `payload_hash` kept) | `location:prune` |
 | HoS event coordinates | 30 days | `config/hours_of_service.php` |
 | SOS coordinates | 30 days (configurable) | `config/sos.php` |
 | AI recommendations and metrics | 90 days | `PruneGptRecommendationsJob` |
 | Export files | 7 days | `CreateReportExportAction` |
+| Private business attachments | 7 years (2,555 days) | `PruneExpiredAttachmentsJob` (daily `03:00`) |
 | Operational records and audit | Not deleted through the product; formal policy (7 years proposed) undecided | — |
 
 ## N.6 Accessibility and responsiveness

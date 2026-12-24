@@ -1,6 +1,6 @@
 # Continuous Integration
 
-Last reviewed: 2026-09-28.
+Last reviewed: 2026-12-17.
 
 Core-2 has one GitHub Actions workflow, [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). Shared PHP, Composer, and Node setup lives in [`.github/actions/setup`](../../.github/actions/setup/action.yml).
 
@@ -57,3 +57,16 @@ Point `DB_DATABASE` at a throwaway database first; these commands drop every tab
 - A migration that drops tables cannot be reversed, so earlier migrations' `down()` methods must check `Schema::hasTable()` before touching those tables. The PostgreSQL lane's round trip catches this.
 - Git does not track empty directories. A test that reads a directory must not depend on one that only exists locally.
 - Dependabot opens grouped weekly updates for npm, Composer (`apps/operations`, `apps/tracking`), Docker, and GitHub Actions. Merge them only when `ci-gate` passes.
+
+## Mobile OTA updates
+
+Automated Android over-the-air publishing for `packages/field-mobile` lives in [`.github/workflows/mobile-update.yml`](../../.github/workflows/mobile-update.yml) (`Mobile OTA Update`).
+
+- **Automatic `preview` publish**: Triggers via `workflow_run` after the `ci` workflow succeeds on a push to `main` when mobile-relevant paths (`packages/field-mobile/`, `package.json`, `package-lock.json`, `third_party/image-size/`, `.easignore`) changed. Computes and logs the Android runtime fingerprint and runs `eas update --channel preview --environment preview --platform android --non-interactive`.
+- **Manual release actions (`workflow_dispatch`)**:
+  - `update`: Publish a new Android OTA bundle to `preview` or `production` with an optional `rollout_percentage` (`1`–`100`) and custom `message`.
+  - `republish-to-production`: Promote an already-verified update group (`group_id`, required) to the `production` channel via `eas update:republish` with an optional `rollout_percentage`.
+  - `rollback`: Revert a faulty Android update via `eas update:rollback`. If `group_id` is omitted, the workflow resolves the latest Android update group on the selected channel matching the current Android runtime fingerprint.
+- **Secrets & approval gate**:
+  - Requires the `EXPO_TOKEN` repository secret under **Settings → Secrets and variables → Actions**. On automatic `workflow_run` executions, a missing `EXPO_TOKEN` logs setup guidance in the job summary and skips gracefully without failing `main`; on manual `workflow_dispatch`, a missing token fails the job.
+  - Preview actions run under the `mobile-preview` GitHub Environment and production actions (`channel: production` or `action: republish-to-production`) run under `mobile-production`. Both inherit repository secrets automatically, and maintainers can optionally configure required reviewers on `mobile-production` in GitHub Settings to gate production OTA releases. See [Deployment & Hosting Architecture](../architecture/deployment.md#4-mobile-field-app-configuration--ota-updates-packagesfield-mobile) for EAS environment variables, fingerprint builds, and CLI equivalents.

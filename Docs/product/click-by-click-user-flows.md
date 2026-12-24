@@ -1,268 +1,266 @@
 # Click-by-click user flows: Operations Manager and Operator
 
-Last reviewed: 2026-10-09.
+Last reviewed: 2026-12-09.
 
-This guide shows what each role clicks in the current app, one step at a time. Button names in **bold** are the labels in the code. The Operations Manager works in the **web workspace**. The Operator works mainly in the **native field app** (`packages/field-mobile`).
+This guide shows what each role clicks in the current Web v3 workspace and native Android field app, one step at a time. Button names in **bold** match the labels in the code. The Operations Manager works in the **Web v3 workspace**. The Operator works only in the **native Android field app** (`packages/field-mobile`).
 
-These flows were written from the source code, not from a recorded browser or device session. A button appears only when the user has permission and the record is in the right state. The server checks every action again. For system rules, audit findings and return paths, see the [Operations Manager web flow](operations-manager-web-user-flow.md) and the [sidebar flows](web-sidebar-user-flows.md). Rules are in the [SRS](../srs/README.md). The button labels below are the current app's; the approved but unbuilt v2 web navigation is summarised in [Planned v2 navigation](web-sidebar-user-flows.md#planned-v2-navigation-designed-not-built).
+These flows were checked against the current source code. A button appears only when the user has permission and the record is in the right state, and the server authorizes and validates every action again. For system rules, audit findings, and return paths, see the [Operations Manager web flow](operations-manager-web-user-flow.md) and the [whole-web sidebar flows](web-sidebar-user-flows.md). Authoritative requirements and business rules live in the [SRS](../srs/README.md).
 
 ## How the two roles work together
 
 ```mermaid
 sequenceDiagram
-    participant M as Operations Manager (web)
+    participant M as Operations Manager (Web v3)
     participant S as Server
-    participant O as Operator (mobile)
-    O->>S: Start shift, pre-trip DVIR
-    M->>S: Create draft dispatch
-    M->>S: Assign operator + equipment
-    M->>S: Activate dispatch
-    S-->>O: Job appears under Respond
+    participant O as Operator (Android app)
+    M->>S: Create draft dispatch (Incoming or New direct dispatch)
+    M->>S: Assign crew & equipment (eligibility + safety checks)
+    M->>S: Activate dispatch (all priorities — no approval gate)
+    S-->>O: Assignment appears under Respond
     O->>S: Accept (or Decline with reason)
-    O->>S: Start Transit → Arrived On Site → Begin Work → Complete Job
-    O->>S: Completion record with signature
-    M->>S: Check the completion record (no approval step)
-    O->>S: Post-trip DVIR, end shift
+    O->>S: Start shift (HoS 9h/10h), link unit, signed pre-trip DVIR
+    O->>S: Start transit → Arrived on site → Begin work → Complete job
+    O->>S: Save completion record (signature or No client on site reason)
+    M->>S: Inspect completion record under Reports → Job reports (no approval step)
+    O->>S: Release unit (GPS stops) & end shift (post-trip DVIR optional)
 ```
 
 ---
 
-## Part A: Operations Manager (web)
+## Part A: Operations Manager (Web v3)
 
 ### A1. Sign in
 
 1. Open the web app. You are sent to the login page.
 2. Type your **username** and **password**. Click **Sign in**.
-3. If a code screen appears, type the emailed code. Click **Verify and sign in**. Click **Resend code** if it did not arrive.
-4. If asked to verify your email, follow the verification screen.
-5. You land on **Operation Dashboard**.
+3. If the two-step code screen appears, type the 6-digit emailed code and click **Verify and sign in** (or click **Resend code** if it did not arrive).
+4. If asked to verify your email, complete the verification screen.
+5. You land on **Today**.
 
-### A2. Check the dashboard first
+### A2. Check Today first
 
-1. At the top, look for the red **Active emergency response** banner. If present, go to [A9 SOS](#a9-respond-to-an-emergency-sos) now.
-2. Read the **Manager action & exception queue**. Use the filter chips (**All**, **Emergency SOS**, **Blocked unit**, **Approval**, **Fuel request**, **Fuel anomaly**).
-3. Click an item to handle it:
-   - **Approval** → **Review approval** opens the dispatch. Only reassignments after activation can still need approval; see [A6](#a6-approve-or-reject-a-reassignment).
-   - **Blocked unit** → opens **Fleet & Equipment**. Go to [A8](#a8-fix-a-blocked-asset-fleet--equipment).
-   - **Fuel request** or **Fuel anomaly** → opens **Fuel Management**. Go to [A10](#a10-review-fuel-requests).
-4. Check today's schedule panel. Filter by source (**All**, **Service**, **Rental**, **Manual intake**). Click a job to open it.
+1. At the top of every page, look for the pinned crimson **Active SOS** top strip (`Go to active SOS` / `Alt+S`). If present, go to [A9 SOS](#a9-respond-to-an-emergency-sos) immediately.
+2. On **Today**, act on the **Next decision** hero card and scan **Also waiting** (prioritizing unresolved SOS incidents, blocked units, readiness/conflict alerts, HoS 9h+ warnings, pending reassignment approvals, and fuel requests):
+   - **Open incident** → opens **SOS incidents**. Go to [A9](#a9-respond-to-an-emergency-sos).
+   - **Review unit** → opens **Fleet** pre-filtered by the asset code. Go to [A8](#a8-fix-a-blocked-asset-fleet).
+   - **Review** (fuel request) → opens **Fuel** with that request selected. Go to [A10](#a10-review-fuel-requests-petron-fuel-po).
+   - **Review approval** → opens the dispatch detail; pending reassignment approvals are decided via `/?view=approvals`. Go to [A6](#a6-approve-or-reject-a-reassignment).
+3. Scan **Today's dispatches**, **Handled today**, and the **Readiness** card (click **Fleet →** to open the **Fleet** asset list).
 
-> The queue shows loaded records only (finding A1). An empty queue does not prove that no approvals, fuel requests or blocked assets remain.
+> The Today decision stream is built from the loaded workspace snapshot; an empty list does not prove that no approvals, fuel requests, or blocked assets remain outside the initial snapshot bounds.
 
 ### A3. Create a dispatch from incoming work
 
-1. In the sidebar, click **Dispatch workspace**.
-2. Click the **Incoming work** tab.
-3. Pick the type of work:
-   - **Service request:** Click a request under **Service demand awaiting dispatch**. Click **Review**. Click **Check for duplicates**. Set **Dispatch start**, **Dispatch end** and **Priority** (**Routine**, **Priority** or **Emergency**). Click **Create draft dispatch**.
-   - **Rental delivery:** Click a reservation marked **Reservation confirmed**. Check the **Delivery location**. Click **Create rental dispatch**.
-4. The new dispatch opens as a draft. Continue with [A5](#a5-assign-people-and-equipment-then-activate).
+1. In the sidebar, click **Dispatch**.
+2. Click the **Incoming** tab.
+3. Select a row to inspect its read-only Core 1 details in the docked panel (Core-2 does **not** automatically check for duplicate manual drafts — compare against **Schedule** yourself per `FR-DSP-001`, and Core 1 priority/details cannot be overridden per `BR-DSP-001`):
+   - **Job order (Service request):** Click **Create dispatch**. Set **Schedule start** and **Schedule end**, then click **Create draft dispatch**.
+   - **Delivery rental:** Click **Create dispatch**. Review the copied rental period, client, and delivery site, then click **Create draft dispatch**.
+4. Core-2 generates the reference on the server (`DSP-SRV-…` or `REN-DSP-{id}`) and opens **Schedule** with the new draft selected. Continue with [A5](#a5-assign-people-and-equipment-then-activate).
 
 ### A4. Create a direct dispatch (no Core 1 record)
 
-Use this only when there is no service request or rental.
+Use this only when there is no Core 1 service request or rental handoff (`source_type = manual`).
 
-1. In **Dispatch workspace**, click **New dispatch**, then **Direct intake**.
-2. Fill in **Client**, **Dispatch title**, **Job site**, **Work type**, **Scheduled start**, **Scheduled end** and priority.
-3. Under requirements, click **Select recommended** or **Add requirement** for equipment and crew.
-4. Check the **Draft summary**. Fix anything under **Missing required fields**.
-5. Click **Create draft dispatch**.
+1. In **Dispatch**, click **New direct dispatch** in the header.
+2. Fill in **Client**, **Dispatch title**, **Job site**, **Work type**, **Scheduled start**, **Scheduled end**, and **Priority** (**Routine**, **Priority**, or **Emergency**).
+3. Under resource requirements, record the typed crew and equipment plan (use **Select recommended** or **Add requirement**).
+4. Review the **Draft summary** and resolve any missing required fields.
+5. Click **Save draft**. Continue with [A5](#a5-assign-people-and-equipment-then-activate).
 
 ### A5. Assign people and equipment, then activate
 
-1. Open the dispatch from **Schedule** (click the row, then **Open dispatch** in the panel beside the list) or from the dashboard.
-2. Read the three readiness checks at the top: **Crew**, **Equipment** and **Before activation**. Each says what is missing and links to where you fix it. **Schedule and requirements** (collapsed, below the lists) has the site, window and recorded requirements.
-3. Choose the crew and equipment in the lists on the page:
-   1. Under **People**, filter with **Crane operators** or **Drivers**, or turn on **Show eligible only**. Tick an operator marked **Can assign**.
-   2. Under **Equipment**, filter by type. Tick a unit marked **Can assign**. An orange **Can assign** means a check is still open before activation, for example an inspection.
-   3. People and units that can't be assigned are grouped under **N can't be assigned**, with each reason written out.
-4. The **Assignment summary** on the right tags your choices **Selected** and what is already on the job **Saved**. Click **Save assignment**. Saving checks availability again and creates no approval request, whatever the priority.
-5. Click **Activate dispatch**. If it is disabled, the summary names what is still missing, and a fix link opens the asset in **Fleet & Equipment** when an asset check is open.
-   - **This dispatch changed. Refresh before activating.**: someone else changed the job. Click **Refresh**, review, then try again.
-6. On a phone the same single action sits in the bar at the bottom of the screen.
-7. The job moves to the operator's **Respond** tab on the mobile app.
+1. Open the dispatch from **Schedule** (select the row, then click **Open dispatch** in the docked panel) or from **Today**.
+2. The job opens on the **Dispatch Detail overview** (`M14`), showing the three readiness lines (**Crew**, **Equipment**, **Before activation**), timeline, site pin (**Set site pin**), and requirements (**Edit requirements**).
+3. Click **Assign crew & equipment** to open the staged resource picker (`M04`):
+   1. Under **People**, filter by role or turn on **Show eligible only**. Tick an operator marked **Can assign**.
+   2. Under **Equipment**, filter by type. Tick a unit marked **Can assign**. An orange **Can assign** means a readiness check (such as a workshop inspection) is still open before activation.
+   3. People and units that cannot be assigned appear under **N can't be assigned** with the exact server eligibility reason.
+4. Review the **Assignment summary** (**Selected** vs already **Saved**) and click **Save assignment**. Saving rechecks availability under lock and creates **no** approval request, whatever the priority (`BR-DSP-032`).
+5. Click **Activate dispatch**. Activation runs server readiness, safety, permit, and version checks across all priorities (Routine, Priority, and Emergency) with no second approver (`FR-DSP-020`, `BR-DSP-030`).
+   - If the button is disabled, the readiness summary names each blocker and links straight to **Fleet** when an asset check is open.
+   - If you see **This dispatch changed. Refresh before activating.**, click **Refresh**, review the updated state, and try again.
+6. The job moves to `dispatched` and appears in the Operator's **Respond** tab on the Android field app.
 
 ### A6. Approve or reject a reassignment
 
-Dispatches no longer need approval. An approval request now appears only when someone without the override permission replaces crew or equipment after activation. Operations Managers and System Administrators hold that permission, so with the standard roles this list stays empty. They can also decide their own requests.
+Normal dispatch activation never opens an approval (`BR-DSP-032`). A `reassignment_override` approval request only appears if an actor without `assignments.override` replaces crew or equipment after activation. Standard Operations Managers and System Administrators hold `assignments.override` (so this queue normally stays empty) and are also permitted by `ApprovalRequestPolicy` to decide their own requests if one is ever queued.
 
-1. In **Dispatch workspace**, open **Needs attention** and find the approval.
-2. Read the requester, schedule, site and resource changes.
-3. Approve, or reject with a reason.
+1. Open `/?view=approvals` (or follow a pending approval link from **Today**).
+2. Inspect the requester, dispatch reference, schedule, site, and proposed resource changes.
+3. Click **Approve** or **Reject**, entering a mandatory decision reason (`BR-ASG-033`).
 
 ### A7. Watch the job in the field
 
-1. In **Dispatch workspace**, click the **In progress** tab and click the job.
-2. Read **Recorded progress**, **Execution issues** (delay reports) and **Shared location**. Capture and receipt times are shown separately.
-3. If the operator declined or cannot continue, open the dispatch and click **Replace operator**, **Replace driver** or **Replace equipment**. Choose the replacement, fill in **Reassignment reason / notes**, and click **Review replacement**.
-4. To stop a job, open **Administrative actions**. Click **Cancel dispatch**, give a reason, and click **Confirm cancellation**.
+1. In **Dispatch**, click the **In progress** tab and open the job.
+2. Review **Recorded progress** (status milestones with timestamps), **Execution issues** (operator delay reports), **Shared location** (device capture time and server receipt time shown separately), and assigned resources.
+3. If an Operator declines or cannot continue, open the dispatch and click **Replace operator**, **Replace driver**, or **Replace equipment**, pick an eligible replacement, enter a **Reassignment reason**, and confirm.
+4. To stop a non-terminal dispatch, use the **Cancel dispatch** card on the dispatch detail page (placed directly on the page outside **Administrative actions**): click **Cancel dispatch…**, enter a mandatory reason (and confirm the job reference when cancelling an active in-field job), then click **Cancel dispatch**.
 
-### A8. Fix a blocked asset (Fleet & Equipment)
+### A8. Fix a blocked asset (Fleet)
 
-1. In the sidebar, click **Fleet & Equipment**.
-2. The list opens first; **Show map** switches to the map. Narrow the list with **Needs attention** or **Missing permits**, the **Exceptions** menu (**Lockouts**, **Blocking orders**, **Permit expired**, **Stale GPS**), or search. Click the unit.
-3. The top of the detail names each reason it cannot be dispatched, with its fix: **Record inspection**, **View work orders**, **View permits** or **Change status**. Review the **Latest field DVIR** and **Walkaround Photos**.
-4. Under maintenance, click **Open maintenance work order**. Describe the issue and whether it blocks dispatch. Click **Create work order**.
-5. After the repair, click **Record repair**. Fill in **Work performed** and **Parts used**. Click **Record repair completion**.
-6. Under inspections, click **Record workshop inspection**. Choose the post-repair inspection type and **Passed**. Click **Save inspection record**.
-7. Back in maintenance, click **Release work order**, then **Confirm release**. The asset becomes dispatchable only when no blocking work remains.
+1. In the sidebar, click **Fleet**.
+2. The asset list opens first (use **All** / **Vehicles** / **Cranes & equipment** scope tabs; **Show map** switches to **Live tracking**). Narrow the list with **Filter** (`Ready for dispatch`, `Holds / maintenance`, `Inspection required`, or asset type), the **Exceptions** menu (**Lockouts**, **Blocking orders**, **DVIR defects**, **Stale GPS**, **Permit expired**, **Permit expiring**, **Permit missing**), or search. Click the unit.
+3. The top of the asset detail lists every dispatch blocker and its direct fix action (**Record inspection**, **View work orders**, **View permits**, or **Change status**). Review the **Latest field DVIR** and **Walkaround Photos**.
+4. Under **Maintenance**, click **Open maintenance work order**. Describe the defect and whether it blocks dispatch, then submit. Opening a work order moves the asset to `under_maintenance` (`FR-AST-004`).
+5. Once repaired, click **Record repair**, fill in **Work performed** and **Parts used**, and click **Record repair completion**.
+6. Under **Inspections**, click **Record workshop inspection**. Choose **Post-repair verification** (`post_repair`, one of the three workshop types exposed in the web UI alongside `maintenance` and `safety`) and result **Passed**, complete the checklist, and save (`BR-AST-005`).
+7. Back in **Maintenance**, click **Release work order** and confirm release (or provide an audited managerial override reason if releasing via override). The asset becomes dispatchable only when no blocking work orders remain and permits/PM are valid.
 
-### A8b. Check a crane before assigning it (Crane & Equipment)
+### A8b. Check a crane before assigning it (Fleet → Cranes & equipment)
 
-Cranes and heavy equipment share the **Fleet & Equipment** screen with trucks; there is no separate crane page. The rules are in [Module 4](../srs/m4-crane-equipment.md).
+Cranes and heavy equipment share the **Fleet** screen with trucks and vehicles ([Module 4](../srs/m4-crane-equipment.md)).
 
-1. In the sidebar, click **Fleet & Equipment**.
-2. Click **Filter** and choose **Mobile cranes**, **Tower cranes** or **Heavy equipment**. Only categories that have assets are listed. To see only usable units, choose **Ready for dispatch** instead.
-3. Click the crane. The detail shows the current operation, the asset profile and **Specifications & references**, such as maximum load, boom length, maximum radius and maximum load moment. These figures are for reference; the app does not check a lift against them ([FR-CEQ-010](../srs/m4-crane-equipment.md)).
-4. Click **Permits**. A lifting asset needs a valid **Load test cert** as well as its other permits. If it is missing or expiring, click **Upload** or **Renew** on that row, attach the file and dates, and click **Upload Document**. To add any other document, click **Add Document**.
-5. Click **Readiness** and **Inspections**. Fix anything that blocks dispatch the same way as in [A8](#a8-fix-a-blocked-asset-fleet--equipment).
-6. When the crane is ready, assign it to the job as in [A5](#a5-assign-people-and-equipment-then-activate). In the field, the Operator does the pre-trip DVIR on the crane ([B5](#b5-do-the-pre-trip-inspection-dvir)) and can open **Machine Profile** to see its specs.
-
-The tower crane shift log and pre-lift checklists are not on any screen yet ([FR-CEQ-011, FR-CEQ-012](../srs/m4-crane-equipment.md)).
+1. In the sidebar, click **Fleet**, then switch to the **Cranes & equipment** tab (or use **Filter** → **Mobile cranes**, **Tower cranes**, or **Heavy equipment**).
+2. Click the unit to inspect its current operation, weekly utilization (`FR-AST-006`), profile, and reference specifications. Lift load-chart engineering is retired (`FR-CEQ-010`).
+3. Open **Permits**. Lifting assets (`crane`, `mobile_crane`, `tower_crane`) require a valid **Load test cert** alongside required registration/insurance/emission permits (`BR-AST-020`, `BR-CEQ-002`). Click **Upload** or **Renew** on any missing or expiring row to attach the document and validity dates.
+4. Resolve any open inspection or maintenance blockers as in [A8](#a8-fix-a-blocked-asset-fleet), then assign the crane in [A5](#a5-assign-people-and-equipment-then-activate).
 
 ### A9. Respond to an emergency (SOS)
 
-SOS is behind `SOS_ENABLED`. Follow the [SOS runbook](../runbooks/field-emergency-sos.md) before relying on it.
+SOS is gated by `SOS_ENABLED`. Follow the [SOS runbook](../runbooks/field-emergency-sos.md) before relying on it in production.
 
-1. Click **Open emergency queue** on the red banner.
-2. Click the incident. Click **Acknowledge emergency**.
-3. Call the worker and coordinate help using the location and contact details.
-4. When it is over, pick an **Outcome code** (**Worker safe**, **Medical assistance**, **Emergency services contacted**, **Asset secured** or **Other outcome**). Write a **Closure note**. Click **Resolve emergency**.
-   - If it was not real, click **Record false alarm** and give a reason.
-5. Click **Return to Operations Overview**.
+1. Click the pinned crimson **Active SOS** top strip (or press `Alt+S`, or open **SOS incidents** in the sidebar).
+2. Select the incident and click **Acknowledge emergency** (must occur before the 180-second deadline to stop auto-escalation to company emergency contacts).
+3. Call the Operator and coordinate help using the location and dispatch context.
+4. Once resolved, select an **Outcome code** (**Worker safe**, **Medical assistance**, **Emergency services contacted**, **Asset secured**, or **Other outcome**), write a **Closure note**, and click **Resolve emergency** — or click **Record false alarm** with a reason if triggered in error.
 
-### A10. Review fuel requests
+### A10. Review fuel requests (Petron Fuel PO)
 
-1. In the sidebar, click **Fuel Management**. The **Requests** tab opens with one chip per stage, such as **Pending review (2)**. The counts cover every request, not only the loaded page.
-2. Click **Pending review**, then click a request row. Its detail opens beside the list; on a phone it replaces the list, with **Back to results**.
-3. Click **Approve request**, or type a **Note for the requester** and click **Reject request**. A rejection needs the note. You cannot decide a request you made yourself.
-4. When a request is **Approved**, open it and click **Verify allocation**. The operator then refuels and logs it in the field app.
-5. Open **Fuel logs**. Click **Receipt review**, open the log, and click **Mark exception reviewed**.
-6. Open **Consumption** to compare burn rates with each unit's baseline. Click **Anomalies** to see only flagged logs. If a unit has no baseline or earlier meter reading, the tab says there is not enough data yet.
+1. In the sidebar, click **Fuel**. The surface has three tabs: **Requests**, **Fuel logs**, and **Weekly summary**. Server-side stage chips and filters (including `active_po`, `expired_po`, and `cancelled`) cover every permitted record.
+2. On **Requests**, select a pending request to open its docked detail panel.
+3. Click **Approve & release…** (for managers holding `fuel.forward`, `fuel.approve`, and `fuel.verify`, this atomically forwards, approves, and verifies in one step per `BR-FUL-012`), or click **Reject…** and provide a mandatory rejection reason. You cannot decide a request you submitted yourself (`BR-FUL-014`).
+4. In the **Approve & release fuel** dialog:
+   - Choose **Fuel source**: **Petron PO** (`petron_partner`, default for road units), **On-site bowser / yard** (`on_site_bowser`, default for stationary/site rigs), or **Other retail station** (`other_retail`, requires a mandatory justification note).
+   - Pick the authorized Petron branch or bowser (or enter custom text), optional **External PO number**, and **PO validity** (default 48h, configurable 4–168h).
+   - Click **Approve & release**. Releasing a Petron PO generates a unique, immutable monotonic PO number (`FPO-YYYY-NNNN`) and sends the Operator a **Ready to refuel** notification with an offline digital PO pass.
+5. While a released request is `verified` with zero logs, managers can use mid-flight PO controls in the detail panel:
+   - **Print PO slip** — opens the no-PII printable mPDF PO slip (displays an `EXPIRED` banner if past `po_expires_at`).
+   - **Extend expiry…** — extends `po_expires_at` on the same Petron branch while keeping the same `FPO-YYYY-NNNN` PO number.
+   - **Reissue / change station…** — atomically cancels the old request (voiding its PO number) and creates a linked replacement with a new PO number.
+   - **Record refuel (office proxy)…** — Operations Manager fallback (`fuel.record_proxy`, requires a mandatory `proxy_reason`, cannot self-log) when the Operator cannot log from the phone (`BR-FUL-023`).
+   - **Cancel request…** — permanently voids the PO number and prevents logging or slip printing.
+6. Open **Fuel logs** to inspect logged refills, ≥15% quantity/burn-rate anomalies (`BR-FUL-032`), soft PO/station/receipt anomaly flags (`BR-FUL-033`), and non-bowser missing-receipt exceptions (**Receipt review** → **Mark exception reviewed**; neither the requester nor the recorder may review their own log).
+7. Open **Weekly summary** (also available under **Reports → Fuel summary**) to inspect priced vs unpriced litres, average price per litre, Petron compliance %, anomaly counts, and proxy logs, or queue a CSV/PDF export.
 
-### A11. Check the completion record
+### A11. Check the completion record & reports
 
-The operator completes the job in the field app; there is nothing to approve.
+The Operator completes the job in the field app; completion records have no approval step (`BR-REC-001`).
 
-1. Open the dispatch. Its **Completion record** panel shows the ending meter, client sign-off, files and the work done. If the job is completed without one, the panel says so.
-2. To see every record, click **Completion records** in the sidebar and search by job, title, crew or text. Click a row to open it beside the list; on a phone it replaces the list, with **Back to results**.
-3. Check the elapsed time, ending meter, site check-in, sign-off, work summary, delays, linked inspections and fuel, and files. If it says **No client sign-off recorded**, check the paper ticket or delivery slip.
-4. For one record, use the **PDF** or **CSV** link at the bottom of its detail. For many, click **Export records** in the toolbar.
-5. In **Dispatch workspace**, click the **History** tab to confirm the job is completed.
+1. Open the dispatch to inspect its **Completion record** panel (ending meter, client sign-off or no-client reason, files, and work summary).
+2. To browse all records, click **Reports** in the sidebar and stay on the **Job reports** tab (the 7-tab Reports hub also includes **Inspections & maintenance**, **Hours**, **SOS incidents**, **Asset weekly**, **Fuel summary**, and **Exports**). Search or select a row to open its docked detail panel.
+3. Check elapsed time, ending meter, sign-off, work summary, delays, linked inspections/fuel, and attached files.
+4. For exports, use **PDF** / **CSV** on an individual record or switch to **Reports → Exports** to queue background exports.
+5. In **Dispatch**, open the **History** tab to confirm completed or cancelled job outcomes.
 
 ### A12. Finish the day
 
-1. Click the bell icon to read any remaining notifications.
-2. Open the account menu. Click **Sign out**.
+1. Click the header bell icon to review unread notifications (or **View all notifications**).
+2. Click your profile menu at the bottom left of the sidebar (`SidebarAccount`) to switch Light/Dark/System theme, open **My account** (`/account`), or click **Sign out**.
 
 ---
 
-## Part B: Operator (mobile field app)
+## Part B: Operator (native Android field app)
 
 ### B1. Sign in
 
-1. Open the field app.
-2. Type your **Username** and **Password**. Tap **Sign in**.
-3. If **Device Verification** appears, type the code. Tap **Verify and Sign In**. Tap **Resend code** if needed.
-4. You land on the **Home** screen with its tiles: **Dispatch**, **Fuel**, **Hours of Service**, **Vehicle Inspection**, **Documents**, **Machine Profile** and **Rental Handover**.
+1. Open the field app (`packages/field-mobile`).
+2. Type your **Username** and **Password**, then tap **Sign in**.
+3. If **Device Verification** appears, type the 6-digit email code and tap **Verify and Sign In** (or **Resend code**).
+4. You land on **Home** with its operational tiles: **Dispatch**, **Fuel**, **Hours of Service**, **Vehicle Inspection**, **Documents**, **Machine Profile**, and **Rental Handover**.
 
 ### B2. Respond to a new job
 
-1. Tap the **Dispatch** tile, or **View dispatch orders** on the assignment card.
-2. Open the **Respond (n)** tab.
-3. Read the job: site, schedule, equipment and contact.
-4. Either:
-   - Tap **Accept**. The job moves to **Scheduled**. Location sharing stays off.
-   - Tap **Decline**, choose a reason (or **Other** with details), and tap **Decline**. Tap **Keep assignment** to go back. A declined job returns to the manager.
+1. Tap the **Dispatch** tile (or open the assignment card on **Home**).
+2. Open the **Respond** tab and inspect the site, schedule, assigned equipment, and notes.
+3. Either:
+   - Tap **Accept**. Your assignment is confirmed while job status stays `dispatched` and location sharing stays **off**.
+   - Tap **Decline**, choose a mandatory reason (or **Other** with details), and confirm **Decline**. The assignment closes and notifies the Operations Manager to reassign.
 
-### B3. Start your shift
+### B3. Start your shift (DOLE-OSHC HoS)
 
-There is no separate clock-in button: the shift starts with the first duty status you choose.
+There is no separate clock-in button: your shift begins with the first duty status you record.
 
 1. Tap the **Hours of Service** tile.
-2. Under **CHANGE DUTY STATUS**, tap the status you are starting (for example operating, driving or standby).
-3. Add any remarks, tick the certification, and tap **Change to …**.
-4. Go back to **Home**. Starting a shift does not share your location.
+2. Choose your starting duty status (for example `driving`, `operating`, or `standby`), add optional remarks, certify, and confirm.
+3. Starting a shift does **not** start GPS location sharing. You receive a warning at **9.0 hours** of operating + driving time and are locked from switching to `operating` or `driving` at the **10.0-hour** DOLE-OSHC hard cap (`BR-HOS-002`).
 
-### B4. Start the unit
+### B4. Link the unit (start location sharing)
 
-Do this when you are standing at your assigned machine, which may still be at the depot. It is not the same as arriving at the jobsite (B6).
+Do this when you are physically at your assigned machine (which may still be at the depot — not the same as arriving at the jobsite).
 
 1. On **Home**, tap **I'm at [unit] — start unit**.
-2. Read **Start [unit]?**, then tap **Start unit**. Tap **Cancel** if you are not at the machine yet.
-3. Your phone is now linked to the unit, and its location is shared for that unit only. The vehicle card shows **Pre-Trip Due**.
+2. Read the confirmation prompt and tap **Start unit** (or **Cancel** if you are not at the machine yet).
+3. Your phone is now linked to the unit and shares GPS coordinates for that unit only.
 
 ### B5. Do the pre-trip inspection (DVIR)
 
-The server refuses **Start Transit** until a passing pre-trip DVIR for this job is on record.
+The server refuses **Start transit** until a signed, defect-free pre-trip DVIR for this job is on record (`BR-DVR-001`).
 
-1. On **Home**, tap **Start Pre-Trip DVIR Inspection**, or tap the **Vehicle Inspection** tile.
-2. Confirm the assigned unit. Under **Choose inspection type**, pick pre-trip.
-3. Take the walkaround photos if you can: **driver side**, **front**, **passenger side** and **back**. They are optional ([FR-DVR-002](../srs/m3-fleet.md)).
-4. Enter the meter readings (engine hours is required, the odometer is optional) and go through each check item.
-5. If something is wrong, tap **Add defects**, pick the defect and add a photo and description. A defect locks the unit. You will see **SAFETY LOCKOUT**. Tap **Ask for replacement** or **Standby / Await Dispatch** and wait for the manager.
-6. Read **CONFIRM INSPECTION** and tick it. Tap **Submit inspection**. Until everything required is filled in, the footer lists what is **Still needed**.
-7. When you see **Saved · Back to …**, tap it to return.
+1. On **Home** (or **Machine Profile**), tap **Start pre-trip inspection**, or open the **Vehicle Inspection** tile and choose **Pre-trip**.
+2. Capture optional walkaround photos (**driver side**, **front**, **passenger side**, **back**) and the optional **Cab / dashboard** photo (`cab`) (`FR-DVR-002`).
+3. Enter meter readings (engine hours required; odometer optional) and review every checklist item.
+4. If anything is unsafe, tap **Add defects**, pick the defect, add notes, and attach an optional defect close-up photo (`defect`). Submitting any `attention` or `critical` defect immediately triggers **SAFETY LOCKOUT** (`under_maintenance`, `BR-DVR-002`); tap **Ask for replacement** or wait on standby while dispatch reassigns.
+5. Confirm the inspection declaration and tap **Submit inspection**.
 
-### B6. Do the job
+### B6. Execute and complete the job
 
-1. Open the **Scheduled** tab and find the job.
-2. **Press and hold** **Start Transit** until the bar fills. The job moves to **Active** (en route).
-3. When you reach the jobsite, **press and hold** **Arrived On Site**.
-4. Tap **Begin Work**.
-5. If you are held up at any point, tap **Report Delay**. Answer **Where are you?** (**Driving** or **On site**), pick the reason and how late you'll be, choose a unit or **Whole job**, and tap **Report to Dispatch**.
-6. When the work is finished, tap **Complete Job**.
-7. In the signature screen:
-   1. Type the **Work summary** and, if you have it, the **Ending meter reading**.
-   2. If a client representative is there: type their full name and role, have them sign (use undo or clear if needed), and tap **Sign & Complete Job**.
-   3. If no client is on site: tick **No client on site to sign**, type why, and tap **Complete Job**. The reason is saved with the record ([FR-REC-001](../srs/shared-services.md)).
-8. The job moves to **History** with its completion record. There is no review step; if something in the record is wrong, tell the manager.
+1. Open your accepted dispatch and press and hold **Start transit** until the bar fills (`en_route`). Tap **Directions** if you want to hand the site pin/address off to your phone's maps app.
+2. When you reach the jobsite, press and hold **Arrived on site** (`arrived`).
+3. Tap **Begin work** (`working`).
+4. If delayed at any active step, tap **Report delay**, choose where you are, the delay reason, estimated impact, and target unit (or whole job), and submit to dispatch.
+5. When the job is done, tap **Complete job** (`completed`).
+6. In the completion screen:
+   1. Enter the **Work summary** and, if available, the **Ending meter reading**.
+   2. If a client representative is present, enter their name and role, capture their signature, and confirm.
+   3. If no client is present, tick **No client on site to sign**, enter the mandatory reason (saved in remarks per `FR-REC-001`), and tap **Complete job**.
+7. The job moves to **History** with its completion record. There is no manager approval step.
 
-> If you see **Refresh and review**, the job changed on the server. Refresh and check it before tapping again. Actions made offline are saved first and sent when you reconnect. The status pill shows **Waiting to sync**, **Syncing** or **Needs attention**.
+> If you see **Refresh and review**, the job changed on the server (`409` version conflict) — refresh before retrying. Actions made offline queue in SQLite and replay automatically via the sync chip (`Waiting to sync`, `Syncing`, or `Needs attention`).
 
-### B7. Request and record fuel
+### B7. Request and record fuel (Petron Fuel PO)
 
-1. Tap the **Fuel** tile.
-2. Tap **Request fuel**.
-3. Choose **Equipment**, the job (or **No job**), fuel type (**Diesel** or **Gasoline**), **Current fuel level**, **Urgency** (**Normal**, **Urgent** or **Critical**), **Needed by** and **Purpose**.
-4. Tap **Submit fuel request**. It shows **Waiting to sync**, then **Submitted**.
-5. Wait for the office. When it says **Ready to refuel**, open it and tap **Record refueling**.
-6. Enter litres received, **Engine hours** or **Odometer**, **Total cost** and station.
-7. Tap **Take photo** to capture the receipt. If there is no receipt, choose a reason instead.
-8. Tap **Save refueling**.
-9. To cancel a request before a decision, tap **Withdraw request**, then **Confirm withdraw**.
+1. Tap the **Fuel** tile, then tap **Request fuel**.
+2. Fill in **Equipment** (optional), **Job** (optional / **No job**), fuel type (**Diesel** or **Gasoline**), **Requested quantity** (litres), **Current fuel level**, **Urgency** (**Normal**, **Urgent**, or **Critical**), **Needed by**, and **Purpose**. (There is no fuel-source picker on mobile — the office assigns the source on approval per `BR-FUL-016`.)
+3. Tap **Submit fuel request**.
+   - Before an office decision, you can cancel via **Withdraw request** → **Confirm withdraw**.
+   - If the office rejects your request, open it and tap **Revise & Resubmit** to adjust and send a new request.
+4. When approved and released, the request moves to **Ready to refuel** and displays an offline-capable **Petron PO pass** (`FPO-YYYY-NNNN`, authorized station, quantity, expiry) or **On-site bowser** authorization card (`FR-FUL-031`).
+5. At the pump or bowser, show the PO pass, then tap **Record refueling**:
+   - Enter **Actual quantity** (litres) and **Engine hours** or **Odometer (km)**.
+   - Enter **Charge slip / Invoice #**, **OR number**, or **Receipt number** (optional) and **Total cost** (optional for Petron SOA slips and on-site bowser).
+   - Attach a receipt photo (**Take photo** / **Choose photo**) or pick a no-receipt reason. For an authorized **On-site bowser** request, no receipt photo is required (auto-defaults to `on_site_bowser` and skips the office receipt-review queue per `BR-FUL-022`).
+   - Tap **Save refueling**. Unfinished forms auto-save to SQLite drafts.
 
 ### B8. Emergency SOS
 
-1. Tap the floating **SOS** button, which is on every screen. The Emergency SOS sheet opens.
-2. Choose the emergency type and add hazards and notes if you can. All of these are optional.
-3. Press and hold **HOLD 2 SECONDS TO BROADCAST** until it fills. A quick tap does not send. The alert goes out as soon as the hold completes.
-4. If it was a mistake, tap **Cancel alert** within 5 seconds. The alert is cancelled as a false alarm.
-5. You can still add details after it sends. Pick the type, tag hazards or type notes, then tap **Send update**.
-6. Watch the status, for example **Alert sent**, then **A manager is responding**. Use the call button under **Operations desk** to phone the desk, or **Call 911** when no company number is set up; Core-2 never calls anyone for you. If the signal is weak, the alert is saved on the phone and sent when possible.
-7. Tap **Done** when an operations manager resolves it.
+1. Tap the floating **SOS** button available across the field app.
+2. Optionally choose the emergency category, tag hazards, and add notes.
+3. Press and hold **Hold to send alert** for **2 seconds** until it completes (`FR-SOS-001`). A quick tap never triggers an alert.
+4. If triggered by mistake, tap **Cancel alert** within **5 seconds** to cancel it as a false alarm.
+5. After sending, watch live responder status (**Alert sent** → **A manager is responding**). Use the manual call button under **Operations desk** (or manual **Call 911** if no company number is configured; Core-2 never dials emergency services automatically).
+6. Tap **Done** once an Operations Manager resolves the incident.
 
-### B9. End your shift
+### B9. Release unit and end your shift
 
 1. Tap **Hours of Service**.
-2. If the button says **Do post-trip inspection**, tap it. Complete the **Post-Trip DVIR** the same way as B5.
-3. Back in **Hours of Service**, tap **Release [unit] & end shift** or **End shift & go off duty**.
-4. At 9.0 hours of operating plus driving you get a warning. At 10.0 hours you can no longer switch to Operating or Driving this shift; Standby, Break and Off Duty stay available ([BR-HOS-002](../srs/m2-assignment.md)).
-5. To sign out, tap **Profile**, then **Sign Out**.
+2. Optional: complete a post-trip DVIR via **Vehicle Inspection** if needed (post-trip DVIR is not required to complete a job per `FR-DVR-004`).
+3. Tap **Release [unit] & end shift** (or **End shift & go off duty** if already unlinked). Releasing the unit immediately stops GPS location sharing (asset freshness becomes `offline` per `BR-TRK-004`).
+4. To sign out, open **Profile → Settings → Sign out**.
 
 ### Other operator screens
 
-| Tile or button | Use it to |
+| Tile or control | Use it to |
 | --- | --- |
-| **Documents** | View your permits and certificates. |
-| **Machine Profile** | Check the assigned unit's specs and readiness. |
-| **Rental Handover** | Record the condition evidence when rental equipment goes out (**Save checkout evidence**) or comes back (**Save return evidence**). The office does the rental checkout and return itself. |
-| **Relief Handover** | Hand the unit to a relief crew during a shift. |
-| **Pause Telemetry** / **Resume Telemetry** | Stop or restart location sharing. |
+| **Documents** | View your own credentials, licences, and certificates. |
+| **Machine Profile** | Check the assigned unit's specs, readiness, and **Start pre-trip inspection** shortcut. |
+| **Rental Handover** | Record checkout or return condition evidence for rental equipment (`Save checkout evidence` / `Save return evidence`). |
+| **Relief Handover** | Hand a linked unit to a relief Operator using a 4-digit PIN (`FR-ASG-042`). |
+| **Pause Telemetry** / **Resume Telemetry** | Temporarily pause or resume GPS sharing during breaks. |
 
-Operators use only the mobile app. The web app refuses an Operator's sign-in and tells them to use the field app (`EnsureWebWorkspaceRole`).
+Operators use only the mobile app. The web workspace refuses an Operator's sign-in and ends any existing Operator web session (`EnsureWebWorkspaceRole`).
 
 ## Sources checked
 
-- Web: [dashboard action queue](../../apps/operations/resources/js/components/dashboards/manager/manager-action-queue.tsx), [dispatch desk](../../apps/operations/resources/js/components/workspace/dispatch-desk/dispatch-desk.tsx), [incoming work](../../apps/operations/resources/js/components/workspace/live-dispatch-intake.tsx), [dispatch detail](../../apps/operations/resources/js/pages/dispatch-detail.tsx) and its [components](../../apps/operations/resources/js/components/dispatch-detail/), [fleet](../../apps/operations/resources/js/components/workspace/fleet/), [fuel](../../apps/operations/resources/js/components/workspace/fuel/), [job reports](../../apps/operations/resources/js/components/workspace/reports-workspace-section.tsx), [SOS](../../apps/operations/resources/js/components/sos/)
-- Mobile: [login](../../packages/field-mobile/src/auth/LoginScreen.tsx), [home tiles](../../packages/field-mobile/src/screens/AssignedJobsListScreen.tsx), [dispatch orders](../../packages/field-mobile/src/screens/DispatchOrdersScreen.tsx), [job card actions](../../packages/field-mobile/src/components/cards/job-card/job-card-actions.tsx), [DVIR](../../packages/field-mobile/src/screens/dvir/), [Hours of Service](../../packages/field-mobile/src/screens/hos/), [fuel](../../packages/field-mobile/src/components/fuel/), [SOS](../../packages/field-mobile/src/components/sos/)
+- Web: [Today dashboard](../../apps/operations/resources/js/components/dashboards/today/manager-today.tsx), [Today decisions](../../apps/operations/resources/js/components/dashboards/today/today-decisions.tsx), [dispatch desk](../../apps/operations/resources/js/components/workspace/dispatch-desk/dispatch-desk.tsx), [incoming work](../../apps/operations/resources/js/components/workspace/incoming-work/incoming-work-detail.tsx), [direct dispatch](../../apps/operations/resources/js/components/workspace/direct-dispatch/direct-dispatch-view.tsx), [dispatch detail](../../apps/operations/resources/js/pages/dispatch-detail.tsx), [lifecycle controls](../../apps/operations/resources/js/components/dispatch-detail/lifecycle-controls-panel.tsx), [fleet](../../apps/operations/resources/js/components/workspace/fleet/), [fuel](../../apps/operations/resources/js/components/workspace/fuel/), [reports](../../apps/operations/resources/js/components/workspace/reports-workspace-section.tsx), [SOS](../../apps/operations/resources/js/components/sos/)
+- Mobile: [login](../../packages/field-mobile/src/auth/LoginScreen.tsx), [home tiles](../../packages/field-mobile/src/screens/AssignedJobsListScreen.tsx), [unit actions](../../packages/field-mobile/src/components/home/unit-actions.tsx), [job primary actions](../../packages/field-mobile/src/components/cards/job-card/job-primary-action.tsx), [DVIR](../../packages/field-mobile/src/screens/dvir/), [Hours of Service](../../packages/field-mobile/src/screens/hos/), [fuel](../../packages/field-mobile/src/components/fuel/), [SOS hold button](../../packages/field-mobile/src/components/sos/sos-hold-button.tsx), [profile settings](../../packages/field-mobile/src/screens/profile/ProfileScreen.tsx)

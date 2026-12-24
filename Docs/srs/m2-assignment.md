@@ -1,5 +1,7 @@
 # Module 2 — Assign Driver/Operator and Equipment
 
+Last reviewed: 2026-12-22.
+
 Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignment/`,
 `app/Modules/HoursOfService/`, `app/Shared/Assets/` (availability).
 
@@ -15,10 +17,15 @@ Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignme
   the scheduled start: the account is active and not suspended; availability
   is not `unavailable` or `on_leave`; the role fits the assignment type; the
   required credential is active, already issued and not expired; and there is
-  no overlapping active assignment. `DispatchResourceEligibility`
-- **BR-ASG-002** · Implemented — Required credential by assignment type:
-  `driver` → `driver_license`; `crane_operator`, `field_foreman`, `foreman`,
-  `lead` → `operator_certification`. Other types need none.
+  no overlapping active dispatch assignment or overlapping active
+  `rental_operator_assignments` record. `DispatchResourceEligibility`
+- **BR-ASG-002** · Implemented — Required credential by assignment type
+  (standardized across V1 and V2 in `DispatchReadinessResourceEvaluator`,
+  `DispatchLeadCommandService`, `DispatchResourceEligibility`, and
+  `ProposeAssignmentOfferV2Request`):
+  `driver` → `driver_license`; `crane_operator`, `operator`, `lead`,
+  `foreman`, `field_foreman` → `operator_certification`. Other types need
+  none.
 - **BR-ASG-003** · Implemented — An asset is assignable only when its status is
   `available` or `ready_for_service`, it has no unreleased dispatch-blocking
   maintenance, its required permits are valid through the dispatch window,
@@ -73,11 +80,22 @@ Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Assignme
   in a locked-out status, cannot be linked. `LinkUnit`
 - **FR-ASG-041** · Implemented — An Operator shall release the unit, which
   stops location sharing for it. Ending a shift while still linked asks the
-  Operator to release first.
+  Operator to release first. Office users holding `assignments.override` or
+  `system.configure` (and Operations Managers / System Administrators) may
+  non-destructively force-release a stuck open link via
+  `POST /operations/admin/assets/{asset}/release-unit-link`
+  (`UnitLinkReleaseReason::OfficeOverride`, audited as
+  `fleet.unit_link_force_released`). `UnitLinkReleaser` also closes open unit
+  links automatically on `shift_ended`, `handover`, `safety_lockout`,
+  `reassigned`, `dispatch_cancelled`, `dispatch_completed`, and
+  `account_suspended` (`UnitLinkReleaseReason`).
 - **FR-ASG-042** · Implemented — An Operator shall hand a linked unit to a
-  relief Operator with a 4-digit PIN or token. The handover is cancelled after
-  5 wrong PINs, and claims are limited to 10 per minute.
-  `ClaimEquipmentHandover`
+  relief Operator with a 4-digit PIN or token. `InitiateEquipmentHandover`
+  and `ClaimEquipmentHandover` enforce recipient eligibility, credentials,
+  active-job/lockout checks, multi-asset constraints, and HoS limits before
+  transferring custody. The handover is cancelled after 5 wrong PINs, and
+  claims are limited to 10 per minute.
+  `InitiateEquipmentHandover`, `ClaimEquipmentHandover`
 
 ## 2.5 Hours of Service (HoS)
 
@@ -88,16 +106,19 @@ Code: `app/Modules/HoursOfService/`.
   sharing; sharing begins only when a unit is linked.
 - **BR-HOS-001** · Implemented — Duty statuses are `operating`, `driving`,
   `standby`, `on_break`, `off_duty`. Shift statuses are `active`, `on_break`,
-  `completed` (and `locked_out`, which is defined but never set — see
-  [open-issues.md](open-issues.md)).
+  `locked_out` (set automatically when a shift reaches the 10.0-hour DOLE
+  operating cap, notifying the office via `safety.hos_cap_reached`), and
+  `completed`. Mandatory between-shift rest-period enforcement is out of
+  capstone scope (decided 2026-12-06). `RecordDutyStatusTransitionAction`
 - **BR-HOS-002** · Implemented — **DOLE-OSHC operating limit.** Operating plus
   driving time in a shift is counted against a 10.0-hour cap (600 minutes)
   with a warning at 9.0 hours (540 minutes). Once the cap is reached the
   server refuses a switch to `operating` or `driving`; `standby`, `on_break`
   and `off_duty` stay allowed. `DoleOperatingLimit`
-- **BR-HOS-003** · Implemented — Fatigue status is derived from the same
-  counter: `normal` below 9h, `warning` from 9h, `critical` at 10h,
-  `violation` above 10h. `CalculateHosClocksQuery`
+- **BR-HOS-003** · Implemented — Fatigue status is derived strictly from the
+  9h / 10h operating-and-driving counter: `normal` below 9h, `warning` from 9h,
+  `critical` at 10h, `violation` above 10h. Sleep-debt fatigue scoring is out
+  of capstone scope (decided 2026-12-06). `CalculateHosClocksQuery`
 - **BR-HOS-004** · Implemented — A duty change counts only after the server
   accepts it. A rejected change is shown with its reason and can be
   discarded on the phone.
@@ -110,19 +131,24 @@ Code: `app/Modules/HoursOfService/`.
   assigned to it (a declined assignment does not count) or to hold an open
   unit link for it. An assignment counts from up to 180 minutes before it
   becomes active, so the drive to site can be logged before the scheduled
-  start. `AssertShiftAssignment`, `shift_early_start_minutes` in
-  `config/hours_of_service.php`
+  start. When finishing (`OFF_DUTY`) or certifying a shift after a mid-job
+  reassignment, `AssertShiftAssignment::assertAssignedOrOnShift` accepts the
+  job or unit already recorded on that shift or its duty logs while still
+  rejecting unrelated IDs. `AssertShiftAssignment`, `shift_early_start_minutes`
+  in `config/hours_of_service.php`
 - **FR-HOS-002** · Implemented — Standby time may be marked as demurrage
-  billable, and the clock shows when demurrage is accruing.
+  billable with a `standby_reason` (honored on shift start and duty
+  transitions), and the clock shows when demurrage is accruing.
 - **FR-HOS-003** · Implemented — A shift can be certified by the Operator, and
   the duty log keeps its history. Office users see that history under
-  Assign → **Hours history** (`GET /operations/hos-shifts`,
+  Reports → **Hours** (`GET /operations/hos-shifts`,
   `ShiftHistoryQuery`): every shift newest first with operating, driving,
   standby and break time, counted time against the 9.0h warning and 10.0h cap
-  ([BR-HOS-002](#25-hours-of-service-hos)) and certification, filtered by
-  operator name, period and flag (reached 9h, hit 10h cap, not certified,
-  open). The Operations Manager is notified when a shift locks at the cap
-  (`safety.hos_cap_reached`).
+  ([BR-HOS-002](#25-hours-of-service-hos)) — including live open duty-log
+  minutes for `near_limit` and `cap_reached` evaluation — and certification,
+  filtered by operator name, period and flag (reached 9h, hit 10h cap, not
+  certified, open). The Operations Manager is notified when a shift locks at
+  the cap (`safety.hos_cap_reached`).
 - **FR-HOS-004** · Deferred — outside capstone scope. Night Shift Differential
   (+10% for 22:00–06:00). _Reason:_ pay differentials are payroll, which
   Workforce Management owns; Core-2 records duty hours only and calculates no pay.
@@ -137,5 +163,18 @@ Code: `app/Modules/HoursOfService/`.
   `OperatorCurrentShiftController` with hydrated `asset.hos` fallback): duty
   timeline, operating plus driving time against the 9.0h warning and 10.0h cap
   ([BR-HOS-002](#25-hours-of-service-hos)) and the fatigue status (BR-HOS-003).
-  The web cannot change duty status or hours; only the Operator's field app
-  records them.
+  The web cannot edit duty status or hours; only the Operator's field app
+  records them (for closing an abandoned open shift from the office, see
+  FR-HOS-007).
+- **FR-HOS-007** · Implemented — **Automatic cap sweep and office force-close.**
+  `SweepHosOperatingCapJob` (`hos:cap-sweep`, scheduled every minute in
+  `bootstrap/app.php`) evaluates live open duty logs and idempotently locks
+  shifts at the 10.0h operating cap, emitting `safety.hos_cap_reached`.
+  `ShiftHistoryQuery` mirrors live open duty-log minutes for `near_limit` and
+  `cap_reached` flags. Office users holding `assignments.override` or
+  `system.configure` may close an abandoned open shift via
+  `POST /operations/hos-shifts/{operatorShift}/force-close`
+  (`ForceCloseOperatorShiftAction`): it records a closing `off_duty` duty log,
+  sets `is_certified = false` (never forging operator certification), releases
+  any open unit link with `UnitLinkReleaseReason::OfficeOverride`, and audits
+  `hos.shift_force_closed`.

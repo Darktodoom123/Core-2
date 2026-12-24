@@ -1,6 +1,6 @@
 # Core Transaction 2 — Visual References
 
-**Last updated:** 2026-09-25
+**Last updated:** 2026-12-09
 
 The files in this directory are visual aids for understanding Core Transaction
 2. They summarize accepted documentation and implemented concepts, but they do
@@ -10,21 +10,17 @@ not independently define product behavior, architecture, or database structure.
 
 [system-overview.excalidraw](./system-overview.excalidraw) illustrates:
 
-- Office users working through the Inertia 3 and React 19 web application
-- Field users working through the mandatory, planned React Native application
-- Session-authenticated web requests and the planned versioned mobile JSON API
-- Shared Laravel 13 validation, authorization, domain actions, transactions,
-  state transitions, and audit recording
-- PostgreSQL persistence and the main dispatch lifecycle
-- Human-controlled GPT recommendations
-- The routed browser tracking slice now also has a MapLibre map/list and
-  location outbox; these are implemented web details, not a change to the
-  planned mobile boundary.
+- The 3 canonical roles (`System Administrator`, `Operations Manager`, `Operator`) and their client boundary
+- Office users working through the Inertia 3 and React 19 Web v3 application (session auth + CSRF + 2FA)
+- Operators working through the shipped Expo 57 / React Native 0.86 Android field client (`packages/field-mobile`) over the versioned `/api/v1/*` Sanctum JSON API with an offline SQLite outbox
+- Shared Laravel 13 validation, authorization, domain actions, transactions, optimistic versioning, idempotency, and audit recording
+- Two-service persistence: Operations PostgreSQL 16 plus the isolated Tracking microservice (`apps/tracking` / `core2_ms_tracking`) over HMAC-signed HTTP with 30-day GPS coordinate pruning
+- Direct dispatch activation across all priorities (no priority approval gate), Petron Fuel PO lifecycle, and human-controlled OpenAI GPT-6 Luna advisory recommendations
 
-## Operational & Chat Visual Diagrams
+## Operational & User-Flow Visual Diagrams
 
-- [chat-system-diagram.excalidraw](./chat-system-diagram.excalidraw) — Visual architecture and sequence diagram for realtime chat/communication flow, WebSocket event dispatching, and core system message orchestration.
-- [core2-user-flow.excalidraw](./core2-user-flow.excalidraw) — Interactive visual diagram of end-to-end office operations, field mobile, and managerial user flows.
+- [core2-user-flow.excalidraw](./core2-user-flow.excalidraw) — Interactive visual diagram of end-to-end office operations (Web v3), native Android field execution, Petron Fuel PO, and Emergency SOS user flows.
+- [dispatch-intake-source-graph.md](./dispatch-intake-source-graph.md) — Intake decision graph and gate contract for Core 1 handoffs (service requests, rental deliveries) and direct manual dispatches.
 
 The authoritative system description is
 [Architecture.md](../../architecture/Architecture.md). Product behavior is governed by

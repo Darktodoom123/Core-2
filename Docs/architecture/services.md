@@ -1,6 +1,6 @@
 # Target architecture and shared invariants (Plan A: 2-Service Model)
 
-Status: implemented 2-service architecture specification; local verification complete, production deployment pending. Updated: 2026-09-25.
+Status: implemented 2-service architecture specification; local verification complete, production deployment pending. Updated: 2026-12-22.
 
 ## 1. Service Ownership & Boundaries
 
@@ -105,7 +105,7 @@ Core-2/
    - Telemetry ingestion is Operations-mediated: Operations validates driver shifts and active assignments before delegating to `TrackingClientInterface`.
    - Driver selection via `TRACKING_SERVICE_DRIVER`:
      - `http`: `HttpTrackingClient` transmits signed HMAC-SHA256 requests (`POST /internal/v1/locations`).
-     - `database`: `DatabaseTrackingClient` executes queries against the local database for single-service topologies.
+     - `database`: `DatabaseTrackingClient` executes queries against the local database for single-service topologies, grouping latest positions by `user_id` and stripping coordinates when `sharing_enabled = false` (without a replay projection guard on older samples).
      - `fake`: `FakeTrackingClient` provides in-memory test doubles for deterministic automated testing.
    - Live map hydration: Operations BFF queries Tracking (`GET /internal/v1/locations/latest`) and broadcasts position updates via Reverb.
    - Compliance reporting: Operations queries Tracking (`GET /internal/v1/locations`) for coordinate audit datasets.
@@ -126,8 +126,8 @@ Core-2/
 
 ### Idempotency & Command Receipts
 
-- All mutating API endpoints require an `X-Command-Id` header (UUIDv4).
-- Tracking and Operations maintain local `command_receipts` tables storing `(command_id, actor_id, action, payload_hash, response_body, created_at)`.
+- Mutating API endpoints accept UUID v4 idempotency identifiers (`command_id` / `X-Command-Id` / `Idempotency-Key` headers).
+- Operations stores `command_logs` and Tracking stores `tracking_command_receipts`, keeping `(command_id, action / action_name, payload_hash, response_payload, ...)`.
 - Retrying with the same command ID and matching canonical payload hash returns the stored HTTP response (200/201).
 - Submitting a conflicting payload with an existing command ID returns HTTP 409 Conflict.
 
@@ -148,9 +148,10 @@ Core-2/
 ### Coordinate Privacy & Retention Rules
 
 - Precise location coordinates expire **30 days** after `captured_at`.
-- Tracking runs an automated daily pruning job (`location:prune`) at 02:15 UTC that nulls coordinates older than 30 days while preserving non-identifying audit metadata.
+- Both services run `location:prune` daily at `02:15` to null coordinates older than 30 days (including `command_logs.response_payload` in Operations — scrubbing embedded coordinates in recent delayed replays — and `tracking_command_receipts.response_payload` in Tracking) while preserving `payload_hash` deduplication and non-identifying audit metadata.
 - Delayed offline samples older than 30 days have their coordinates redacted to null immediately upon ingestion.
-- When an operator turns sharing off (`sharing_enabled = false`), the latest-position projection is immediately cleared. Replayed or delayed GPS samples cannot re-enable sharing; state transitions require an explicit user action with a monotonic server-issued timestamp.
+- In Tracking (`TelemetryIngestService`), when an operator turns sharing off (`sharing_enabled = false`), the latest-position projection is cleared and coordinates are nulled; a delayed sample with `sharing_enabled = true` can re-enable sharing only if its client-supplied `captured_at` is strictly greater than the existing projection's `captured_at` (it compares client `captured_at`, not a server-issued monotonic timestamp). Under the `database` driver, `DatabaseTrackingClient` groups by `user_id` and strips coordinates when `sharing_enabled = false`, without a replay projection guard.
+- Both services align freshness evaluation on `received_at ?? captured_at` (`LatestLocation::computeFreshness` and Operations projection DTOs).
 - Application logs never contain raw GPS coordinates, authentication tokens, prompt bodies, or personal identifiers. Correlation IDs (`X-Correlation-Id`) are logged instead.
 
 ---

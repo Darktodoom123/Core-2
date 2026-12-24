@@ -1,6 +1,6 @@
 # Core Transaction 2 — Database
 
-**Last updated:** 2026-10-16  
+**Last updated:** 2026-12-06  
 **Source of truth:** Laravel migrations and Eloquent models  
 **Local / Docker default:** `core2` (Operations) and `core2_ms_tracking` (Tracking)  
 **Production target (HostForge):** Managed PostgreSQL 16 (`core2_production` for Operations and `core2_tracking_production` for Tracking), accessed only by persistent Laravel web and worker services. Supabase is no longer used.
@@ -178,7 +178,7 @@ Resource coverage (project planning) is a feature of Module 1. Its tables carry 
 
 ### Hours of Service (HoS) tables (feature of Module 2: Assign Driver/Operator and Equipment)
 
-- `operator_shifts`: driver/operator ID (`user_id`), assigned asset ID (`operational_asset_id`), linked dispatch job ID (`dispatch_job_id`), shift status (`active`, `completed`, `cancelled`), `started_at`, `ended_at`, cumulative `operating_minutes`, `driving_minutes`, `standby_minutes`, `break_minutes`, `is_certified` boolean, `certified_at` timestamp, certification statement, remarks, and partial unique index on `(user_id, status)` for active shifts.
+- `operator_shifts`: driver/operator ID (`user_id`), assigned asset ID (`operational_asset_id`), linked dispatch job ID (`dispatch_job_id`), shift status (`active`, `on_break`, `locked_out`, `completed`), `started_at`, `ended_at`, cumulative `operating_minutes`, `driving_minutes`, `standby_minutes`, `break_minutes`, `is_certified` boolean, `certified_at` timestamp, certification statement, remarks, and partial unique index on `(user_id, status)` for active shifts.
 - `operator_duty_logs`: shift ID (`operator_shift_id`), user ID (`user_id`), per-event equipment/job links (`operational_asset_id`, `dispatch_job_id`), previous/new duty status (`previous_duty_status`, `duty_status`: `operating`, `driving`, `standby`, `on_break`, `off_duty`), standby reason (`standby_reason`), `is_demurrage_billable` boolean flag for client delay billing, interval bounds (`started_at`, `ended_at`, `duration_minutes`), event occurrence and server acceptance timestamps (`occurred_at`, `accepted_at`), and the event location snapshot (`latitude`, `longitude`, `accuracy_metres`, `location_observed_at`, `location_source`, `location_freshness`, `location_name`). Open intervals are unique per shift; the server closes the previous interval at the next event occurrence and never reopens a completed shift for a delayed event.
 
 HOS event coordinates are intentionally stored with the accepted duty record because an offline transition must retain the location observed when the operator acted; they are not a copy of the asset's latest tracking projection and are never replaced during synchronization. This is a documented extension of the existing location privacy boundary: the `location:prune` command applies the same configured 30-day retention window to duty-event coordinates, accuracy, and precise freshness based on the observation/event timestamp (not delayed server receipt), preserving the duty transition, occurrence/acceptance metadata, source, and an explicit `Location unavailable` state after redaction. The authenticated HOS API and existing visibility/authorization checks remain the access boundary; no separate latest-location table or tracking projection is used for historical event snapshots.
@@ -189,7 +189,7 @@ Operator HOS minutes remain canonical on `operator_shifts` and `CalculateHosCloc
 
 The following five tables are implemented operational mirrors for the partial backend/API slice:
 
-- `rental_reservations`: unique 48-character reference, client, creator, optional approver/dispatch job, `requested`/`reserved`/`checked_out`/`returned`/`closed` status, inclusive start/end dates, fulfillment mode, location/notes, derived `total_cents`, soft delete, and status/date indexes.
+- `rental_reservations`: unique 48-character reference, client, creator, optional approver/dispatch job, `requested`/`reserved`/`checked_out`/`returned` status, inclusive start/end dates, fulfillment mode, location/notes, derived `total_cents`, soft delete, and status/date indexes.
 - `rental_reservation_items`: reservation, physical operational asset, quantity (supported value exactly 1), server-derived rate and line total; asset and reservation index.
 - `rental_operator_assignments`: per-rental-item qualified operator, matched operator type, assigning actor, and half-open active interval bounded by the inclusive rental dates; unique item/operator assignment and operator-window index.
 - `rental_checkouts`: one row per reservation through a unique reservation key, actor/time, nullable legacy `condition_before` JSON, and notes.
@@ -198,13 +198,10 @@ The following five tables are implemented operational mirrors for the partial ba
 
 ### Unused safety governance tables
 
-`2026_08_29_170000_create_safety_governance_tables` created four tables. Three remain, and no model, action, route or screen uses them. Nothing writes to them; they are listed so the catalog is complete. The fourth, `critical_lift_plans`, was dropped by `2026_11_02_100000_drop_critical_lift_plans_table` when lift load data went out of scope ([FR-CEQ-010](../srs/m4-crane-equipment.md), retired).
-
-- `site_hazard_tickets`: ticket code, site, reporter, category, severity, description, location and coordinates, photo evidence, corrective action, status, work stoppage flag, and rectification by, at and notes.
-- `toolbox_meetings`: site, topic, conductor and role, attendee IDs and count, photo evidence, notes, safety officer sign-off, audit hash.
-- `work_stoppage_notices`: notice number, site, issuer (`issued_by`), DOLE regulation reference, reason, affected assets and area, active flag, and acknowledgement and lifting details.
-
-Whether to build on these tables or drop them is open ([open issues B14](../srs/open-issues.md)).
+`2026_08_29_170000_create_safety_governance_tables` originally created four tables:
+- `critical_lift_plans` was dropped by `2026_11_02_100000_drop_critical_lift_plans_table` when lift load data went out of scope ([FR-CEQ-010](../srs/m4-crane-equipment.md), retired).
+- `site_hazard_tickets` and `toolbox_meetings` were dropped by `2026_12_06_100000_drop_unused_site_hazard_and_toolbox_tables` ([open issues B14](../srs/open-issues.md), decided 2026-12-06).
+- `work_stoppage_notices` (notice number, site, issuer `issued_by`, DOLE regulation reference, reason, affected assets and area, active flag, and acknowledgement and lifting details) is intentionally retained for potential future DOLE work-stoppage workflows, though no model, action, route, or screen writes to it yet.
 
 ### Dispatch V2, reference sequence, and Emergency SOS tables
 

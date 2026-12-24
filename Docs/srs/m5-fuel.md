@@ -1,5 +1,7 @@
 # Module 5 — Fuel Management
 
+Last reviewed: 2026-12-22.
+
 Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Fuel/`.
 
 ## 5.1 Requests
@@ -98,7 +100,9 @@ verified (0 logs) ──────office reissues──────▶ cancell
   (auto-derived from `total_cost / quantity_litres` when omitted), total cost
   (optional for `petron_partner` SOA slips and `on_site_bowser`), odometer, hour
   meter, station (defaulted from `authorized_station_name`), receipt/charge-slip
-  number, optional `dispensed_at`, and receipt image. Logging twice is rejected.
+  number, optional `dispensed_at`, and receipt image (staged and uploaded
+  outside the database transaction in `TransitionFuelRequest`). Logging twice
+  is rejected.
 - **BR-FUL-020** · Implemented — Price, cost, odometer and hour meter cannot be
   negative and enforce safe numeric upper bounds. Receipt files are at most
   15 MiB; the receipt number is at most 64 characters. Cross-operator logging
@@ -141,20 +145,31 @@ verified (0 logs) ──────office reissues──────▶ cancell
   `asset.meter_value` strictly monotonic), Petron PO logged past `po_expires_at`
   (evaluated against clamped `dispensed_at`), Petron `station_mismatch`,
   `source_mismatch`, `missing_retail_cost` on `other_retail`, and duplicate
-  normalized `(fuel_station, receipt_number)`.
+  normalized `(fuel_station, receipt_number)` lookup.
 - **FR-FUL-020** · Implemented — A weekly fuel consumption summary aggregates
   volume (`priced_litres` vs `unpriced_litres`), true priced `average_price_per_litre`,
   cost, anomalies, `by_fuel_source` (with Petron compliance %), `by_station`,
-  PO hygiene counts, and `proxy_logged_count`, and can be filtered by
-  `fuel_source` and exported. `GenerateWeeklyFuelConsumptionSummary`
+  PO hygiene counts (`poHygieneCounts` evaluated as-of `min(week_end, now)`),
+  and `proxy_logged_count`, and can be filtered by `fuel_source` and exported.
+  `GenerateWeeklyFuelConsumptionSummary`
+- **FR-FUL-021** · Implemented — **Fuel anomaly review.** A verifier holding
+  `fuel.verify` (subject to `BR-FUL-014` separation of duties) reviews an
+  unreviewed anomaly via
+  `POST /operations/fuel-logs/{fuelLog}/anomaly-review` (`ReviewFuelAnomaly`),
+  recording `anomaly_reviewed_by`, `anomaly_reviewed_at`, and
+  `anomaly_review_note` (audited as `fuel.anomaly_reviewed`). Reviewing clears
+  the active `"Anomalies"` queue and count while keeping the immutable
+  `is_anomaly` and `anomaly_reason` flags intact for audit and exports.
 
 ## 5.5 Fuel screen
 
 - **FR-FUL-030** · Implemented — The Fuel page counts and filters requests by
-  status (including `cancelled`, `active_po`, `expired_po`) and `fuel_source`,
-  searches by reference/PO #/external PO/station/receipt #, shows decisions and
-  PO controls beside the list, uses the shared list pager, and keeps the list
-  query in the URL.
+  status (including `cancelled`, `active_po`, `expired_po`, defaulting to
+  `fuel_status=logged` on the **Fuel logs** tab) and `fuel_source`, searches
+  by reference/PO #/external PO/station/receipt #, shows decisions, PO
+  controls, embedded **Recent fuel exports**, and `?inline=1` receipt previews
+  beside the list, uses the shared list pager, and keeps the list query in the
+  URL.
 - **FR-FUL-031** · Implemented — The phone groups requests as **Ready to
   refuel** (with an offline high-daylight Petron PO / station authorization
   pass card), **In progress** and **Finished** (`logged`, `rejected`,

@@ -1,5 +1,7 @@
 # Module 1 — Dispatch Job and Scheduling (Real-Time Activation)
 
+Last reviewed: 2026-12-22.
+
 Part of the [Core-2 SRS](README.md). Code: `apps/operations/app/Modules/Dispatch/`.
 Assignment and eligibility rules are in [Module 2](m2-assignment.md); asset
 readiness is in [Module 3](m3-fleet.md).
@@ -27,7 +29,9 @@ readiness is in [Module 3](m3-fleet.md).
   dispatch jobs from one service request (for staged, retried or rescheduled
   work). The first conversion moves the request from `submitted` to
   `dispatching` in the same transaction; later conversions are allowed while
-  it stays `dispatching`.
+  it stays `dispatching`, reachable from Dispatch Detail (`"Create another
+  dispatch…"`) and Incoming's `"Include already dispatched"` toggle (keeping
+  the Incoming badge count strictly unhandled).
 - **BR-DSP-001** · Implemented — A dispatch linked to a service request takes
   client, title, site, notes, priority and requirements from that request.
   The client cannot override them.
@@ -46,13 +50,19 @@ readiness is in [Module 3](m3-fleet.md).
 - **BR-DSP-011** · Implemented — Priority is `routine`, `priority` or
   `emergency`. `DispatchPriority`
 - **BR-DSP-012** · Implemented — Site coordinates, when set, have latitude in
-  [-90, 90] and longitude in [-180, 180]. Planned crane slots must not
-  overlap.
+  [-90, 90] and longitude in [-180, 180], updated via version-checked and
+  audited PATCH endpoints (`site-coordinates`, `crane-slots`, and
+  `assets/{assetAssignment}/site-coordinates`). Planned crane slots must not
+  overlap, enforced server-side with Haversine jib-radius distance validation
+  (`DispatchJobController::assertCraneSlotsDoNotOverlap`).
 - **FR-DSP-011** · Implemented — A direct dispatch records a **typed resource
   plan**: minimum crew count per role and equipment count per type, separate
   from the free-text brief. A draft may be saved with an incomplete plan. The
   plan can be revised on a `draft` or `scheduled` dispatch using the dispatch
-  version, without an approval.
+  version, without an approval. Non-project jobs can also be rescheduled via
+  `PATCH /operations/dispatch-jobs/{dispatchJob}/reschedule`
+  (`RescheduleDispatchJob`, updating the active V2 attempt and plan version
+  with optimistic version checking and audit).
 - **BR-DSP-013** · Implemented — Older manual dispatches without a typed plan
   show a readiness blocker until the plan is completed. Service and rental
   handoffs keep their source requirements until a typed mapping is defined.
@@ -69,9 +79,10 @@ draft → scheduled → dispatched → en_route → arrived → working → comp
   `dispatched`, `en_route`, `arrived`, `working`, `completed`, `cancelled`.
   `pending_approval` and `accepted` exist only for jobs that reached them
   under the old flow; `accepted` jobs continue to `en_route`. `DispatchStatus`
-- **BR-DSP-022** · Implemented — Every dispatch mutation requires the client's
-  expected version, rejects a stale version with a conflict, and increments
-  the version on success.
+- **BR-DSP-022** · Implemented — Every dispatch mutation (including
+  rescheduling, site coordinates, crane slots, and asset site coordinates)
+  requires the client's expected version, rejects a stale version with a
+  conflict, and increments the version on success.
 - **BR-DSP-023** · Implemented — `completed` and `cancelled` dispatches cannot
   be activated.
 
@@ -79,7 +90,7 @@ draft → scheduled → dispatched → en_route → arrived → working → comp
 
 - **FR-DSP-020** · Implemented — An Operations Manager shall activate a
   dispatch of any priority without a separate approval. Activation sets
-  `dispatched`.
+  `dispatched` atomically across both V1 and V2 command paths.
 - **BR-DSP-030** · Implemented — Activation is refused unless all of these
   hold at the moment of activation (rechecked on the server under lock):
   - the expected version matches;
@@ -112,41 +123,63 @@ draft → scheduled → dispatched → en_route → arrived → working → comp
 - **BR-DSP-041** · Implemented — Accepting is recorded on the crew member's
   own assignment ([FR-ASG-020](m2-assignment.md)) and does not change job
   status.
-- **BR-DSP-042** · Implemented — Moving to `en_route` requires that crew
-  member's accepted assignment and a signed, defect-free pre-trip DVIR for
-  each assigned vehicle or crane ([BR-DVR-001](m3-fleet.md)).
+- **BR-DSP-042** · Implemented — Moving to `en_route` or `working` requires
+  an active asset when the dispatch expects one
+  (`DispatchPreTripGate::requiresActiveAsset`), that crew member's accepted
+  assignment, no locked-out assigned asset
+  (`DispatchPreTripGate::lockedOutAssetCodes` on `en_route`, `arrived`, and
+  `working`), and a signed, defect-free pre-trip DVIR for each assigned
+  vehicle or crane completed and created at or after `activated_at`
+  ([BR-DVR-001](m3-fleet.md)).
 - **FR-DSP-030** · Implemented — An Operator may report a delay on an active
   job with a reason (`traffic`, `road_closure`, `low_clearance`,
   `site_access_restricted`, `site_not_ready`, `materials_unavailable`,
   `awaiting_clearance`, `weather`, `equipment_issue`, `other`) and a note.
   A wrong or unfit unit is reported as an `equipment_issue` delay; the
   Operator keeps the unit until dispatch reassigns it.
-- **FR-DSP-031** · Implemented — Completing a job lets the crew save its
-  completion record ([FR-REC-001](shared-services.md)). The `completed`
-  status transition, not the record, completes the job.
-- **FR-DSP-032** · Implemented — Office users see active dispatches
-  (`dispatched` to `working`) in a field-execution view: recorded status,
-  status milestones with times, authorised location evidence (device capture
-  time and server receipt time shown separately), delays and assigned
-  resources. Missing events or locations are shown as unrecorded; status
-  never implies arrival, ETA or freshness.
+- **FR-DSP-031** · Implemented — Completing a job releases open unit links
+  (`UnitLinkReleaseReason::DispatchCompleted`), cancels pending handovers,
+  auto-closes pending approval requests (`approval.auto_closed`), and lets
+  the crew save its completion record ([FR-REC-001](shared-services.md)). The
+  `completed` status transition, not the record, completes the job.
+- **FR-DSP-032** · Implemented — Office users see active (`dispatched` to
+  `working`) and `completed` dispatches in a field-execution view: recorded
+  status, status milestones with times, authorised location evidence (device
+  capture time and server receipt time shown separately), delays, assigned
+  resources, and rental handover/commercial controls where applicable. Missing
+  events or locations are shown as unrecorded; status never implies arrival,
+  ETA or freshness.
 
 ## 1.6 Cancel, reopen, archive, restore
 
 - **BR-DSP-050** · Implemented — Cancelling requires a reason, records the
-  actor and reason, increments the version, and ends every active personnel
-  and asset assignment in the same transaction. `completed` and `cancelled`
-  jobs cannot be cancelled.
+  actor and reason, increments the version, ends every active personnel and
+  asset assignment, releases open unit links
+  (`UnitLinkReleaseReason::DispatchCancelled`), cancels pending handovers, and
+  auto-closes pending `ApprovalRequest` rows (`approval.auto_closed`) in the
+  same transaction. `completed` and `cancelled` jobs cannot be cancelled.
 - **BR-DSP-051** · Implemented — Reopen requires `dispatch.approve_cancel` or
   `archive.manage`, changes only a `cancelled` job to `draft`, clears the
   cancellation fields and increments the version.
 - **BR-DSP-052** · Implemented — Archive (`archive.manage`) soft-deletes a job
-  not in active field work, closes remaining assignments and increments the
-  version. Restore (`archive.manage`) brings back the pre-archive status,
-  from the Restore action on an archived dispatch.
+  not in active field work, closes remaining assignments, releases open unit
+  links (`UnitLinkReleaseReason::DispatchCancelled`), cancels pending
+  handovers, auto-closes pending `ApprovalRequest` rows
+  (`approval.auto_closed`), and increments the version. Restore
+  (`archive.manage`) brings back the pre-archive status, from the Restore
+  action on an archived dispatch.
 - **FR-DSP-040** · Implemented — A System Administrator may abort an active
-  dispatch in an emergency (break-glass) with a reason; the action is
-  audited. `AdminOverrideController`
+  dispatch in an emergency (break-glass) with a reason; it releases open unit
+  links (`dispatch_cancelled`), cancels pending handovers, auto-closes pending
+  approvals (`approval.auto_closed`), safely restores non-trashed assets
+  without overwriting stricter states, and is audited.
+  `AdminOverrideController`
+- **FR-DSP-041** · Implemented — A requester may withdraw their own pending
+  approval request via
+  `POST /operations/approval-requests/{approvalRequest}/withdraw`. Approval
+  decisions reject stale dispatch versions; post-activation reassignment
+  enforces a minimum of 1 active assignment per modified resource dimension
+  (crew or asset).
 
 ## 1.7 Resource coverage (project planning)
 
@@ -155,9 +188,10 @@ project reference, client and site for operational planning only; it never
 creates or changes a Core 1 project. Code: `app/Modules/Dispatch/Planning/`.
 
 - **FR-PLN-001** · Implemented — An Operations Manager shall create a coverage
-  record with phases (dates, required operators and drivers per shift),
-  equipment reservations per phase and maintenance windows, shown on a
-  Week/Month/Quarter timeline.
+  record (`POST /operations/project-plans`, redirecting to
+  `/?view=assign&assign_tab=coverage&project={id}`) with phases (dates,
+  required operators and drivers per shift), equipment reservations per phase
+  and maintenance windows, shown on a Week/Month/Quarter timeline.
 - **FR-PLN-002** · Implemented — Editing a phase or reservation first shows a
   preview of the affected dispatches, conflicts and baseline impact.
 - **FR-PLN-003** · Implemented — The manager confirms the baseline themselves
@@ -165,10 +199,19 @@ creates or changes a Core 1 project. Code: `app/Modules/Dispatch/Planning/`.
   locks and records who confirmed it and when.
 - **FR-PLN-004** · Implemented — The system generates up to seven daily
   shifts at a time, each at most 24 hours, each linked to its own dispatch
-  job that uses the normal dispatch workflow.
+  job that uses the normal dispatch workflow. Draft shift rosters assign via
+  `DispatchAssign`.
 - **FR-PLN-005** · Implemented — **Fill coverage** shows required roles,
   selected crew and eligible people; every crew change needs a reason and is
   rechecked for availability, qualification, overlap and role coverage.
+- **FR-PLN-006** · Implemented — An authorised planner may delete an unused
+  equipment allocation (`DELETE .../allocations/{allocation}`), phase
+  (`DELETE .../phases/{phase}`), or coverage plan
+  (`DELETE /operations/project-plans/{projectPlan}`).
+- **FR-PLN-007** · Implemented — An authorised planner may swap an asset on an
+  active coverage shift via
+  `POST /operations/project-plans/{projectPlan}/shifts/{shift}/swap-asset`
+  (`ProjectShiftService::swapAsset`) without resetting the confirmed baseline.
 - **BR-PLN-001** · Implemented — Any phase or reservation change returns the
   baseline to draft; affected shifts cannot dispatch until the baseline and
   their crews are confirmed again. Changes to a phase used by an active shift

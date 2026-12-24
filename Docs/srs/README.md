@@ -2,8 +2,8 @@
 
 **Status:** Authoritative. Replaces `product/prd.md`, `product/requirements.md`,
 `product/features.md`, `product/business_rules.md` and the overlapping user-flow
-documents, which are archived.
-**Last reviewed:** 2026-10-16 against the code on `feat/ops-ui-foundation`.
+documents, which were merged and removed.
+**Last reviewed:** 2026-12-22 against the codebase.
 **Structure:** ISO/IEC/IEEE 29148, split into one file per area so a reader
 loads only what they need.
 
@@ -67,6 +67,6 @@ loads only what they need.
 
 ## Old documents
 
-The archived documents used IDs such as `FR-018` and `BR-020A`. The new IDs
+The former documents used IDs such as `FR-018` and `BR-020A`. The new IDs
 replace them; no code or test refers to the old IDs. The old copies were
-removed from the repository on 2026-10-16.
+merged and removed from the repository on 2026-10-16.

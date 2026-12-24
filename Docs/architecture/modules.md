@@ -54,7 +54,7 @@ Core Transaction 2 is structured as a two-service monorepo:
   - Models: `DispatchPersonnelAssignment`, `DispatchAssetAssignment`.
 - **Integrated Hours of Service (HoS) Sub-system (`apps/operations/app/Modules/HoursOfService/`)**:
   - *Controllers & Routes*: `Api/V1/HosShiftController` (`/api/v1/hos/*` — `current-shift`, `shifts/start`, `duty-status`, `shifts/certify`, `cycle-history`).
-  - *Domain Scope*: Enforces worker labor hours, duty status compliance (`operating`, `driving`, `standby`, `on_break`, `off_duty`), DOLE 10h fatigue guardrails, and +10% Night Shift Differential.
+  - *Domain Scope*: Enforces worker labor hours, duty status compliance (`operating`, `driving`, `standby`, `on_break`, `off_duty`), and DOLE 10h fatigue guardrails (`FR-HOS-004` Night Shift Differential deferred as outside capstone scope).
   - *Models*: `OperatorShift`, `OperatorDutyLog`.
 
 #### 3. Fleet Management (`apps/operations/app/Modules/Fleet/`)
@@ -77,11 +77,11 @@ Core Transaction 2 is structured as a two-service monorepo:
 - **Controllers**:
   - `AssetCatalogController`: Filtered read catalog at `/operations/equipment/assets` and `/api/v1/equipment/assets`.
 - **Domain Scope**:
-  - Mobile cranes, all-terrain cranes, crawler cranes, boom extensions, and rigging gear.
-  - Load capacity charts, third-party crane safety certifications, pre-lift 3-state inspection checklists, rigging gear inspections, and safe-release verification.
+  - Mobile cranes, all-terrain cranes, crawler cranes, tower cranes, boom extensions, and support equipment.
+  - Third-party load-test and crane safety certifications, workshop inspections, preventive maintenance, and safe-release verification (`FR-CEQ-010` lift load-chart engineering retired).
 - **Module Composition** (thin adapter — logic lives in the Shared Asset Kernel):
   - `CraneEquipmentServiceProvider` + `Routes/web.php` (prefix `operations/equipment`) + `Routes/api.php` (prefix `v1/equipment`).
-  - Owned asset kinds: `crane`, `mobile_crane`, `equipment`.
+  - Owned asset kinds: `crane`, `mobile_crane`, `tower_crane`, `equipment`.
   - Permission namespace: `EquipmentViewAll`, `EquipmentViewAssigned`, `EquipmentUpdateStatus`, `EquipmentInspect`, `EquipmentMaintain`.
   - `AssetCatalogController` extends the abstract `Shared\Assets\AssetCatalogController`, overriding only `assetKinds()`, `viewAllPermission()`, and `viewAssignedPermission()`.
 
@@ -116,11 +116,11 @@ Core Transaction 2 is structured as a two-service monorepo:
   - **Enums**: `AssetStatus` (`available`, `assigned`, `working`, `under_inspection`, `under_maintenance`, `awaiting_parts`, `ready_for_service`, `unavailable`), `AssetUsageType`.
   - **Services**: `OperationalAssetStatusGuard`, `OperationalAssetAvailability`.
 - **Platform Services (`apps/operations/app/Platform/`)**:
-  - `Identity/`: Authentication (normalized username-first), Spatie RBAC enforcing the **3 canonical system users** (`System Administrator`, `Operations Manager`, `Operator`), user status management, `PersonnelProfile`, `PersonnelCredential` (tracking enterprise operational employees, credentials, and DOLE/TESDA qualifications, including non-software field personnel like Riggers), and upstream Core HR / Workforce Management adapters.
+  - `Identity/`: Authentication (normalized username-first), Spatie RBAC enforcing the **3 canonical system users** (`System Administrator`, `Operations Manager`, `Operator`), user status management, `PersonnelProfile`, and `PersonnelCredential` (tracking operator LTO licences and DOLE/TESDA qualifications, destined for Core HR `IF-HR-001` ingestion).
   - `Safety/`:
     - **SOS Emergency Response System** (`SosResponderController`, `SosConfigurationController`, `Api/V1/SosIncidentController`, Models: `SosIncident`, `SosIncidentRecipient`, `SosEmergencyContact`, `SosDeliveryAttempt`, Event: `SosIncidentChanged`, Jobs: `DeliverSosEscalationJob`, `SweepSosEscalationsJob`).
   - `Tracking/`: `TrackingClientInterface`, `HttpTrackingClient`, `FakeTrackingClient`, `DatabaseTrackingClient`, `LocationController`, `LocationUpdateController`. Serves as BFF proxy and integration adapter to the Tracking microservice.
-  - `Weather/`: `LocationWeatherController`, `LocationWeatherService` (`/api/v1/telemetry/weather`). External Tomorrow.io weather & masthead wind telemetry adapter.
+  - `Weather/`: `LocationWeatherController`, `LocationWeatherService` (`/api/v1/telemetry/weather`). External Open-Meteo site weather telemetry adapter (`IF-EXT-002`).
   - `Reporting/` & `Attachments/`: `JobReportController` (one completion record per job, with meter and sign-off), `ReportExportController`, `AttachmentController`, Models: `JobReport`, `ReportExport`, `Attachment`.
   - `Workspace/`: `OperationsWorkspaceController`, `AdminOverrideController` (break-glass emergency abort, asset safety lockdown), `SystemHealthController`, Event: `WorkspaceUpdated`, ViewModels: `OperationsWorkspaceViewModel`.
   - `Notifications/`: `NotificationController`, Model: `Notification`, Job: `SendQueuedNotificationJob`.

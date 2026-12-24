@@ -330,7 +330,7 @@ erDiagram
 
 Core 2 no longer performs sales fulfillment. The former sales tables (`sales_catalog_items`, `sales_quotes`, `sales_quote_items`, `sales_orders`, `sales_order_items`, `sales_inventory_ledger`, `ownership_transfers`, and `sales_delivery_evidences`) were dropped by `2026_09_25_130000_remove_sales_module.php` and are not part of this ERD.
 
-Lift load data is out of scope (FR-CEQ-010, retired), so the unused `critical_lift_plans` table was dropped by `2026_11_02_100000_drop_critical_lift_plans_table.php`.
+Lift load data is out of scope (FR-CEQ-010, retired), so the unused `critical_lift_plans` table was dropped by `2026_11_02_100000_drop_critical_lift_plans_table.php`. The unused `site_hazard_tickets` and `toolbox_meetings` tables were dropped by `2026_12_06_100000_drop_unused_site_hazard_and_toolbox_tables.php` (open issues B14), while `work_stoppage_notices` remains retained.
 
 ## Shared platform and Tracking database
 
@@ -339,9 +339,9 @@ Lift load data is out of scope (FR-CEQ-010, retired), so the unused `critical_li
 | AI assistance | `gpt_recommendations`, `gpt_recommendation_metrics` |
 | Audit and documents | `audit_events`, `attachments`, `notifications`, `report_exports` |
 | Emergency response | `sos_incidents`, `sos_incident_recipients`, `sos_delivery_attempts`, `sos_emergency_contacts` |
-| Site safety | `toolbox_meetings`, `site_hazard_tickets`, `work_stoppage_notices` |
+| Site safety | `work_stoppage_notices` (retained; `site_hazard_tickets` and `toolbox_meetings` dropped 2026-12-06) |
 
-GPT subjects, attachment owners, and audit subjects use polymorphic identifiers rather than a foreign key to every possible subject table. JSON arrays such as work-stoppage asset IDs and toolbox-meeting attendance are not junction tables and do not create foreign-key constraints.
+GPT subjects, attachment owners, and audit subjects use polymorphic identifiers rather than a foreign key to every possible subject table. JSON arrays such as work-stoppage asset IDs are not junction tables and do not create foreign-key constraints.
 
 Tracking is stored in a separate service database:
 

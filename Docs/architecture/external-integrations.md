@@ -1,7 +1,7 @@
 # External Sibling System Integration Readiness Specification
 
 **Status:** Integration-Ready Transport & Security Foundation (Domain Payloads Pending C2)  
-**Last updated:** 2026-12-05  
+**Last updated:** 2026-12-06  
 **Applies to:** Core-2 Operations (`apps/operations/app/Platform/Integrations/`) and external Alibaton sibling teams (**Core 1**, **Core 3**, **Core 4**, **Core HR**, **Workforce Management [WFM]**)
 
 ---
@@ -220,7 +220,7 @@ For `GET /api/integrations/v1/ping?z=2&a=1`, compute `DIGEST` over the empty str
 3. **Non-Login Actor Attribution (`IntegrationActorResolverInterface`):**
    - **Never** create synthetic integration rows in `users`. Human identity, login, password reset, last-admin protection, notifications, and workspace pickers remain strictly human-only.
    - `ConfigIntegrationActorResolver::recordAudit(...)` records immutable `audit_events` rows with `actor_id = null` (rendered as `System` across `AuditEventQuery`, `AuditWorkspaceViewModel`, and `SystemAuditExportDataset`, and excluded from human `handledToday`) plus structured `_integration` metadata (`peer`, `scope`, `key_slot`, `request_id`, `idempotency_key`).
-   - Legacy tables with non-null `created_by` FKs (`service_requests`, `dispatch_jobs`, `rental_reservations`) must be migrated to nullable `created_by` + explicit `source_service` attribution when **IF-C1-001** / **IF-C4-001** write handlers are designed.
+   - Legacy tables with non-null `created_by` FKs (`service_requests`, `dispatch_jobs`, `rental_reservations`) must be migrated to nullable `created_by` + explicit `source_service` attribution when **IF-C1-001** write handlers are designed.
 4. **Peer-Scoped Idempotency (`integration_idempotency_keys` & `IntegrationIdempotencyService`):**
    - Dedicated PostgreSQL server-only table (RLS enabled, `anon`/`authenticated` privileges revoked) keyed by `UNIQUE(peer, idempotency_key)`.
    - Replays stored `2xx`/`4xx` JSON responses when `(peer, idempotency_key, action_name, payload_hash)` match, returns `409 idempotency_conflict` on payload/action mismatch, never caches `5xx` temporary refusals, and prunes expired receipts daily via `integrations:prune-idempotency-keys`.
@@ -236,17 +236,13 @@ For `GET /api/integrations/v1/ping?z=2&a=1`, compute `DIGEST` over the empty str
 
 ---
 
-## 8. Unresolved Cross-Team Decisions & SRS Contradictions (Blocking Domain Handlers)
+## 8. Unresolved Cross-Team Decisions (Blocking Domain Handlers)
 
 Before enabling any write scope beyond `ping` or building domain ingestion endpoints, product and sibling owners must resolve:
 
-1. **Personnel Credential Ownership Contradiction (`Core 4` vs `Core HR`):**
-   - Authoritative SRS [Docs/srs/interfaces.md](../srs/interfaces.md) (**IF-C4-001**) assigns **Core 4** ownership of *asset permits/documents and personnel credentials*.
-   - [Docs/architecture/hr-workforce-integration.md](hr-workforce-integration.md) (§4.4, written 2026-09-16) assigns **Core HR** ingestion of LTO driver's licenses and TESDA NC II `PersonnelCredential` records.
-   - **Action required:** Designate one single authoritative owner before granting write scopes on `personnel_credentials`.
+1. **Personnel Credential Ownership (`Resolved 2026-12-06`):**
+   - **Core HR (`IF-HR-001`)** is the single authoritative owner of employee identity, employment status, and **personnel credentials (`personnel_credentials`)** (LTO driver's licenses, TESDA NC II / operator certifications).
+   - **Core 4 (`IF-C4-001`)** is the single authoritative owner of **asset permits and documents (`asset_documents`)**.
+   - [Docs/srs/interfaces.md](../srs/interfaces.md), [Docs/srs/overview.md](../srs/overview.md), [Docs/architecture/API.md](API.md), and [Docs/architecture/hr-workforce-integration.md](hr-workforce-integration.md) are aligned on this boundary.
 2. **Open Issue C2 ([Docs/srs/open-issues.md](../srs/open-issues.md)):** Agree on push vs. pull direction, canonical foreign/external keys (e.g., Core 3 asset key vs `operational_assets.code`), pagination, and exact JSON payload schemas for `IF-C1-001`, `IF-C3-001`, `IF-C4-001`, `IF-HR-001`, `IF-WFM-001`, and `IF-WFM-002`.
-3. **Open Issue C3 ([Docs/srs/open-issues.md](../srs/open-issues.md)):** Decide whether Core-2 retains local create/edit on permits and credentials once Core 4 is connected or transitions to a read-only mirror.
-4. **Documentation Cleanup Notes (Existing Docs):**
-   - [API.md](API.md) contains an earlier 2026-10-07 unimplemented draft section for Core 4 (`CORE4_SIGNING_SECRET`, `/api/v1/integrations/core4/documents`) modeled on Tracking's 4-line signature; future Core 4 endpoints must follow `CORE2-INT-V1`, `INTEGRATION_CORE4_*`, and `/api/integrations/v1/*` defined in this document.
-   - [hr-workforce-integration.md](hr-workforce-integration.md) §2.A still mentions Rigger ingestion despite §3.1 noting Riggers were removed on 2026-09-29, and §3.2/§3.3 reference non-existent `accepted` dispatch status and `PersonnelProfile.leave_until` column.
-   - [deployment.md](deployment.md) §2/§3 still contain legacy `http://tracking` + `TRACKING_SERVICE_DRIVER=stream` examples alongside the verified HostForge `https://core-2-tracking.alibaton-ph.com` + `http` deployment note at the top of the file.
+3. **Open Issue C3 ([Docs/srs/open-issues.md](../srs/open-issues.md)):** Decide whether Core-2 retains local create/edit on asset permits/documents once Core 4 (`IF-C4-001`) connects and on personnel credentials once Core HR (`IF-HR-001`) connects, or transitions them to read-only mirrors.

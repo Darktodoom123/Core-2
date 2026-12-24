@@ -1,6 +1,6 @@
 # Office dispatch workspace
 
-Implemented behavior, updated 2026-10-08.
+Implemented Web v3 behavior, last reviewed 2026-12-22.
 
 Core 1 owns project management. Core 2 schedules dispatch jobs, assigns eligible
 people and assets, coordinates operational coverage, and follows field execution.
@@ -8,72 +8,81 @@ Creating a local coverage record does not create or synchronize a Core 1 project
 
 ## Daily workflow
 
-1. **Incoming work:** job orders (Core 1 Job Order Registration) and delivery
+1. **Incoming:** job orders (Core 1 Job Order Registration) and delivery
    rentals (Core 1 Rental Management) wait in a server-paginated list, sorted
    emergencies first, then by requested date, and filterable by type. Opening
    one shows its Core 1 details read-only and the fleet unit it needs with an
-   operator. **Create dispatch** assigns the reference on the server
-   (`DSP-SRV-…` for job orders, `REN-DSP-{id}` for rentals), sends times with
-   the browser's offset, and opens
-   the Schedule on that day with the new dispatch selected for crew and
-   equipment assignment. **Create direct dispatch** covers work that did not
-   come from Core 1; unsaved drafts retain exit protection.
-   Core 1 is not connected yet. `Core1IncomingWorkSeeder` fills the list with
-   sample orders for real fleet units until it is; there is no in-app order
-   simulator.
+   operator. Core-2 does not auto-detect manual-draft duplicates; the manager
+   compares against Schedule (`FR-DSP-001`). **Create dispatch** → **Create
+   draft dispatch** assigns the reference on the server (`DSP-SRV-…` for job
+   orders, `REN-DSP-{id}` for rentals), sends times with the browser's offset,
+   and opens **Schedule** on that day with the new dispatch selected. **New
+   direct dispatch** in the header opens the full-page direct dispatch flow
+   (`source_type = manual`, **Save draft**) with unsaved-draft exit protection.
+   Core 1 is not connected yet; `Core1IncomingWorkSeeder` supplies sample
+   orders for real fleet units until it is (no in-app order simulator). Use the
+   **Include already dispatched** toggle to revisit requests already in
+   `dispatching` without inflating the unhandled Incoming badge count; from an
+   existing Dispatch Detail page, **Create another dispatch…** creates follow-up
+   dispatches from the same request ([FR-DSP-004](../srs/m1-dispatch.md)).
+   Incoming rental rows and linked dispatch detail pages also expose office
+   checkout, return, and cancel controls (`RentalCommercialControlBox`,
+   [FR-RNT-001](../srs/shared-services.md)).
 2. **Schedule:** the default view starts today. The date shows in words
-   ("Today, Wed 7 Oct"), with previous and next buttons and the native date
-   picker behind it. The list is a table of time, dispatch, crew, next step and
-   status. Selecting a row opens a detail panel beside it with the work window,
-   site, three readiness lines (crew, equipment, before activation) and one
-   **Open dispatch** link; status hides while the panel is open. Nothing is open
-   until a row is selected. An empty list says why: no filter match (with
+   ("Today, Wed 7 Oct") with previous/next buttons and a native date picker,
+   paired with the `List | Day | Week | Month` segmented display switch on
+   desktop (phones get the stacked list only). The **Schedule** table shows
+   `Status`, `Dispatch`, and `When` (`In progress` shows `Status`, `Dispatch`,
+   `Crew & unit`, `Last event`; `History` shows `Outcome`, `Dispatch`,
+   `Client & unit`, `Closed`). Selecting a row opens a docked detail panel
+   beside it with the work window, site, readiness summary, and **Open
+   dispatch** (which opens the full `M14` Dispatch Detail page). Nothing is
+   open until a row is selected. An empty list says why: no filter match (with
    **Clear filters**) or nothing on that day (with **Review incoming work** and
-   **Go to today**). List uses the selected day. Calendar supports
-   day/week/month. Phones get the list only, with stacked rows.
-3. **In progress:** follow active dispatches and open their execution details.
-4. **History:** search all permitted terminal dispatches and page through their recorded outcomes.
+   **Go to today**).
+3. **In progress:** follow active dispatches (`dispatched` through `working`),
+   narrowed by stage chips, and open their **Field execution** details.
+4. **History:** search all permitted terminal dispatches (`completed` or
+   `cancelled`), filter by outcome, and page through their recorded outcomes.
 
-Incoming work, Schedule, In progress and History use server pagination with 25
-records per page. Search, source, view and schedule interval apply before
+Incoming, Schedule, In progress, and History use server pagination with 25
+records per page. Search, source, view, and schedule interval apply before
 pagination. Totals and page coverage are shown; the calendar displays the current
 page and warns when the selected period has additional pages. Changing a search
-filter resets the page. Search failures show Retry and identify the fallback as
-a limited workspace snapshot.
+filter resets the page. Search failures show **Retry** and identify the fallback
+as a limited workspace snapshot.
 
 “Needs attention” and “Needs assignment” counts cover the current permitted
-search, source, view and schedule period. Attention filtering runs against the
-complete server result set and covers pending approvals, rejected assignments,
-unassigned preparation jobs, assignment overlaps, unavailable assigned assets,
-and visible dispatch advisories. It summarizes recorded issues and is not a
-readiness decision; the detail workflow and server activation check remain
-authoritative. “Needs assignment” is available in Schedule, where it includes
-drafts and preparation jobs missing either people or assets.
+search, source, view, and schedule period. Attention filtering runs against the
+complete server result set and covers any pending reassignment approvals,
+rejected assignments, unassigned preparation jobs, assignment overlaps,
+unavailable assigned assets, and visible dispatch advisories. It summarizes
+recorded issues and is not a readiness decision; the detail workflow and server
+activation check remain authoritative. “Needs assignment” is available in
+Schedule, where it includes drafts and preparation jobs missing either people
+or assets.
 
-**Coverage plans** (operating phases, equipment reservations, crew coverage and
-linked shifts) live under **Assign** (`/?view=assign`, **Coverage plans** tab).
-Its Week/Month/Quarter timeline is distinct from the daily dispatch calendar.
-See [operational coverage](dispatch-project-planning.md).
+**Coverage plans** (operating phases, equipment reservations, crew coverage, and
+linked shifts) and the full-page **Operators** roster live under **Assign**
+(`/?view=assign`, **Operators** and **Coverage plans** tabs). Its
+Week/Month/Quarter timeline is distinct from the daily dispatch calendar. See
+[operational coverage](dispatch-project-planning.md).
 
-The **People & assets** panel is available independently of job selection. On wide
-desktops it sits beside the work area without moving navigation down. On narrower
-screens it opens a focused resource view with job identity, schedule and an
-assignment link; closing restores focus to its trigger. It
-defaults to the selected job's scheduled date and calls out a manually selected
-date that differs from that job. It
-shows permitted personnel profiles, recorded account/availability state, fleet
-readiness, and commitments found in the currently loaded dispatches for a chosen
-date. Missing commitments are explicitly not treated as proof of availability.
-Asset rows distinguish a maintenance block, missing or failed workshop inspection clearance, and
-a non-dispatchable operational status. The selected dispatch's readiness
-lines show its saved crew and saved equipment separately.
-An Available asset awaiting its first workshop inspection can be selected for
-planning, with that inspection shown as an activation constraint. Activation
-requires a completed passing workshop inspection. A clean DVIR cannot replace
-workshop clearance; a later failed inspection or defective DVIR removes it.
-The operator performs the assigned job's signed pre-trip DVIR after activation,
-before advancing to route or work. The Ready for service transition retains its
-separate post-maintenance verification rule.
+A secondary **People & assets** reference drawer (`DispatchResources`) also
+remains available from the desk when toggled, defaulting to the selected job's
+date and surfacing recorded availability, fleet readiness, and commitments found
+in currently loaded dispatches. Missing commitments are explicitly not treated
+as proof of availability. Asset rows distinguish a maintenance block, missing or
+failed workshop inspection clearance, and a non-dispatchable operational status.
+The selected dispatch's readiness lines show its saved crew and saved equipment
+separately. An Available asset awaiting its first workshop inspection can be
+selected for planning, with that inspection shown as an activation constraint.
+Activation requires a completed passing workshop inspection (`BR-AST-007`). A
+clean DVIR cannot replace workshop clearance; a later failed inspection or
+defective DVIR removes it. The Operator performs the assigned job's signed
+pre-trip DVIR after activation, before advancing to `en_route` (`BR-DVR-001`).
+Releasing maintenance retains its separate post-repair verification rule
+(`BR-AST-005`).
 
 Each selected non-terminal dispatch also has **AI assistance**, collapsed
 behind a button in the detail panel. Completed and
@@ -88,13 +97,14 @@ server renders each reason from that fact. With zero or one eligible option,
 the server supplies the guidance directly, without a model call or AI quota use;
 the card labels this as a recorded eligibility check. **Review option** opens the
 existing assignment or reassignment picker with that candidate selected. The
-Operations Manager confirms the change there, and the normal authorization, version,
-eligibility, conflict, safety, and approval checks still govern saving. Advice
+Operations Manager confirms the change there, and the normal authorization,
+version, eligibility, conflict, and safety checks still govern saving (no
+pre-activation approval gate applies to any priority per `BR-DSP-032`). Advice
 expires after 15 minutes or when its dispatch context changes. If no eligible
 option exists, the card gives manual guidance without a model call. Project
-shifts guide authorized planners to **Fill coverage** in their project plan.
-Approvals, permits, and safety blockers remain in the readiness workflow; AI
-advice never clears them.
+shifts guide authorized planners to **Fill coverage** in **Assign → Coverage
+plans**. Permits and safety blockers remain in the readiness workflow; AI advice
+never clears them.
 The blocker card shows the check time and validity window, consistent recorded
 availability/credential or asset-readiness and schedule facts, and a named
 review action for each option. Governance history links appear only for roles
@@ -113,14 +123,18 @@ equipment requirements unmet, the confirmation dialog names those remaining
 requirements and states that saving the partial assignment does not make the
 dispatch ready to activate.
 
-Active dispatches opened through **Monitor field execution** use an execution
-focused view for office users. It leads with the recorded dispatch status, recent
-field reports and status events, authorized shared location evidence, and current
-assigned resources. It distinguishes planned coordinates from a last shared
-location and device capture time from the time received by operations. Missing or
-permission limited evidence is shown explicitly. Resource reassignment and
-administrative controls remain available through their existing authorization
-boundaries; preparation and activation controls are not repeated for active work.
+Active and `completed` dispatches opened through **Monitor field execution**
+use an execution-focused view for office users ([FR-DSP-032](../srs/m1-dispatch.md)).
+It leads with the recorded dispatch status, status milestones when their audit
+events exist, recent field reports, authorized shared location evidence, and
+current assigned resources (plus rental handover and commercial controls in
+`RentalCommercialControlBox` when applicable). It distinguishes planned
+coordinates from a last shared location and device capture time from the time
+received by operations. Missing or permission-limited evidence is shown
+explicitly; status never implies arrival, completion, telemetry freshness,
+inspection clearance, or an ETA. Resource reassignment and lifecycle/admin
+controls remain available through their existing authorization boundaries,
+while preparation and activation controls are omitted for active work.
 
 ## Preparation and safeguards
 
@@ -128,17 +142,22 @@ The detail workflow leads with saved readiness, missing saved assignments and
 actionable blockers; additional blockers remain available through a counted
 disclosure. Unsaved choices are explicitly distinguished from saved readiness.
 Candidate groups use compact empty states and hide unrelated types when filtered.
-The existing detail workflow reviews schedule and requirements, selects resources,
-and checks readiness before activation. Server authorization, eligibility,
-conflicts, safety, approval, optimistic versions and audit behavior remain
-authoritative. The desk summarizes recorded issues; it does not bypass checks.
+The existing detail workflow (`M14` overview → **Assign crew & equipment** `M04`)
+reviews schedule and requirements, selects resources, and checks readiness
+before direct activation across all priorities (`BR-DSP-032`). Server
+authorization, eligibility, conflicts, safety, optimistic versions, and audit
+behavior remain authoritative. The desk summarizes recorded issues; it does not
+bypass checks.
 The site weather panel requests Open-Meteo conditions only for pinned site
 coordinates. Missing coordinates and provider failures display an unavailable
 state. Weather observations do not assert ground bearing, lightning distance,
 or lift clearance; site measurements and operational procedure govern those
 decisions.
 The preparation Resources step and the assigned-resource summary expose an
-**Assign crew & equipment** entry point when the existing capability allows it. The
+**Assign crew & equipment** entry point when the existing capability allows it.
+Non-project jobs also expose **Reschedule** on Dispatch Detail
+(`PATCH /operations/dispatch-jobs/{dispatchJob}/reschedule`,
+[FR-DSP-011](../srs/m1-dispatch.md)). The
 picker keeps People and Equipment in one staged review, with server-backed
 search and pagination, eligibility evidence, assigned-resource protection, a
 persistent selection summary, and a primary action labelled **Save assignments**. Reassignment uses the same picker with one compatible candidate,
@@ -163,16 +182,6 @@ after a separate detail-page visit when session storage is available.
 Field operators retain the assigned-work interface. The previous office surface
 is available with `dispatch_workspace=classic` for compatibility.
 
-Active jobs (`dispatched` through `working`) open the office **Field execution**
-view. It presents the recorded job status and schedule, status milestones when
-their audit events exist, authorized shared location evidence with separate
-device capture and operations receipt times, recent visible field reports, and
-the assigned resources. A missing event or location remains explicitly
-unrecorded; job status does not imply arrival, completion, telemetry freshness,
-inspection clearance, or an ETA. Resource reassignment and lifecycle controls
-remain available when their existing permissions allow them, while activation
-and preparation controls are omitted from this active view.
-
 ## Current limits
 
 The initial workspace snapshot still loads at most 100 jobs, prioritizing active
@@ -185,12 +194,9 @@ synchronization is not implemented by this interface rebuild.
 
 ## Verification
 
-All 14 relevant browser journeys passed across focused final runs. The final
-assignment test uses an independent fixture to prevent order-dependent results.
-The dedicated People, Assets, and AI review journey also passes at desktop and
-phone widths with scoped Axe checks. Its deterministic advisory fixture avoids a
-live-provider dependency while backend and React tests cover request generation.
-See [verification evidence](../../.ai-reports/dispatch-workspace-rebuild-verification.md)
-and [Design.md](../design/Design.md).
-The subsequent usability changes are recorded in
-[usability verification](../../.ai-reports/dispatch-usability-verification.md).
+Focused Playwright browser journeys (`apps/operations/tests/Browser/`), React
+unit tests (`npm run test:unit`), and Pest feature suites
+(`composer test:operations`) cover the dispatch desk, assignment picker,
+readiness blockers, and AI advisory boundaries. See [Design.md](../design/Design.md)
+and the [SRS](../srs/m1-dispatch.md) for the authoritative design and
+requirement contracts.

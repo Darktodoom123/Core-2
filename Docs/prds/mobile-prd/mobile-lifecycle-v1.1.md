@@ -2,7 +2,7 @@
 
 ## Mobile-First Field Asset Tracking & Operator Shift Lifecycle
 
-**Version:** 1.1 (2026-09-26, revised 2026-09-27)
+**Version:** 1.1 (2026-09-26, revised 2026-09-27; reconciled with SRS & code 2026-12-22)
 **Supersedes:** the v1.0 baseline (removed; see git history)
 
 ## Change log
@@ -65,9 +65,23 @@ Changes from the v1.0 baseline:
     first duty status the operator chooses in Hours of Service. The unit link,
     labelled `I'm at [unit] — start unit` (formerly `I'm On Site — Start
     Unit`), is done at the machine, which may still be at the depot; it is not
-    the jobsite arrival, which is the job's `Arrived On Site` step. The
-    server refuses `Start Transit` until a passing pre-trip DVIR is on record
-    (BR-DVR-001), so the pre-trip comes before transit.
+    the jobsite arrival, which is the job's `Arrived on site` step. The
+    server refuses `Start transit` until a passing pre-trip DVIR is on record
+    (`BR-DVR-001`), so the pre-trip comes before transit.
+11. **Reconciled with implemented mobile client and SRS (2026-12-09; updated 2026-12-22).**
+    Removed contradictory +10% Night Shift Differential pay rules in §5.1/§5.3
+    (`FR-HOS-004` deferred) and MMDA truck-ban server validation in §5.2
+    (`IF-UI-003`); aligned Step 7 / §4.1 / §4.3 / §4.4 with `offline` freshness
+    on unit release (`BR-TRK-004`), deferred mandatory Post-Trip DVIR at job
+    completion (`FR-DVR-004`), 4-digit PIN/token handover only (no QR code,
+    `FR-ASG-042`), actual outbox ping batching (25 mobile / max 50 server), and
+    added `cancelled` fuel status + offline Petron PO pass card to Step 9.
+    Added early `Release unit`, `canStartUnit` pending-acceptance guard,
+    `Release [unit] without post-trip` (`preTripCleared=false`), **Parked &
+    Secured** checklist, outbox photo recapture and unresolved-item discard
+    rules, SOS `unclassified` notes and inline errors, `RentalHandoverScreen`
+    reservation picker, and Documents Wallet error/retry card with `401` token
+    refresh.
 
 All other requirements are unchanged from v1.0.
 
@@ -91,8 +105,8 @@ Enable real-time tracking of unpowered or non-GPS-equipped heavy equipment (e.g.
 | **4. On-Site Unit Start** | `On Duty`             | **Linked (`CRN-101`)**        | **Active Stream**     | **`Fresh` (success)**                    |
 | **5. Pre-Trip DVIR**      | `On Duty (Operating)` | Inspected & Operating         | Active Stream         | **`Fresh` (success)**                    |
 | **6. Break / Lunch**      | `Rest / Meal Break`   | Linked (`Telemetry Paused`)   | Paused / Standby      | `Delayed` (warning) / `Stale` (critical) |
-| **7. Release / Handover** | `On Duty`             | **Released (`Available`)**    | **Disabled**          | `Stale` (Last Known Location)            |
-| **8. End Shift**          | `Off Duty`            | Unassigned                    | Disabled              | `Offline` / `Stale`                      |
+| **7. Release / Handover** | `On Duty`             | **Released (`Available`)**    | **Disabled**          | **`Offline` (neutral, sharing off — `BR-TRK-004`)** |
+| **8. End Shift**          | `Off Duty`            | Unassigned                    | Disabled              | `Offline` (neutral)                      |
 
 Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#telemetry-freshness). Every status also shows a text label and an icon.
 
@@ -110,7 +124,7 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
 ### Step 2: Order Acceptance or Rejection
 
 - **Description:** Operator reviews job scope from home or depot.
-- **Option A — Accept:** Operator taps `Accept`. Dispatch dashboard updates to _Confirmed/Accepted_. Telemetry remains **OFF** (protects personal privacy). The button updates to `I'm at CRN-101 — start unit`.
+- **Option A — Accept:** Operator taps `Accept`. Dispatch dashboard updates to _Confirmed/Accepted_. Telemetry remains **OFF** (protects personal privacy). The button updates to `I'm at CRN-101 — start unit` (`canStartUnit` refuses linking while an assignment offer is still pending acceptance).
 - **Option B — Reject / Decline:** Operator taps `Decline` and selects a mandatory reason (e.g., _Sick Leave_, _Hours Conflict_). The assignment clears from the operator's app and alerts dispatch to reassign the unit.
 
 ### Step 3: Start Shift (HoS)
@@ -144,24 +158,24 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
 - **Active Work:** Phone automatically broadcasts GPS coordinates in the background under unit `CRN-101`.
 - **Breaks / Lunch:** Operator switches HoS to _Rest / Meal Break_. If leaving the machine parked to eat off-site, the operator taps `Pause Telemetry` so personal errands do not alter the machine's map pin.
 
-### Step 7: Post-Trip DVIR & Release Asset / Handover
+### Step 7: Optional Post-Trip DVIR & Release Asset / Handover
 
 - **Description:** Work concluded or relief crew arrives.
-- **Location:** **Your assignments** card.
-- **Step A (Post-Trip Check):** Operator taps `Post-Trip (DVIR)` to log ending engine hours, fuel levels, and defects.
-- **Step B (Release or Handover):** Operator taps `Complete & Release Unit` (or `Handover to Relief Operator`).
+- **Location:** **Your assignments** card / **Hours of Service**.
+- **Step A (Optional Post-Trip Check):** Operator may submit a `Post-Trip (DVIR)` (including the **Parked & Secured** checklist) to log ending engine hours or defects. Requiring a post-trip DVIR at job completion is deferred outside capstone scope (`FR-DVR-004`); if submitted with any `attention` or `critical` defect, it still triggers an immediate `under_maintenance` safety lockout (`BR-DVR-002`).
+- **Step B (Release or Handover):** Operator taps `Release unit` early (from the active unit card before ending the shift), `Release [unit] & end shift`, `Release [unit] without post-trip` (leaving `preTripCleared=false` so the next operator must clear pre-trip), or initiates a 4-digit PIN **Relief Handover** to transfer custody to a relief Operator (`FR-ASG-042`).
 - **System State:**
-    - Phone GPS immediately unbinds from `CRN-101`.
+    - Phone GPS immediately unbinds from `CRN-101` and stops sharing.
     - Top vehicle metadata resets to unassigned.
-- **Dashboard Update:** `CRN-101` changes from `Fresh` to `Stale / Last Known Location`, freeing the unit in the database for another operator to claim.
+- **Dashboard Update:** Because sharing is off, `CRN-101` transitions to **`Offline`** on the web map (`BR-TRK-004`), freeing the unit for another Operator to link.
 
 ### Step 8: End Shift (HoS)
 
-- **Description:** Workday closed for labor and payroll tracking.
+- **Description:** Workday closed for operational HoS tracking.
 - **Location:** `Hours of Service` tile or top status banner.
 - **Action:** In Hours of Service, the operator taps `End shift & go off duty` (or `Release [unit] & end shift` while still linked).
-- **Safeguard Intercept:** If the operator forgot to release the machine in Step 7, an intercept modal displays: _"You are still linked to CRN-101. Release unit and turn off tracking?"_ Tapping **Confirm** unbinds the unit automatically.
-- **System State:** Duty status reverts to _Off Duty_. Daily shift hours are submitted to payroll.
+- **Safeguard Intercept:** If the operator forgot to release the machine in Step 7, an intercept modal prompts them to release the unit and turn off tracking before going off duty (`FR-ASG-041`).
+- **System State:** Duty status reverts to _Off Duty_. Shift hours remain in Core-2 HoS history (`FR-HOS-003`); automated export to Workforce Management timesheets is deferred (`FR-HOS-005`).
 
 ### Step 9: Finished Work History
 
@@ -171,13 +185,13 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
     - A job is finished when the server reports `completed` or `cancelled`. The server stamps `completed_at` / `cancelled_at` when the status changes and clears them if the job is reopened.
     - `GET /api/v1/dispatch-jobs` returns live jobs only; `?scope=history` returns the operator's finished jobs from the last 30 days (`?days=` up to 90), newest first, paginated.
     - A job is in an operator's history only if they were still assigned when it finished. Declined jobs and jobs they were reassigned off are excluded.
-    - Dispatch shows **Needs Response · Active · History**. Home, the Dispatch badge and location sharing use live jobs only; the unit's position is never sent against a finished job.
+    - Dispatch shows **Respond · Scheduled · Active · History** (pending vs accepted/live vs finished). Home, the Dispatch badge and location sharing use live jobs only; the unit's position is never sent against a finished job.
     - Opening a finished job (`GET /api/v1/dispatch-jobs/{id}/history`) shows the status steps the server recorded with their times, the job's delays, and the operator's own completion record (summary, ending meter and sign-off; there is no review status). Steps the server never recorded are left out, not inferred.
     - A finish time is shown only when the server recorded one; otherwise the card shows the scheduled date, labelled as such.
 - **DVIR:** History lists server inspections from the last 30 days. It starts empty, never shows sample records, and marks an inspection saved on the phone as _Saved on this phone_ until the server returns it.
-- **Fuel:** Requests read **Ready to refuel · In progress · Finished**, where finished means `logged`, `rejected` or `withdrawn`.
+- **Fuel:** Requests group into **Ready to refuel · In progress · Finished**, where **Ready to refuel** displays an offline-capable high-daylight **Petron PO pass** (`FPO-YYYY-NNNN`, authorized station, expiry) or **On-site bowser** authorization card (`FR-FUL-031`), and **Finished** includes `logged`, `rejected`, `withdrawn`, and `cancelled` requests.
 - **Failure states:** A history list that fails to load says so and offers a retry. It never shows an empty state that implies there is no history.
-- **Out of scope for the phone:** SOS incident history stays on the web. Rental and equipment handover records are reviewed on the web.
+- **Out of scope for the phone:** SOS incident history stays on the web. In the phone app, SOS supports adding notes while `unclassified` and surfaces inline errors on failed submissions (`BR-SOS-002`). `RentalHandoverScreen` provides a reservation picker for field handovers; full rental history stays on the web. Documents Wallet displays an explicit error/retry card on load failure and refreshes tokens cleanly on `401`.
 
 ---
 
@@ -191,9 +205,9 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
 - **Dispatch Assigned Mid-Shift:**
     - _Scenario:_ Operator is already 3 hours into an On-Duty shift when a new dispatch arrives.
     - _System Rule:_ Push an urgent in-app banner and sound alert. Populate the assignments card with `Accept` / `Decline`. The operator accepts without resetting their active HoS shift timer.
-- **Rejecting an Order at the Last Minute:**
-    - _Scenario:_ Operator accepts the order at 7:00 AM, but falls ill or experiences travel issues at 7:45 AM.
-    - _System Rule:_ Provide a `Cancel / Relinquish Assignment` option with mandatory reason logging, available up until the moment `Start Unit` is pressed. Instantly updates the dispatch order to _Unassigned_ in the central console.
+- **Unable to Continue After Accepting an Order:**
+    - _Scenario:_ Operator accepts the order at 7:00 AM, then falls ill or encounters a blockage at 7:45 AM.
+    - _System Rule:_ `Decline` (with mandatory reason) applies while the assignment offer is `pending` (`FR-ASG-020`). Once accepted, the Operator cannot self-unassign on the phone; they report a delay (`Report delay`, `FR-DSP-030`) or contact the Operations Manager, who reassigns or cancels the job on the server (`BR-ASG-031`).
 
 ### 4.2. Linking & Equipment Operations
 
@@ -215,52 +229,48 @@ Status roles map to colors in [Docs/design/mobile.md](../../design/mobile.md#tel
     - _System Rule (App):_ Upon phone reboot, the app must auto-resume the foreground tracking service without requiring manual re-linking.
 - **Cellular Dead Zones (No Signal on Remote Sites):**
     - _Scenario:_ Jobsite loses cellular coverage for an extended duration.
-    - _System Rule:_ App caches coordinate pings and inspection forms locally via SQLite. When signal is re-established, the app automatically flushes backlogged points in compressed batches (max 100 points/payload) using the recorded device timestamps.
+    - _System Rule:_ App caches coordinate pings and inspection forms locally via Expo SQLite. When signal is re-established, the app flushes backlogged pings in idempotent batches (`25` pings per request from the mobile client; the server accepts up to `50` pings per request per `StoreLocationBatchRequest::MAX_PINGS`), preserving device capture timestamps and deduplicating by `command_id`. If an outbox photo file is missing or unreadable, the app prompts recapture before resend; unresolved failed items expose **Acknowledge & remove** / discard controls so operators are never trapped with dead-letter items.
 - **Operator Leaves Machine for Lunch / Personal Errand:**
-    - _Scenario:_ Operator steps away from the parked crane for lunch but forgets to pause telemetry.
-    - _System Rule:_ Provide a persistent `[ Pause Telemetry / Step Away ]` toggle on the home screen. If the client detects sustained walking or driving speed away from the parked coordinates, send a local push notification: _"Are you still operating CRN-101? Tap to pause tracking."_
+    - _Scenario:_ Operator steps away from the parked crane for lunch.
+    - _System Rule:_ Provide a persistent **Pause Telemetry** / **Resume Telemetry** toggle on the home screen so personal errands do not broadcast under the linked machine.
 
 ### 4.4. Handover & Shift Closure
 
 - **Hot-Seating / Direct Equipment Handover:**
     - _Scenario:_ Day shift operator hands the running machine directly over to the night shift operator.
-    - _System Rule:_ Operator A taps `Handover Unit`, generating a secure 4-digit code or on-screen QR code. Operator B scans it, instantly transferring the telemetry stream and vehicle binding from Operator A to Operator B with zero coordinate drop on the dispatch map.
-- **Operator Leaves Without Releasing Unit or Clocking Out:**
-    - _Scenario:_ Operator finishes shift at 5:00 PM and drives home with the unit still linked.
-    - _System Rule (Automated Guardrail):_
-        - If shift exceeds scheduled duration or 10-hour limit, send a high-priority alert: _"Shift Overrun: End shift now?"_
-        - If the device registers sustained highway speeds (>60 km/h) while bound to heavy machinery, automatically pause telemetry and update dashboard status: _"Unit Auto-Paused — Potential Operator Separation"_.
-- **Failed Post-Trip Inspection (DVIR Defect Flagged):**
-    - _Scenario:_ Operator flags a critical safety fault (e.g., hydraulic line leak) during the post-trip DVIR.
-    - _System Rule:_ Unbind the operator upon submission, but immediately flag the machine's dashboard status as `Out of Service / Maintenance Required`, preventing dispatch from reassigning that unit until cleared by a mechanic.
+    - _System Rule:_ Operator A initiates **Relief Handover**, generating a secure **4-digit PIN or handover token** (no QR code; `FR-ASG-042`). Operator B enters the PIN/token to claim custody (`ClaimEquipmentHandover`), transferring the unit link and telemetry stream cleanly. The handover is cancelled after 5 wrong PINs, and claims are rate-limited to 10 per minute.
+- **Operator Approaches 10h Cap or Ends Shift While Still Linked:**
+    - _Scenario:_ Operator approaches the DOLE-OSHC operating limit or ends their shift while still linked to a unit.
+    - _System Rule (Automated Guardrails):_
+        - At **9.0 hours** of operating + driving time, display the warning banner with a **Relief handover** shortcut; at **10.0 hours**, lock the shift (`locked_out`), refuse further switches to `operating` or `driving`, and notify Operations Managers (`safety.hos_cap_reached`, `BR-HOS-001`, `BR-HOS-002`).
+        - Ending a shift while still linked prompts the Operator to release the unit first (`FR-ASG-041`), stopping GPS sharing so freshness becomes `Offline`.
+- **Defective DVIR Flagged (Pre-Trip or Post-Trip):**
+    - _Scenario:_ Operator flags an `attention` or `critical` safety fault (e.g., hydraulic line leak) during a pre-trip or optional post-trip DVIR.
+    - _System Rule:_ Immediately move the machine's status to `under_maintenance` in the same transaction (`BR-DVR-002`), notify maintenance-authorized office users (`inspection.dvir_lockout`), and prevent assignment or activation until an Operations Manager records repair completion, a passing `post_repair` workshop inspection, and work-order release (`BR-AST-005`).
 
 ---
 
 ## 5. Regional Operating Constraints (Philippine Context)
 
-### 5.1. Labor Compliance & Shift Architecture (DOLE Guidelines)
+### 5.1. Labor Compliance & Shift Architecture (DOLE-OSHC Guidelines)
 
-- **Standard Workday Baseline:** 8 hours regular working time + 1 mandatory unpaid meal break (minimum 60 minutes).
-- **Duty Cap (The 10-Hour Banner Limit):**
-    - Crane operators and heavy rigging specialists operate under a strict **10-hour maximum duty cycle** (8 regular hours + max 2 hours allowable overtime).
-    - **System Alert:** At **9.0 hours elapsed**, trigger a high-priority warning: _"You're close to the 10-hour limit. Plan a handover or end your shift."_ with a full-width **Relief handover** button under it.
-- **Night Shift Differential (NSD):**
-    - For night infrastructure shifts (e.g., Metro Manila Subway, continuous foundation pours), the system must flag operating hours performed between **10:00 PM and 06:00 AM** to calculate the mandatory +10% NSD payroll differential.
+- **Duty Cap (The 10-Hour Operating Limit):**
+    - Operators operate under a strict **10.0-hour maximum operating + driving cap** (600 minutes per shift) with a **9.0-hour warning** (540 minutes, `BR-HOS-002`).
+    - **System Alert:** At **9.0 hours**, trigger a high-priority warning: _"You're close to the 10-hour limit. Plan a handover or end your shift."_ with a full-width **Relief handover** button under it. At **10.0 hours**, the server refuses switches to `operating` or `driving` while `standby`, `on_break`, and `off_duty` stay allowed.
+- **Night Shift Differential (Out of Scope / Deferred):**
+    - The +10% Night Shift Differential (22:00–06:00) is **deferred outside capstone scope** (`FR-HOS-004`). Pay differentials belong to payroll / Workforce Management; Core-2 records duty hours only and performs no pay calculation.
 
-### 5.2. Heavy Equipment Transit & MMDA Truck Ban Windows
+### 5.2. Heavy Equipment Transit & MMDA Truck Ban Guidance
 
 For transit operations involving lowbed/flatbed units (`TRK-202`) carrying crane components or counterweights within Metro Manila:
 
-- **Truck Ban Blackout Windows:**
-    - Morning Window: **06:00 AM – 10:00 AM**
-    - Evening Window: **05:00 PM – 10:00 PM**
-- **Dispatch Scheduling Rule:**
-    - Dispatch orders tagged as `Heavy Transit / Mobilization` must validate departure and arrival windows outside of these blackout periods (e.g., standard off-peak transit runs from **10:00 PM to 05:00 AM**).
-- **Routes Integration:**
-    - The field client has no in-app routing. **Directions** hands navigation to the phone's maps app, which does not apply truck bans, bridge weight limits or clearances. For heavy transit, dispatch must put the MMDA-compliant route (for example via C-5, Roxas Boulevard or R-10, avoiding restricted local roads) in the job's site notes.
+- **Operational Context (Manual Dispatch Planning):**
+    - Metro Manila MMDA truck ban windows (e.g., morning `06:00–10:00` and evening `17:00–22:00`) are an operational planning concern handled by dispatchers; Core-2 does **not** enforce server-side MMDA truck-ban schedule validation (`IF-UI-003`).
+- **External Maps Handoff:**
+    - The field client has no in-app routing. **Directions** hands the site pin or address to the phone's maps app, which does not apply truck bans, bridge weight limits, or overhead clearances. For heavy transit, dispatchers put any required route instructions (for example via C-5, Roxas Boulevard, or R-10) in the job's site notes.
 
 ### 5.3. Supported Shift Profiles
 
-1. **Day Shift (Standard Site Work):** `07:00 AM – 05:00 PM` (10 hours total: includes pre-trip DVIR and 1-hour lunch).
-2. **Night Shift (Concrete Pour / Steel Erection):** `08:00 PM – 05:00 AM` (Triggers NSD pay rules).
-3. **24/7 Site Rotation (Two-Shift Split):** `07:00 AM – 07:00 PM` / `07:00 PM – 07:00 AM` (Requires the on-site hot-seating handover flow).
+1. **Day Shift (Standard Site Work):** e.g., `07:00 AM – 05:00 PM` (within the 10.0-hour DOLE-OSHC operating + driving cap).
+2. **Night Shift (Concrete Pour / Steel Erection):** e.g., `08:00 PM – 05:00 AM` (recorded as HoS duty hours under the same 9.0h / 10.0h cap; no NSD pay calculation per `FR-HOS-004`).
+3. **24/7 Site Rotation (Two-Shift Split):** e.g., rotating 10–12h site coverage windows using the on-site 4-digit PIN **Relief Handover** flow (`FR-ASG-042`) so each Operator stays within the 10.0-hour operating + driving cap.

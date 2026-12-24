@@ -1,7 +1,7 @@
 # Core HR and Workforce Management Integration Architecture
 
-**Status:** Active System Architecture & Integration Contract  
-**Last updated:** 2026-09-16  
+**Status:** Planned System Architecture & Boundary Design (`CORE2-INT-V1` Transport Ready; Domain Payloads Pending [Open Issue C2](../srs/open-issues.md))  
+**Last updated:** 2026-12-06  
 **Applies to:** Core Transaction 2 (CT2) Identity Platform (`apps/operations/app/Platform/Identity`), Dispatch Assignment (`apps/operations/app/Modules/Assignment`), and System Administration
 
 ---
@@ -10,9 +10,9 @@
 
 In the Alibaton heavy equipment operational ecosystem, **Core-2 does not serve as the primary HR system of record or personnel registrar**. 
 
-- **Core HR** is the upstream authoritative **System of Record (SoR)** for employee master identity, organizational hierarchy, and employment status.
+- **Core HR** is the upstream authoritative **System of Record (SoR)** for employee master identity, organizational hierarchy, employment status, and **personnel credentials** (`PersonnelCredential` — LTO driver's licenses, TESDA NC II / operator certifications; decided 2026-12-06).
 - **Workforce Management (WFM)** is the upstream authoritative **System of Record** for shifts, attendance, rosters, and leave approvals.
-- **Core-2 (CT2)** is the downstream **Operational Control Platform** responsible for user authentication, operational role-based access control (RBAC), equipment qualification eligibility, live field dispatch assignments, GPS tracking, and real-time operations.
+- **Core-2 (CT2)** is the downstream **Operational Control Platform** responsible for user authentication, operational role-based access control (RBAC), equipment qualification eligibility, live field dispatch assignments, GPS tracking, and real-time operations. Future HTTP endpoints for `core_hr` and `wfm` use the **`CORE2-INT-V1`** HMAC-SHA256 transport defined in [external-integrations.md](external-integrations.md).
 
 ```mermaid
 flowchart TD
@@ -40,7 +40,7 @@ flowchart TD
     subgraph CORE_2["Core Transaction 2 (CT2) Operational Platform"]
         C1["Identity & RBAC (`apps/operations/app/Platform/Identity`)<br/>User Accounts, Sanctum Tokens, Roles & Permissions"]
         C2["Personnel Profile (`PersonnelProfile`)<br/>`employee_number`, `availability_status` (Available vs On-Leave)"]
-        C3["Credential & Eligibility Guard (`PersonnelCredential`)<br/>Crane NC II, Driver's License, Heavy Rigging Certs"]
+        C3["Credential & Eligibility Guard (`PersonnelCredential`)<br/>Crane NC II, Driver's License, Safety Qualifications"]
         C4["Dispatch & Field Execution (`apps/operations/app/Modules/Dispatch`)<br/>Assignments, Field Stepper, Crane Lifts, Fuel, Telemetry"]
     end
 
@@ -66,7 +66,7 @@ flowchart TD
 
 | Sub-Module | Upstream Responsibility | Ingestion into Core-2 (`CT2`) |
 | :--- | :--- | :--- |
-| **Core Human Capital Management (HCM)** | Defines corporate hierarchy: Official Department (*Heavy Lift Division, Logistics, Field Service*), Official Job Title (*Senior Heavy Equipment Operator, Transport Operator, Rigger*), and Employment Status (*Active, Probationary, Suspended, Resigned, Terminated*). | 1. **Interactive Software Roles (3 Canonical Users):** Maps Job Title $\rightarrow$ Core-2 System User Role (`System Administrator`, `Operations Manager`, `Operator`) and provisions `users` login account with mobile/web tokens.<br/>2. **Non-Software Field Roles (Riggers & Crew):** Ingests Job Title (`'Rigger'`, etc.) as an employee [`PersonnelProfile`](../../apps/operations/app/Platform/Identity/Models/PersonnelProfile.php) without creating a `users` login account or issuing mobile/web tokens.<br/>3. **Lifecycle Control:** `Terminated` status triggers instantaneous session termination, mobile token revocation, and assignment availability lockout (`is_active = false`, `availability_status = unavailable`). |
+| **Core Human Capital Management (HCM)** | Defines corporate hierarchy: Official Department (*Heavy Lift Division, Logistics, Field Service*), Official Job Title (*Senior Heavy Equipment Operator, Transport Operator, Operations Manager*), and Employment Status (*Active, Probationary, Suspended, Resigned, Terminated*). | 1. **Interactive Software Roles (3 Canonical Users):** Maps Job Title $\rightarrow$ Core-2 System User Role (`System Administrator`, `Operations Manager`, `Operator`) and provisions `users` login account with mobile/web tokens. Core-2 has no Rigger role or non-software field crew accounts (removed 2026-09-29).<br/>2. **Lifecycle Control:** `Resigned` or `Terminated` status triggers instantaneous session termination, mobile token and trusted-device revocation, and assignment availability lockout (`is_active = false`, `availability_status = unavailable`). |
 | **Employee Self-Service (ESS)** | Self-service portal where employees update phone numbers, addresses, or profile pictures. | Changes to contact information propagate to Core-2 via webhook to ensure operations managers and emergency notifications have up-to-date phone numbers. |
 | **Employee Records Management (added)** | **Authoritative Master Data Store:** Maintains legal names, `employee_number`, official email, verified mobile number, emergency contacts, home address, and scanned compliance documents. | Synchronized into `users` (for software users) and `personnel_profiles` (`employee_number`, emergency contacts) via [`PersonnelProfile`](../../apps/operations/app/Platform/Identity/Models/PersonnelProfile.php) for employees who hold Core-2 accounts. |
 
@@ -116,7 +116,7 @@ When an employee resigns, is suspended, or is terminated in Core HR:
    - Revokes all Sanctum personal access tokens (`personal_access_tokens` table) to terminate active mobile app sessions immediately.
    - Sets `PersonnelProfile.availability_status = 'unavailable'`.
 3. **Dispatch Safety Alert**:
-   - If the terminated worker is assigned to any active (`dispatched`, `accepted`, `en_route`, `working`) or scheduled future dispatch, Core-2 generates high-priority in-app and WebSocket notifications to Operations Managers and Administrators requiring immediate personnel reassignment.
+   - If the terminated worker is assigned to any active (`dispatched`, `en_route`, `arrived`, `working`) or scheduled future dispatch, Core-2 generates high-priority in-app and WebSocket notifications to Operations Managers and Administrators requiring immediate personnel reassignment.
    - Records an immutable security audit event via [`RecordAuditEvent`](../../apps/operations/app/Platform/Audit/Actions/RecordAuditEvent.php) with `action = 'user.auto_terminated_from_hr'`.
 
 ---
@@ -132,7 +132,7 @@ sequenceDiagram
     participant Planner as Dispatch Workspace & AI Suggester
 
     WFM->>Core2Sync: Webhook: leave.approved (EMP-0891, 2026-08-20 to 2026-08-22)
-    Core2Sync->>DB: Update PersonnelProfile (status = 'on_leave', leave_until = '2026-08-22 23:59:59')
+    Core2Sync->>DB: Update PersonnelProfile (availability_status = 'on_leave')
     Core2Sync->>DB: RecordAuditEvent('personnel.leave_synced')
     Planner->>DB: Query Available Operators for 2026-08-21 Lift
     DB-->>Planner: Returns available operators (Excludes EMP-0891)
@@ -164,8 +164,8 @@ graph TD
 - Single-click retry mechanism for failed ingestion events.
 
 ### 2. Job Title to Role Mapping Configuration
-- UI/Configuration interface allowing SysAdmins to map newly created HR job titles to Core-2 Spatie roles or designate non-software employee roles:
-  - *Example (Software User):* Map `"Heavy Rigging Supervisor"` $\rightarrow$ `OperationsManager` with `dispatch.approve_priority` and `fleet.inspect` permissions.
+- UI/Configuration interface allowing SysAdmins to map newly created HR job titles to Core-2's three canonical Spatie roles:
+  - *Example:* Map `"Heavy Lift Operations Supervisor"` $\rightarrow$ `OperationsManager` (`operations_manager`).
 
 ### 3. Discrepancy & Reconciliation Resolver
 - An automated nightly reconciliation job (`hr:reconcile`) generating an admin dashboard report:
@@ -173,5 +173,5 @@ graph TD
   - **Orphaned Accounts**: Core-2 user accounts with no corresponding active `employee_number` in Core HR.
   - **Status Mismatches**: Workers marked `On Leave` in WFM but still showing `Available` in Core-2.
 
-### 4. Credential Compliance Ingestion
-- Ingests official government driver's licenses (LTO) and heavy equipment operator certifications (TESDA NC II) stored in Core HR into [`PersonnelCredential`](../../apps/operations/app/Platform/Identity/Models/PersonnelCredential.php), alerting administrators 30 days before field operator license expirations.
+### 4. Credential Compliance Ingestion (`IF-HR-001`)
+- **Core HR** is the sole upstream authority for personnel credentials (decided 2026-12-06; **Core 4** owns asset permits/documents only). Future `IF-HR-001` ingestion mirrors official government driver's licenses (LTO) and heavy equipment operator certifications (TESDA NC II) into [`PersonnelCredential`](../../apps/operations/app/Platform/Identity/Models/PersonnelCredential.php) with soft-deleted history preserved, alerting administrators before field operator license expirations. Until Core HR connects, local credential create/edit stays active in Core-2.

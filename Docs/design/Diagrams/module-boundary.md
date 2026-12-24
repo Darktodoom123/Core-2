@@ -3,7 +3,7 @@
 > **Capstone Project Title:**  
 > **DESIGN AND IMPLEMENTATION OF A GPT MINI POWERED DISPATCH AND RESOURCE MANAGEMENT PLATFORM WITH MOBILE APPLICATION FOR REAL TIME TRACKING FOR FIELD SERVICE MONITORING**
 
-**Last updated:** 2026-10-07  
+**Last updated:** 2026-12-09  
 **Status:** Canonical architecture and boundary diagram
 
 This document visualizes the **5 Main Operational Business Modules** (1. Dispatch Job and Scheduling [Real-Time Activation], 2. Assign Driver/Operator and Equipment, 3. Fleet Management, 4. Crane and Equipment Management, 5. Fuel Management), the **2 Inbound Business Flows** (Service and Rental) plus direct dispatch, shared
@@ -40,20 +40,20 @@ flowchart TD
     C1_RNT --> F_RNT
 
     subgraph CORE_MODULES[Core 2: 5 Main Operational Business Modules]
-        D["1. Dispatch Job and Scheduling\n(Real-Time Activation & Planning)"]
-        A["2. Assign Driver/Operator & Equipment\n(with HoS Duty Compliance)"]
+        D["1. Dispatch Job and Scheduling\n(Real-Time Activation & Coverage Plans)"]
+        A["2. Assign Driver/Operator & Equipment\n(with DOLE-OSHC 9h/10h HoS)"]
         F["3. Fleet Management\n(with DVIR Inspections & GPS Tracking)"]
-        C["4. Crane and Equipment Management\n(Load Charts & Safety Certifications)"]
-        U["5. Fuel Management\n(Bowsers, Logs & Anomaly Detection)"]
+        C["4. Crane and Equipment Management\n(Permits, Inspections & Maintenance)"]
+        U["5. Fuel Management\n(Petron POs, Logs & 15% Anomaly Detection)"]
 
         D --> A
         F --> A
         C --> A
-        A --> X[Activation & Batch Row Lock]
+        A --> X[Direct Activation & Batch Row Lock]
         D --> X
         X --> P[Field Status Progression]
-        U -. references active job or asset .-> D
-        U -. references assigned asset .-> F
+        U -. optional job link .-> D
+        U -. optional asset link .-> F
         U -. independently authorized .-> P
     end
 
@@ -62,10 +62,10 @@ flowchart TD
     F_RNT ==> C
 
     subgraph SHARED[Shared Platform Services]
-        S1[Auth, Spatie RBAC 3 System Users, Scoped Visibility]
-        S2[Immutable Audit, Notifications, Job Reports]
-        S3[MapLibre GL Live Tracking, Outbox Replay, GPT-6 Luna]
-        S5[SOS Emergency Response System: Floating Jewel, Cradle Notch, Reverb Broadcast]
+        S1[Auth, Spatie RBAC 3 Canonical Roles, Scoped Visibility]
+        S2[Immutable Audit, Notifications, Completion Records]
+        S3[MapLibre GL + apps/tracking HMAC Microservice, Outbox Replay, GPT-6 Luna]
+        S5[SOS Emergency Response: 2s-Hold Button, Reverb Broadcast, 180s Escalation]
     end
 
     SHARED --- CORE_MODULES
@@ -84,54 +84,53 @@ to coordinate equipment reservation, inspection diffs, and prevent inventory col
 ```mermaid
 flowchart TB
     subgraph MOD_1["1. Dispatch Job and Scheduling (Real-Time Activation)"]
-        D1[Client service request intake and handoff conversion]
-        D2[Project Planning: multi-day phases, milestones & dependency gates]
-        D3[Draft job creation and schedule window definition]
-        D4[Priority and emergency manager approval gate]
-        D5[Readiness evaluation, batch row locking and activation]
-        D6[Forward-only field status progression]
-        D7[Reason-coded cancellation, reopen, and archival]
+        D1[Core 1 service & rental handoff intake plus direct manual dispatch]
+        D2[Resource Coverage Plans: multi-day phases, baselines & linked shifts]
+        D3[Draft job creation, schedule window & typed resource plan]
+        D4[Direct activation for Routine, Priority & Emergency — no approval gate]
+        D5[Server readiness checks, batch row locking & optimistic versioning]
+        D6[Forward-only field status progression & delay reporting]
+        D7[Reason-coded cancellation, reopen, archive & restore]
         D8[Day/Week/Month schedule calendar boards]
     end
 
     subgraph MOD_2["2. Assign Driver/Operator and Equipment"]
-        A1[Personnel eligibility, licenses, credentials, and rest periods]
-        A2[Offer dispatch, worker response, and reject reasons]
-        A3[Operational asset readiness, maintenance status, and lockouts]
-        A4[Multi-asset assignment linking and metadata]
-        A5[Overlapping schedule conflict review and atomic reassignment]
-        H1[HoS Duty status tracking: Off Duty, Sleeper Berth, Driving, On Duty]
-        H2[11-Hour driving limit and 14-hour on-duty window enforcement]
-        H3[Mandatory 30-minute rest break after 8 cumulative driving hours]
-        H4[Real-time fatigue risk scoring and manager threshold alerts]
+        A1[Personnel eligibility, availability & credentials — LTO / Operator Cert]
+        A2[Assignment offers, Operator accept/decline & mandatory reject reasons]
+        A3[Operational asset readiness, maintenance lockouts & permit validity]
+        A4[Multi-asset assignment linking & unit custody handover via 4-digit PIN]
+        A5[Overlapping schedule conflict review & atomic reassignment]
+        H1[HoS duty statuses: operating, driving, standby, on_break, off_duty]
+        H2[DOLE-OSHC operating limit: 9.0h warning & 10.0h hard cap]
+        H3[Automatic 10h shift lockout, office alert & shift certification]
+        H4[Billable standby demurrage tracking & read-only web Hours history]
     end
 
     subgraph MOD_3["3. Fleet Management"]
-        F1[Fleet-vehicle registry for trucks, lowbeds, and support units]
-        F2[Vehicle operational status and readiness lifecycle]
-        F3[Maintenance work orders, repairs, and safe-release verification]
-        F4[Vehicle GPS coordinates, heading azimuth, speed, and freshness]
-        V1[Pre-trip and post-trip digital inspection checklists]
-        V2[360-degree walkaround defect capture with mobile photo tagging]
-        V3[Safety-critical defect gating and automatic equipment grounding]
+        F1[Fleet asset catalog for trucks & vehicles — Core 3 register]
+        F2[Operational status lifecycle, permits & 30-day expiry warnings]
+        F3[Maintenance work orders, repair completion & post_repair release gate]
+        F4[GPS freshness, live MapLibre map & 30-day Trip History]
+        V1[Pre-trip DVIR gating en_route & optional post-trip DVIR]
+        V2[Optional 4-angle walkaround + cab/defect photo capture]
+        V3[Automatic under_maintenance safety lockout on any DVIR defect]
     end
 
     subgraph MOD_4["4. Crane and Equipment Management"]
-        C1[Crane registry, tonnage capacity, boom length, and load charts]
-        C2[Rigging gear, spreader bars, and auxiliary equipment registry]
-        C3[Third-party safety certifications and operator qualification checks]
-        C4[Equipment readiness and defect lockouts]
-        C5[3-State inspection checklists and maintenance work orders]
-        C6[Operating hours, lift counters, and deployment histories]
+        C1[Crane & equipment catalog: crane, mobile_crane, tower_crane, equipment]
+        C2[Load test certificates & permit expiry validation]
+        C3[Workshop inspections, preventive maintenance & safe-release verification]
+        C4[Equipment readiness, DVIR lockouts & break-glass safety lockdown]
+        C5[Weekly utilization % & deployment history — load-chart engineering retired]
     end
 
     subgraph MOD_5["5. Fuel Management"]
-        U1[Worker fuel-request submission with quantity and purpose]
-        U2[Operations forwarding and queue review]
-        U3[Operations Manager independent approval and rejection]
-        U4[Field technician physical verification]
-        U5[Final fuel logging with odometer, unit cost, total cost, and receipts]
-        U6[Consumption monitoring, anomaly detection, and reporting]
+        U1[Operator fuel request with optional job/asset & client_request_id]
+        U2[Single-step Approve & release assigning fuel_source & FPO-YYYY-NNNN PO]
+        U3[Mid-flight PO governance: Extend expiry, Reissue/change station, Cancel]
+        U4[Operator refuel logging with offline PO pass & Office proxy logging]
+        U5[Receipt photo / non-bowser receipt-exception review & monotonic meters]
+        U6[15% variance/burn-rate & soft anomaly flags plus Weekly summary]
     end
 ```
 
@@ -165,13 +164,13 @@ flowchart LR
     end
 
     subgraph Field[Field experience]
-        M[Tactical Cockpit HUD - Day/Night]
-        N[In-Cab Turn-by-Turn Navigation]
-        D[DVIR 360 Walkaround Defect Capture]
-        H[Hours of Service HoS Duty Status Logging]
-        S[1-Tap Floating SOS Emergency Jewel]
-        J[Job detail and next safe action]
-        O[Offline SQLite queued, syncing, and conflict states]
+        M[Native Android Field App — Daylight / Dark HUD]
+        N[External Maps Directions Handoff]
+        D[Pre-Trip DVIR & Optional Walkaround Photos]
+        H[DOLE-OSHC HoS 9h/10h Shift & Unit Link]
+        S[2-Second Hold Floating SOS Emergency Button]
+        J[Job detail, forward stepper & Completion record]
+        O[Offline SQLite outbox, Petron PO pass & conflict states]
         M --> N
         M --> D
         M --> H
@@ -183,15 +182,10 @@ flowchart LR
     OM[Operations Manager] --> W
     CO[Operator] --> M
 
-    W -. richer fixture-based prototype .-> P[operations.tsx role surfaces]
-    M -. focused native implementation .-> RN[React Native field app]
+    M -. shipped Expo / React Native app .-> RN[packages/field-mobile]
 ```
 
-The current production boundary is the routed web workspace and dispatch
-detail page. The richer `operations.tsx` role surfaces are design/prototype
-sources, while `packages/field-mobile` contains the partial native field
-application. The native app is intentionally focused on field work and does
-not reproduce the office administration workspace.
+The production surfaces are the routed Web v3 office workspace (`apps/operations`, for System Administrator and Operations Manager — Operators are blocked by `EnsureWebWorkspaceRole`) and the shipped native Android field application (`packages/field-mobile`, for Operators). The native app is intentionally focused on field work and does not reproduce the office administration workspace.
 
 ## Operational dependency flow
 
@@ -204,65 +198,61 @@ flowchart TD
     end
 
     subgraph Assignment["2. Resource Qualification & Assignment (Modules 2, 3, 4)"]
-        BOARD --> CHECK_PERS["Check Personnel Availability & Qualifications (Module 2)"]
-        BOARD --> CHECK_ASSETS["Check Unified Asset Register Readiness & Maintenance (Modules 3 & 4)"]
-        BOARD --> CHECK_HOS["Check Operator HoS Rest & Duty Status (Module 2)"]
+        BOARD --> CHECK_PERS["Check Personnel Availability & Credentials (Module 2)"]
+        BOARD --> CHECK_ASSETS["Check Asset Readiness, Permits, Workshop Inspection & PM (Modules 3 & 4)"]
         
         CHECK_PERS --> LOCK_BATCH["Lock & Revalidate Resource Batch"]
         CHECK_ASSETS --> LOCK_BATCH
-        CHECK_HOS --> LOCK_BATCH
     end
 
-    subgraph Approval["3. Activation (Module 1, all priorities)"]
-        LOCK_BATCH --> ACTIVATION["Activate Dispatch"]
+    subgraph Activation["3. Direct Activation (Module 1 — All Priorities, No Approval Gate)"]
+        LOCK_BATCH --> ACTIVATION["Activate Dispatch -> Status: dispatched"]
     end
 
     subgraph WorkerResponse["4. Operator Response (Module 2)"]
         ACTIVATION --> RESP{"Assigned Operator Response"}
-        RESP -- "Accept" --> DISPATCHED["Status: Dispatched"]
+        RESP -- "Accept" --> DISPATCHED["Assignment Accepted (Job stays dispatched)"]
         RESP -- "Reject (Reason Required)" --> REASSIGN["Close Interval & Flag for Reassignment"]
     end
 
-    subgraph FieldExecution["5. Field Progression & Safety Checklists (Modules 1, 2, 3)"]
-        DISPATCHED --> ACCEPTED["Status: Accepted"]
-        ACCEPTED --> DVIR_PRE["Pre-Trip DVIR & 360 Walkaround (Module 3)"]
-        DVIR_PRE --> EN_ROUTE["Status: En Route (Heavy-Vehicle Navigation)"]
-        EN_ROUTE --> ARRIVED["Status: Arrived & Parked"]
-        ARRIVED --> CRANE_SETUP["Crane Setup"]
-        CRANE_SETUP --> WORKING["Status: Working (HoS Driving/On-Duty Tracked)"]
-        WORKING --> DVIR_POST["Post-Trip DVIR Inspection (Module 3)"]
-        DVIR_POST --> COMPLETED["Status: Completed"]
+    subgraph FieldExecution["5. Field Progression & Safety Gates (Modules 1, 2, 3)"]
+        DISPATCHED --> SHIFT_LINK["Start Shift (DOLE HoS 9h/10h) & Link Unit (GPS starts)"]
+        SHIFT_LINK --> DVIR_PRE["Signed Defect-Free Pre-Trip DVIR Gate (Module 3)"]
+        DVIR_PRE --> EN_ROUTE["Status: en_route (External Maps Directions)"]
+        EN_ROUTE --> ARRIVED["Status: arrived"]
+        ARRIVED --> WORKING["Status: working (DOLE HoS Tracked)"]
+        WORKING --> COMPLETED["Status: completed"]
+        COMPLETED --> COMP_REC["Completion Record (Signature or No-Client Reason; No Approval)"]
         
-        DISPATCHED -. "Authorized Override" .-> CANCEL["Cancel (Reason Required) / Reopen"]
-        EN_ROUTE -. "Authorized Override" .-> CANCEL
-        WORKING -. "Authorized Override" .-> CANCEL
+        DISPATCHED -. "Authorized Cancel" .-> CANCEL["Cancel (Reason Required) / Reopen"]
+        EN_ROUTE -. "Authorized Cancel" .-> CANCEL
+        WORKING -. "Authorized Cancel" .-> CANCEL
     end
 
-    subgraph FuelMgmt["6. Fuel Management Workflow (Module 5)"]
-        WORKING -. "Initiates Request" .-> FUEL_SUB["Field User Submits Fuel Request"]
-        FUEL_SUB --> FUEL_FWD["Operations Staff Forwards Request"]
-        FUEL_FWD --> FUEL_DECISION{"Manager Decision"}
-        FUEL_DECISION -- "Approve" --> FUEL_VERIFY["Technician / Manager Verifies"]
-        FUEL_VERIFY --> FUEL_LOG["Log Fuel, Odometer, Cost & Receipt"]
-        FUEL_DECISION -- "Reject" --> FUEL_REJ["Fuel Request Rejected"]
+    subgraph FuelMgmt["6. Petron Fuel PO Workflow (Module 5)"]
+        WORKING -. "Optional Job/Asset Link" .-> FUEL_SUB["Operator Submits Fuel Request"]
+        FUEL_SUB --> FUEL_DECISION{"Manager Decision (No Self-Approval)"}
+        FUEL_DECISION -- "Approve & Release" --> FUEL_PO["Assign Fuel Source & Issue FPO-YYYY-NNNN (Extend / Reissue / Cancel)"]
+        FUEL_PO --> FUEL_LOG["Operator Refuel Log (or Office Proxy Log)"]
+        FUEL_LOG --> FUEL_REVIEW["15% Variance / Soft Anomalies & Non-Bowser Receipt Review"]
+        FUEL_DECISION -- "Reject (Reason)" --> FUEL_REJ["Fuel Request Rejected"]
     end
 
     subgraph Maintenance["7. Unified Asset Maintenance & Safe Release (Modules 3 & 4)"]
-        INSPECT["Asset / DVIR Inspection"] --> COND{"Inspection Result"}
-        COND -- "Pass" --> READY["Ready for Service"]
-        COND -- "Fail / Critical Defect" --> DEFECT["Declare Defect & Ground Equipment"]
-        DEFECT --> MAINT["Move to Under Maintenance"]
-        MAINT --> REPAIR["Record Repair & Parts"]
-        REPAIR --> REINSPECT["Post-Repair Inspection"]
-        REINSPECT -- "Pass" --> RELEASE["Safe Release to Ready for Service"]
+        INSPECT["Workshop Inspection or Field DVIR"] --> COND{"Result / Defect?"}
+        COND -- "Workshop Pass" --> READY["Ready for Service (No Blocking Work)"]
+        COND -- "DVIR Defect or Open WO" --> DEFECT["Automatic Lockout -> under_maintenance"]
+        DEFECT --> REPAIR["Record Repair Completion & Parts"]
+        REPAIR --> REINSPECT["Mandatory post_repair Workshop Inspection"]
+        REINSPECT -- "Pass" --> RELEASE["Manager Releases Work Order -> ready_for_service"]
     end
 
     subgraph SharedServices["Shared Platform Services"]
-        AUTH["Auth, Spatie RBAC 3 System Users & Scoped Visibility"]
-        AUDIT["Versioned Audit Trail & Notifications"]
-        TRACK["Live MapLibre Tracking & Outbox Replay"]
-        GPT["GPT Dispatch Recommendation Engine"]
-        SOS["SOS Emergency Response: Floating Jewel, Reverb Broadcast, Escalation"]
+        AUTH["Auth, Spatie RBAC 3 Canonical Roles & Scoped Visibility"]
+        AUDIT["Versioned Immutable Audit Trail & Notifications"]
+        TRACK["MapLibre Tracking + apps/tracking HMAC Microservice (30d Prune)"]
+        GPT["OpenAI GPT-6 Luna Advisory Engine"]
+        SOS["SOS Emergency Response: 2s-Hold Button, Reverb Broadcast, 180s Escalation"]
     end
 
     FieldExecution --> AUDIT
@@ -270,7 +260,7 @@ flowchart TD
     FieldExecution --> SOS
     FuelMgmt --> AUDIT
     Maintenance --> AUDIT
-    GPT -. "Human Accept/Reject" .-> DRAFT
+    GPT -. "Human Confirms in Picker" .-> DRAFT
     SharedServices -. "Enforces System Invariants" .-> Intake
 ```
 
@@ -281,11 +271,9 @@ blocked, offline, or conflicting state before the user confirms an action.
 
 ## Current implementation references
 
-- Live web entry point: `resources/js/pages/workspace.tsx`
-- Live dispatch detail: `resources/js/pages/dispatch-detail.tsx`
-- Live workspace sections: `resources/js/components/workspace/`
-- Prototype role surfaces: `resources/js/pages/operations.tsx` and
-  `resources/js/components/surfaces/`
+- Live web entry point: `apps/operations/resources/js/pages/workspace.tsx`
+- Live dispatch detail: `apps/operations/resources/js/pages/dispatch-detail.tsx`
+- Live workspace sections: `apps/operations/resources/js/components/workspace/`
 - Native field entry point: `packages/field-mobile/src/navigation/AppNavigator.tsx`
 - Server-side role navigation and capabilities:
-  `app/ViewModels/OperationsWorkspaceViewModel.php`
+  `apps/operations/app/Platform/Workspace/ViewModels/OperationsWorkspaceViewModel.php`

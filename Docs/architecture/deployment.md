@@ -1,6 +1,6 @@
 # Deployment & Hosting Architecture
 
-**Last updated:** 2026-12-04
+**Last updated:** 2026-12-17
 **Target Environment:** HostForge Platform  
 **Platform URL:** [https://hostforgeplatform.cloud/platform](https://hostforgeplatform.cloud/platform)  
 **Apex Domain:** `alibaton-ph.com`  
@@ -42,12 +42,12 @@ alibaton-ph.com (Apex Domain)
 The application is deployed as a two-service containerized architecture orchestrated via Docker Compose:
 
 ### Compute & Service Topology
-- **Operations Container (`app`)**: Production container running Alpine Linux, Nginx, PHP 8.4 FPM, Laravel Reverb WebSocket server on port 8080, scheduler daemon, and dedicated queue worker pools (`operational`, `ai`, `reports`) supervised via `supervisord`.
-- **Tracking Container (`tracking`)**: Production container running Alpine Linux, Nginx, PHP 8.4 FPM, and coordinate retention scheduler daemon. Serves `/internal/v1/` ingestion and query endpoints protected by HMAC-SHA256 signature validation.
-- **Operations Database (`db`)**: Managed PostgreSQL 16 database (`core2_production`) on port 5432.
-- **Tracking Database (`tracking-db`)**: Isolated PostgreSQL 16 database (`core2_tracking_production`) with monthly partitioning for append-only location samples.
-- **In-Memory Cache / Key-Value Store (`redis`)**: Redis 7 instance for distributed sessions, atomic rate limiting, and real-time pub/sub brokering for Operations.
-- **Edge Reverse Proxy & SSL/TLS**: HostForge ingress edge terminates TLS with automated Let's Encrypt certificates for `core-2.alibaton-ph.com`, proxying HTTP/HTTPS to Operations port 80. HostForge publishes only that port, so the container's Nginx proxies Reverb's WebSocket path (`/app/`) to Reverb on `127.0.0.1:8080`. Tracking is internal-only and not exposed to the public Internet.
+- **Operations Container (`Core-2`)**: Production container running Alpine Linux, Nginx, PHP 8.4 FPM, Laravel Reverb WebSocket server on port 8080, scheduler daemon, and dedicated queue worker pools (`operational`, `emergency`, `ai`, `reports`) supervised via `supervisord`.
+- **Tracking Container (`Core-2-Tracking`)**: Production container running Alpine Linux, Nginx, PHP 8.4 FPM, `tracking:consume-telemetry` workers, and coordinate retention scheduler daemon (`location:prune`). Serves `/internal/v1/` ingestion and query endpoints protected by HMAC-SHA256 signature validation (`ValidateServiceSignature`).
+- **Operations Database (`core2-postgres`)**: Managed PostgreSQL 16 database on internal port 5432.
+- **Tracking Database (`core2-tracking-postgres`)**: Isolated PostgreSQL 16 database (`core2_ms_tracking` / `core2_tracking_production`) with monthly partitioning for append-only location samples.
+- **In-Memory Cache / Key-Value Store (`core2-redis`)**: Redis 7 instance for distributed sessions, atomic rate limiting, queues, and real-time pub/sub brokering for Operations.
+- **Edge Reverse Proxy & SSL/TLS**: HostForge ingress edge terminates TLS with automated Let's Encrypt certificates for `core-2.alibaton-ph.com` and `core-2-tracking.alibaton-ph.com`, proxying HTTPS traffic to each container's port 80. Operations Nginx proxies Reverb's WebSocket path (`/app/`) to Reverb on `127.0.0.1:8080`. On HostForge (which has no app-to-app private DNS), Operations calls `https://core-2-tracking.alibaton-ph.com` over TLS HTTPS (`TRACKING_SERVICE_DRIVER=http`) with strict HMAC-SHA256 signing; unsigned requests to Tracking are rejected with `401`/`403` and `/` returns `404`. In local/self-hosted Docker Compose, Operations can instead use private container DNS (`http://tracking`) or Redis Streams (`TRACKING_SERVICE_DRIVER=stream`).
 
 ```mermaid
 flowchart TD
@@ -60,17 +60,18 @@ flowchart TD
         NginxOps -->|FastCGI| FPMOps[PHP-FPM Workers]
         FPMOps --> AppOps[Laravel 13 Operations BFF]
 
-        AppOps --> QueueOps[Dedicated Queue Workers\noperational | ai | reports]
+        AppOps --> QueueOps[Dedicated Queue Workers\noperational | emergency | ai | reports]
         AppOps --> SchedOps[Operations Scheduler]
 
-        AppOps --> DBOps[(PostgreSQL 16 - Operations\ncore2_production)]
+        AppOps --> DBOps[(PostgreSQL 16 - Operations\ncore2-postgres)]
         AppOps --> Redis[(Redis 7 Cache / Queues)]
 
-        AppOps -->|Internal HMAC HTTP\nhttp://tracking:80| NginxTrack[Nginx - Tracking]
+        AppOps -->|HMAC-SHA256 HTTPS\nhttps://core-2-tracking.alibaton-ph.com| EdgeTrack[HostForge Ingress Edge\ncore-2-tracking.alibaton-ph.com]
+        EdgeTrack -->|HTTP :80| NginxTrack[Nginx - Tracking]
         NginxTrack -->|FastCGI| FPMTrack[PHP-FPM Tracking]
         FPMTrack --> AppTrack[Laravel 13 Tracking Microservice]
         AppTrack --> SchedTrack[Retention Scheduler\nlocation:prune]
-        AppTrack --> DBTrack[(PostgreSQL 16 - Tracking\ncore2_tracking_production)]
+        AppTrack --> DBTrack[(PostgreSQL 16 - Tracking\ncore2-tracking-postgres)]
     end
 ```
 
@@ -179,9 +180,10 @@ ATTACHMENTS_DISK=r2-private
 PROTECTED_DOCUMENTS_DISK=r2-private
 
 # Telemetry Ingestion & Tracking Microservice Integration
-# Drivers: 'stream' (Redis Streams, Phase 2 async default) or 'http' (direct RPC)
-TRACKING_SERVICE_DRIVER=stream
-TRACKING_SERVICE_URL=http://tracking
+# HostForge production uses 'http' over HMAC-signed TLS HTTPS (no app-to-app private DNS).
+# Self-hosted Docker Compose may optionally use 'stream' (Redis Streams) or 'http://tracking'.
+TRACKING_SERVICE_DRIVER=http
+TRACKING_SERVICE_URL=https://core-2-tracking.alibaton-ph.com
 TRACKING_SERVICE_SECRET=<strong-random-at-least-16-char-shared-secret>
 TRACKING_SERVICE_TIMEOUT=5.0
 TRACKING_SERVICE_CONNECT_TIMEOUT=3.0
@@ -191,7 +193,7 @@ TRACKING_ALLOW_INGEST_FALLBACK=false
 # location history exports fail rather than produce an incomplete audit trail
 TRACKING_ALLOW_READ_FALLBACK=false
 
-# Redis Stream Telemetry Settings (for driver=stream)
+# Redis Stream Telemetry Settings (used only when TRACKING_SERVICE_DRIVER=stream in Compose/private VPC)
 TRACKING_STREAM_KEY=telemetry.gps.v1
 TRACKING_STREAM_GROUP=tracking-ingest-workers
 TRACKING_DLQ_STREAM_KEY=telemetry.gps.dlq
@@ -215,8 +217,8 @@ EXPO_PUSH_ACCESS_TOKEN=<eas-personal-access-token-or-empty>
 PUSH_TIMEOUT_SECONDS=5.0
 PUSH_QUEUE=default
 
-# Deployment Lifecycle Flags
-RUN_MIGRATIONS=true
+# Deployment Lifecycle Flags (HostForge runs migrations via the Release Command, not entrypoint)
+RUN_MIGRATIONS=false
 CACHE_CONFIG=true
 ```
 
@@ -266,7 +268,8 @@ APP_NAME=TrackingService
 APP_ENV=production
 APP_KEY=base64:<second-32-byte-base64-key>
 APP_DEBUG=false
-APP_URL=http://tracking
+# HostForge production URL (use http://tracking in local/private Docker Compose)
+APP_URL=https://core-2-tracking.alibaton-ph.com
 
 # Tracking Database Connection
 DB_CONNECTION=pgsql
@@ -296,7 +299,8 @@ CACHE_STORE=file
 CACHE_PREFIX=core2_tracking_cache_
 QUEUE_CONNECTION=sync
 SESSION_DRIVER=array
-RUN_MIGRATIONS=true
+# HostForge runs migrations via the Release Command, not entrypoint
+RUN_MIGRATIONS=false
 CACHE_CONFIG=true
 ```
 
@@ -321,18 +325,65 @@ redis-cli XREVRANGE telemetry.gps.dlq + - COUNT 10
 
 ---
 
-## 4. Mobile Field App Configuration (`packages/field-mobile`)
+## 4. Mobile Field App Configuration & OTA Updates (`packages/field-mobile`)
 
-Field technicians, drivers, and operators running the React Native / Expo application connect to the HostForge-hosted Core-2 backend via HTTPS:
-
-```dotenv
-# packages/field-mobile/.env.production
-EXPO_PUBLIC_API_BASE_URL=https://core-2.alibaton-ph.com
-```
-
-All API communications target `https://core-2.alibaton-ph.com/api/v1` with Sanctum personal access tokens and persistent offline outbox queuing:
+Field technicians, drivers, and operators running the React Native / Expo application connect to the HostForge-hosted Core-2 backend over HTTPS (`https://core-2.alibaton-ph.com/api/v1`) with Sanctum personal access tokens and persistent offline outbox queuing:
 - **Operations-Mediated Telemetry**: Field mobile sends GPS updates to Operations at `POST /api/v1/locations`. Operations validates authorization, driver assignments, and active shifts, then forwards the telemetry to the Tracking microservice via signed HMAC requests.
 - **Outage Retries & Offline Preservation**: If Tracking is unavailable, Operations returns `HTTP 503 Service Unavailable` with `Retry-After: 5`. The mobile client retains unacknowledged samples in its SQLite outbox and retries with backoff, ensuring zero data loss without requiring direct mobile access to the Tracking microservice.
+
+### 4.1. EAS Environment Variables
+
+Production and preview API origins are stored as **EAS Environment Variables** rather than committed `.env.production` files. Configure `EXPO_PUBLIC_API_BASE_URL` for both environments from `packages/field-mobile/` using `eas env:set` (the current replacement for deprecated `eas env:create`):
+
+```bash
+cd packages/field-mobile
+eas env:set --environment preview --name EXPO_PUBLIC_API_BASE_URL --value https://core-2.alibaton-ph.com --visibility plaintext --type string
+eas env:set --environment production --name EXPO_PUBLIC_API_BASE_URL --value https://core-2.alibaton-ph.com --visibility plaintext --type string
+```
+
+**Always pass `--environment <preview|production>` when running `eas update`:**
+- On Expo SDK 55+ (Core-2 targets Expo 57), `--environment` pulls the server-side EAS environment variables for the target channel and clears the Metro cache automatically.
+- Omitting `--environment` can bake a developer's local `.env.local` LAN HTTP URL (for example, `http://192.168.x.x:8000`) into the OTA bundle. `resolveApiBaseUrl()` in `packages/field-mobile/src/auth/config.ts` rejects non-HTTPS origins when `NODE_ENV === 'production'`, which crashes the app on startup if a plain HTTP URL leaks into a release bundle.
+
+### 4.2. Native Builds vs. Over-the-Air (OTA) Updates
+
+- **Fingerprint Runtime Versioning**: `packages/field-mobile/app.json` configures `runtimeVersion: { "policy": "fingerprint" }` so `expo-updates` hashes the native project footprint (SDK version, native modules, config plugins, and Android permissions) instead of requiring manual `appVersion` bumps.
+  - Pure JavaScript, TypeScript, and static asset changes keep the same Android fingerprint and ship immediately via EAS Update.
+  - Any native change (upgrading Expo or React Native, adding/removing native packages or config plugins, changing Android permissions or `google-services.json`) produces a new fingerprint and requires a new native `eas build`.
+  - **One-Time Baseline Build After Migrating from `appVersion`**: Devices running binaries built under the legacy `appVersion` policy will not match fingerprint-keyed OTA manifests. Ship and install one baseline `eas build` binary after adopting the `fingerprint` policy so devices move onto fingerprint runtime matching.
+- **Preview APK vs. Production Build**:
+  - Internal QA / field preview APK: `eas build --platform android --profile preview` (`distribution: "internal"`, `buildType: "apk"`, `channel: "preview"`, `environment: "preview"`).
+  - Production release binary: `eas build --platform android --profile production` (`channel: "production"`, `environment: "production"`).
+- **Why Local Release APKs Cannot Receive EAS Updates**: Locally compiled Gradle APKs (`android/app/build/outputs/apk/release/app-release.apk`) are built outside EAS Build without EAS channel headers (`expo-channel-name`) and signed with the local `debug.keystore` instead of the EAS-managed signing keystore. Devices installed from local Gradle release APKs cannot subscribe to EAS Update channels or upgrade in place alongside EAS builds.
+
+### 4.3. Automated & Manual OTA Release Workflow
+
+- **Automated `preview` Publish on `main`**: [`.github/workflows/mobile-update.yml`](../../.github/workflows/mobile-update.yml) triggers after the `ci` workflow succeeds on a push to `main` whenever mobile-relevant paths (`packages/field-mobile/`, `package.json`, `package-lock.json`, `third_party/image-size/`, `.easignore`) change. It computes and logs the Android runtime fingerprint and publishes to `--channel preview --environment preview --platform android`.
+  - Requires the `EXPO_TOKEN` repository secret in GitHub Actions. If `EXPO_TOKEN` is not configured, automatic `workflow_run` executions write setup instructions to the job summary and skip without marking `main` red.
+- **Staged Rollout, Promotion, and Emergency Rollback**:
+  - Use **Actions → Mobile OTA Update → Run workflow** (`workflow_dispatch`) to publish staged rollouts (`action: update` with `rollout_percentage` `1`–`100`), promote a verified `preview` group (`action: republish-to-production` with `group_id`), or revert a faulty release (`action: rollback`). Targeting `production` runs under the `mobile-production` GitHub Environment, where repository maintainers can optionally configure required reviewers.
+  - Equivalent manual CLI commands (from `packages/field-mobile/`):
+
+```bash
+# Publish a staged Android OTA rollout (e.g. 25%) to preview or production
+eas update --channel production --environment production --platform android --rollout-percentage 25 --message "Fix shift sync retry" --non-interactive
+
+# Promote a verified preview update group to production (supports optional --rollout-percentage)
+eas update:republish --group <group-id> --destination-channel production --platform android --message "Promote <group-id> to production" --non-interactive
+
+# Roll back the latest update group (republishes previous group, or falls back to embedded if none exists)
+eas update:rollback <group-id> --platform android --message "Rollback faulty OTA" --non-interactive
+
+# Direct rollback to the binary's embedded bundle for a specific runtime fingerprint
+eas update:roll-back-to-embedded --channel production --runtime-version <fingerprint> --platform android --message "Emergency rollback to embedded" --non-interactive
+```
+
+### 4.4. In-App Update Safety Behavior
+
+- **Background Check Cadence**: The field app checks for compatible updates in the background on launch and on throttled foreground resumes (15-minute cooldown).
+- **Non-Disruptive Restart Banner**: Downloaded updates present an opt-in restart banner rather than force-reloading the JavaScript runtime automatically.
+- **Workflow Suppression Guards**: The restart banner is suppressed during active SOS incidents, unsaved DVIR or Rental Handover forms, and active offline outbox sync so operators cannot lose unsaved inspection data or interrupt an emergency workflow.
+- **Manual Check & Diagnostics**: Operators and technicians can manually tap **Check for updates** and view update diagnostics (active channel, runtime version / fingerprint, update ID, and launch source) under **Profile → Settings**.
 
 ---
 
