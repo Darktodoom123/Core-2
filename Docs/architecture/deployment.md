@@ -242,6 +242,18 @@ These Build Configuration values are verified live on HostForge for both applica
 
 Managed databases are reached on their standard internal ports (`5432`, `6379`) with `DB_SSLMODE=prefer`; the ports shown on the Databases page are external mappings. Note that `apps/tracking/config/database.php` defaults `DB_SSLMODE` to `require` in production, so `DB_SSLMODE=prefer` must be set explicitly on `Core-2-Tracking` for HostForge internal PostgreSQL connections.
 
+### Restarting Queue Workers After a Change
+
+Queue workers (`emergency`, `operational`, `ai`, `reports`) are long-running processes. They keep the code and configuration they started with, so a change to AI advice does not take effect until the `ai` worker restarts.
+
+| Change | What to do |
+| :--- | :--- |
+| New release | Nothing extra when the release replaces every container: the new containers start new workers. With split roles, redeploy the worker containers (`worker-ai` or `worker-heavy` for AI advice) as well as `web`. |
+| Environment variable, such as `OPENAI_MODEL` or `OPENAI_BLOCKER_RESOLUTION_ENABLED` | Recreate the containers that use it. `queue:restart` is not enough: a running container keeps its old environment, and in production the entrypoint caches configuration at startup. |
+| Code changed in place on a host without containers | `php artisan queue:restart` after the deploy. Workers finish their current job and exit, and a process manager must start them again. |
+
+`queue:restart` signals workers through the cache, so the command and the workers must share the same `CACHE_STORE`. Supervisor restarts exited workers (`autorestart=true`), and `--max-time=3600` also recycles each worker about once an hour. Do not rely on that hourly recycle for a release, because old and new code would run side by side until then.
+
 ### Production Accounts
 
 `php artisan db:seed --force` creates roles, permissions, and the `admin` login (password `ADMIN_PASSWORD`, at least 12 characters). Outside `APP_ENV=local` it also creates the `manager` and `operator` logins, mirroring the local quick-login accounts, from these variables:
